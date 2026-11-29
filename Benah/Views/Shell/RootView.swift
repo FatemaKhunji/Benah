@@ -1,46 +1,59 @@
 // RootView.swift
 // Chooses the first screen from the login state and the user's role (task F6).
 //
-//   loading              → launch logo
-//   signed out           → temporary start screen (A1 Splash/Onboarding and A2 Log in replace it)
-//   signed in, admin     → administrator view (X1 replaces the placeholder)
-//   signed in, member    → main tabs
+//   loading (and at least ~1 s)  -> SplashView (task A1)
+//   signed out, first launch     -> OnboardingView (task A1)
+//   signed out                   -> temporary log-in screen (A2/A3 replace it)
+//   signed in, admin             -> administrator view (X1 replaces the placeholder)
+//   signed in, member            -> main tabs
 
 import SwiftUI
 
 struct RootView: View {
     @Environment(AppSession.self) private var session
+    /// Saved on the phone, so onboarding only shows the first time the app opens.
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
+    /// Keeps the splash up long enough to be seen, even when sign-in restores instantly.
+    @State private var splashMinimumElapsed = false
 
     var body: some View {
         Group {
-            switch session.state {
-            case .loading:
-                // Same look as the system launch screen, so there's no flash.
-                BenahLogo(size: 120)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .benahScreenBackground()
-            case .signedIn where session.isAdmin:
-                AdminPlaceholderView()
-            case .signedIn:
-                MainTabView()
-            case .signedOut:
-                SignedOutPlaceholderView()
+            if session.state == .loading || !splashMinimumElapsed {
+                SplashView()
+            } else {
+                switch session.state {
+                case .signedIn where session.isAdmin:
+                    AdminPlaceholderView()
+                case .signedIn:
+                    MainTabView()
+                case .signedOut where !hasSeenOnboarding:
+                    OnboardingView { hasSeenOnboarding = true }
+                case .signedOut, .loading:
+                    SignedOutPlaceholderView()
+                }
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: session.state)
+        .animation(.easeInOut(duration: 0.3), value: session.state)
+        .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
+        .animation(.easeInOut(duration: 0.3), value: hasSeenOnboarding)
+        .task {
+            try? await Task.sleep(for: .seconds(1.2))
+            splashMinimumElapsed = true
+        }
     }
 }
 
-/// Temporary until A1 (Splash & onboarding) and A2 (Log in) are built.
+/// Temporary until A2 / A3 (Log in) are built. Onboarding's Skip and Get started land here.
 private struct SignedOutPlaceholderView: View {
     @State private var showGallery = false
     @State private var showBackendCheck = false
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
 
     var body: some View {
         VStack(spacing: Space.s24) {
             Spacer()
             BenahLogoLockup()
-            Text("Sign-in screens are tasks A1–A3.")
+            Text("Log in screens are tasks A2–A3.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
@@ -49,6 +62,9 @@ private struct SignedOutPlaceholderView: View {
                 .buttonStyle(.benah(.primary))
             Button("Backend check") { showBackendCheck = true }
                 .buttonStyle(.benah(.secondary))
+            // Handy while testing task A1; remove when A2 replaces this screen.
+            Button("Show onboarding again") { hasSeenOnboarding = false }
+                .buttonStyle(.benah(.tertiary))
         }
         .padding(Space.s20)
         .frame(maxWidth: 480)

@@ -22,7 +22,7 @@ Do the parts in order. Each step says **what** to do and **why**.
 ## Part 2: One-time setup on your Mac
 
 ### 2.1 Install Xcode
-App Store → search **Xcode** → install (version 16 or newer) → open it once and let it install the extra components.
+App Store → search **Xcode** → install **Xcode 26 or newer** (the app targets iOS 26) → open it once and let it install the extra components, including the iOS 26 simulator.
 
 ### 2.2 Download the project (clone)
 Open the **Terminal** app and run these (each line is one command):
@@ -52,7 +52,8 @@ You can skip this part at first: without Firebase the app runs on **sample data*
 
 ### 3.1 Create the project
 1. Go to <https://console.firebase.google.com> and sign in with a Google account.
-2. **Create a project** → name it `benah` → turn **off** Google Analytics → **Create**.
+2. **Create a project** → name it `benah` → keep **Google Analytics ON** (free; task F2 needs it) → choose *Default Account for Firebase* → **Create**.
+   - Already created it with Analytics off? Project settings ⚙️ → **Integrations** → **Google Analytics** → **Enable**, then download GoogleService-Info.plist again (3.2).
 3. You are on the **Spark (free)** plan. Never click *Upgrade*: Blaze asks for a card.
 
 ### 3.2 Add the iPhone app
@@ -116,7 +117,8 @@ Drag **GoogleService-Info.plist** from Finder into the **Benah** folder in Xcode
 Tick **Copy items if needed**. It is listed in `.gitignore`, so it will never be uploaded to GitHub.
 
 ### 4.4 Run
-At the top, choose a simulator (e.g. **iPhone 16**) → press **▶** (or ⌘R).
+At the top, choose a simulator (e.g. **iPhone 17**) → press **▶** (or ⌘R).
+To check the iPad layout, choose an **iPad** simulator: the tabs become a sidebar.
 
 ---
 
@@ -128,6 +130,8 @@ At the top, choose a simulator (e.g. **iPhone 16**) → press **▶** (or ⌘R).
 | Colours, fonts, buttons, fields, badges, chips, toasts, icons | **Profile → Design system** (or *Open design system* on the start screen) |
 | Dark mode | Simulator menu **Features → Toggle Appearance** (⇧⌘A) |
 | Backend works | **Backend check** → **Run check**: every line should be green ✅ |
+| iPad layout | Run on an iPad simulator: sidebar on the left, screen on the right |
+| Launch screen | Quit and reopen the app: Benah logo on a light (or black in dark mode) background |
 
 ### If the build fails
 1. In Xcode, open the **Issue navigator** (⌘5, the ⚠️ icon) to see the red errors.
@@ -150,3 +154,25 @@ git checkout main
 ```bash
 git pull
 ```
+
+---
+
+## Part 7: Cloudinary, for photo uploads (free, optional)
+
+Firebase Storage needs the paid plan, so photos (profile pictures, Lammah covers,
+receipts) go to **Cloudinary** instead. Until you set it up, photos stay on the phone.
+
+1. Sign up at <https://cloudinary.com> (free plan, no card). On the dashboard, note your **Cloud name**.
+2. **Settings** (⚙️) → **Upload** → **Upload presets** → **Add upload preset**
+   → **Signing mode: Unsigned** → folder `benah` → **Save**. Note the preset **name**.
+3. In Finder, copy `docs/Cloudinary.example.plist` to `Benah/Cloudinary.plist`, open it in Xcode,
+   and replace `YOUR_CLOUD_NAME` and `YOUR_UNSIGNED_PRESET`.
+4. Run the app → **Backend check** should say *Cloudinary configured*.
+
+`Cloudinary.plist` is in `.gitignore`. Share it with teammates privately (not on GitHub).
+
+## Part 8: Watching Analytics live (optional)
+
+Analytics events normally appear after a few hours. To see them live while testing:
+Xcode → **Product → Scheme → Edit Scheme… → Run → Arguments** → add `-FIRDebugEnabled`,
+then Firebase console → **Analytics → DebugView**.

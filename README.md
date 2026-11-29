@@ -1,12 +1,12 @@
 # Benah · بينّه
 
-An iPhone app for trusted people pooling money and time:
+An iPhone and iPad app for trusted people pooling money and time:
 
 - **Jam'iya**: a rotating savings group (everyone pays monthly, one member receives the pot each month)
 - **Lammah**: plan a gathering (pick a date and a place everyone can make)
 - **Qattah**: split a bill or collect money (equal, custom, target, flexible, scanned receipt)
 
-Built with **SwiftUI** (iOS 17+) and **Firebase** (free Spark plan), from the Figma file *Section05 – Group05*.
+Built with **SwiftUI** (iOS 26+, iPhone and iPad, MVVM) and **Firebase** (free Spark plan) + **Cloudinary** (free) for photos, from the Figma file *Section05 – Group05*.
 
 ## Start here
 
@@ -14,7 +14,7 @@ Built with **SwiftUI** (iOS 17+) and **Firebase** (free Spark plan), from the Fi
 |---|---|
 | Run the app for the first time | [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) |
 | Understand the folders and how data flows | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| See which feature is built in which branch | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| See what is done and how to add a feature | [docs/ROADMAP.md](docs/ROADMAP.md) |
 
 ## What is simulated (to stay free)
 

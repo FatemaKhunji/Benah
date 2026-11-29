@@ -72,3 +72,5 @@ DerivedData/
 .firebase/
 firebase-debug.log
 firestore-debug.log
+# Cloudinary settings: copy docs/Cloudinary.example.plist to Benah/Cloudinary.plist
+Cloudinary.plist

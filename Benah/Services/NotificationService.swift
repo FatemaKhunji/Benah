@@ -1,0 +1,82 @@
+// NotificationService.swift
+// The ONE way everybody on the team creates in-app notifications (task F7).
+//
+// 📘 Learning note
+// A notification is just a document in users/{uid}/notifications. Sending one =
+// writing a document into the other person's folder. Their Home screen is
+// listening to that folder, so the bell badge updates within a second.
+//
+// Examples (from any view model):
+//
+//   try await session.notifications.send(
+//       to: [hostId],
+//       kind: .joinRequest, module: .jamiya,
+//       title: "\(me.fullName) wants to join \(jamiya.name)",
+//       body: "Review the request to let them in.",
+//       groupId: jamiya.id, referenceId: request.id)
+//
+//   for try await items in session.notifications.listen(for: uid) { … }   // the list screen (H2)
+//   try await session.notifications.markAllRead(for: uid)
+
+import Foundation
+
+@MainActor
+final class NotificationService {
+    private let store: DataStore
+
+    init(store: DataStore) {
+        self.store = store
+    }
+
+    /// Creates one notification for each person in `userIds`.
+    func send(to userIds: [String],
+              kind: AppNotification.Kind,
+              module: Module?,
+              title: String,
+              body: String,
+              groupId: String? = nil,
+              referenceId: String? = nil) async throws {
+        for userId in Set(userIds) {
+            let notification = AppNotification(id: store.newId(), kind: kind, module: module,
+                                               title: title, body: body,
+                                               groupId: groupId, referenceId: referenceId)
+            try await store.set(notification, at: path(userId, notification.id))
+        }
+    }
+
+    /// Live list for the signed-in user, newest first.
+    func listen(for userId: String) -> AsyncThrowingStream<[AppNotification], Error> {
+        let source = store.listen(AppNotification.self, in: FirestorePath.notifications(of: userId))
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    for try await items in source {
+                        continuation.yield(items.sorted { $0.createdAt > $1.createdAt })
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func markRead(_ notification: AppNotification, for userId: String) async throws {
+        guard !notification.isRead else { return }
+        var updated = notification
+        updated.isRead = true
+        try await store.set(updated, at: path(userId, notification.id))
+    }
+
+    func markAllRead(for userId: String) async throws {
+        let all = try await store.list(AppNotification.self, in: FirestorePath.notifications(of: userId))
+        for notification in all where !notification.isRead {
+            try await markRead(notification, for: userId)
+        }
+    }
+
+    private func path(_ userId: String, _ id: String) -> String {
+        "\(FirestorePath.notifications(of: userId))/\(id)"
+    }
+}

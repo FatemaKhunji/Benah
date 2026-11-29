@@ -10,23 +10,36 @@ import SwiftUI
 
 struct MainTabView: View {
     @State private var selection: AppTab = .home
+    /// Inner screens (e.g. inside a Lammah) hide the floating tab bar, as in Figma.
+    @State private var chrome = TabBarChrome()
 
     var body: some View {
         ZStack(alignment: .bottom) {
             // The system TabView keeps each tab alive; we hide its own bar.
             TabView(selection: $selection) {
                 ForEach(AppTab.allCases) { tab in
-                    NavigationStack {
-                        screen(for: tab)
+                    Group {
+                        if tab == .lammah {
+                            LammahTab() // has its own NavigationStack
+                        } else {
+                            NavigationStack {
+                                screen(for: tab)
+                            }
+                        }
                     }
                     .tag(tab)
                     .toolbar(.hidden, for: .tabBar)
                 }
             }
 
-            BenahTabBar(selection: $selection)
-                .padding(.bottom, Space.s4)
+            if !(selection == .lammah && chrome.isHidden) {
+                BenahTabBar(selection: $selection)
+                    .padding(.bottom, Space.s4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: chrome.isHidden)
+        .environment(chrome)
         .ignoresSafeArea(.keyboard)
     }
 
@@ -35,7 +48,7 @@ struct MainTabView: View {
         switch tab {
         case .home: HomePlaceholderView()
         case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, branch: "feature/jamiya")
-        case .lammah: ComingSoonView(title: "Lammah", module: .lammah, branch: "feature/lammah")
+        case .lammah: LammahTab()
         case .qattah: ComingSoonView(title: "Qattah", module: .qattah, branch: "feature/qattah")
         case .profile: ProfilePlaceholderView()
         }

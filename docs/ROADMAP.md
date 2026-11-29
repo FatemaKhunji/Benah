@@ -11,7 +11,7 @@ on earlier ones. Dark mode comes with every branch, since the colours switch aut
 | 4 | `feature/home-notifications` | 02 Home, Notifications & Saved Groups | 26 |
 | 5 | `feature/people` | 10 Add people, 11 Your people | 12 |
 | 6 | `feature/jamiya` | 03 Jam'iya | 70 |
-| 7 | `feature/lammah` | 04 Lammah | 66 |
+| 7 | `Lammah` (was `feature/lammah`) | 04 Lammah | 66 · see [LAMMAH.md](LAMMAH.md) |
 | 8 | `feature/qattah` | 05 Qattah, 06 Receipt scanning | 67 |
 | 9 | `feature/payments` | 07 Shared payments | 14 |
 | 10 | `feature/group-menu-reports` | 12 Group menu, share & reports | 8 |

@@ -16,7 +16,8 @@ Benah/
 ├── Services/             Talking to the backend (DataStore, AuthService)
 ├── SampleData/           Figma sample people & groups (used without Firebase)
 ├── Features/             One folder per feature, added by feature branches
-│   └── Gallery/              developer screens: Design system, Backend check
+│   ├── Gallery/              developer screens: Design system, Backend check
+│   └── Lammah/               plan a gathering (see docs/LAMMAH.md)
 └── Resources/            Fonts, app icon, colours (Assets.xcassets)
 firebase/                 Firestore security rules + indexes
 docs/                     These guides

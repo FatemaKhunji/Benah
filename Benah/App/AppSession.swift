@@ -25,25 +25,49 @@ final class AppSession {
     let backend: Backend
     let store: DataStore
     let auth: AuthService
+    let analytics: AnalyticsService
+    let imageUploader: ImageUploadService
+    /// The shared API for in-app notifications (see Services/NotificationService.swift).
+    let notifications: NotificationService
 
     private(set) var state: State = .loading
     private(set) var currentUser: AppUser?
     var lastError: String?
 
-    init(backend: Backend, store: DataStore, auth: AuthService) {
+    init(backend: Backend,
+         store: DataStore,
+         auth: AuthService,
+         analytics: AnalyticsService = ConsoleAnalyticsService(),
+         imageUploader: ImageUploadService = LocalImageUploadService()) {
         self.backend = backend
         self.store = store
         self.auth = auth
+        self.analytics = analytics
+        self.imageUploader = imageUploader
+        self.notifications = NotificationService(store: store)
     }
 
     /// Builds the right session for the chosen backend.
     static func make(for backend: Backend) -> AppSession {
         switch backend {
         case .firebase:
-            AppSession(backend: .firebase, store: FirestoreDataStore(), auth: FirebaseAuthService())
+            AppSession(backend: .firebase,
+                       store: FirestoreDataStore(),
+                       auth: FirebaseAuthService(),
+                       analytics: FirebaseAnalyticsService(),
+                       imageUploader: makeImageUploader())
         case .sample:
-            AppSession(backend: .sample, store: SampleDataStore(), auth: SampleAuthService())
+            AppSession(backend: .sample, store: SampleDataStore(), auth: SampleAuthService(),
+                       imageUploader: makeImageUploader())
         }
+    }
+
+    /// Real Cloudinary uploads once Cloudinary.plist is added; until then photos stay on the phone.
+    private static func makeImageUploader() -> ImageUploadService {
+        if CloudinaryConfig.load() != nil {
+            return CloudinaryUploadService()
+        }
+        return LocalImageUploadService()
     }
 
     /// A session with sample data, signed in as Fatima. Use it in #Preview.
@@ -101,4 +125,10 @@ final class AppSession {
 
     /// The signed-in user id, if any.
     var userId: String? { auth.currentUserId }
+
+    /// Admins see the separate administrator view (tasks X1–X3).
+    var isAdmin: Bool { currentUser?.role == .admin }
+
+    /// Restricted members can browse but not create (task X4).
+    var isLimited: Bool { currentUser?.isLimited ?? false }
 }

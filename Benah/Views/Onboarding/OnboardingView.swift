@@ -80,7 +80,7 @@ struct OnboardingView: View {
                 .benahFont(.labelM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .frame(minHeight: 44)
-                .accessibilityHint("Skips the introduction and goes to log in.")
+                .accessibilityHint("Skips the introduction.")
         }
         .padding(.horizontal, Space.s20)
         .padding(.top, Space.s4)

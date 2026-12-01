@@ -23,17 +23,18 @@ struct OnboardingPage: Identifiable, Equatable {
 @Observable
 @MainActor
 final class OnboardingViewModel {
-    /// Copy taken word for word from the Figma frames.
+    /// Jam'iya copy is word for word from Figma; Lammah and Qattah were reworded
+    /// (agreed with the team) so the feature names are explained.
     let pages: [OnboardingPage] = [
         OnboardingPage(module: .jamiya,
                        title: "Save together in a Jam'iya",
                        message: "Join a trusted circle, pay in each month and choose when you'd like your payout."),
         OnboardingPage(module: .lammah,
-                       title: "Plan Lammahs with ease",
-                       message: "Find a date that works for everyone, vote on the place and share the costs fairly."),
+                       title: "Plan a Lammah with ease",
+                       message: "Getting everyone together? Find a date that works for all, vote on the place and share the costs fairly."),
         OnboardingPage(module: .qattah,
-                       title: "Split bills without the awkwardness",
-                       message: "Scan a receipt, pick what you had and collect money in a few taps."),
+                       title: "Split bills with Qattah",
+                       message: "No more awkward money talk. Scan a receipt, pick what you had and collect in a few taps."),
     ]
 
     /// The page on screen. The pager (swipe) and the Next button both change it.

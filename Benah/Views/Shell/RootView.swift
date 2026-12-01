@@ -2,7 +2,7 @@
 // Chooses the first screen from the login state and the user's role (task F6).
 //
 //   loading (and at least 1.6 s) -> SplashView (task A1)
-//   signed out, first launch     -> OnboardingView (task A1)
+//   first launch on this phone   -> OnboardingView (task A1), signed in or not
 //   signed out                   -> temporary log-in screen (A2/A3 replace it)
 //   signed in, admin             -> administrator view (X1 replaces the placeholder)
 //   signed in, member            -> main tabs
@@ -20,14 +20,16 @@ struct RootView: View {
         Group {
             if session.state == .loading || !splashMinimumElapsed {
                 SplashView()
+            } else if !hasSeenOnboarding {
+                // Shown before anything else the first time the app opens. (With sample
+                // data you are already signed in as Fatima, so it must not depend on login.)
+                OnboardingView { hasSeenOnboarding = true }
             } else {
                 switch session.state {
                 case .signedIn where session.isAdmin:
                     AdminPlaceholderView()
                 case .signedIn:
                     MainTabView()
-                case .signedOut where !hasSeenOnboarding:
-                    OnboardingView { hasSeenOnboarding = true }
                 case .signedOut, .loading:
                     SignedOutPlaceholderView()
                 }

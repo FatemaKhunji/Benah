@@ -18,6 +18,7 @@ struct OnboardingView: View {
     @State private var model: OnboardingViewModel
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init(onFinish: @escaping () -> Void) {
         _model = State(initialValue: OnboardingViewModel(onFinish: onFinish))
@@ -27,6 +28,27 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             topBar
 
+            // iPad: the page sits in the middle of the screen as one block, instead of
+            // the picture at the top and the button far away at the bottom.
+            if isRegular { Spacer(minLength: Space.s24) }
+
+            pager
+                .frame(maxWidth: 480)
+                .frame(maxHeight: isRegular ? 680 : .infinity)
+
+            if isRegular { Spacer(minLength: Space.s24) }
+        }
+        .frame(maxWidth: .infinity)
+        .benahScreenBackground()
+    }
+
+    /// iPad (and large iPhones in landscape) report a "regular" width.
+    private var isRegular: Bool { horizontalSizeClass == .regular }
+
+    // MARK: - Pages, dots and button
+
+    private var pager: some View {
+        VStack(spacing: 0) {
             TabView(selection: $model.currentModule) {
                 ForEach(model.pages) { page in
                     OnboardingPageView(page: page, isActive: page.module == model.currentModule)
@@ -53,9 +75,6 @@ struct OnboardingView: View {
             .padding(.horizontal, Space.s20)
             .padding(.bottom, Space.s20)
         }
-        .frame(maxWidth: 480)            // keeps it phone-shaped on iPad
-        .frame(maxWidth: .infinity)
-        .benahScreenBackground()
     }
 
     // MARK: - Top bar
@@ -260,4 +279,10 @@ private struct PageDots: View {
     OnboardingView(onFinish: {})
         .environment(ToastCenter())
         .preferredColorScheme(.dark)
+}
+
+#Preview("iPad", traits: .portrait) {
+    OnboardingView(onFinish: {})
+        .environment(\.horizontalSizeClass, .regular)
+        .environment(ToastCenter())
 }

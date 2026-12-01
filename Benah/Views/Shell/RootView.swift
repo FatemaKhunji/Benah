@@ -1,7 +1,7 @@
 // RootView.swift
 // Chooses the first screen from the login state and the user's role (task F6).
 //
-//   loading (and at least ~1 s)  -> SplashView (task A1)
+//   loading (and at least 1.6 s) -> SplashView (task A1)
 //   signed out, first launch     -> OnboardingView (task A1)
 //   signed out                   -> temporary log-in screen (A2/A3 replace it)
 //   signed in, admin             -> administrator view (X1 replaces the placeholder)
@@ -37,7 +37,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
         .animation(.easeInOut(duration: 0.3), value: hasSeenOnboarding)
         .task {
-            try? await Task.sleep(for: .seconds(1.2))
+            try? await Task.sleep(for: .seconds(1.6))
             splashMinimumElapsed = true
         }
     }

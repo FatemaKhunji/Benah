@@ -188,7 +188,6 @@ private struct JamiyaSummaryCard: View {
 /// Temporary Profile (task A5 replaces it).
 private struct PlaceholderProfileView: View {
     @Environment(AppSession.self) private var session
-    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = true
 
     var body: some View {
         List {
@@ -205,8 +204,6 @@ private struct PlaceholderProfileView: View {
             Section("Developer") {
                 NavigationLink("Design system") { DesignSystemGalleryView() }
                 NavigationLink("Backend check") { BackendCheckView() }
-                // Handy for testing task A1: the app goes back to the onboarding pages.
-                Button("Show onboarding again") { hasSeenOnboarding = false }
             }
             Section {
                 Button("Sign out", role: .destructive) { session.signOut() }

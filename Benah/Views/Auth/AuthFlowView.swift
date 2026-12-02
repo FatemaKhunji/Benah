@@ -10,8 +10,8 @@ struct AuthFlowView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            WelcomeView(onCreateAccount: { path.append(.phone(.createAccount, prefill: nil)) },
-                        onLogIn: { path.append(.logIn) })
+            OnboardingView(onCreateAccount: { path.append(.phone(.createAccount, prefill: nil)) },
+                           onLogIn: { path.append(.logIn) })
                 .navigationDestination(for: AuthRoute.self, destination: screen(for:))
         }
         .tint(Color.benah.brandNavy)

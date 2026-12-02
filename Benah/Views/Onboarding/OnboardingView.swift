@@ -1,288 +1,318 @@
 // OnboardingView.swift
-// Task A1 (Splash & onboarding), owner: Sarah.
-// Figma: "00 · Launch & onboarding" → Onboarding-Jamiya / -Lammah / -Qattah.
+// Tasks A1 + A2 (Onboarding + Welcome), owner: Sarah.
 //
-// Layout (iPhone 393 × 852 in Figma):
-//   top bar      العربية ............ Skip
-//   illustration 260 × 260 tinted square, white circle, module icon
-//   copy         Title/1 headline + Body/L message
-//   page dots    active dot is a 24 × 8 pill
-//   button       Next → Next → Get started
+// The first screen for anyone who is NOT logged in (new users, re-installs, after
+// Sign out). Logged-in users go Splash → Home and never see it.
 //
-// Swiping the illustration/copy area changes page, like the Figma "Swipe area".
-// Each page animates in when it comes on screen (off with Reduce Motion).
+//   1. Greeting (≈1.8 s): the Benah mark, big and centred, and a hand pops out of it
+//      and waves hello. "Ahlan! أهلاً"
+//   2. The mark glides up into the header and the onboarding appears:
+//
+//   ┌──────────── Benah mark · Benah ─────────────┐
+//   │          [ stacked feature cards ]          │  ← front card changes every 3.5 s;
+//   │                                             │    cards move up the stack; swipe
+//   │  Save together in a Jam'iya                 │    up/down or tap the dots to browse
+//   │  Join a trusted circle, pay in…             │
+//   │  ● ○ ○                                      │
+//   │  [ Create account ]                         │
+//   │    I already have an account                │
+//   └─────────────────────────────────────────────┘
+//
+// Light mode: light canvas; dark mode: brand navy (WelcomePalette).
+// Accessibility: the explanation is one adjustable element (swipe up/down).
+// Reduce Motion: no greeting animation, no automatic changes, cross-fades only.
 
 import SwiftUI
 
 struct OnboardingView: View {
-    @State private var model: OnboardingViewModel
-    @Environment(ToastCenter.self) private var toasts
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    let onCreateAccount: () -> Void
+    let onLogIn: () -> Void
 
-    init(onFinish: @escaping () -> Void) {
-        _model = State(initialValue: OnboardingViewModel(onFinish: onFinish))
-    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var markSpace
+
+    @State private var showContent = false        // false = greeting, true = onboarding
+    @State private var showHand = false
+    @State private var waveCount = 0
+    @State private var current = 0
+    @State private var userIsBrowsing = false
+
+    private let features = OnboardingFeature.all
+    private let autoAdvanceEvery: Duration = .seconds(3.5)
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-
-            // iPad: the page sits in the middle of the screen as one block, instead of
-            // the picture at the top and the button far away at the bottom.
-            if isRegular { Spacer(minLength: Space.s24) }
-
-            pager
-                .frame(maxWidth: 480)
-                .frame(maxHeight: isRegular ? 680 : .infinity)
-
-            if isRegular { Spacer(minLength: Space.s24) }
+        ZStack {
+            WelcomePalette.background.ignoresSafeArea()
+            if showContent {
+                content
+                    .transition(.opacity)
+            } else {
+                greeting
+                    .transition(.opacity)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .benahScreenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .sensoryFeedback(.impact(weight: .light), trigger: waveCount)
+        .task { await playGreeting() }
+        .task(id: showContent && !userIsBrowsing) { await autoAdvance() }
     }
 
-    /// iPad (and large iPhones in landscape) report a "regular" width.
-    private var isRegular: Bool { horizontalSizeClass == .regular }
+    // MARK: - 1. Greeting
 
-    // MARK: - Pages, dots and button
+    private var greeting: some View {
+        VStack(spacing: Space.s20) {
+            LivelyBenahMark()
+                .matchedGeometryEffect(id: "mark", in: markSpace)
+                .frame(width: 150, height: 150)
+                .overlay(alignment: .topTrailing) { hand }
 
-    private var pager: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $model.currentModule) {
-                ForEach(model.pages) { page in
-                    OnboardingPageView(page: page, isActive: page.module == model.currentModule)
-                        .tag(page.module)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityValue("Page \(index(of: page) + 1) of \(model.pages.count)")
+            VStack(spacing: 2) {
+                Text("Ahlan!").benahFont(.displayLarge)
+                Text("أهلاً").benahFont(.arTitle)
+            }
+            .foregroundStyle(WelcomePalette.accent)
+            .opacity(showHand ? 1 : 0)
+            .offset(y: showHand ? 0 : 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Ahlan! Welcome to Benah")
+    }
+
+    /// An amber hand that pops out from behind the top of the mark and waves.
+    private var hand: some View {
+        Image(systemName: "hand.wave.fill")
+            .font(.system(size: 54))
+            .foregroundStyle(Color.benah.logoAmber)
+            .scaleEffect(showHand ? 1 : 0.2, anchor: .bottomLeading)
+            .opacity(showHand ? 1 : 0)
+            .offset(x: showHand ? 34 : 0, y: showHand ? -34 : 10)
+            .keyframeAnimator(initialValue: 0.0, trigger: waveCount) { content, angle in
+                content.rotationEffect(.degrees(angle), anchor: .bottom)
+            } keyframes: { _ in
+                KeyframeTrack {
+                    CubicKeyframe(-18, duration: 0.15)
+                    CubicKeyframe(20, duration: 0.18)
+                    CubicKeyframe(-16, duration: 0.18)
+                    CubicKeyframe(18, duration: 0.18)
+                    CubicKeyframe(0, duration: 0.2)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: model.currentModule)
+    }
 
-            PageDots(count: model.pages.count, current: model.currentIndex)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Space.s24)
+    private func playGreeting() async {
+        guard !showContent else { return }
+        guard !reduceMotion else {
+            showContent = true
+            return
+        }
+        try? await Task.sleep(for: .seconds(0.2))
+        withAnimation(.spring(duration: 0.45, bounce: 0.45)) { showHand = true }
+        try? await Task.sleep(for: .seconds(0.35))
+        waveCount += 1                                  // wave + light tap
+        try? await Task.sleep(for: .seconds(1.25))
+        withAnimation(.spring(duration: 0.7, bounce: 0.2)) { showContent = true }
+    }
+
+    // MARK: - 2. Onboarding
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .frame(maxWidth: .infinity)
+                .padding(.top, Space.s8)
+
+            Spacer(minLength: Space.s16)
+
+            cardStack
+                .frame(height: 250)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(swipe)
 
             Spacer(minLength: Space.s24)
 
-            Button(model.primaryButtonTitle) {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
-                    model.primaryButtonTapped()
-                }
+            explanation
+                .frame(minHeight: 150, alignment: .top)
+
+            dots
+                .padding(.top, Space.s16)
+
+            VStack(spacing: Space.s4) {
+                WelcomePrimaryButton(title: "Create account", action: onCreateAccount)
+                WelcomeTextButton(title: "I already have an account", action: onLogIn)
             }
-            .buttonStyle(.benah(.primary))
-            .padding(.horizontal, Space.s20)
-            .padding(.bottom, Space.s20)
+            .padding(.top, Space.s24)
         }
+        .padding(.horizontal, Space.s24)
+        .padding(.bottom, Space.s8)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
     }
 
-    // MARK: - Top bar
+    private var header: some View {
+        HStack(spacing: Space.s8) {
+            LivelyBenahMark()
+                .matchedGeometryEffect(id: "mark", in: markSpace)
+                .frame(width: 32, height: 32)
+            Text("Benah")
+                .benahFont(.title3)
+                .foregroundStyle(WelcomePalette.accent)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Benah")
+        .accessibilityAddTraits(.isHeader)
+    }
 
-    private var topBar: some View {
-        HStack {
-            Button {
-                // The Arabic / RTL version is task feature/arabic-rtl.
-                // Until then the button explains instead of doing nothing.
-                toasts.show("Arabic is coming soon.", tone: .info, reduceMotion: reduceMotion)
-            } label: {
-                Text("العربية")
-                    .benahFont(.arLabel)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(minHeight: 44)
+    private var cardStack: some View {
+        ZStack {
+            ForEach(features.indices, id: \.self) { index in
+                let depth = (index - current + features.count) % features.count   // 0 = front
+                FeatureCard(feature: features[index])
+                    .scaleEffect(1 - CGFloat(depth) * 0.08)
+                    .offset(y: CGFloat(depth) * -30)
+                    .opacity(1 - Double(depth) * 0.3)
+                    .zIndex(Double(features.count - depth))
             }
-            .accessibilityLabel("Switch to Arabic")
-
-            Spacer()
-
-            Button("Skip") { model.skip() }
-                .benahFont(.labelM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .frame(minHeight: 44)
-                .accessibilityHint("Skips the introduction.")
         }
-        .padding(.horizontal, Space.s20)
-        .padding(.top, Space.s4)
+        .offset(y: 30)
+        .accessibilityHidden(true)
     }
 
-    private func index(of page: OnboardingPage) -> Int {
-        model.pages.firstIndex(of: page) ?? 0
-    }
-}
-
-// MARK: - One page
-
-private struct OnboardingPageView: View {
-    let page: OnboardingPage
-    /// True while this page is on screen. Each time it becomes true the page animates in.
-    let isActive: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var playCount = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 40) {
-            OnboardingIllustration(module: page.module, playCount: playCount)
-                .frame(maxWidth: .infinity)
-
-            VStack(alignment: .leading, spacing: Space.s12) {
-                Text(page.title)
+    private var explanation: some View {
+        let feature = features[current]
+        return ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                Text(feature.title)
                     .benahFont(.title1)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(page.message)
+                    .foregroundStyle(WelcomePalette.title)
+                Text(feature.message)
                     .benahFont(.bodyL)
-                    .foregroundStyle(Color.benah.textSecondary)
+                    .foregroundStyle(WelcomePalette.body)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Space.s24)
-            // The words slide up a little after the picture.
-            .keyframeAnimator(initialValue: TextMotion(), trigger: playCount) { content, value in
-                content
-                    .opacity(value.opacity)
-                    .offset(y: value.offset)
-            } keyframes: { _ in
-                KeyframeTrack(\.offset) {
-                    MoveKeyframe(16)
-                    LinearKeyframe(16, duration: 0.15)
-                    SpringKeyframe(0, duration: 0.5, spring: .smooth)
-                }
-                KeyframeTrack(\.opacity) {
-                    MoveKeyframe(0)
-                    LinearKeyframe(0, duration: 0.15)
-                    LinearKeyframe(1, duration: 0.35)
-                }
-            }
-
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(current)
+            .transition(reduceMotion ? .opacity : .push(from: .bottom))
         }
-        .padding(.top, 48)
-        .onChange(of: isActive, initial: true) { _, active in
-            if active && !reduceMotion { playCount += 1 }
+        .clipped()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(feature.title). \(feature.message)")
+        .accessibilityValue("Feature \(current + 1) of \(features.count)")
+        .accessibilityHint("Swipe up or down to hear another feature.")
+        .accessibilityAdjustableAction { direction in
+            userIsBrowsing = true
+            switch direction {
+            case .increment: show(current + 1)
+            case .decrement: show(current - 1)
+            @unknown default: break
+            }
         }
     }
-}
 
-private struct TextMotion {
-    var offset: Double = 0
-    var opacity: Double = 1
-}
-
-/// Figma "Illustration · jamiya / lammah / qattah": a 260 pt tinted rounded square,
-/// a 150 pt white circle and the 72 pt module icon in the module colour.
-///
-/// Animation (plays each time the page comes on screen):
-///   • the square and circle pop in, then the icon
-///   • Jam'iya: the circle of people turns once, like members taking turns
-///   • Lammah: the group hops, like friends getting together
-///   • Qattah: the split chart tips into place, like a bill being divided
-private struct OnboardingIllustration: View {
-    let module: Module
-    let playCount: Int
-
-    var body: some View {
-        // Per-feature icon motion (all 0 = no extra motion).
-        let spinTo: Double = module == .jamiya ? 360 : 0
-        let tiltFrom: Double = module == .qattah ? -25 : 0
-        let hop: Double = module == .lammah ? -14 : 0
-
-        RoundedRectangle(cornerRadius: 72, style: .continuous)
-            .fill(module.tint)
-            .frame(width: 260, height: 260)
-            .overlay {
-                Circle()
-                    .fill(Color.benah.bgSurface)
-                    .frame(width: 150, height: 150)
-                    .keyframeAnimator(initialValue: 1.0, trigger: playCount) { content, scale in
-                        content.scaleEffect(scale)
-                    } keyframes: { _ in
-                        KeyframeTrack {
-                            MoveKeyframe(0.5)
-                            LinearKeyframe(0.5, duration: 0.1)
-                            SpringKeyframe(1, duration: 0.5, spring: .bouncy)
-                        }
-                    }
-            }
-            .overlay {
-                BenahIconView(module.icon, size: 72)
-                    .foregroundStyle(module.color)
-                    .keyframeAnimator(initialValue: IconMotion(), trigger: playCount) { content, value in
-                        content
-                            .scaleEffect(value.scale)
-                            .rotationEffect(.degrees(value.rotation))
-                            .offset(y: value.offsetY)
-                    } keyframes: { _ in
-                        KeyframeTrack(\.scale) {
-                            MoveKeyframe(0)
-                            LinearKeyframe(0, duration: 0.2)
-                            SpringKeyframe(1, duration: 0.5, spring: .bouncy)
-                        }
-                        KeyframeTrack(\.rotation) {
-                            MoveKeyframe(tiltFrom)
-                            LinearKeyframe(tiltFrom, duration: 0.3)
-                            SpringKeyframe(spinTo, duration: 0.9, spring: .smooth)
-                        }
-                        KeyframeTrack(\.offsetY) {
-                            MoveKeyframe(0)
-                            LinearKeyframe(0, duration: 0.45)
-                            CubicKeyframe(hop, duration: 0.16)
-                            CubicKeyframe(0, duration: 0.16)
-                            CubicKeyframe(hop / 2, duration: 0.12)
-                            CubicKeyframe(0, duration: 0.12)
-                        }
-                    }
-            }
-            .keyframeAnimator(initialValue: 1.0, trigger: playCount) { content, scale in
-                content.scaleEffect(scale)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    MoveKeyframe(0.88)
-                    SpringKeyframe(1, duration: 0.5, spring: .bouncy)
-                }
-            }
-            .accessibilityHidden(true)
-    }
-}
-
-private struct IconMotion {
-    var scale: Double = 1
-    var rotation: Double = 0
-    var offsetY: Double = 0
-}
-
-// MARK: - Page dots
-
-/// Figma "Page dots": 8 pt dots, 8 pt apart; the active one is a 24 × 8 navy pill.
-private struct PageDots: View {
-    let count: Int
-    let current: Int
-
-    var body: some View {
+    private var dots: some View {
         HStack(spacing: Space.s8) {
-            ForEach(0..<count, id: \.self) { index in
-                Capsule()
-                    .fill(index == current ? Color.benah.brandNavy : Color.benah.borderStrong)
-                    .frame(width: index == current ? 24 : 8, height: 8)
+            ForEach(features.indices, id: \.self) { index in
+                Button { userIsBrowsing = true; show(index) } label: {
+                    Capsule()
+                        .fill(WelcomePalette.accent.opacity(index == current ? 1 : 0.3))
+                        .frame(width: index == current ? 24 : 8, height: 8)
+                        .frame(height: 24)              // bigger tap area
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)              // the text above is the adjustable element
             }
         }
         .animation(.easeInOut(duration: 0.2), value: current)
-        .accessibilityHidden(true) // each page already says "Page x of 3"
+    }
+
+    // MARK: - Behaviour
+
+    /// Swipe up = next feature, swipe down = previous.
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                if value.translation.height < -30 { userIsBrowsing = true; show(current + 1) }
+                if value.translation.height > 30 { userIsBrowsing = true; show(current - 1) }
+            }
+    }
+
+    private func show(_ index: Int) {
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.2)) {
+            current = (index + features.count) % features.count
+        }
+    }
+
+    /// Next feature every few seconds, until the user takes over (or with Reduce Motion).
+    private func autoAdvance() async {
+        guard showContent, !reduceMotion, !userIsBrowsing else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: autoAdvanceEvery)
+            if Task.isCancelled { return }
+            show(current + 1)
+        }
     }
 }
 
-#Preview("Light") {
-    OnboardingView(onFinish: {})
-        .environment(ToastCenter())
+// MARK: - Content
+
+/// One feature: the card and its explanation (Figma onboarding copy; Lammah and Qattah
+/// reworded as agreed with the team).
+struct OnboardingFeature {
+    let module: Module
+    let title: String
+    let message: String
+    let cardDetail: String
+    let cardValue: String
+
+    static let all = [
+        OnboardingFeature(module: .jamiya,
+                          title: "Save together in a Jam'iya",
+                          message: "Join a trusted circle, pay in each month and choose when you'd like your payout.",
+                          cardDetail: "Your turn: March", cardValue: "BD 1,200"),
+        OnboardingFeature(module: .lammah,
+                          title: "Plan a Lammah with ease",
+                          message: "Find a date that works for everyone, vote on the place and share the costs fairly.",
+                          cardDetail: "Friday · 8 going", cardValue: "Majlis"),
+        OnboardingFeature(module: .qattah,
+                          title: "Split bills with Qattah",
+                          message: "No more awkward money talk. Scan a receipt, pick what you had and collect in a few taps.",
+                          cardDetail: "Dinner split 4 ways", cardValue: "BD 18.500"),
+    ]
 }
 
-#Preview("Dark") {
-    OnboardingView(onFinish: {})
-        .environment(ToastCenter())
-        .preferredColorScheme(.dark)
+/// A "wallet card" for one feature: icon + name on top, detail and a big value below.
+private struct FeatureCard: View {
+    let feature: OnboardingFeature
+
+    private var fill: Color {
+        switch feature.module {
+        case .jamiya: Color.benah.jamiyaSolid
+        case .lammah: Color.benah.lammahSolid
+        case .qattah: Color.benah.qattahSolid
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Space.s8) {
+                BenahIconView(feature.module.icon, size: 18)
+                Text(feature.module.displayName).benahFont(.title3)
+            }
+            Spacer()
+            Text(feature.cardDetail)
+                .benahFont(.bodyM)
+                .opacity(0.85)
+            Text(feature.cardValue)
+                .benahFont(.amountL)
+        }
+        .foregroundStyle(.white)
+        .padding(Space.s20)
+        .frame(width: 290, height: 170, alignment: .leading)
+        .background(fill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 10)
+    }
 }
 
-#Preview("iPad", traits: .portrait) {
-    OnboardingView(onFinish: {})
-        .environment(\.horizontalSizeClass, .regular)
-        .environment(ToastCenter())
-}
+#Preview("Light") { OnboardingView(onCreateAccount: {}, onLogIn: {}) }
+#Preview("Dark") { OnboardingView(onCreateAccount: {}, onLogIn: {}).preferredColorScheme(.dark) }

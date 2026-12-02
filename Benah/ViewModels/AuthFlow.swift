@@ -6,9 +6,10 @@
 //   • SMS codes are different every time (real app). A PASSWORD is the backup in case
 //     SMS doesn't arrive, and FACE ID unlocks the app after that.
 //
-//   Welcome
-//   ├─ Create account → Mobile number → Code → Nice to meet you (name, email?, password)
-//   │                                              → Turn on Face ID? → Home
+//   Logged in:      Splash → (Face ID unlock) → Home
+//   Not logged in:  Splash → Onboarding (the logo waves hello, then the feature cards)
+//   ├─ Create account → Mobile number → Code
+//   │                → Nice to meet you (name, email?, password) → Turn on Face ID? → Home
 //   └─ I already have an account → Number + password → Home
 //                                  ├─ Log in with a code → Mobile number → Code → Home
 //                                  └─ Forgot password? → Mobile number → Code → New password → Home

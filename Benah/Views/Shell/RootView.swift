@@ -2,8 +2,8 @@
 // Chooses the first screen from the login state and the user's role (task F6).
 //
 //   loading (and at least 1.6 s) -> SplashView (task A1)
-//   first launch on this phone   -> OnboardingView (task A1), signed in or not
-//   signed out                   -> AuthFlowView: Welcome → create account / log in (A2/A3)
+//   signed out                   -> AuthFlowView: Onboarding (logo waves hello, feature
+//                                   cards, Create account / I already have an account)
 //   signed in, no profile yet    -> "Nice to meet you" (new user who closed the app
 //                                   before giving their name)
 //   signed in, Face ID on, locked-> LockView (A4)
@@ -20,8 +20,6 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppSession.self) private var session
-    /// Saved on the phone, so onboarding only shows the first time the app opens.
-    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     /// Keeps the splash up long enough to be seen, even when sign-in restores instantly.
     @State private var splashMinimumElapsed = false
     /// Face ID settings (Profile & settings, task A5, can switch these too).
@@ -39,9 +37,6 @@ struct RootView: View {
         Group {
             if session.state == .loading || !splashMinimumElapsed {
                 SplashView()
-            } else if !hasSeenOnboarding {
-                // Shown before anything else the first time the app opens.
-                OnboardingView { hasSeenOnboarding = true }
             } else {
                 switch session.state {
                 case .signedIn where session.needsProfile:
@@ -69,7 +64,6 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.3), value: session.state)
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
-        .animation(.easeInOut(duration: 0.3), value: hasSeenOnboarding)
         .animation(.easeInOut(duration: 0.3), value: isLocked)
         .animation(.easeInOut(duration: 0.3), value: faceIDAsked)
         .onChange(of: session.state) { old, new in

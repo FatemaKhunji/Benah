@@ -6,11 +6,10 @@
 // a still Benah mark, 120 pt, in the middle of the screen. This view STARTS from that
 // exact picture, so there is no jump, and then brings the mark to life:
 //
-//   0.10 s  the coral and teal panes pop apart        ("ka-": the till lever clacks)
-//   0.38 s  they snap back together, a little bigger  (drawer clunk + light tap)
-//   0.55 s  the overlap shines amber, coins pop out   ("-ching!" bell)
-//   0.62 s  …coins spin and jingle                    (coins in the drawer)
-//   0.80 s  the mark rises and "Benah · بينّه" appears
+//   0.10 s  the coral and teal panes pop apart        ("ta": first small hit, Jam'iya)
+//   0.38 s  they snap back together, a little bigger  ("ta": second hit, Lammah + light tap)
+//   0.55 s  the overlap shines amber, coins pop out   (third note, Qattah)
+//   0.80 s  the mark rises and "Benah · بينّه" appears ("DUM": the big boom, all together)
 //   1.15 s  the coins drop away
 //
 // "Where shares overlap, everything stays visible": the pieces come apart and join
@@ -162,8 +161,8 @@ struct SplashView: View {
 
 // MARK: - Sound
 
-/// Plays Resources/Sounds/splash-kaching.m4a: a cash-register "ka-ching" with coins
-/// (1.7 s, timed to the animation above).
+/// Plays Resources/Sounds/splash-tadum.m4a: Benah's "ta-ta-DUM" (an original sound made
+/// for the app), timed to the animation above. The echo fades out after the splash.
 ///
 /// 📘 Learning note: the `.ambient` audio category means the sound
 ///   • stays silent when the iPhone's silent switch is on,
@@ -174,7 +173,7 @@ enum SplashSound {
     private static var player: AVAudioPlayer?
 
     static func play() {
-        guard let url = Bundle.main.url(forResource: "splash-kaching", withExtension: "m4a") else { return }
+        guard let url = Bundle.main.url(forResource: "splash-tadum", withExtension: "m4a") else { return }
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
         player = try? AVAudioPlayer(contentsOf: url)
         player?.volume = 0.6

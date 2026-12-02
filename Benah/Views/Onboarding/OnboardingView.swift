@@ -8,8 +8,8 @@
 //      apart; drag one to the B and it snaps into place (amber glow + haptic). A ghost
 //      finger shows how, the pieces join by themselves after 5 s, and Skip is always
 //      there, so nobody gets stuck. VoiceOver / Reduce Motion: joins by itself.
-//   1. Greeting (≈2 s): a hand rises from behind the mark and waves (Apple's own
-//      "wiggle" symbol animation), with motion lines. "Ahlan! أهلاً", or
+//   1. Greeting (≈2 s): the logo waves hello: its coral pane lifts off the stem like an
+//      arm, waves twice and settles back into the B. "Ahlan! أهلاً", or
 //      "Welcome back, Fatima" if someone has logged in on this phone before.
 //   2. The mark glides up into the header and the onboarding appears:
 //
@@ -38,7 +38,7 @@ struct OnboardingView: View {
 
     private enum Phase { case join, greeting, content }
     @State private var phase: Phase
-    @State private var showHand = false
+    @State private var showGreetingText = false
     @State private var waveCount = 0
 
     /// First time on this phone? Then the "Join the pieces" moment plays once.
@@ -84,13 +84,9 @@ struct OnboardingView: View {
 
     private var greeting: some View {
         VStack(spacing: Space.s20) {
-            ZStack(alignment: .topTrailing) {
-                hand                                    // behind the mark: it rises out of it
-                LivelyBenahMark()
-                    .matchedGeometryEffect(id: "mark", in: markSpace)
-                    .frame(width: 150, height: 150)
-            }
-            .frame(width: 150, height: 150)
+            LivelyBenahMark(waveTrigger: waveCount)
+                .matchedGeometryEffect(id: "mark", in: markSpace)
+                .frame(width: 160, height: 160)
 
             VStack(spacing: 2) {
                 if lastFirstName.isEmpty {
@@ -103,37 +99,11 @@ struct OnboardingView: View {
             }
             .foregroundStyle(WelcomePalette.accent)
             .multilineTextAlignment(.center)
-            .opacity(showHand || waveCount > 0 ? 1 : 0)       // stays while the hand settles
-            .offset(y: showHand || waveCount > 0 ? 0 : 10)
+            .opacity(showGreetingText ? 1 : 0)
+            .offset(y: showGreetingText ? 0 : 10)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(lastFirstName.isEmpty ? "Ahlan! Welcome to Benah" : "Welcome back, \(lastFirstName)")
-    }
-
-    /// An amber hand that rises from behind the top-right of the mark and waves, using
-    /// Apple's own "wiggle" symbol animation (smooth and natural), with motion lines.
-    private var hand: some View {
-        ZStack(alignment: .topTrailing) {
-            Image(systemName: "hand.wave.fill")
-                .font(.system(size: 58))
-                .foregroundStyle(Color.benah.logoAmber)
-                .symbolEffect(.wiggle, options: .repeat(2).speed(0.9), value: waveCount)
-                .rotationEffect(.degrees(showHand ? 12 : -25), anchor: .bottomLeading)
-
-            // Two little motion lines beside the hand while it waves.
-            VStack(alignment: .leading, spacing: 5) {
-                Capsule().frame(width: 14, height: 3.5)
-                Capsule().frame(width: 9, height: 3.5)
-            }
-            .foregroundStyle(Color.benah.logoAmber.opacity(0.8))
-            .rotationEffect(.degrees(-35))
-            .offset(x: 22, y: -2)
-            .opacity(showHand && waveCount > 0 ? 1 : 0)
-            .animation(.easeInOut(duration: 0.3).delay(0.1), value: waveCount)
-        }
-        .offset(x: showHand ? 46 : 6, y: showHand ? -40 : 24)
-        .opacity(showHand ? 1 : 0)
-        .accessibilityHidden(true)
     }
 
     private func playGreeting() async {
@@ -143,13 +113,10 @@ struct OnboardingView: View {
             phase = .content
             return
         }
-        try? await Task.sleep(for: .seconds(0.25))
-        withAnimation(.spring(duration: 0.55, bounce: 0.35)) { showHand = true }   // rise
-        try? await Task.sleep(for: .seconds(0.45))
-        waveCount += 1                                                             // wave + tap
-        try? await Task.sleep(for: .seconds(1.4))
-        withAnimation(.easeIn(duration: 0.25)) { showHand = false }                // settle back
-        try? await Task.sleep(for: .seconds(0.15))
+        try? await Task.sleep(for: .seconds(0.2))
+        withAnimation(.easeOut(duration: 0.4)) { showGreetingText = true }        // "Ahlan!" fades in
+        waveCount += 1                                                    // the logo waves + tap
+        try? await Task.sleep(for: .seconds(2.0))
         withAnimation(.spring(duration: 0.7, bounce: 0.2)) { phase = .content }
     }
 
@@ -237,10 +204,9 @@ struct OnboardingView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .id(current)
-            .transition(reduceMotion ? .opacity : .push(from: .bottom))
+            .contentTransition(.opacity)          // words change in place: no overlapping text
+            .animation(.easeInOut(duration: 0.3), value: current)
         }
-        .clipped()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(feature.title). \(feature.message)")
         .accessibilityValue("Feature \(current + 1) of \(features.count)")

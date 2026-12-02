@@ -16,6 +16,8 @@ import SwiftUI
 
 struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
     var showsBack: Bool = true
+    /// false = no top bar at all (the screen draws its own, e.g. NameView's progress bar).
+    var showsNavBar: Bool = true
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
     @ViewBuilder var actions: () -> Actions
@@ -34,6 +36,7 @@ struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: Space.s8) {
+            if showsNavBar {
             HStack {
                 if showsBack {
                     CircleBackButton { dismiss() }
@@ -46,6 +49,7 @@ struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
             .frame(maxWidth: 544)
             .frame(maxWidth: .infinity)
             .background(Color.benah.bgCanvas)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 6) {
@@ -72,9 +76,11 @@ struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
 
 extension AuthScaffold where Trailing == EmptyView {
     init(showsBack: Bool = true,
+         showsNavBar: Bool = true,
          @ViewBuilder content: @escaping () -> Content,
          @ViewBuilder actions: @escaping () -> Actions) {
-        self.init(showsBack: showsBack, trailing: { EmptyView() }, content: content, actions: actions)
+        self.init(showsBack: showsBack, showsNavBar: showsNavBar, trailing: { EmptyView() },
+                  content: content, actions: actions)
     }
 }
 

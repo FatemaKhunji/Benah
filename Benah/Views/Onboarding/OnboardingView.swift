@@ -4,8 +4,13 @@
 // The first screen for anyone who is NOT logged in (new users, re-installs, after
 // Sign out). Logged-in users go Splash → Home and never see it.
 //
-//   1. Greeting (≈1.8 s): the Benah mark, big and centred, and a hand pops out of it
-//      and waves hello. "Ahlan! أهلاً"
+//   0. Join the pieces (FIRST TIME ON THIS PHONE ONLY): the coral and teal panes float
+//      apart; drag one to the B and it snaps into place (amber glow + haptic). A ghost
+//      finger shows how, the pieces join by themselves after 5 s, and Skip is always
+//      there, so nobody gets stuck. VoiceOver / Reduce Motion: joins by itself.
+//   1. Greeting (≈2 s): a hand rises from behind the mark and waves (Apple's own
+//      "wiggle" symbol animation), with motion lines. "Ahlan! أهلاً", or
+//      "Welcome back, Fatima" if someone has logged in on this phone before.
 //   2. The mark glides up into the header and the onboarding appears:
 //
 //   ┌──────────── Benah mark · Benah ─────────────┐
@@ -31,29 +36,47 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var markSpace
 
-    @State private var showContent = false        // false = greeting, true = onboarding
+    private enum Phase { case join, greeting, content }
+    @State private var phase: Phase
     @State private var showHand = false
     @State private var waveCount = 0
+
+    /// First time on this phone? Then the "Join the pieces" moment plays once.
+    @AppStorage("hasJoinedPieces") private var hasJoinedPieces = false
+    /// Saved by RootView whenever someone logs in, for "Welcome back, Fatima".
+    @AppStorage("lastFirstName") private var lastFirstName = ""
     @State private var current = 0
     @State private var userIsBrowsing = false
 
     private let features = OnboardingFeature.all
     private let autoAdvanceEvery: Duration = .seconds(3.5)
 
+    init(onCreateAccount: @escaping () -> Void, onLogIn: @escaping () -> Void) {
+        self.onCreateAccount = onCreateAccount
+        self.onLogIn = onLogIn
+        let joinedBefore = UserDefaults.standard.bool(forKey: "hasJoinedPieces")
+        _phase = State(initialValue: joinedBefore ? .greeting : .join)
+    }
+
+    private var showContent: Bool { phase == .content }
     var body: some View {
         ZStack {
             WelcomePalette.background.ignoresSafeArea()
-            if showContent {
-                content
+            switch phase {
+            case .join:
+                JoinThePiecesView(onJoined: finishJoin)
                     .transition(.opacity)
-            } else {
+            case .greeting:
                 greeting
+                    .transition(.opacity)
+            case .content:
+                content
                     .transition(.opacity)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
         .sensoryFeedback(.impact(weight: .light), trigger: waveCount)
-        .task { await playGreeting() }
+        .task(id: phase == .greeting) { if phase == .greeting { await playGreeting() } }
         .task(id: showContent && !userIsBrowsing) { await autoAdvance() }
     }
 
@@ -61,56 +84,79 @@ struct OnboardingView: View {
 
     private var greeting: some View {
         VStack(spacing: Space.s20) {
-            LivelyBenahMark()
-                .matchedGeometryEffect(id: "mark", in: markSpace)
-                .frame(width: 150, height: 150)
-                .overlay(alignment: .topTrailing) { hand }
+            ZStack(alignment: .topTrailing) {
+                hand                                    // behind the mark: it rises out of it
+                LivelyBenahMark()
+                    .matchedGeometryEffect(id: "mark", in: markSpace)
+                    .frame(width: 150, height: 150)
+            }
+            .frame(width: 150, height: 150)
 
             VStack(spacing: 2) {
-                Text("Ahlan!").benahFont(.displayLarge)
-                Text("أهلاً").benahFont(.arTitle)
-            }
-            .foregroundStyle(WelcomePalette.accent)
-            .opacity(showHand ? 1 : 0)
-            .offset(y: showHand ? 0 : 10)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Ahlan! Welcome to Benah")
-    }
-
-    /// An amber hand that pops out from behind the top of the mark and waves.
-    private var hand: some View {
-        Image(systemName: "hand.wave.fill")
-            .font(.system(size: 54))
-            .foregroundStyle(Color.benah.logoAmber)
-            .scaleEffect(showHand ? 1 : 0.2, anchor: .bottomLeading)
-            .opacity(showHand ? 1 : 0)
-            .offset(x: showHand ? 34 : 0, y: showHand ? -34 : 10)
-            .keyframeAnimator(initialValue: 0.0, trigger: waveCount) { content, angle in
-                content.rotationEffect(.degrees(angle), anchor: .bottom)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    CubicKeyframe(-18, duration: 0.15)
-                    CubicKeyframe(20, duration: 0.18)
-                    CubicKeyframe(-16, duration: 0.18)
-                    CubicKeyframe(18, duration: 0.18)
-                    CubicKeyframe(0, duration: 0.2)
+                if lastFirstName.isEmpty {
+                    Text("Ahlan!").benahFont(.displayLarge)
+                    Text("أهلاً").benahFont(.arTitle)
+                } else {
+                    Text("Welcome back,").benahFont(.title2)
+                    Text(lastFirstName).benahFont(.displayLarge)
                 }
             }
+            .foregroundStyle(WelcomePalette.accent)
+            .multilineTextAlignment(.center)
+            .opacity(showHand || waveCount > 0 ? 1 : 0)       // stays while the hand settles
+            .offset(y: showHand || waveCount > 0 ? 0 : 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(lastFirstName.isEmpty ? "Ahlan! Welcome to Benah" : "Welcome back, \(lastFirstName)")
+    }
+
+    /// An amber hand that rises from behind the top-right of the mark and waves, using
+    /// Apple's own "wiggle" symbol animation (smooth and natural), with motion lines.
+    private var hand: some View {
+        ZStack(alignment: .topTrailing) {
+            Image(systemName: "hand.wave.fill")
+                .font(.system(size: 58))
+                .foregroundStyle(Color.benah.logoAmber)
+                .symbolEffect(.wiggle, options: .repeat(2).speed(0.9), value: waveCount)
+                .rotationEffect(.degrees(showHand ? 12 : -25), anchor: .bottomLeading)
+
+            // Two little motion lines beside the hand while it waves.
+            VStack(alignment: .leading, spacing: 5) {
+                Capsule().frame(width: 14, height: 3.5)
+                Capsule().frame(width: 9, height: 3.5)
+            }
+            .foregroundStyle(Color.benah.logoAmber.opacity(0.8))
+            .rotationEffect(.degrees(-35))
+            .offset(x: 22, y: -2)
+            .opacity(showHand && waveCount > 0 ? 1 : 0)
+            .animation(.easeInOut(duration: 0.3).delay(0.1), value: waveCount)
+        }
+        .offset(x: showHand ? 46 : 6, y: showHand ? -40 : 24)
+        .opacity(showHand ? 1 : 0)
+        .accessibilityHidden(true)
     }
 
     private func playGreeting() async {
-        guard !showContent else { return }
+        guard phase == .greeting else { return }
         guard !reduceMotion else {
-            showContent = true
+            try? await Task.sleep(for: .seconds(0.8))
+            phase = .content
             return
         }
-        try? await Task.sleep(for: .seconds(0.2))
-        withAnimation(.spring(duration: 0.45, bounce: 0.45)) { showHand = true }
-        try? await Task.sleep(for: .seconds(0.35))
-        waveCount += 1                                  // wave + light tap
-        try? await Task.sleep(for: .seconds(1.25))
-        withAnimation(.spring(duration: 0.7, bounce: 0.2)) { showContent = true }
+        try? await Task.sleep(for: .seconds(0.25))
+        withAnimation(.spring(duration: 0.55, bounce: 0.35)) { showHand = true }   // rise
+        try? await Task.sleep(for: .seconds(0.45))
+        waveCount += 1                                                             // wave + tap
+        try? await Task.sleep(for: .seconds(1.4))
+        withAnimation(.easeIn(duration: 0.25)) { showHand = false }                // settle back
+        try? await Task.sleep(for: .seconds(0.15))
+        withAnimation(.spring(duration: 0.7, bounce: 0.2)) { phase = .content }
+    }
+
+    /// The pieces were joined (or skipped): remember it, then wave hello.
+    private func finishJoin() {
+        hasJoinedPieces = true
+        withAnimation(.easeInOut(duration: 0.3)) { phase = .greeting }
     }
 
     // MARK: - 2. Onboarding

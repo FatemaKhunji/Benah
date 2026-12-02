@@ -28,6 +28,8 @@ struct RootView: View {
     /// Starts locked; a fresh log in unlocks it (see onChange below).
     @State private var isLocked = true
     @State private var backgroundedAt: Date?
+    /// For "Welcome back, Fatima" on the onboarding greeting after Sign out.
+    @AppStorage("lastFirstName") private var lastFirstName = ""
     @Environment(\.scenePhase) private var scenePhase
 
     /// Lock again after this long in the background.
@@ -70,6 +72,9 @@ struct RootView: View {
             // Just logged in with a code or password: no need for Face ID as well.
             if old == .signedOut && new == .signedIn { isLocked = false }
             if new == .signedOut { isLocked = true }
+        }
+        .onChange(of: session.currentUser?.firstName) { _, name in
+            if let name, !name.isEmpty { lastFirstName = name }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {

@@ -10,8 +10,8 @@ import Observation
 enum JamiyaRules {
     /// With 2 people a Jam'iya isn't needed: they can just pay each other.
     static let minMembers = 3
-    /// One turn per month, so 120 members = 10 years. High enough not to get in the way.
-    static let maxMembers = 120
+    /// One turn per month, so 24 members = 2 years.
+    static let maxMembers = 24
     static let minMonthly = Money(dinars: 1)
     static let maxMonthly = Money(dinars: 10_000)
     static let descriptionLimit = 120

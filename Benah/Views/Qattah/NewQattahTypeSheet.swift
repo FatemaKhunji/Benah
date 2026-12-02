@@ -1,7 +1,7 @@
 // NewQattahTypeSheet.swift
 // Task Q1 (Ghufran Shehab). Figma: "NewQattah-ChooseType".
-// Opens from "New Qattah" on the Qattah home screen. Each option leads to its own
-// setup screen (Q2 equal, Q3 custom, Q4 target, Q5 flexible, R1 receipt).
+// Opens from "New Qattah" on the Qattah home screen. Each option opens QattahSetupView
+// (Q2 equal, Q3 custom, Q4 target, Q5 flexible); the receipt option is R1.
 
 import SwiftUI
 
@@ -51,8 +51,12 @@ struct NewQattahTypeSheet: View {
                 }
             }
             .navigationDestination(for: Qattah.Kind.self) { kind in
-                // Replaced by the real setup screens in Q2–Q5 and R1.
-                ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
+                if kind == .itemised {
+                    // Receipt scanning is tasks R1–R4 (Fatima Ahmed).
+                    ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
+                } else {
+                    QattahSetupView(kind: kind) { dismiss() }
+                }
             }
         }
     }

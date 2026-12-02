@@ -48,8 +48,12 @@ struct QattahHomeView: View {
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: Qattah.self) { qattah in
-            // Each kind's screens are tasks Q2–Q5 and R1–R4.
-            ComingSoonView(title: qattah.title, module: .qattah, note: qattah.kind.taskNote)
+            if qattah.kind == .itemised {
+                // Receipt bills are tasks R1–R4 (Fatima Ahmed).
+                ComingSoonView(title: qattah.title, module: .qattah, note: qattah.kind.taskNote)
+            } else {
+                QattahDetailView(qattahId: qattah.id, title: qattah.title)
+            }
         }
         .sheet(isPresented: $showNewQattah) {
             NewQattahTypeSheet()

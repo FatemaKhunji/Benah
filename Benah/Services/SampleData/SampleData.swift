@@ -89,6 +89,7 @@ enum SampleData {
         store.setSync(officeCircle, at: "\(FirestorePath.jamiyas)/\(officeCircle.id)")
         store.setSync(winterCamp, at: "\(FirestorePath.lammahs)/\(winterCamp.id)")
         store.setSync(padelNight, at: "\(FirestorePath.qattahs)/\(padelNight.id)")
+        for qattah in qattahSamples { store.setSync(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)") }
 
         let notifications: [AppNotification] = [
             AppNotification(id: "n1", kind: .joinRequest, module: .jamiya,

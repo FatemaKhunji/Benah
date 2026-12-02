@@ -80,7 +80,7 @@ struct MainTabView: View {
         case .home: PlaceholderHomeView()
         case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
         case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
-        case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
+        case .qattah: QattahHomeView()
         case .profile: PlaceholderProfileView()
         }
     }

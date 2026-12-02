@@ -1,0 +1,173 @@
+// QattahHomeView.swift
+// Task Q1 (Ghufran Shehab). Figma: "QattahHome" and "QattahHome-NewAccountEmpty".
+//
+// 📘 MVVM: this view only draws `viewModel.state` and opens screens.
+// The sorting into sections happens in QattahHomeViewModel.
+
+import SwiftUI
+
+struct QattahHomeView: View {
+    @Environment(AppSession.self) private var session
+    @State private var viewModel: QattahHomeViewModel?
+    @State private var showNewQattah = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s20) {
+                header
+                if let viewModel {
+                    LoadStateView(viewModel.state) { sections in
+                        VStack(alignment: .leading, spacing: Space.s24) {
+                            Button("New Qattah") { showNewQattah = true }
+                                .buttonStyle(.benah(.primary))
+                                .disabled(session.isLimited)
+                            section("Needs your action", rows: sections.needsAction)
+                            section("You organise", rows: sections.organise)
+                            section("You take part in", rows: sections.takePart)
+                            section("Completed", rows: sections.completed)
+                        }
+                    } empty: {
+                        EmptyStateView(icon: .qattah, module: .qattah,
+                                       title: "Nothing to split yet",
+                                       message: "Split a bill or collect money for a shared cost. Scanning a receipt makes it quick.",
+                                       primary: ("Start a Qattah", { showNewQattah = true }))
+                    } loading: {
+                        VStack(spacing: Space.s12) {
+                            SkeletonBlock(height: 52, cornerRadius: 16)
+                            SkeletonBlock(height: 150, cornerRadius: Radius.lg)
+                            SkeletonBlock(height: 150, cornerRadius: Radius.lg)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, 120) // room for the floating tab bar
+            .frame(maxWidth: 700)  // stays readable on iPad
+            .frame(maxWidth: .infinity)
+        }
+        .benahScreenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(for: Qattah.self) { qattah in
+            // Each kind's screens are tasks Q2–Q5 and R1–R4.
+            ComingSoonView(title: qattah.title, module: .qattah, note: qattah.kind.taskNote)
+        }
+        .sheet(isPresented: $showNewQattah) {
+            NewQattahTypeSheet()
+        }
+        .trackScreen("Qattah")
+        .task(id: session.userId) {
+            let model = QattahHomeViewModel(session: session)
+            viewModel = model
+            await model.start()
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text("Share costs and collect together")
+                .benahFont(.overline)
+                .foregroundStyle(Color.benah.qattah)
+            Text("Qattah")
+                .benahFont(.title1)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.top, Space.s8)
+    }
+
+    /// One titled card of rows. Hidden when it has no rows.
+    @ViewBuilder
+    private func section(_ title: LocalizedStringKey, rows: [QattahRow]) -> some View {
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                Text(title)
+                    .benahFont(.overline)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 {
+                            Divider().padding(.leading, 56)
+                        }
+                        NavigationLink(value: row.qattah) {
+                            QattahRowView(row: row)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .benahCard(padding: Space.s16)
+            }
+        }
+    }
+}
+
+/// One Qattah in a list: icon, title, short status line, badge and chevron.
+struct QattahRowView: View {
+    let row: QattahRow
+
+    private var isLinked: Bool { row.qattah.linkedLammahId != nil }
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            BenahIconView(isLinked ? .link : row.qattah.kind.icon, size: 20)
+                .foregroundStyle(isLinked ? Color.benah.lammah : Color.benah.qattah)
+                .frame(width: 44, height: 44)
+                .background(isLinked ? Color.benah.lammahTint : Color.benah.qattahTint,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.qattah.title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text(row.subtitle)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+
+            Spacer(minLength: Space.s8)
+
+            if let badge = row.badge {
+                StatusBadge(badge.text, tone: badge.tone)
+            }
+            BenahIconView(.chevron, size: 14)
+                .foregroundStyle(Color.benah.textTertiary)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, Space.s8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension QattahRow.Badge {
+    var text: String {
+        switch self {
+        case .actionNeeded: "Action needed"
+        case .unpaid: "Unpaid"
+        case .paid: "Paid"
+        case .voteNow: "Vote now"
+        case .voting: "Voting"
+        case .closed: "Closed"
+        case .finalised: "Finalised"
+        }
+    }
+
+    var tone: BadgeTone {
+        switch self {
+        case .actionNeeded, .voteNow: .warning
+        case .unpaid: .danger
+        case .paid: .success
+        case .voting: .info
+        case .closed, .finalised: .neutral
+        }
+    }
+}
+
+#Preview("Qattah home") {
+    NavigationStack {
+        QattahHomeView()
+    }
+    .environment(AppSession.preview)
+    .environment(ToastCenter())
+}

@@ -12,7 +12,7 @@ enum JamiyaRules {
     static let minMembers = 3
     /// One turn per month, so 24 members = 2 years.
     static let maxMembers = 24
-    static let minMonthly = Money(dinars: 1)
+    static let minMonthly = Money(dinars: 10)
     static let maxMonthly = Money(dinars: 10_000)
     static let descriptionLimit = 120
     static let nameLimit = 40

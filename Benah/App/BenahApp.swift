@@ -10,6 +10,8 @@ import SwiftUI
 
 @main
 struct BenahApp: App {
+    /// Passes push messages and links to Firebase phone login (see AppDelegate.swift).
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session: AppSession
     @State private var toasts = ToastCenter()
 
@@ -27,6 +29,7 @@ struct BenahApp: App {
                 .environment(session)
                 .environment(toasts)
                 .task { await session.restore() }
+                .onOpenURL { url in AppDelegate.handle(url) }
         }
     }
 }

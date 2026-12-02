@@ -40,7 +40,9 @@ final class BackendCheckViewModel {
             let verificationId = try await session.auth.sendCode(toLocalNumber: phone)
             add(true, "Code requested for +973 \(phone)")
 
-            let uid = try await session.auth.verify(code: code, verificationId: verificationId)
+            // Sample data makes a new random code each time; Firebase test numbers use 482915.
+            let codeToUse = (session.auth as? SampleAuthService)?.lastSentCode ?? code
+            let uid = try await session.auth.verify(code: codeToUse, verificationId: verificationId)
             add(true, "Signed in. User id: \(uid)")
 
             var profile = try await session.store.get(AppUser.self, at: FirestorePath.user(uid))

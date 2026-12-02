@@ -90,7 +90,7 @@ final class AppSession {
     }
 
     /// After a successful code check. Loads the profile, or marks the user as new
-    /// (the account feature then shows the registration form).
+    /// (RootView then shows "Nice to meet you", see `needsProfile`).
     func didSignIn(uid: String) async {
         await loadProfile(uid: uid)
     }
@@ -125,6 +125,10 @@ final class AppSession {
 
     /// The signed-in user id, if any.
     var userId: String? { auth.currentUserId }
+
+    /// Logged in (the code was right) but no profile yet: a brand-new user who still has
+    /// to say their name. RootView shows the "Nice to meet you" step (task A2).
+    var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
 
     /// Admins see the separate administrator view (tasks X1–X3).
     var isAdmin: Bool { currentUser?.role == .admin }

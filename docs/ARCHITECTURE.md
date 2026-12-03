@@ -17,7 +17,8 @@ Benah/
 │   ├── Components/             shared pieces: buttons, fields, badges, tab bar, empty/error/loading…
 │   ├── Shell/                  RootView (routing) + MainTabView (tabs / iPad sidebar)
 │   ├── Developer/              Design system gallery, Backend check
-│   └── <Feature>/              e.g. Jamiya/, Lammah/, Qattah/ (added by each task)
+│   ├── Lammah/                 plan a gathering (see docs/LAMMAH.md)
+│   └── <Feature>/              e.g. Jamiya/, Qattah/ (added by each task)
 ├── Services/               Talking to Firebase / Cloudinary
 │   ├── DataStore.swift         generic read / write / listen (FirestoreService)
 │   ├── AuthService.swift       phone sign-in

@@ -15,6 +15,10 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: AppTab = .home
+    /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
+    @State private var tabBar = TabBarVisibility()
+    /// Inner screens inside a Lammah hide the floating tab bar, as in Figma.
+    @State private var chrome = TabBarChrome()
 
     var body: some View {
         if sizeClass == .regular {
@@ -31,17 +35,21 @@ struct MainTabView: View {
             // The system TabView keeps each tab alive; we hide its own bar.
             TabView(selection: $selection) {
                 ForEach(AppTab.allCases) { tab in
-                    NavigationStack {
-                        screen(for: tab)
-                    }
-                    .tag(tab)
-                    .toolbar(.hidden, for: .tabBar)
+                    tabRoot(for: tab)
+                        .tag(tab)
+                        .toolbar(.hidden, for: .tabBar)
                 }
             }
 
-            BenahTabBar(selection: $selection)
-                .padding(.bottom, Space.s4)
+            if !tabBar.isHidden && !(selection == .lammah && chrome.isHidden) {
+                BenahTabBar(selection: $selection)
+                    .padding(.bottom, Space.s4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: chrome.isHidden)
+        .environment(tabBar)
+        .environment(chrome)
         .ignoresSafeArea(.keyboard)
     }
 
@@ -59,11 +67,10 @@ struct MainTabView: View {
             }
             .navigationTitle("Benah")
         } detail: {
-            NavigationStack {
-                screen(for: selection)
-            }
-            .id(selection) // fresh navigation history per section
+            tabRoot(for: selection)
+                .id(selection) // fresh navigation history per section
         }
+        .environment(chrome)
         .tint(Color.benah.brandNavy)
     }
 
@@ -74,14 +81,27 @@ struct MainTabView: View {
 
     // MARK: Screens
 
+    /// Each tab's top screen inside its own NavigationStack.
+    /// Lammah brings its own NavigationStack (LammahTab), so it isn't wrapped twice.
+    @ViewBuilder
+    private func tabRoot(for tab: AppTab) -> some View {
+        if tab == .lammah {
+            LammahTab()
+        } else {
+            NavigationStack {
+                screen(for: tab)
+            }
+        }
+    }
+
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
         case .home: HomeView(selectedTab: $selection)
-        case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
-        case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
+        case .jamiya: JamiyaHomeView()
+        case .lammah: LammahTab()
         case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
-        case .profile: PlaceholderProfileView()
+        case .profile: ProfileView()
         }
     }
 }
@@ -90,48 +110,22 @@ struct MainTabView: View {
 struct ComingSoonView: View {
     let title: String
     var module: Module? = nil
+    /// Defaults to the module's icon.
+    var icon: BenahIcon? = nil
+    /// Defaults to the module's tagline.
+    var message: String? = nil
     let note: String
 
     var body: some View {
-        EmptyStateView(icon: module?.icon ?? .info, module: module,
+        EmptyStateView(icon: icon ?? module?.icon ?? .info, module: module,
                        title: LocalizedStringKey(title),
-                       message: LocalizedStringKey(module?.tagline ?? ""))
+                       message: LocalizedStringKey(message ?? module?.tagline ?? ""))
             .overlay(alignment: .bottom) {
                 StatusBadge("Coming soon · \(note)", tone: .info).padding(.bottom, 120)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .benahScreenBackground()
             .navigationTitle(title)
-    }
-}
-
-/// Temporary Profile (task A5 replaces it).
-private struct PlaceholderProfileView: View {
-    @Environment(AppSession.self) private var session
-
-    var body: some View {
-        List {
-            Section {
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: session.currentUser?.initials ?? "?", tone: .navy, size: .large)
-                    VStack(alignment: .leading) {
-                        Text(session.currentUser?.fullName ?? "New user").benahFont(.title3)
-                        Text("+973 \(session.currentUser?.phone ?? "")").benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                    }
-                }
-            }
-            Section("Developer") {
-                NavigationLink("Design system") { DesignSystemGalleryView() }
-                NavigationLink("Backend check") { BackendCheckView() }
-            }
-            Section {
-                Button("Sign out", role: .destructive) { session.signOut() }
-            }
-        }
-        .navigationTitle("Profile")
-        .trackScreen("Profile")
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) }
     }
 }
 

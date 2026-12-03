@@ -66,12 +66,7 @@ enum SampleData {
         memberCount: 6, monthlyContribution: Money(dinars: 40), status: .waiting, joinCode: "OFC731"
     )
 
-    static let winterCamp = Lammah(
-        id: "l_winter", title: "Family Winter Camp", hostId: fatima.id,
-        participantIds: [fatima.id, "u_ahmed", "u_noor", "u_zainab", "u_layla"],
-        approach: .dateFirst, stage: .dateVote, joinCode: "CAMP28",
-        candidateDates: [days(3), days(4), days(10), days(11)]
-    )
+    // Lammahs are in SampleData+Lammah.swift.
 
     static let padelNight = Qattah(
         id: "q_padel", title: "Weekend padel", kind: .equal, hostId: fatima.id,
@@ -97,7 +92,8 @@ enum SampleData {
 
         store.setSync(familyCircle, at: "\(FirestorePath.jamiyas)/\(familyCircle.id)")
         store.setSync(officeCircle, at: "\(FirestorePath.jamiyas)/\(officeCircle.id)")
-        store.setSync(winterCamp, at: "\(FirestorePath.lammahs)/\(winterCamp.id)")
+        seedJamiyaExtras(into: store)
+        for lammah in lammahs { store.setSync(lammah, at: "\(FirestorePath.lammahs)/\(lammah.id)") }
         store.setSync(padelNight, at: "\(FirestorePath.qattahs)/\(padelNight.id)")
 
         // Times are relative to now, so the H2 list shows a "Today" and an "Earlier" section
@@ -112,8 +108,8 @@ enum SampleData {
                             body: "Jam'iya · BHD 40.000 a month", groupId: officeCircle.id,
                             createdAt: minutes(-45)),
             AppNotification(id: "n3", kind: .voteOpen, module: .lammah,
-                            title: "Voting is open: Family Winter Camp",
-                            body: "4 date options", groupId: winterCamp.id,
+                            title: "Vote on a date for Family Winter Camp",
+                            body: "3 times work for everyone", groupId: winterCamp.id,
                             createdAt: minutes(-70)),
             AppNotification(id: "n4", kind: .reminder, module: .qattah,
                             title: "Weekend padel: 2 people still to pay",
@@ -129,5 +125,49 @@ enum SampleData {
         for n in notifications { store.setSync(n, at: "\(FirestorePath.notifications(of: fatima.id))/\(n.id)") }
 
         // Khalid is staff-free; the admin account for the admin view is created in that feature.
+    }
+}
+
+// MARK: - Extra Jam'iya samples (feature/jamiya)
+// So every Jam'iya screen can be tried without Firebase:
+//   • Noor asks Fatima to swap turns in Family Circle  → incoming swap request
+//   • Summer Circle 2025 (completed)                    → completed summary
+//   • Eid Savings, code EID-5K2P (Fatima not a member)  → Join with code
+//   • Friends Circle (Fatima hosts, everyone has a turn) → Review and start → calendar
+
+extension SampleData {
+    static let summerCircle = Jamiya(
+        id: "j_summer", name: "Summer Circle 2025", description: "Saving for the summer holidays",
+        hostId: "u_huda", memberIds: ["u_huda", "u_sara", "u_maryam", fatima.id, "u_ali", "u_zainab"],
+        memberCount: 6, monthlyContribution: Money(dinars: 40), status: .completed, joinCode: "SUM-4H8R",
+        startDate: days(-330),
+        turns: ["u_huda": 1, "u_sara": 2, "u_maryam": 3, fatima.id: 4, "u_ali": 5, "u_zainab": 6],
+        currentRound: 6
+    )
+
+    static let eidSavings = Jamiya(
+        id: "j_eid", name: "Eid Savings", description: "Saving together for Eid gifts",
+        hostId: "u_maryam", memberIds: ["u_maryam", "u_hasan", "u_sara"],
+        memberCount: 6, monthlyContribution: Money(dinars: 30), status: .waiting, joinCode: "EID-5K2P",
+        turns: ["u_maryam": 1, "u_hasan": 4]
+    )
+
+    static let friendsCircle = Jamiya(
+        id: "j_friends", name: "Friends Circle", description: "Ready to start: try scheduling it",
+        hostId: fatima.id, memberIds: [fatima.id, "u_maryam", "u_hasan"],
+        memberCount: 3, monthlyContribution: Money(dinars: 20), status: .waiting, joinCode: "FRI-8M3D",
+        turns: [fatima.id: 2, "u_maryam": 1, "u_hasan": 3]
+    )
+
+    static let noorSwapRequest = SwapRequest(
+        id: "s_noor", fromUserId: "u_noor", toUserIds: [fatima.id], kind: .direct,
+        message: "My tuition payment moved earlier. Would you like to receive yours later?", fromRound: 4
+    )
+
+    static func seedJamiyaExtras(into store: SampleDataStore) {
+        store.setSync(summerCircle, at: "\(FirestorePath.jamiyas)/\(summerCircle.id)")
+        store.setSync(eidSavings, at: "\(FirestorePath.jamiyas)/\(eidSavings.id)")
+        store.setSync(friendsCircle, at: "\(FirestorePath.jamiyas)/\(friendsCircle.id)")
+        store.setSync(noorSwapRequest, at: "\(FirestorePath.swapRequests(of: familyCircle.id))/\(noorSwapRequest.id)")
     }
 }

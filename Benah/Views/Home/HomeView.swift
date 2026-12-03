@@ -6,7 +6,7 @@
 //   Header           avatar (→ Profile tab) · "Welcome/Hello, Fatima" · bell (→ Notifications, H2)
 //   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
 //   Your activities  three module tiles (→ that module's tab)
-//   Your Groups      the user's saved groups (only once they have some)
+//   Your Groups      the user's saved groups ("No groups yet" when none)
 //   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
 //
 // Home shows only real data for the signed-in user. Someone who has just signed up has
@@ -118,11 +118,16 @@ struct HomeView: View {
 
     // MARK: - Your Groups
 
-    @ViewBuilder
     private func groupsSection(_ viewModel: HomeViewModel) -> some View {
-        if !viewModel.savedGroups.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Your Groups")
+        VStack(alignment: .leading, spacing: Space.s12) {
+            SectionHeader("Your Groups")
+            if viewModel.savedGroups.isEmpty {
+                // Always shown; empty until the user saves a group.
+                Text("No groups yet")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .benahCard()
+            } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(viewModel.savedGroups) { group in

@@ -112,7 +112,7 @@ struct AttendanceEditor: View {
                         IconTile(icon: .child, size: 36)
                         Text("How many children are coming?").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                     }
-                    CountStepper(value: $attendance.children)
+                    CompactCountStepper(value: $attendance.children)
                 }
                 .benahCard()
             }

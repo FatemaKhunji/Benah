@@ -486,7 +486,7 @@ struct TwoWayPicker: View {
 }
 
 /// "−  2  +" (number of children).
-struct CountStepper: View {
+struct CompactCountStepper: View {
     @Binding var value: Int
     var range: ClosedRange<Int> = 0...12
 
@@ -582,30 +582,6 @@ struct DateField: View {
                 RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
                     .strokeBorder(Color.benah.borderStrong, lineWidth: 1)
             }
-        }
-    }
-}
-
-/// Multi-line text field in the Benah style (Description).
-struct BenahTextArea: View {
-    let label: String
-    @Binding var text: String
-    var placeholder = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
-            TextField(placeholder, text: $text, axis: .vertical)
-                .lineLimit(2...5)
-                .benahFont(.bodyL)
-                .tint(Color.benah.brandNavy)
-                .padding(.horizontal, Space.s16)
-                .padding(.vertical, 14)
-                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .strokeBorder(Color.benah.borderStrong, lineWidth: 1)
-                }
         }
     }
 }

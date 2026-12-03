@@ -57,7 +57,9 @@ final class AppSession {
                        analytics: FirebaseAnalyticsService(),
                        imageUploader: makeImageUploader())
         case .sample:
-            AppSession(backend: .sample, store: SampleDataStore(), auth: SampleAuthService(),
+            // Opens as a just-signed-up account (no groups yet), like the real app after sign-up.
+            AppSession(backend: .sample, store: SampleDataStore(),
+                       auth: SampleAuthService(signedInAs: SampleData.newAccount.id),
                        imageUploader: makeImageUploader())
         }
     }

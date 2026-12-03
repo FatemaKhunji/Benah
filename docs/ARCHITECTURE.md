@@ -11,13 +11,14 @@ Benah/
 ├── Models/                 M: data shapes (Codable structs) saved in Firestore
 ├── ViewModels/             VM: @Observable classes that load data and handle taps
 │   ├── LoadState.swift         loading / loaded / empty / failed
-│   └── …ViewModel.swift        one per screen (e.g. ProfileViewModel)
+│   └── …ViewModel.swift        one per screen (copy HomeViewModel's shape)
 ├── Views/                  V: SwiftUI screens
 │   ├── DesignSystem/           tokens from Figma: colours, fonts, spacing, icons
 │   ├── Components/             shared pieces: buttons, fields, badges, tab bar, empty/error/loading…
 │   ├── Shell/                  RootView (routing) + MainTabView (tabs / iPad sidebar)
 │   ├── Developer/              Design system gallery, Backend check
-│   └── <Feature>/              e.g. Jamiya/, Lammah/, Qattah/ (added by each task)
+│   ├── Lammah/                 plan a gathering (see docs/LAMMAH.md)
+│   └── <Feature>/              e.g. Jamiya/, Qattah/ (added by each task)
 ├── Services/               Talking to Firebase / Cloudinary
 │   ├── DataStore.swift         generic read / write / listen (FirestoreService)
 │   ├── AuthService.swift       phone sign-in

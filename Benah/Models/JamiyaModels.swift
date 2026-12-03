@@ -37,6 +37,10 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     /// Payments for the current round: userId → true when paid.
     var paidThisRound: [String: Bool] = [:]
     var createdAt: Date = .now
+    /// People the host invited who haven't accepted yet. They are already in
+    /// `memberIds` (so they can see the invitation), but haven't joined.
+    /// Optional so older documents without this field still load.
+    var invitedIds: [String]? = nil
 
     /// The pot one member receives each month.
     var payout: Money { monthlyContribution * memberCount }
@@ -65,6 +69,15 @@ struct SwapRequest: Codable, Identifiable, Hashable, Sendable {
     var status: Status = .pending
     var acceptedBy: String?
     var createdAt: Date = .now
+    /// Note from the person asking, e.g. "My tuition payment moved to April".
+    var message: String? = nil
+    /// The asker's round when the request was sent.
+    var fromRound: Int? = nil
+    /// Group requests: true = wants a later turn, false = an earlier one.
+    var wantsLater: Bool? = nil
+    /// Group requests: members who said yes (the asker then picks one) or no.
+    var acceptedIds: [String]? = nil
+    var declinedIds: [String]? = nil
 }
 
 /// Someone asking to join a Jam'iya / Lammah / Qattah with a code.

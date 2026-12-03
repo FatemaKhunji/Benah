@@ -3,12 +3,12 @@
 //
 // The Home screen is a summary of everything the signed-in user is part of:
 //   • "Your activities": one tile per module with a count (2 in progress, 1 planning, 2 open)
-//   • "Your people":     the first few people from users/{uid}/people
+//   • "Your Groups":     the user's saved groups from users/{uid}/savedGroups
 //   • "In progress":     one row per Jam'iya / Lammah / Qattah that is still running
 //   • the bell:          how many notifications are unread
 //
 // Everything comes from the signed-in user's real data. Right after sign-up there is
-// none, so the tiles say "Start new" and the people / In progress sections stay hidden.
+// none, so the tiles say "Start new" and the Your Groups / In progress sections stay hidden.
 //
 // 📘 Learning note: how the screen stays live
 // `start()` opens five Firestore listeners at the same time with `async let`.
@@ -27,7 +27,7 @@ final class HomeViewModel {
     private(set) var jamiyas: [Jamiya]?
     private(set) var lammahs: [Lammah]?
     private(set) var qattahs: [Qattah]?
-    private(set) var people: [Person] = []
+    private(set) var savedGroups: [SavedGroup] = []
     private(set) var unreadCount = 0
     private(set) var errorMessage: String?
 
@@ -46,7 +46,7 @@ final class HomeViewModel {
         async let a: Void = listenJamiyas(uid)
         async let b: Void = listenLammahs(uid)
         async let c: Void = listenQattahs(uid)
-        async let d: Void = listenPeople(uid)
+        async let d: Void = listenSavedGroups(uid)
         async let e: Void = listenUnread(uid)
         _ = await (a, b, c, d, e)
     }
@@ -81,14 +81,14 @@ final class HomeViewModel {
         }
     }
 
-    private func listenPeople(_ uid: String) async {
+    private func listenSavedGroups(_ uid: String) async {
         do {
-            for try await items in session.store.listen(Person.self, in: FirestorePath.people(of: uid)) {
-                people = items.sorted { $0.name < $1.name }
+            for try await items in session.store.listen(SavedGroup.self, in: FirestorePath.savedGroups(of: uid)) {
+                savedGroups = items.sorted { $0.createdAt > $1.createdAt }
             }
         } catch {
-            // "Your people" is a nice extra on Home: if it fails, the rest still works.
-            people = []
+            // "Your Groups" is an extra on Home: if it fails, the rest still works.
+            savedGroups = []
         }
     }
 
@@ -135,8 +135,7 @@ final class HomeViewModel {
         }
     }
 
-    /// The first people shown as faces (the row scrolls sideways).
-    var peoplePreview: [Person] { Array(people.prefix(8)) }
+
 
     /// Every running group, newest first, turned into a row for "In progress".
     var activities: [HomeActivity] {

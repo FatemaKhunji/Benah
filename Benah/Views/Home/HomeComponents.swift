@@ -3,7 +3,7 @@
 // Each one matches a named layer in Figma.
 //
 //   ModuleTile        "Module tile · Jam'iya"          coloured tile with icon, name, count
-//   PersonFace        "Face · Maryam"                  56 pt avatar + first name
+//   SavedGroupFace    "Your Groups" item                56 pt circle with initials + group name
 //   ActivityRow       "List row · Family Winter Camp"  icon box, title, subtitle, badge, chevron
 //   NotificationRow   "Notification · …"               unread dot, icon/avatar, text
 //   ModuleSegmentedControl  "Segmented control"        All / Jam'iya / Lammah / Qattah
@@ -50,27 +50,26 @@ struct ModuleTile: View {
     }
 }
 
-// MARK: - Your people
+// MARK: - Your Groups
 
-struct PersonFace: View {
-    let person: Person
-
-    /// "Maryam Ali" → "Maryam"
-    private var firstName: String {
-        person.name.split(separator: " ").first.map(String.init) ?? person.name
-    }
+struct SavedGroupFace: View {
+    let group: SavedGroup
 
     var body: some View {
         VStack(spacing: 6) {
-            AvatarView(initials: person.initials, size: .large)
-            Text(firstName)
+            AvatarView(initials: group.name.initials, size: .large)
+            Text(group.name)
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
                 .lineLimit(1)
+            Text("\(group.personIds.count) people")
+                .font(.custom("Inter-Regular", size: 11, relativeTo: .caption2))
+                .foregroundStyle(Color.benah.textTertiary)
+                .lineLimit(1)
         }
-        .frame(width: 56)
+        .frame(width: 72)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(person.name)
+        .accessibilityLabel("\(group.name), \(group.personIds.count) people")
     }
 }
 
@@ -125,8 +124,8 @@ struct NotificationRow: View {
     /// "Yousif Al-Mahroos wants to join…" → "YA". Only for notifications about a person.
     private var personInitials: String? {
         switch notification.kind {
-        case .joinRequest, .invitation, .paymentReceived:
-            // The title starts with the person's full name, e.g. "Hasan Jaffar invited you…".
+        case .joinRequest, .paymentReceived:
+            // The title starts with the person's full name, e.g. "Yousif Al-Mahroos wants to join…".
             let words = notification.title.split(separator: " ").prefix(2)
             guard words.count == 2 else { return nil }
             return words.compactMap(\.first).map(String.init).joined()

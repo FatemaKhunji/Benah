@@ -87,7 +87,7 @@ struct NotificationsView: View {
         case .empty:
             // A brand-new account has nothing at all.
             EmptyStateView(icon: .jamiya, title: "You're all caught up",
-                           message: "Requests, invitations and payment updates will appear here.")
+                           message: "Join requests and updates from your groups will appear here.")
         case .loaded:
             ModuleSegmentedControl(selection: Binding(get: { viewModel.filter },
                                                       set: { viewModel.filter = $0 }))

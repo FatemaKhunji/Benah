@@ -4,8 +4,9 @@
 //
 // Layout, top to bottom:
 //   Header           avatar (→ Profile tab) · "Welcome/Hello, Fatima" · bell (→ Notifications, H2)
+//   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
 //   Your activities  three module tiles (→ that module's tab)
-//   Your people      faces from the user's people (only once they have some)
+//   Your Groups      the user's saved groups (only once they have some)
 //   In progress      a row per running Jam'iya / Lammah / Qattah (only once there is one)
 //
 // Home shows only real data for the signed-in user. Someone who has just signed up has
@@ -27,6 +28,7 @@ struct HomeView: View {
     @State private var reloadToken = 0
     @State private var viewModel: HomeViewModel?
     @State private var showNotifications = false
+    @State private var showJoinWithCode = false
 
     var body: some View {
         ScrollView {
@@ -39,8 +41,10 @@ struct HomeView: View {
                         loading
                     } else {
                         // Each section decides for itself whether it has anything to show.
+                        Button("Join with a code") { showJoinWithCode = true }
+                            .buttonStyle(.benah(.secondary))
                         activitiesSection(viewModel)
-                        peopleSection(viewModel)
+                        groupsSection(viewModel)
                         inProgressSection(viewModel)
                     }
                 } else {
@@ -62,6 +66,7 @@ struct HomeView: View {
                 if let module { selectedTab = AppTab(module) }
             }
         }
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeView() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -111,17 +116,17 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Your people
+    // MARK: - Your Groups
 
     @ViewBuilder
-    private func peopleSection(_ viewModel: HomeViewModel) -> some View {
-        if !viewModel.people.isEmpty {
+    private func groupsSection(_ viewModel: HomeViewModel) -> some View {
+        if !viewModel.savedGroups.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Your people")
+                SectionHeader("Your Groups")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(viewModel.peoplePreview) { person in
-                            PersonFace(person: person)
+                        ForEach(viewModel.savedGroups) { group in
+                            SavedGroupFace(group: group)
                         }
                     }
                 }

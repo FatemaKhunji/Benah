@@ -99,11 +99,15 @@ struct ProfileView: View {
             Text(phoneText)
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            HStack(spacing: Space.s8) {
+            // Two numbers side by side with a thin line between them.
+            HStack(spacing: 0) {
                 statTile(value: viewModel?.hostingCount, label: "Hosting")
+                Rectangle()
+                    .fill(Color.benah.borderDefault)
+                    .frame(width: 1, height: 36)
                 statTile(value: viewModel?.participatingCount, label: "Participating")
             }
-            .padding(.top, Space.s8)
+            .padding(.top, Space.s12)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -115,18 +119,16 @@ struct ProfileView: View {
     }
 
     private func statTile(value: Int?, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: 4) {
             Text(value.map { "\($0)" } ?? "0")
                 .benahFont(.amountM)
                 .foregroundStyle(Color.benah.textPrimary)
                 .redacted(reason: (viewModel?.isLoading ?? true) ? .placeholder : [])
             Text(label)
                 .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
+                .foregroundStyle(Color.benah.textTertiary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Space.s12)
-        .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .frame(maxWidth: .infinity)
     }
 }
 

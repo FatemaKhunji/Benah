@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	Only the keys Xcode can't generate from build settings live here.
+	Xcode merges this file with the generated Info.plist (GENERATE_INFOPLIST_FILE = YES).
+	-->
+	<key>UILaunchScreen</key>
+	<dict>
+		<!-- Launch screen: Benah logo centred on the canvas colour (required by the brief). -->
+		<key>UIImageName</key>
+		<string>LaunchLogo</string>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
+	<!-- Used later by receipt scanning (R1). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Benah uses the camera to scan receipts so you can split a bill.</string>
+</dict>
+</plist>

@@ -1,22 +1,25 @@
-# Roadmap: one branch per feature
+# Roadmap
 
-Each branch gets a Pull Request into `main`. Merge them **in this order**, because later ones build
-on earlier ones. Dark mode comes with every branch, since the colours switch automatically.
+Tasks and owners live in the team sheet *Implementation Tasks – Pick Your Tasks*.
+This page tracks what the **Foundation** tasks delivered, so the team knows what to build on.
 
-| # | Branch | Figma sections | Screens |
+| ID | Task | Status | Where |
 |---|---|---|---|
-| 1 | `feature/foundation` | Read Me & Design System | design tokens, components, models, Firebase, tab shell |
-| 2 | `feature/launch-onboarding` | 00 Launch & onboarding, 00b Skeleton loading | 19 |
-| 3 | `feature/account-profile` | 01 Account & Profile | 27 |
-| 4 | `feature/home-notifications` | 02 Home, Notifications & Saved Groups | 26 |
-| 5 | `feature/people` | 10 Add people, 11 Your people | 12 |
-| 6 | `feature/jamiya` | 03 Jam'iya | 70 |
-| 7 | `Lammah` (was `feature/lammah`) | 04 Lammah | 66 · see [LAMMAH.md](LAMMAH.md) |
-| 8 | `feature/qattah` | 05 Qattah, 06 Receipt scanning | 67 |
-| 9 | `feature/payments` | 07 Shared payments | 14 |
-| 10 | `feature/group-menu-reports` | 12 Group menu, share & reports | 8 |
-| 11 | `feature/admin` | 08 Administrator, 13 Restricted member (Khalid) | 41 |
-| 12 | `feature/arabic-rtl` | 09 Arabic / RTL samples | 23 (+ Arabic text for every screen) |
+| F1 | Xcode project & GitHub repo | Done | iOS 26+, iPhone + iPad, MVVM folders, `.gitignore`, README. Branch protection: GitHub settings |
+| F2 | Firebase & Cloudinary setup | Done* | Auth, Firestore, Analytics via SPM; `Services/ImageUploadService.swift`. *Each dev adds their own GoogleService-Info.plist / Cloudinary.plist |
+| F3 | Data model & Firestore structure | Done, team to review | `Models/`, `docs/ARCHITECTURE.md` |
+| F4 | Design system & shared components | Done | `Views/DesignSystem/`, `Views/Components/` (incl. empty / loading / error) |
+| F5 | App name, icon & launch screen | Done | Assets: AppIcon, LaunchLogo, LaunchBackground; `Info.plist` |
+| F6 | App shell & navigation | Done | `Views/Shell/`: tabs (iPhone), NavigationSplitView (iPad), routing by login + role |
+| F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
+| L1–L8 | Lammah | Done | `Views/Lammah/`, `Services/SampleData/SampleData+Lammah.swift`, see [LAMMAH.md](LAMMAH.md) |
+| A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
+| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` |
 
-Note: many Figma "screens" are states of one screen (e.g. *OTP-InvalidCode*, *OTP-ExpiredCode*),
-so in code they become one view with different states, not separate files.
+## For the feature owners
+
+* Put screens in `Views/<Feature>/`, view models in `ViewModels/`.
+* Replace the placeholder for your tab in `Views/Shell/MainTabView.swift` → `screen(for:)`.
+* Need a new field on a model? Make it **optional** (`var coverURL: String?`) so documents saved before it still load, and tell the team (F3 is shared).
+* Use `EmptyStateView`, `ErrorStateView`, `SkeletonList` / `LoadStateView` for your states.
+* Work on a branch, open a pull request into `dev`, get it reviewed, then merge.

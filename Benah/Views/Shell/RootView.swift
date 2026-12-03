@@ -1,12 +1,10 @@
 // RootView.swift
-// Chooses the first screen based on whether someone is signed in.
+// Chooses the first screen from the login state and the user's role (task F6).
 //
-// FOUNDATION NOTE: the real Splash → Onboarding → Welcome → Log in flow is built in
-// the `feature/launch-onboarding` and `feature/account-profile` branches.
-// For now:
-//   • loading    → the logo
-//   • signed in  → the main tabs
-//   • signed out → a temporary screen that opens the main tabs and the Backend check
+//   loading              → launch logo
+//   signed out           → temporary start screen (A1 Splash/Onboarding and A2 Log in replace it)
+//   signed in, admin     → administrator view (X1 replaces the placeholder)
+//   signed in, member    → main tabs
 
 import SwiftUI
 
@@ -17,21 +15,24 @@ struct RootView: View {
         Group {
             switch session.state {
             case .loading:
+                // Same look as the system launch screen, so there's no flash.
                 BenahLogo(size: 120)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .benahScreenBackground()
+            case .signedIn where session.isAdmin:
+                AdminPlaceholderView()
             case .signedIn:
                 MainTabView()
             case .signedOut:
-                FoundationSignedOutView()
+                SignedOutPlaceholderView()
             }
         }
         .animation(.easeInOut(duration: 0.2), value: session.state)
     }
 }
 
-/// Temporary until the account feature adds the real Welcome / Log in screens.
-private struct FoundationSignedOutView: View {
+/// Temporary until A1 (Splash & onboarding) and A2 (Log in) are built.
+private struct SignedOutPlaceholderView: View {
     @State private var showGallery = false
     @State private var showBackendCheck = false
 
@@ -39,7 +40,7 @@ private struct FoundationSignedOutView: View {
         VStack(spacing: Space.s24) {
             Spacer()
             BenahLogoLockup()
-            Text("Foundation build. The sign-in screens arrive in the account feature.")
+            Text("Sign-in screens are tasks A1–A3.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
@@ -50,9 +51,28 @@ private struct FoundationSignedOutView: View {
                 .buttonStyle(.benah(.secondary))
         }
         .padding(Space.s20)
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity)
         .benahScreenBackground()
         .sheet(isPresented: $showGallery) { NavigationStack { DesignSystemGalleryView() } }
         .sheet(isPresented: $showBackendCheck) { NavigationStack { BackendCheckView() } }
+    }
+}
+
+/// Temporary until X1 (Admin sign-in & overview) is built.
+private struct AdminPlaceholderView: View {
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        NavigationStack {
+            EmptyStateView(icon: .shield,
+                           title: "Administrator",
+                           message: "You're signed in as staff. The admin overview, reports and account tools are tasks X1–X4.",
+                           primary: ("Sign out", { session.signOut() }))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .benahScreenBackground()
+                .navigationTitle("Admin")
+        }
     }
 }
 

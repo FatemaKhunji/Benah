@@ -1,30 +1,86 @@
 # Architecture
 
-## Folders
+## Folders (MVVM)
 
 ```
 Benah/
-├── App/                  Start of the app, shared session, root + tab navigation
-│   ├── BenahApp.swift        @main entry point
-│   ├── AppEnvironment.swift  Firebase or sample data?
-│   ├── AppSession.swift      who is signed in, which DataStore/AuthService to use
-│   ├── RootView.swift        first screen depending on sign-in state
-│   └── MainTabView.swift     the 5 tabs
-├── DesignSystem/         Tokens from Figma: colours, fonts, spacing, icons
-├── Components/           Reusable UI pieces: buttons, fields, badges, tab bar, logo…
-├── Models/               Data shapes (Codable structs) saved in Firestore
-├── Services/             Talking to the backend (DataStore, AuthService)
-├── SampleData/           Figma sample people & groups (used without Firebase)
-├── Features/             One folder per feature, added by feature branches
-│   ├── Gallery/              developer screens: Design system, Backend check
-│   └── Lammah/               plan a gathering (see docs/LAMMAH.md)
-└── Resources/            Fonts, app icon, colours (Assets.xcassets)
-firebase/                 Firestore security rules + indexes
-docs/                     These guides
+├── App/                    Start of the app and shared state
+│   ├── BenahApp.swift          @main entry point
+│   ├── AppEnvironment.swift    Firebase or sample data?
+│   └── AppSession.swift        who is signed in + all services (store, auth, analytics, uploads, notifications)
+├── Models/                 M: data shapes (Codable structs) saved in Firestore
+├── ViewModels/             VM: @Observable classes that load data and handle taps
+│   ├── LoadState.swift         loading / loaded / empty / failed
+│   └── …ViewModel.swift        one per screen (e.g. ProfileViewModel)
+├── Views/                  V: SwiftUI screens
+│   ├── DesignSystem/           tokens from Figma: colours, fonts, spacing, icons
+│   ├── Components/             shared pieces: buttons, fields, badges, tab bar, empty/error/loading…
+│   ├── Shell/                  RootView (routing) + MainTabView (tabs / iPad sidebar)
+│   ├── Developer/              Design system gallery, Backend check
+│   ├── Lammah/                 plan a gathering (see docs/LAMMAH.md)
+│   └── <Feature>/              e.g. Jamiya/, Qattah/ (added by each task)
+├── Services/               Talking to Firebase / Cloudinary
+│   ├── DataStore.swift         generic read / write / listen (FirestoreService)
+│   ├── AuthService.swift       phone sign-in
+│   ├── NotificationService.swift   NotificationService.send(…) that everyone calls
+│   ├── AnalyticsService.swift  Firebase Analytics events
+│   ├── ImageUploadService.swift    Cloudinary photo upload
+│   └── SampleData/             Figma sample people & groups (used without Firebase)
+├── Resources/              Fonts, app icon, launch logo, colours (Assets.xcassets)
+└── Info.plist              launch screen + camera permission text
+firebase/                   Firestore security rules + indexes
+docs/                       These guides
 ```
 
-Each feature branch adds a folder in `Features/` (e.g. `Features/Jamiya/`) with its screens, and
-only touches shared folders when it needs a new component or model field.
+**Rule of thumb:** a View never talks to Firebase. It reads its ViewModel; the ViewModel calls
+`session.store`, `session.notifications`, `session.imageUploader`, `session.analytics`.
+
+### Writing a new screen (template)
+
+```swift
+// ViewModels/JamiyaListViewModel.swift
+@Observable @MainActor
+final class JamiyaListViewModel {
+    private(set) var state: LoadState<[Jamiya]> = .loading
+    private let session: AppSession
+    init(session: AppSession) { self.session = session }
+
+    func start() async {
+        guard let uid = session.userId else { return }
+        do {
+            for try await items in session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
+                                                        whereArray: "memberIds", contains: uid) {
+                state = .from(items)
+            }
+        } catch { state = .failed(error.localizedDescription) }
+    }
+}
+
+// Views/Jamiya/JamiyaListView.swift
+struct JamiyaListView: View {
+    @Environment(AppSession.self) private var session
+    @State private var viewModel: JamiyaListViewModel?
+
+    var body: some View {
+        Group {
+            if let viewModel {
+                LoadStateView(viewModel.state, retry: { await viewModel.start() }) { jamiyas in
+                    List(jamiyas) { Text($0.name) }
+                } empty: {
+                    EmptyStateView(icon: .jamiya, module: .jamiya, title: "No Jam'iya yet",
+                                   message: "Start a savings circle with people you trust.")
+                }
+            }
+        }
+        .trackScreen("JamiyaList")
+        .task {
+            let model = JamiyaListViewModel(session: session)
+            viewModel = model
+            await model.start()
+        }
+    }
+}
+```
 
 ## How data flows
 
@@ -40,7 +96,9 @@ only touches shared folders when it needs a new component or model field.
                  Cloud Firestore (free Spark plan)
 ```
 
-* Screens never import Firebase. They call `session.store.get / set / list / listen`.
+* Screens never import Firebase. Their view models call `session.store.get / set / list / listen`.
+* Photos: `session.imageUploader.upload(image, folder:)` → Cloudinary link, saved in Firestore as a string.
+* Notifications: `session.notifications.send(to:kind:module:title:body:)` (one shared API).
 * That's why the app can run on sample data: only `AppEnvironment` decides which store is used.
 * `listen` gives live updates: when another member pays, your screen updates by itself.
 
@@ -82,7 +140,7 @@ or restrict accounts.
 | Elevation styles | `.elevation(.card / .raised / .sheet)` |
 | Components page | `Components/` |
 | `Logo / Benah mark` | `BenahLogo` |
-| Screen `Home_FatimaAlrafaei_202406461` | `Features/Home/HomeView.swift` (feature branch) |
+| Screen `Home_FatimaAlrafaei_202406461` | `Views/Home/HomeView.swift` + `ViewModels/HomeViewModel.swift` |
 
 Motion follows the *Handoff · interactions & motion* page, and every animation respects
 **Reduce Motion** (`@Environment(\.accessibilityReduceMotion)`).

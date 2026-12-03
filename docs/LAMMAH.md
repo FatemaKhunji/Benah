@@ -20,7 +20,7 @@ Place first:   place + its free times ─► everyone ticks times ─► date vo
 The stage is saved on the Lammah (`Lammah.Stage`). Opening a Lammah shows the screen for its stage
 (`LammahStageView`). When someone else moves it on, your screen changes by itself.
 
-## Files (`Benah/Features/Lammah/`)
+## Files (`Benah/Views/Lammah/`)
 
 | File | What's in it | Figma frames |
 |---|---|---|

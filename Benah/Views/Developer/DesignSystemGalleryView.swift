@@ -118,6 +118,19 @@ struct DesignSystemGalleryView: View {
                     }
                 }
 
+                group("Empty / error / loading") {
+                    VStack(spacing: Space.s16) {
+                        EmptyStateView(icon: .qattah, module: .qattah,
+                                       title: "No Qattah yet",
+                                       message: "Split a bill or collect money with your people.",
+                                       primary: ("New Qattah", {}))
+                            .benahCard(padding: 0)
+                        ErrorStateView(message: "The internet connection appears to be offline.") {}
+                            .benahCard(padding: 0)
+                        SkeletonList(rows: 1)
+                    }
+                }
+
                 group("Icons") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: Space.s12) {
                         ForEach(BenahIcon.allCases, id: \.self) { BenahIconView($0, size: 22) }
@@ -139,6 +152,7 @@ struct DesignSystemGalleryView: View {
         }
         .benahScreenBackground()
         .navigationTitle("Design system")
+        .trackScreen("DesignSystem")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -222,4 +236,5 @@ struct FlowRow: Layout {
     NavigationStack { DesignSystemGalleryView() }
         .toastHost()
         .environment(ToastCenter())
+        .environment(AppSession.preview)
 }

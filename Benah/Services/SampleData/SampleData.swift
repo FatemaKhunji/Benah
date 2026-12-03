@@ -56,12 +56,7 @@ enum SampleData {
         memberCount: 6, monthlyContribution: Money(dinars: 40), status: .waiting, joinCode: "OFC731"
     )
 
-    static let winterCamp = Lammah(
-        id: "l_winter", title: "Family Winter Camp", hostId: fatima.id,
-        participantIds: [fatima.id, "u_ahmed", "u_noor", "u_zainab", "u_layla"],
-        approach: .dateFirst, stage: .dateVote, joinCode: "CAMP28",
-        candidateDates: [days(3), days(4), days(10), days(11)]
-    )
+    // Lammahs are in SampleData+Lammah.swift.
 
     static let padelNight = Qattah(
         id: "q_padel", title: "Weekend padel", kind: .equal, hostId: fatima.id,
@@ -87,7 +82,7 @@ enum SampleData {
 
         store.setSync(familyCircle, at: "\(FirestorePath.jamiyas)/\(familyCircle.id)")
         store.setSync(officeCircle, at: "\(FirestorePath.jamiyas)/\(officeCircle.id)")
-        store.setSync(winterCamp, at: "\(FirestorePath.lammahs)/\(winterCamp.id)")
+        for lammah in lammahs { store.setSync(lammah, at: "\(FirestorePath.lammahs)/\(lammah.id)") }
         store.setSync(padelNight, at: "\(FirestorePath.qattahs)/\(padelNight.id)")
 
         let notifications: [AppNotification] = [
@@ -99,7 +94,7 @@ enum SampleData {
                             body: "BHD 40.000 a month · 6 members", groupId: officeCircle.id),
             AppNotification(id: "n3", kind: .voteOpen, module: .lammah,
                             title: "Vote on a date for Family Winter Camp",
-                            body: "4 dates offered", groupId: winterCamp.id),
+                            body: "3 times work for everyone", groupId: winterCamp.id),
             AppNotification(id: "n4", kind: .reminder, module: .qattah,
                             title: "Weekend padel: 2 people still to pay",
                             body: "Ahmed Saleh and Noor Abdulla", groupId: padelNight.id),

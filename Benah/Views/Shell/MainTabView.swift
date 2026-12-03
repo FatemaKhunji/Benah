@@ -15,6 +15,8 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: AppTab = .home
+    /// Inner screens (e.g. inside a Lammah) hide the floating tab bar, as in Figma.
+    @State private var chrome = TabBarChrome()
 
     var body: some View {
         if sizeClass == .regular {
@@ -31,17 +33,20 @@ struct MainTabView: View {
             // The system TabView keeps each tab alive; we hide its own bar.
             TabView(selection: $selection) {
                 ForEach(AppTab.allCases) { tab in
-                    NavigationStack {
-                        screen(for: tab)
-                    }
-                    .tag(tab)
-                    .toolbar(.hidden, for: .tabBar)
+                    tabRoot(for: tab)
+                        .tag(tab)
+                        .toolbar(.hidden, for: .tabBar)
                 }
             }
 
-            BenahTabBar(selection: $selection)
-                .padding(.bottom, Space.s4)
+            if !(selection == .lammah && chrome.isHidden) {
+                BenahTabBar(selection: $selection)
+                    .padding(.bottom, Space.s4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: chrome.isHidden)
+        .environment(chrome)
         .ignoresSafeArea(.keyboard)
     }
 
@@ -59,11 +64,10 @@ struct MainTabView: View {
             }
             .navigationTitle("Benah")
         } detail: {
-            NavigationStack {
-                screen(for: selection)
-            }
-            .id(selection) // fresh navigation history per section
+            tabRoot(for: selection)
+                .id(selection) // fresh navigation history per section
         }
+        .environment(chrome)
         .tint(Color.benah.brandNavy)
     }
 
@@ -74,12 +78,25 @@ struct MainTabView: View {
 
     // MARK: Screens
 
+    /// Each tab's top screen inside its own NavigationStack.
+    /// Lammah brings its own NavigationStack (LammahTab), so it isn't wrapped twice.
+    @ViewBuilder
+    private func tabRoot(for tab: AppTab) -> some View {
+        if tab == .lammah {
+            LammahTab()
+        } else {
+            NavigationStack {
+                screen(for: tab)
+            }
+        }
+    }
+
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
         case .home: ComingSoonView(title: "Home", icon: .home, message: "", note: "Task H1")
         case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
-        case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
+        case .lammah: LammahTab()
         case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
         case .profile: ProfileView()
         }

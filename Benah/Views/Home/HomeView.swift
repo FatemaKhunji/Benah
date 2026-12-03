@@ -8,7 +8,8 @@
 //   Your people      "Add" + faces, "See all"
 //   In progress      one card with a row per running Jam'iya / Lammah / Qattah
 //
-// A new account (no groups yet) sees the welcome version instead of the last two sections.
+// Sections fill in as the user does things: a new account sees the same screen, emptier.
+// Invitations waiting for the user appear at the top with Accept / Decline.
 //
 // 📘 Learning note: why the view gets `selectedTab`
 // The tiles and rows need to jump to another tab. The tab selection lives in
@@ -36,9 +37,11 @@ struct HomeView: View {
                         ErrorStateView(message: error) { reloadToken += 1 }
                     } else if viewModel.isLoading {
                         loading
-                    } else if viewModel.isNewAccount {
-                        welcome(viewModel)
                     } else {
+                        // Same layout for everyone. A brand-new account simply has less in it:
+                        // no invitations, "Start new" on the tiles, only the Add circle in
+                        // Your people, and no In progress section yet.
+                        invitationsSection(viewModel)
                         activitiesSection(viewModel)
                         peopleSection(viewModel)
                         inProgressSection(viewModel)
@@ -108,6 +111,36 @@ struct HomeView: View {
                     }
                 }
             }
+            if viewModel.isNewAccount {
+                Button("Join with a code") {
+                    toasts.show("Joining with a code is coming with task J5", tone: .info)
+                }
+                .buttonStyle(.benah(.secondary))
+            }
+        }
+    }
+
+    // MARK: - Invitations
+
+    @ViewBuilder
+    private func invitationsSection(_ viewModel: HomeViewModel) -> some View {
+        if !viewModel.invitations.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                SectionHeader("Invitations")
+                ForEach(viewModel.invitations) { invitation in
+                    NotificationRow(
+                        notification: invitation,
+                        detail: invitation.body,
+                        showsAnswerButtons: true,
+                        onOpen: { showNotifications = true },
+                        onAnswer: { accept in
+                            Task {
+                                let message = await viewModel.respond(to: invitation, accept: accept)
+                                toasts.show(message, tone: accept ? .success : .info)
+                            }
+                        })
+                }
+            }
         }
     }
 
@@ -115,7 +148,7 @@ struct HomeView: View {
 
     private func peopleSection(_ viewModel: HomeViewModel) -> some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            SectionHeader("Your people", actionTitle: "See all") {
+            SectionHeader("Your people", actionTitle: viewModel.people.isEmpty ? nil : "See all") {
                 toasts.show("Your people is coming with task A6", tone: .info)
             }
             ScrollView(.horizontal, showsIndicators: false) {
@@ -157,39 +190,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - New account (welcome)
-
-    private func welcome(_ viewModel: HomeViewModel) -> some View {
-        VStack(alignment: .leading, spacing: Space.s20) {
-            VStack(alignment: .leading, spacing: Space.s8) {
-                Text("Let's get you started")
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Text("You're not part of any group yet. Start something new below, or join with a code someone shared with you.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Join with a code") {
-                    toasts.show("Joining with a code is coming with task J5", tone: .info)
-                }
-                .buttonStyle(.benah(.secondary))
-                .padding(.top, Space.s4)
-            }
-            .benahCard()
-
-            VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Start something")
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(Module.allCases, id: \.self) { module in
-                        ModuleTile(module: module, subtitle: module.startSubtitle) {
-                            selectedTab = AppTab(module)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: - Loading
 
     private var loading: some View {
@@ -216,17 +216,6 @@ extension AppTab {
         case .jamiya: self = .jamiya
         case .lammah: self = .lammah
         case .qattah: self = .qattah
-        }
-    }
-}
-
-private extension Module {
-    /// Subtitle on the "Start something" tiles of a new account.
-    var startSubtitle: String {
-        switch self {
-        case .jamiya: "Save together"
-        case .lammah: "Meet up"
-        case .qattah: "Split a bill"
         }
     }
 }

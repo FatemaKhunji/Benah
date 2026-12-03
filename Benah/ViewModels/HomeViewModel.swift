@@ -6,6 +6,10 @@
 //   • "Your people":     the first few people from users/{uid}/people
 //   • "In progress":     one row per Jam'iya / Lammah / Qattah that is still running
 //   • the bell:          how many notifications are unread
+//   • "Invitations":     invitations not answered yet, with Accept / Decline
+//
+// A first-time user gets the same screen with less in it (no invitations unless
+// someone invited their number, "Start new" on the tiles, no In progress).
 //
 // 📘 Learning note: how the screen stays live
 // `start()` opens five Firestore listeners at the same time with `async let`.
@@ -26,6 +30,11 @@ final class HomeViewModel {
     private(set) var qattahs: [Qattah]?
     private(set) var people: [Person] = []
     private(set) var unreadCount = 0
+    /// Unanswered invitations, shown at the top of Home.
+    private(set) var invitations: [AppNotification] = []
+    /// Answered on this screen; hidden straight away, before Firestore confirms.
+    private var answeredIds: Set<String> = []
+    private var allNotifications: [AppNotification] = []
     private(set) var errorMessage: String?
 
     private let session: AppSession
@@ -92,7 +101,9 @@ final class HomeViewModel {
     private func listenUnread(_ uid: String) async {
         do {
             for try await items in session.notifications.listen(for: uid) {
+                allNotifications = items
                 unreadCount = items.filter { !$0.isRead }.count
+                refreshInvitations()
             }
         } catch {
             session.lastError = error.localizedDescription
@@ -119,13 +130,41 @@ final class HomeViewModel {
         (qattahs ?? []).filter { $0.status == .open || $0.status == .voting }
     }
 
-    /// The small grey line under each module tile.
+    /// The small grey line under each module tile: a count, or "Start new" when there is none.
     func tileSubtitle(for module: Module) -> String {
         switch module {
-        case .jamiya: "\(runningJamiyas.count) in progress"
-        case .lammah: "\(runningLammahs.filter { $0.stage != .confirmed }.count) planning"
-        case .qattah: "\(openQattahs.count) open"
+        case .jamiya:
+            runningJamiyas.isEmpty ? "Start new" : "\(runningJamiyas.count) in progress"
+        case .lammah:
+            runningLammahs.isEmpty ? "Start new"
+                : "\(runningLammahs.filter { $0.stage != .confirmed }.count) planning"
+        case .qattah:
+            openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) open"
         }
+    }
+
+    // MARK: - Invitations
+
+    private func refreshInvitations() {
+        invitations = allNotifications.filter {
+            $0.kind == .invitation && !$0.isRead && !answeredIds.contains($0.id)
+        }
+    }
+
+    /// Accept / Decline on an invitation. For this sprint the answer is recorded on the
+    /// notification (marked read, card disappears); joining the group itself is task H4.
+    /// Returns the toast text.
+    func respond(to invitation: AppNotification, accept: Bool) async -> String {
+        answeredIds.insert(invitation.id)
+        refreshInvitations()
+        if let uid = session.userId {
+            do {
+                try await session.notifications.markRead(invitation, for: uid)
+            } catch {
+                session.lastError = error.localizedDescription
+            }
+        }
+        return accept ? "Invitation accepted" : "Invitation declined"
     }
 
     /// The first people shown as faces (the row scrolls sideways).

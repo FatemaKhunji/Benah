@@ -81,6 +81,7 @@ final class NotificationsViewModel {
     /// Does this notification need an Approve/Accept + Decline answer?
     func needsAnswer(_ notification: AppNotification) -> Bool {
         (notification.kind == .joinRequest || notification.kind == .invitation)
+            && !notification.isRead          // answered on Home, or opened already
             && !answeredIds.contains(notification.id)
     }
 

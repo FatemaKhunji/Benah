@@ -22,6 +22,8 @@ struct HomeView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
+    /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
+    @State private var reloadToken = 0
     @State private var viewModel: HomeViewModel?
     @State private var showNotifications = false
 
@@ -31,7 +33,7 @@ struct HomeView: View {
                 if let viewModel {
                     header(viewModel)
                     if let error = viewModel.errorMessage {
-                        ErrorStateView(message: error) { await viewModel.start() }
+                        ErrorStateView(message: error) { reloadToken += 1 }
                     } else if viewModel.isLoading {
                         loading
                     } else if viewModel.isNewAccount {
@@ -61,7 +63,7 @@ struct HomeView: View {
             }
         }
         .trackScreen("Home")
-        .task(id: session.userId) {
+        .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
             let model = viewModel ?? HomeViewModel(session: session)
             viewModel = model

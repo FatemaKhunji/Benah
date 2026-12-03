@@ -94,7 +94,8 @@ enum SampleData {
         store.setSync(winterCamp, at: "\(FirestorePath.lammahs)/\(winterCamp.id)")
         store.setSync(padelNight, at: "\(FirestorePath.qattahs)/\(padelNight.id)")
 
-        // Times are relative to now, so the H2 list always shows a "Today" and an "Earlier" section.
+        // Times are relative to now, so the H2 list shows a "Today" and an "Earlier" section
+        // (except in the first hour and a half after midnight).
         let notifications: [AppNotification] = [
             AppNotification(id: "n1", kind: .joinRequest, module: .jamiya,
                             title: "Yousif Al-Mahroos wants to join Family Circle",

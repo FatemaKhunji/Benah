@@ -149,8 +149,7 @@ struct NotificationRow: View {
     /// "Yousif Al-Mahroos wants to join…" → "YA". Only for notifications about a person.
     private var personInitials: String? {
         switch notification.kind {
-        case .joinRequest, .invitation, .invitationDeclined, .requestApproved, .requestDeclined,
-             .swapRequest, .swapAccepted, .swapDeclined, .paymentReceived:
+        case .joinRequest, .invitation, .paymentReceived:
             // The title starts with the person's full name, e.g. "Hasan Jaffar invited you…".
             let words = notification.title.split(separator: " ").prefix(2)
             guard words.count == 2 else { return nil }

@@ -19,6 +19,8 @@ struct NotificationsView: View {
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
+    /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
+    @State private var reloadToken = 0
     @State private var viewModel: NotificationsViewModel?
 
     var body: some View {
@@ -41,7 +43,7 @@ struct NotificationsView: View {
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .trackScreen("Notifications")
-        .task(id: session.userId) {
+        .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
             let model = viewModel ?? NotificationsViewModel(session: session)
             viewModel = model
@@ -82,7 +84,7 @@ struct NotificationsView: View {
         case .loading:
             SkeletonList(rows: 4)
         case .failed(let message):
-            ErrorStateView(message: message) { await viewModel.start() }
+            ErrorStateView(message: message) { reloadToken += 1 }
         case .empty:
             // A brand-new account has nothing at all.
             EmptyStateView(icon: .jamiya, title: "You're all caught up",

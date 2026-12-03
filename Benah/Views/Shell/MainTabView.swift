@@ -204,6 +204,7 @@ private struct PlaceholderProfileView: View {
             Section("Developer") {
                 NavigationLink("Design system") { DesignSystemGalleryView() }
                 NavigationLink("Backend check") { BackendCheckView() }
+                NavigationLink("Payments demo") { PaymentDemoView() }
             }
             Section {
                 Button("Sign out", role: .destructive) { session.signOut() }

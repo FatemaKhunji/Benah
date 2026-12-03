@@ -12,7 +12,9 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | F5 | App name, icon & launch screen | Done | Assets: AppIcon, LaunchLogo, LaunchBackground; `Info.plist` |
 | F6 | App shell & navigation | Done | `Views/Shell/`: tabs (iPhone), NavigationSplitView (iPad), routing by login + role |
 | F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
-| P1 | Payment flow (simulated) | Done | `Views/Payments/`, `ViewModels/PaymentViewModel.swift`, `Services/PaymentService.swift`. Try it: Profile → Developer → Payments demo |
+| L1–L8 | Lammah | Done | `Views/Lammah/`, `Services/SampleData/SampleData+Lammah.swift`, see [LAMMAH.md](LAMMAH.md) |
+| A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
+| P1 | Payment flow (simulated) | Done | `Views/Payments/`, `ViewModels/PaymentViewModel.swift`, `Services/PaymentService.swift`. Try it: Profile → Developer → Payments demo (Debug builds) |
 | P2 | Payment variants | Done | `PaymentRequest.jamiyaRound` / `.qattahShare` (receipt bill) / `.lammahCosts` in `Models/PaymentRequest.swift` |
 | X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` |
 

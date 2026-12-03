@@ -84,21 +84,20 @@ struct NotificationsView: View {
             SkeletonList(rows: 4)
         case .failed(let message):
             ErrorStateView(message: message) { reloadToken += 1 }
-        case .empty:
-            // A brand-new account has nothing at all.
-            EmptyStateView(icon: .jamiya, title: "You're all caught up",
-                           message: "Join requests and updates from your groups will appear here.")
-        case .loaded:
+        case .empty, .loaded:
+            // The filter is always there, even before the first notification arrives.
             ModuleSegmentedControl(selection: Binding(get: { viewModel.filter },
                                                       set: { viewModel.filter = $0 }))
                 .padding(.horizontal, Space.s20)
 
             if viewModel.sections.isEmpty {
-                // Nothing for this filter (e.g. no Qattah notifications yet).
+                // Nothing yet (new account), or nothing for this filter.
                 let module = viewModel.filter
                 EmptyStateView(icon: module?.icon ?? .bell, module: module,
-                               title: "Nothing here yet",
-                               message: "\(module?.displayName ?? "New") notifications will appear here.")
+                               title: "You're all caught up",
+                               message: module == nil
+                                   ? "Join requests and updates from your groups will appear here."
+                                   : "\(module!.displayName) updates will appear here.")
             } else {
                 ForEach(Array(viewModel.sections.enumerated()), id: \.element.id) { index, section in
                     VStack(alignment: .leading, spacing: Space.s8) {

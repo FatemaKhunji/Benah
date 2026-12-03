@@ -7,11 +7,11 @@
 //   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
 //   Your activities  three module tiles (→ that module's tab)
 //   Your Groups      the user's saved groups (only once they have some)
-//   In progress      a row per running Jam'iya / Lammah / Qattah (only once there is one)
+//   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
 //
 // Home shows only real data for the signed-in user. Someone who has just signed up has
-// nothing yet, so they see the header and the tiles ("Start new"); the other sections
-// appear by themselves as the user creates or joins groups and adds people.
+// nothing yet: the tiles say "Start new" and In progress says "Nothing in progress yet".
+// Rows fill in by themselves as the user creates or joins groups.
 //
 // 📘 Learning note: why the view gets `selectedTab`
 // The tiles and rows need to jump to another tab. The tab selection lives in
@@ -137,12 +137,17 @@ struct HomeView: View {
 
     // MARK: - In progress
 
-    @ViewBuilder
     private func inProgressSection(_ viewModel: HomeViewModel) -> some View {
         let activities = viewModel.activities
-        if !activities.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("In progress")
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            SectionHeader("In progress")
+            if activities.isEmpty {
+                // Always shown; empty until the user creates or joins something.
+                Text("Nothing in progress yet")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .benahCard()
+            } else {
                 VStack(spacing: 0) {
                     ForEach(Array(activities.enumerated()), id: \.element.id) { index, activity in
                         if index > 0 {

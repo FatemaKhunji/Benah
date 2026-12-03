@@ -94,7 +94,7 @@ struct NotificationsView: View {
                 // Nothing yet (new account), or nothing for this filter.
                 let module = viewModel.filter
                 EmptyStateView(icon: module?.icon ?? .bell, module: module,
-                               title: "You're all caught up",
+                               title: "No notifications yet",
                                message: module == nil
                                    ? "Join requests and updates from your groups will appear here."
                                    : "\(module!.displayName) updates will appear here.")

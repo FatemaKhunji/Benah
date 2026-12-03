@@ -6,7 +6,7 @@
 //   Header           avatar (→ Profile tab) · "Welcome/Hello, Fatima" · bell (→ Notifications, H2)
 //   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
 //   Your activities  three module tiles (→ that module's tab)
-//   Your Groups      the user's saved groups ("No groups yet" when none)
+//   Your Groups      "Add" circle + the user's saved groups
 //   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
 //
 // Home shows only real data for the signed-in user. Someone who has just signed up has
@@ -121,22 +121,19 @@ struct HomeView: View {
     private func groupsSection(_ viewModel: HomeViewModel) -> some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             SectionHeader("Your Groups")
-            if viewModel.savedGroups.isEmpty {
-                // Always shown; empty until the user saves a group.
-                Text("No groups yet")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .benahCard()
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
-                        ForEach(viewModel.savedGroups) { group in
-                            SavedGroupFace(group: group)
-                        }
+            // Figma: the "Add" circle first, then one circle per saved group.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    AddFace {
+                        // Creating a saved group needs the people picker (A7) and
+                        // Saved groups (H5); connect it here when they are merged.
+                    }
+                    ForEach(viewModel.savedGroups) { group in
+                        SavedGroupFace(group: group)
                     }
                 }
-                .scrollClipDisabled() // faces run to the screen edge, like Figma
             }
+            .scrollClipDisabled() // faces run to the screen edge, like Figma
         }
     }
 
@@ -149,9 +146,10 @@ struct HomeView: View {
             if activities.isEmpty {
                 // Always shown; empty until the user creates or joins something.
                 Text("Nothing in progress yet")
-                    .benahFont(.bodyM)
+                    .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .benahCard()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Space.s12)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(activities.enumerated()), id: \.element.id) { index, activity in

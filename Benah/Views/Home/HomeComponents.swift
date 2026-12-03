@@ -3,6 +3,7 @@
 // Each one matches a named layer in Figma.
 //
 //   ModuleTile        "Module tile · Jam'iya"          coloured tile with icon, name, count
+//   AddFace           "Face · Add"                     the "+" circle at the start of Your Groups
 //   SavedGroupFace    "Your Groups" item                56 pt circle with initials + group name
 //   ActivityRow       "List row · Family Winter Camp"  icon box, title, subtitle, badge, chevron
 //   NotificationRow   "Notification · …"               unread dot, icon/avatar, text
@@ -51,6 +52,28 @@ struct ModuleTile: View {
 }
 
 // MARK: - Your Groups
+
+/// The navy "+" circle with "Add" under it (Figma "Face · Add").
+struct AddFace: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                BenahIconView(.plus, size: 20)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 56, height: 56)
+                    .background(Color.benah.brandNavyTint, in: Circle())
+                Text("Add")
+                    .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
+                    .foregroundStyle(Color.benah.brandNavy)
+            }
+            .frame(width: 56)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add a group")
+    }
+}
 
 struct SavedGroupFace: View {
     let group: SavedGroup

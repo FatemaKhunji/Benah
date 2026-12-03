@@ -11,7 +11,7 @@ Benah/
 ├── Models/                 M: data shapes (Codable structs) saved in Firestore
 ├── ViewModels/             VM: @Observable classes that load data and handle taps
 │   ├── LoadState.swift         loading / loaded / empty / failed
-│   └── …ViewModel.swift        one per screen (copy PlaceholderHomeViewModel's shape)
+│   └── …ViewModel.swift        one per screen (e.g. ProfileViewModel)
 ├── Views/                  V: SwiftUI screens
 │   ├── DesignSystem/           tokens from Figma: colours, fonts, spacing, icons
 │   ├── Components/             shared pieces: buttons, fields, badges, tab bar, empty/error/loading…

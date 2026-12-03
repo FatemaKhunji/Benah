@@ -9,7 +9,6 @@
 //   • split the list into "Today" and "Earlier"             → `sections`
 //   • mark one as read when it's tapped                      → `open(_:)`
 //   • "Mark all as read"                                      → `markAllRead()`
-//   • Approve / Decline buttons on join requests and invitations → `respond(to:accept:)`
 //
 // 📘 Learning note: unread badge
 // The Home bell and this screen both listen to the same Firestore folder. When we
@@ -26,8 +25,6 @@ final class NotificationsViewModel {
     var filter: Module?
 
     private(set) var state: LoadState<[AppNotification]> = .loading
-    /// Requests/invitations the user already answered in this session (hides the buttons).
-    private(set) var answeredIds: Set<String> = []
 
     private let session: AppSession
 
@@ -78,13 +75,6 @@ final class NotificationsViewModel {
             .filter { !$0.items.isEmpty }
     }
 
-    /// Does this notification need an Approve/Accept + Decline answer?
-    func needsAnswer(_ notification: AppNotification) -> Bool {
-        (notification.kind == .joinRequest || notification.kind == .invitation)
-            && !notification.isRead          // answered on Home, or opened already
-            && !answeredIds.contains(notification.id)
-    }
-
     /// The grey line under the title: the body, then the time ("9:12 am" or "Yesterday · 6:30 pm").
     func detailLine(for notification: AppNotification) -> String {
         let time = notification.createdAt.formatted(date: .omitted, time: .shortened).lowercased()
@@ -122,23 +112,6 @@ final class NotificationsViewModel {
         } catch {
             session.lastError = error.localizedDescription
             return false
-        }
-    }
-
-    /// Approve / Accept or Decline on a join request or invitation.
-    ///
-    /// For this sprint the answer is recorded on the notification (it is marked as read
-    /// and the buttons disappear). Updating the group itself (adding the member, the
-    /// "Request approved" screens) is task H4, which will call into here.
-    /// Returns the toast text to show.
-    func respond(to notification: AppNotification, accept: Bool) async -> String {
-        answeredIds.insert(notification.id)
-        await open(notification)
-        switch (notification.kind, accept) {
-        case (.joinRequest, true): return "Request approved"
-        case (.joinRequest, false): return "Request declined"
-        case (_, true): return "Invitation accepted"
-        case (_, false): return "Invitation declined"
         }
     }
 }

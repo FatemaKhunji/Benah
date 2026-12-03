@@ -124,14 +124,6 @@ private struct PlaceholderProfileView: View {
             Section("Developer") {
                 NavigationLink("Design system") { DesignSystemGalleryView() }
                 NavigationLink("Backend check") { BackendCheckView() }
-                if session.backend == .sample {
-                    // H1 demo: see Home as a brand-new account, then switch back.
-                    if session.currentUser?.id == SampleData.fatima.id {
-                        Button("Try as a new user") { Task { await session.tryAsNewUser() } }
-                    } else {
-                        Button("Switch back to Fatima Ahmed") { Task { await session.switchToSampleUser() } }
-                    }
-                }
             }
             Section {
                 Button("Sign out", role: .destructive) { session.signOut() }

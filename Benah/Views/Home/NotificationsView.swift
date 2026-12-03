@@ -8,7 +8,6 @@
 //   • "Today" / "Earlier" sections, with "Mark all as read"
 //   • unread notifications have a navy dot and a bold title
 //   • tapping one marks it read and opens its module
-//   • join requests and invitations have Decline / Approve (Accept) buttons
 
 import SwiftUI
 
@@ -110,17 +109,10 @@ struct NotificationsView: View {
                             NotificationRow(
                                 notification: notification,
                                 detail: viewModel.detailLine(for: notification),
-                                showsAnswerButtons: viewModel.needsAnswer(notification),
                                 onOpen: {
                                     Task {
                                         await viewModel.open(notification)
                                         onOpenModule(notification.module)
-                                    }
-                                },
-                                onAnswer: { accept in
-                                    Task {
-                                        let message = await viewModel.respond(to: notification, accept: accept)
-                                        toasts.show(message, tone: accept ? .success : .info)
                                     }
                                 })
                         }

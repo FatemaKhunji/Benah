@@ -3,13 +3,14 @@
 // Figma: "Home_FatimaAlrafaei_202406461" and "Home-NewAccountWelcome_FatimaAlrafaei_202406461".
 //
 // Layout, top to bottom:
-//   Header           avatar (→ Profile tab) · "Hello, Fatima" · bell (→ Notifications, H2)
+//   Header           avatar (→ Profile tab) · "Welcome/Hello, Fatima" · bell (→ Notifications, H2)
 //   Your activities  three module tiles (→ that module's tab)
-//   Your people      "Add" + faces, "See all"
-//   In progress      one card with a row per running Jam'iya / Lammah / Qattah
+//   Your people      faces from the user's people (only once they have some)
+//   In progress      a row per running Jam'iya / Lammah / Qattah (only once there is one)
 //
-// Sections fill in as the user does things: a new account sees the same screen, emptier.
-// Invitations waiting for the user appear at the top with Accept / Decline.
+// Home shows only real data for the signed-in user. Someone who has just signed up has
+// nothing yet, so they see the header and the tiles ("Start new"); the other sections
+// appear by themselves as the user creates or joins groups and adds people.
 //
 // 📘 Learning note: why the view gets `selectedTab`
 // The tiles and rows need to jump to another tab. The tab selection lives in
@@ -22,7 +23,6 @@ struct HomeView: View {
     @Binding var selectedTab: AppTab
 
     @Environment(AppSession.self) private var session
-    @Environment(ToastCenter.self) private var toasts
     /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
     @State private var reloadToken = 0
     @State private var viewModel: HomeViewModel?
@@ -38,10 +38,7 @@ struct HomeView: View {
                     } else if viewModel.isLoading {
                         loading
                     } else {
-                        // Same layout for everyone. A brand-new account simply has less in it:
-                        // no invitations, "Start new" on the tiles, only the Add circle in
-                        // Your people, and no In progress section yet.
-                        invitationsSection(viewModel)
+                        // Each section decides for itself whether it has anything to show.
                         activitiesSection(viewModel)
                         peopleSection(viewModel)
                         inProgressSection(viewModel)
@@ -111,57 +108,25 @@ struct HomeView: View {
                     }
                 }
             }
-            if viewModel.isNewAccount {
-                Button("Join with a code") {
-                    toasts.show("Joining with a code is coming with task J5", tone: .info)
-                }
-                .buttonStyle(.benah(.secondary))
-            }
-        }
-    }
-
-    // MARK: - Invitations
-
-    @ViewBuilder
-    private func invitationsSection(_ viewModel: HomeViewModel) -> some View {
-        if !viewModel.invitations.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Invitations")
-                ForEach(viewModel.invitations) { invitation in
-                    NotificationRow(
-                        notification: invitation,
-                        detail: invitation.body,
-                        showsAnswerButtons: true,
-                        onOpen: { showNotifications = true },
-                        onAnswer: { accept in
-                            Task {
-                                let message = await viewModel.respond(to: invitation, accept: accept)
-                                toasts.show(message, tone: accept ? .success : .info)
-                            }
-                        })
-                }
-            }
         }
     }
 
     // MARK: - Your people
 
+    @ViewBuilder
     private func peopleSection(_ viewModel: HomeViewModel) -> some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            SectionHeader("Your people", actionTitle: viewModel.people.isEmpty ? nil : "See all") {
-                toasts.show("Your people is coming with task A6", tone: .info)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    AddPersonFace {
-                        toasts.show("Adding people is coming with task A6", tone: .info)
-                    }
-                    ForEach(viewModel.peoplePreview) { person in
-                        PersonFace(person: person)
+        if !viewModel.people.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                SectionHeader("Your people")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(viewModel.peoplePreview) { person in
+                            PersonFace(person: person)
+                        }
                     }
                 }
+                .scrollClipDisabled() // faces run to the screen edge, like Figma
             }
-            .scrollClipDisabled() // faces run to the screen edge, like Figma
         }
     }
 
@@ -222,6 +187,7 @@ extension AppTab {
 
 // MARK: - Previews
 
+// The preview uses the sample account that already has groups, to check the full layout.
 #Preview("Home") {
     NavigationStack {
         HomeView(selectedTab: .constant(.home))

@@ -17,6 +17,12 @@ enum SampleData {
                                 phone: "39123456", email: "fatima.ahmed@example.com", isEmailVerified: true)
     static let khalid = AppUser(id: "u_khalid", firstName: "Khalid", surname: "Nasser", phone: "33012210")
 
+    /// The account the app opens with in sample mode: someone who has just signed up,
+    /// so it has a profile and nothing else (no groups, people or notifications).
+    /// Everything on Home then comes from what this user actually does in the app.
+    static let newAccount = AppUser(id: "u_alrafaei", firstName: "Fatima", surname: "Alrafaei",
+                                    phone: "39990001")
+
     /// Other members, as listed in the Figma "yourPeople/…" variables.
     static let members: [AppUser] = [
         ("u_ahmed", "Ahmed", "Saleh"), ("u_ali", "Ali", "Mansoor"), ("u_hasan", "Hasan", "Jaffar"),
@@ -28,7 +34,7 @@ enum SampleData {
         AppUser(id: item.0, firstName: item.1, surname: item.2, phone: "3600\(String(format: "%04ld", index + 1))")
     }
 
-    static var allUsers: [AppUser] { [fatima, khalid] + members }
+    static var allUsers: [AppUser] { [fatima, khalid, newAccount] + members }
 
     static func user(_ id: String) -> AppUser? { allUsers.first { $0.id == id } }
 

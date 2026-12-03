@@ -4,9 +4,8 @@
 //
 //   ModuleTile        "Module tile · Jam'iya"          coloured tile with icon, name, count
 //   PersonFace        "Face · Maryam"                  56 pt avatar + first name
-//   AddPersonFace     "Face · Add"                     the "+" circle at the start of Your people
 //   ActivityRow       "List row · Family Winter Camp"  icon box, title, subtitle, badge, chevron
-//   NotificationRow   "Notification · …"               unread dot, icon/avatar, text, buttons
+//   NotificationRow   "Notification · …"               unread dot, icon/avatar, text
 //   ModuleSegmentedControl  "Segmented control"        All / Jam'iya / Lammah / Qattah
 
 import SwiftUI
@@ -75,27 +74,6 @@ struct PersonFace: View {
     }
 }
 
-struct AddPersonFace: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                BenahIconView(.plus, size: 20)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(width: 56, height: 56)
-                    .background(Color.benah.brandNavyTint, in: Circle())
-                Text("Add")
-                    .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
-                    .foregroundStyle(Color.benah.brandNavy)
-            }
-            .frame(width: 56)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add a person")
-    }
-}
-
 // MARK: - In progress row
 
 struct ActivityRow: View {
@@ -142,9 +120,7 @@ struct ActivityRow: View {
 struct NotificationRow: View {
     let notification: AppNotification
     let detail: String
-    let showsAnswerButtons: Bool
     let onOpen: () -> Void
-    let onAnswer: (_ accept: Bool) -> Void
 
     /// "Yousif Al-Mahroos wants to join…" → "YA". Only for notifications about a person.
     private var personInitials: String? {
@@ -171,57 +147,37 @@ struct NotificationRow: View {
         }
     }
 
-    private var acceptTitle: String {
-        notification.kind == .joinRequest ? "Approve" : "Accept"
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: onOpen) {
-                HStack(alignment: .top, spacing: Space.s12) {
-                    // Unread dot (an empty space of the same width when read, so rows line up).
-                    Circle()
-                        .fill(notification.isRead ? Color.clear : Color.benah.brandNavy)
-                        .frame(width: 8, height: 8)
-                        .frame(width: 10, height: 40)
+        Button(action: onOpen) {
+            HStack(alignment: .top, spacing: Space.s12) {
+                // Unread dot (an empty space of the same width when read, so rows line up).
+                Circle()
+                    .fill(notification.isRead ? Color.clear : Color.benah.brandNavy)
+                    .frame(width: 8, height: 8)
+                    .frame(width: 10, height: 40)
 
-                    leading
+                leading
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(notification.title)
-                            .benahFont(notification.isRead ? .bodyM : .bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        Text(detail)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    BenahIconView(.chevron, size: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notification.title)
+                        .benahFont(notification.isRead ? .bodyM : .bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(detail)
+                        .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(notification.isRead ? "" : "Unread")
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            if showsAnswerButtons {
-                HStack(spacing: Space.s8) {
-                    // The label stretches, so each small button takes half the width.
-                    Button { onAnswer(false) } label: {
-                        Text("Decline").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.benah(.secondary, size: .small))
-                    Button { onAnswer(true) } label: {
-                        Text(acceptTitle).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.benah(.primary, size: .small))
-                }
+                BenahIconView(.chevron, size: 18)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
+            .benahCard()
+            .contentShape(Rectangle())
         }
-        .benahCard()
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(notification.isRead ? "" : "Unread")
     }
 
     @ViewBuilder

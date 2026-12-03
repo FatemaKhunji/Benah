@@ -77,14 +77,7 @@ struct MainTabView: View {
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
-        case .home:
-            ComingSoonView(title: "Home", icon: .home, message: "", note: "Task H1")
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // The notifications list is task H2: the bell does nothing yet.
-                        NotificationBell(unreadCount: 0) {}
-                    }
-                }
+        case .home: ComingSoonView(title: "Home", icon: .home, message: "", note: "Task H1")
         case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
         case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
         case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")

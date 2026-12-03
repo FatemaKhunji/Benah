@@ -15,6 +15,7 @@ struct ProfileView: View {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = true
 
     var body: some View {
         List {
@@ -54,6 +55,8 @@ struct ProfileView: View {
             Section {
                 NavigationLink("Design system") { DesignSystemGalleryView() }
                 NavigationLink("Backend check") { BackendCheckView() }
+                // For testing task A1: goes back to the onboarding pages.
+                Button("Show onboarding again") { hasSeenOnboarding = false }
             } header: {
                 Text("Developer")
             }

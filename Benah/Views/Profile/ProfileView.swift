@@ -2,7 +2,7 @@
 // The Profile tab. Content from Figma (Profile, Profile-NewAccount, SignOut);
 // layout in grouped sections like the iPhone Settings / Apple Account screen.
 //
-//   ┌ header: avatar, name, phone · Verified, Hosting / Participating
+//   ┌ header: avatar, name, phone, Hosting / Participating
 //   ├ Account:  Personal details, Your people
 //   ├ Settings: Preferences, Privacy & security
 //   ├ Developer (Debug builds only)
@@ -29,7 +29,7 @@ struct ProfileView: View {
                 }
                 NavigationLink {
                     ComingSoonView(title: "Your people", icon: .users,
-                                   message: "The people you add often and your saved groups, like \"Ahmed family\".",
+                                   message: "Your people and saved groups.",
                                    note: "Your people task")
                 } label: {
                     ProfileRow(icon: .users, title: "Your people",
@@ -44,7 +44,7 @@ struct ProfileView: View {
                 }
                 NavigationLink {
                     ComingSoonView(title: "Privacy & security", icon: .shield,
-                                   message: "Not in the prototype yet.", note: "To be designed")
+                                   message: "", note: "To be designed")
                 } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")
                 }
@@ -56,8 +56,6 @@ struct ProfileView: View {
                 NavigationLink("Backend check") { BackendCheckView() }
             } header: {
                 Text("Developer")
-            } footer: {
-                Text("Only in Debug builds. Backend: \(session.backend.rawValue)")
             }
             #endif
 
@@ -98,12 +96,9 @@ struct ProfileView: View {
                 .benahFont(.title2)
                 .foregroundStyle(Color.benah.textPrimary)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 6) {
-                Text(phoneText)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                StatusBadge("Verified", tone: .success)
-            }
+            Text(phoneText)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
             HStack(spacing: Space.s8) {
                 statTile(value: viewModel?.hostingCount, label: "Hosting")
                 statTile(value: viewModel?.participatingCount, label: "Participating")

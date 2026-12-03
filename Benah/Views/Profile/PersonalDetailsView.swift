@@ -41,12 +41,12 @@ struct PersonalDetailsView: View {
                 BenahTextField(label: "Surname", text: $viewModel.surname, isRequired: true,
                                error: viewModel.surnameError, textContentType: .familyName)
                 BenahTextField(label: "Mobile number", text: .constant(viewModel.formattedPhone),
-                               helper: "You sign in with this number, so it can't be changed here.")
+                               helper: "Used to sign in")
                     .disabled(true)
                 BenahTextField(label: "Email (optional)", text: $viewModel.email,
                                placeholder: "name@example.com",
                                helper: viewModel.emailChanged && !viewModel.email.isEmpty
-                                   ? "We'll ask you to verify the new email." : nil,
+                                   ? "You'll need to verify it" : nil,
                                error: viewModel.emailError,
                                keyboard: .emailAddress, textContentType: .emailAddress)
                     .textInputAutocapitalization(.never)

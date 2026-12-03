@@ -21,8 +21,6 @@ struct PreferencesView: View {
                     .pickerStyle(.segmented)
                 } header: {
                     Text("Language")
-                } footer: {
-                    Text("Arabic screens arrive with the translation task. Your choice is saved now.")
                 }
 
                 Section("Appearance") {
@@ -52,17 +50,15 @@ struct PreferencesView: View {
                     LabeledContent {
                         Text("System")
                     } label: {
-                        rowLabel("Motion", "Follows your iPhone's Reduce Motion setting")
+                        rowLabel("Motion", "Follows your iPhone")
                     }
                     LabeledContent {
                         Text("System")
                     } label: {
-                        rowLabel("Text size", "Follows your iPhone text size")
+                        rowLabel("Text size", "Follows your iPhone")
                     }
                 } header: {
                     Text("Accessibility")
-                } footer: {
-                    Text("Change these in the iPhone Settings app → Accessibility.")
                 }
 
                 if let error = viewModel.errorMessage {

@@ -12,7 +12,6 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | F5 | App name, icon & launch screen | Done | Assets: AppIcon, LaunchLogo, LaunchBackground; `Info.plist` |
 | F6 | App shell & navigation | Done | `Views/Shell/`: tabs (iPhone), NavigationSplitView (iPad), routing by login + role |
 | F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
-| L1–L8 | Lammah | Done | `Views/Lammah/`, `Services/SampleData/SampleData+Lammah.swift`, see [LAMMAH.md](LAMMAH.md) |
 | A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
 | X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` |
 

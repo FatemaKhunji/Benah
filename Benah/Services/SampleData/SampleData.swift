@@ -38,6 +38,10 @@ enum SampleData {
         Calendar.current.date(byAdding: .day, value: n, to: Calendar.current.startOfDay(for: .now)) ?? .now
     }
 
+    private static func minutes(_ n: Int) -> Date {
+        Date.now.addingTimeInterval(TimeInterval(n * 60))
+    }
+
     // MARK: Groups
 
     static let familyCircle = Jamiya(
@@ -90,22 +94,30 @@ enum SampleData {
         store.setSync(winterCamp, at: "\(FirestorePath.lammahs)/\(winterCamp.id)")
         store.setSync(padelNight, at: "\(FirestorePath.qattahs)/\(padelNight.id)")
 
+        // Times are relative to now, so the H2 list always shows a "Today" and an "Earlier" section.
         let notifications: [AppNotification] = [
             AppNotification(id: "n1", kind: .joinRequest, module: .jamiya,
                             title: "Yousif Al-Mahroos wants to join Family Circle",
-                            body: "Review the request to let them in.", groupId: familyCircle.id),
+                            body: "Used your join code", groupId: familyCircle.id,
+                            createdAt: minutes(-20)),
             AppNotification(id: "n2", kind: .invitation, module: .jamiya,
                             title: "Hasan Jaffar invited you to Office Circle",
-                            body: "BHD 40.000 a month · 6 members", groupId: officeCircle.id),
+                            body: "Jam'iya · BHD 40.000 a month", groupId: officeCircle.id,
+                            createdAt: minutes(-45)),
             AppNotification(id: "n3", kind: .voteOpen, module: .lammah,
-                            title: "Vote on a date for Family Winter Camp",
-                            body: "4 dates offered", groupId: winterCamp.id),
+                            title: "Voting is open: Family Winter Camp",
+                            body: "4 date options", groupId: winterCamp.id,
+                            createdAt: minutes(-70)),
             AppNotification(id: "n4", kind: .reminder, module: .qattah,
                             title: "Weekend padel: 2 people still to pay",
-                            body: "Ahmed Saleh and Noor Abdulla", groupId: padelNight.id),
+                            body: "Ahmed Saleh and Noor Abdulla", groupId: padelNight.id,
+                            createdAt: minutes(-95)),
             AppNotification(id: "n5", kind: .paymentReceived, module: .jamiya,
                             title: "Zainab Isa paid round 1", body: "Family Circle", groupId: familyCircle.id,
-                            isRead: true),
+                            isRead: true, createdAt: minutes(-60 * 26)),
+            AppNotification(id: "n6", kind: .general, module: .jamiya,
+                            title: "Family Circle has started", body: "Jam'iya · BHD 50.000 a month",
+                            groupId: familyCircle.id, isRead: true, createdAt: minutes(-60 * 28)),
         ]
         for n in notifications { store.setSync(n, at: "\(FirestorePath.notifications(of: fatima.id))/\(n.id)") }
 

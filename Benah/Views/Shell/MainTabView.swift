@@ -15,6 +15,8 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: AppTab = .home
+    /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
+    @State private var tabBar = TabBarVisibility()
 
     var body: some View {
         if sizeClass == .regular {
@@ -39,9 +41,13 @@ struct MainTabView: View {
                 }
             }
 
-            BenahTabBar(selection: $selection)
-                .padding(.bottom, Space.s4)
+            if !tabBar.isHidden {
+                BenahTabBar(selection: $selection)
+                    .padding(.bottom, Space.s4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .environment(tabBar)
         .ignoresSafeArea(.keyboard)
     }
 
@@ -78,7 +84,7 @@ struct MainTabView: View {
     private func screen(for tab: AppTab) -> some View {
         switch tab {
         case .home: HomeView(selectedTab: $selection)
-        case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
+        case .jamiya: JamiyaHomeView()
         case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
         case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
         case .profile: ProfileView()

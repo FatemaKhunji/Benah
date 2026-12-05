@@ -67,10 +67,6 @@ private struct QattahDetailContent: View {
                 memberActionSection
             }
 
-            if let last = viewModel.lastMarked {
-                undoSection(last.userId)
-            }
-
             peopleSection
 
             if viewModel.isHost {
@@ -87,6 +83,15 @@ private struct QattahDetailContent: View {
         }
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // floating tab bar
+        // Change note 2: the undo bar looks like the app's toasts, but sits at the bottom.
+        .overlay(alignment: .bottom) {
+            if let last = viewModel.lastMarked {
+                undoBar(last.userId)
+                    .padding(.bottom, 96) // above the floating tab bar
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: viewModel.lastMarked?.userId)
         .disabled(viewModel.isWorking)
         // Change notes 5, 6 and 8: a centred alert (no arrow) that always has a way back.
         .alert(closeTitle, isPresented: $confirmClose) {
@@ -239,23 +244,32 @@ private struct QattahDetailContent: View {
 
     // MARK: Undo (change note 2)
 
-    private func undoSection(_ userId: String) -> some View {
-        Section {
-            HStack {
-                Text("\(viewModel.name(for: userId)) marked as paid")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                Button("Undo") {
-                    Task {
-                        await viewModel.undoMarkPaid()
-                        toasts.show("Undone", tone: .info)
-                    }
-                }
+    /// Dark pill like the toast ("Reminder sent to…"), with an Undo button.
+    private func undoBar(_ userId: String) -> some View {
+        HStack(spacing: 10) {
+            BenahIconView(.check, size: 20)
+                .foregroundStyle(Color(red: 0.49, green: 0.83, blue: 0.65))
+                .accessibilityHidden(true)
+            Text("\(viewModel.name(for: userId)) marked as paid")
                 .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.qattah)
+                .foregroundStyle(Color.benah.textOnBrand)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo") {
+                Task {
+                    await viewModel.undoMarkPaid()
+                    toasts.show("Undone", tone: .info)
+                }
             }
+            .buttonStyle(.plain)
+            .benahFont(.bodyMStrong)
+            .foregroundStyle(Color.benah.textOnBrand)
+            .underline()
         }
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, 14)
+        .background(Color.benah.bgInverse, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .elevation(.raised)
+        .padding(.horizontal, Space.s16)
         .task(id: userId) {
             // The undo choice stays for 8 seconds, then goes away.
             try? await Task.sleep(for: .seconds(8))

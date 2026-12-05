@@ -20,8 +20,4 @@ extension Money {
         self.init(fils: NSDecimalNumber(decimal: rounded).intValue)
     }
 
-    /// "12.500", without "BHD", for putting back into a text field.
-    var plainText: String {
-        formatted().replacingOccurrences(of: "BHD ", with: "")
-    }
 }

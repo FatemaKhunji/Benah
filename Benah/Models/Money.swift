@@ -52,3 +52,14 @@ struct Money: Codable, Hashable, Comparable, Sendable {
 extension Money: CustomStringConvertible {
     var description: String { formatted() }
 }
+
+extension Money {
+    /// "50.000" (no currency), for putting an amount back into a text field.
+    /// One shared copy: Jam'iya, Lammah and Qattah each had their own, which made
+    /// `plainText` ambiguous once the branches were merged.
+    var plainText: String {
+        let sign = fils < 0 ? "-" : ""
+        let value = abs(fils)
+        return "\(sign)\(value / 1000).\(String(format: "%03ld", value % 1000))"
+    }
+}

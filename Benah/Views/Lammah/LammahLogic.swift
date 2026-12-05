@@ -409,8 +409,6 @@ extension Money {
         self.init(fils: fils)
     }
 
-    /// "180.000" (no currency), for text fields.
-    var plainText: String { "\(fils / 1000).\(String(format: "%03ld", fils % 1000))" }
 }
 
 // MARK: - Join codes

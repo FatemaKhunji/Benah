@@ -41,13 +41,22 @@ private struct QattahSetupForm: View {
     @Bindable var viewModel: QattahSetupViewModel
     var onCreated: () -> Void
 
+    @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
+
+    /// Which field the cursor is in, so the hint above the button can follow it (change note 7).
+    enum Field: Hashable {
+        case name, amount, search
+        case custom(String)
+    }
+    @FocusState private var focus: Field?
 
     var body: some View {
         Form {
             Section("Details") {
                 TextField("Name, e.g. Eid weekend villa", text: $viewModel.title)
                     .textInputAutocapitalization(.sentences)
+                    .focused($focus, equals: .name)
             }
 
             if viewModel.needsAmount {
@@ -58,6 +67,7 @@ private struct QattahSetupForm: View {
                             .foregroundStyle(Color.benah.textSecondary)
                         TextField("0.000", text: $viewModel.amountText)
                             .keyboardType(.decimalPad)
+                            .focused($focus, equals: .amount)
                             .accessibilityLabel(viewModel.amountLabel)
                     }
                 }
@@ -73,6 +83,7 @@ private struct QattahSetupForm: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { createBar }
         .alert("Couldn't save", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -81,41 +92,28 @@ private struct QattahSetupForm: View {
         }
     }
 
-    // MARK: People
+    // MARK: People (change note 1: search like the Jam'iya invite screen)
 
     private var peopleSection: some View {
         Section {
             if viewModel.isLoadingPeople {
                 ProgressView()
-            } else if viewModel.people.isEmpty {
-                Text("Add people to \"Your people\" first, then come back.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
             } else {
-                ForEach(viewModel.people) { person in
-                    let isSelected = viewModel.selectedIds.contains(person.userId ?? "")
-                    Button {
-                        viewModel.toggle(person)
-                    } label: {
-                        HStack(spacing: Space.s12) {
-                            AvatarView(initials: person.initials)
-                            Text(person.name)
-                                .benahFont(.bodyM)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer()
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(isSelected ? Color.benah.qattah : Color.benah.borderStrong)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
+                QattahPeoplePicker(users: viewModel.users,
+                                   selected: $viewModel.selectedIds,
+                                   myInitials: session.currentUser?.initials ?? "?")
+                    .focused($focus, equals: .search)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
             }
         } header: {
-            Text("People")
+            HStack {
+                Text("People")
+                Spacer()
+                Text("\(viewModel.participantIds.count) chosen")
+            }
         } footer: {
-            Text("You're included. \(viewModel.selectedIds.count) other \(viewModel.selectedIds.count == 1 ? "person" : "people") chosen.")
+            Text("You're always included.")
         }
     }
 
@@ -146,6 +144,7 @@ private struct QattahSetupForm: View {
                     Spacer()
                     TextField("0.000", text: customBinding(for: id))
                         .keyboardType(.decimalPad)
+                        .focused($focus, equals: .custom(id))
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 120)
                         .accessibilityLabel("Amount for \(viewModel.name(for: id))")
@@ -187,7 +186,7 @@ private struct QattahSetupForm: View {
 
     private var createBar: some View {
         VStack(spacing: Space.s8) {
-            if let message = viewModel.validationMessage {
+            if let message = hint {
                 Text(message)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
@@ -209,6 +208,28 @@ private struct QattahSetupForm: View {
         .frame(maxWidth: 600)
         .frame(maxWidth: .infinity)
         .background(Color.benah.bgCanvas)
+    }
+
+    /// The sentence above the button. While typing, it talks about the field you're in;
+    /// otherwise it says what is still missing (change note 7).
+    private var hint: String? {
+        switch focus {
+        case .name:
+            return "What's it for? Give it a name."
+        case .amount:
+            return viewModel.kind == .target ? "What's the target amount?" : "What's the amount?"
+        case .search:
+            return "Who's included? Search by name or number."
+        case .custom(let id):
+            let left = viewModel.remaining
+            let who = id == viewModel.hostId ? "you" : viewModel.name(for: id)
+            if left == .zero { return "How much does \(who) pay? The amounts add up." }
+            if left > .zero { return "How much does \(who) pay? \(left.formatted()) left." }
+            let over = Money(fils: -left.fils)
+            return "How much does \(who) pay? \(over.formatted()) over the total."
+        case nil:
+            return viewModel.validationMessage
+        }
     }
 
     private var createTitle: String {

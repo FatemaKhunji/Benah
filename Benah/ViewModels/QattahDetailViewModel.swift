@@ -1,10 +1,10 @@
 // QattahDetailViewModel.swift
 // Tasks Q2–Q5 (Ghufran Shehab): one Qattah, for the host and for members.
-//   • Equal / custom split: who paid, pay my share, host marks paid and reminds unpaid
+//   • Equal / custom split: who paid, pay my share, host marks paid (with undo) and reminds unpaid
 //   • Target / flexible collection: progress, contribute any amount, host ends the collection
 //
-// 💳 Payments are SIMULATED (see README): `pay` saves a PaymentRecord and updates
-// who has paid. When P1 (shared payment flow) is ready, `pay` can open it instead.
+// 💳 Paying goes through the team's shared payment flow (PaymentFlowView, task P1),
+// which saves the PaymentRecord and adds the amount to `paid` on this Qattah.
 
 import Foundation
 import Observation
@@ -80,39 +80,39 @@ final class QattahDetailViewModel {
 
     // MARK: - Actions
 
-    /// Simulated payment by the signed-in user. Returns true when it worked.
-    func pay(_ amount: Money) async -> Bool {
-        guard var qattah, amount > .zero else { return false }
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            let record = PaymentRecord(id: session.store.newId(), payerId: uid, amount: amount,
-                                       method: .benefitPay, module: .qattah, groupId: qattah.id,
-                                       status: .succeeded)
-            try await session.store.set(record, at: "\(FirestorePath.payments)/\(record.id)")
-            qattah.paid[uid] = (qattah.paid[uid] ?? .zero) + amount
-            try await save(qattah)
-            session.analytics.log(.paymentCompleted, ["module": "qattah"])
-            if qattah.hostId != uid {
-                let payer = session.currentUser?.fullName ?? "A member"
-                try? await session.notifications.send(
-                    to: [qattah.hostId], kind: .paymentReceived, module: .qattah,
-                    title: "\(payer) paid \(amount.formatted())", body: qattah.title, groupId: qattah.id)
-            }
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
-        }
+    var hostName: String {
+        guard let qattah else { return "the host" }
+        return qattah.hostId == uid ? "yourself" : (names[qattah.hostId] ?? "the host")
     }
+
+    /// What's still missing to reach the target (target collections only).
+    var leftToTarget: Money {
+        guard let qattah, let target = qattah.target, target > qattah.collected else { return .zero }
+        return target - qattah.collected
+    }
+
+    /// The last "Mark paid", kept so the host can undo it (change note 2).
+    private(set) var lastMarked: (userId: String, previous: Money?)?
 
     /// Host: record that a member paid outside the app (cash, transfer).
     func markPaid(_ userId: String) async {
         guard var qattah, isHost, let share = qattah.shares[userId] else { return }
+        lastMarked = (userId, qattah.paid[userId])
         qattah.paid[userId] = share
         let updated = qattah
         await perform { try await self.save(updated) }
     }
+
+    /// Host: undo the last "Mark paid": the member goes back to what they had paid before.
+    func undoMarkPaid() async {
+        guard var qattah, isHost, let last = lastMarked else { return }
+        qattah.paid[last.userId] = last.previous
+        lastMarked = nil
+        let updated = qattah
+        await perform { try await self.save(updated) }
+    }
+
+    func clearUndo() { lastMarked = nil }
 
     /// Host: remind everyone who hasn't paid. Returns the toast text.
     func remindUnpaid() async -> String? {

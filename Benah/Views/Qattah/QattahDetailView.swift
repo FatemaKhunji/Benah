@@ -4,6 +4,10 @@
 // "TargetCollection-ProgressHost", "CloseCollection", "TargetCollection-Closed",
 // "CollectionInvitationParticipant", "FlexibleCollection-ProgressHost",
 // "FlexibleCollection-ParticipantView", "GiveAnotherAmountParticipant".
+//
+// Changes from testing (5 Dec): undo after "Mark paid", collections hide each person's
+// amount from members, centred alerts with Cancel, "Continue collection" when the target
+// isn't reached, and paying through the team's payment flow.
 
 import SwiftUI
 
@@ -46,9 +50,12 @@ private struct QattahDetailContent: View {
     let qattah: Qattah
 
     @Environment(ToastCenter.self) private var toasts
-    @State private var confirmPay = false
     @State private var confirmClose = false
     @State private var showContribute = false
+    /// Amount typed in the contribute sheet, waiting for the sheet to close.
+    @State private var pendingContribution: Money?
+    /// Opens the team's payment flow (task P1) full screen.
+    @State private var payment: PaymentRequest?
 
     private var isSplit: Bool { qattah.kind == .equal || qattah.kind == .custom }
 
@@ -58,6 +65,10 @@ private struct QattahDetailContent: View {
 
             if !viewModel.isHost && viewModel.isOpen {
                 memberActionSection
+            }
+
+            if let last = viewModel.lastMarked {
+                undoSection(last.userId)
             }
 
             peopleSection
@@ -77,31 +88,26 @@ private struct QattahDetailContent: View {
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // floating tab bar
         .disabled(viewModel.isWorking)
-        .confirmationDialog("Pay \(viewModel.myAmountDue.formatted())?", isPresented: $confirmPay,
-                            titleVisibility: .visible) {
-            Button("Pay with BenefitPay") {
-                Task {
-                    if await viewModel.pay(viewModel.myAmountDue) { toasts.show("Payment sent") }
-                }
-            }
-        } message: {
-            Text("Payments in Benah are simulated: no real money moves.")
-        }
-        .confirmationDialog(isSplit ? "Close this Qattah?" : "End the collection?",
-                            isPresented: $confirmClose, titleVisibility: .visible) {
+        // Change notes 5, 6 and 8: a centred alert (no arrow) that always has a way back.
+        .alert(closeTitle, isPresented: $confirmClose) {
             Button(isSplit ? "Close Qattah" : "End collection", role: .destructive) {
                 Task {
                     await viewModel.close()
                     toasts.show(isSplit ? "Qattah closed" : "Collection ended")
                 }
             }
-            Button("Keep collecting", role: .cancel) {}
+            Button(viewModel.leftToTarget > .zero ? "Continue collection" : "Cancel", role: .cancel) {}
         } message: {
-            Text("Members won't be able to pay or contribute any more. Closing doesn't refund or send any money.")
+            Text(closeMessage)
         }
-        .sheet(isPresented: $showContribute) {
+        .sheet(isPresented: $showContribute, onDismiss: startContributionPayment) {
             ContributeSheet(qattah: qattah) { amount in
-                await viewModel.pay(amount)
+                pendingContribution = amount
+            }
+        }
+        .fullScreenCover(item: $payment) { request in
+            PaymentFlowView(request: request) { _ in
+                toasts.show("Payment sent")
             }
         }
         .alert("Something went wrong", isPresented: errorBinding) {
@@ -109,6 +115,36 @@ private struct QattahDetailContent: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+    }
+
+    // MARK: Close / end wording
+
+    private var closeTitle: String {
+        isSplit ? "Close this Qattah?" : "End the collection?"
+    }
+
+    private var closeMessage: String {
+        let after = "Members won't be able to pay or contribute any more."
+        if qattah.kind == .target, viewModel.leftToTarget > .zero {
+            let goal = (qattah.target ?? .zero).formatted()
+            return "\(viewModel.leftToTarget.formatted()) is still needed to reach the \(goal) target. \(after)"
+        }
+        if qattah.kind == .target {
+            return "The target is reached. \(after)"
+        }
+        return after
+    }
+
+    // MARK: Paying (team payment flow, task P1)
+
+    private func payMyShare() {
+        payment = .qattahShare(qattah, payerId: viewModel.uid, hostName: viewModel.hostName)
+    }
+
+    private func startContributionPayment() {
+        guard let amount = pendingContribution else { return }
+        pendingContribution = nil
+        payment = .qattahContribution(qattah, amount: amount, hostName: viewModel.hostName)
     }
 
     // MARK: Summary
@@ -132,8 +168,8 @@ private struct QattahDetailContent: View {
                     amountLine(big: qattah.collected, caption: "collected of \(goal.formatted())")
                     ProgressView(value: fraction(qattah.collected, of: goal))
                         .tint(Color.benah.qattah)
-                    Text(goal > qattah.collected
-                         ? "\((goal - qattah.collected).formatted()) to go"
+                    Text(viewModel.leftToTarget > .zero
+                         ? "\(viewModel.leftToTarget.formatted()) to go"
                          : "Target reached")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
@@ -179,7 +215,7 @@ private struct QattahDetailContent: View {
             Section("Your share") {
                 LabeledContent("Your share", value: (qattah.shares[viewModel.uid] ?? .zero).formatted())
                 if viewModel.myAmountDue > .zero {
-                    Button("Pay \(viewModel.myAmountDue.formatted())") { confirmPay = true }
+                    Button("Pay \(viewModel.myAmountDue.formatted())") { payMyShare() }
                         .buttonStyle(.benah(.primary))
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
@@ -201,7 +237,36 @@ private struct QattahDetailContent: View {
         }
     }
 
+    // MARK: Undo (change note 2)
+
+    private func undoSection(_ userId: String) -> some View {
+        Section {
+            HStack {
+                Text("\(viewModel.name(for: userId)) marked as paid")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                Button("Undo") {
+                    Task {
+                        await viewModel.undoMarkPaid()
+                        toasts.show("Undone", tone: .info)
+                    }
+                }
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.qattah)
+            }
+        }
+        .task(id: userId) {
+            // The undo choice stays for 8 seconds, then goes away.
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { viewModel.clearUndo() }
+        }
+    }
+
     // MARK: People
+
+    /// Collections are voluntary, so only the host sees how much each person gave (change note 3).
+    private var showsAmounts: Bool { isSplit || viewModel.isHost }
 
     private var peopleSection: some View {
         Section {
@@ -210,10 +275,7 @@ private struct QattahDetailContent: View {
                     .swipeActions {
                         if viewModel.isHost && viewModel.isOpen && viewModel.unpaidIds.contains(id) {
                             Button("Mark paid") {
-                                Task {
-                                    await viewModel.markPaid(id)
-                                    toasts.show("Marked as paid")
-                                }
+                                Task { await viewModel.markPaid(id) }
                             }
                             .tint(Color.benah.success)
                         }
@@ -225,7 +287,7 @@ private struct QattahDetailContent: View {
             if viewModel.isHost && isSplit && viewModel.isOpen {
                 Text("Swipe left on a person to mark a cash payment.")
             } else if !isSplit {
-                Text("Contributions are voluntary: \"Not yet\" doesn't mean someone owes money.")
+                Text("Contributions are voluntary.")
             }
         }
     }
@@ -239,15 +301,21 @@ private struct QattahDetailContent: View {
                 Text(id == qattah.hostId ? "\(name) · host" : name)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
-                Text(isSplit ? "Share \((qattah.shares[id] ?? .zero).formatted())" : "Gave \(paid.formatted())")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
+                if isSplit {
+                    Text("Share \((qattah.shares[id] ?? .zero).formatted())")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else if showsAmounts {
+                    Text("Gave \(paid.formatted())")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
             }
             Spacer()
             if isSplit {
                 StatusBadge(qattah.hasPaid(id) ? "Paid" : "Unpaid",
                             tone: qattah.hasPaid(id) ? .success : .danger)
-            } else {
+            } else if showsAmounts {
                 StatusBadge(paid > .zero ? "Gave" : "Not yet",
                             tone: paid > .zero ? .success : .neutral)
             }
@@ -286,14 +354,13 @@ private struct QattahDetailContent: View {
 // MARK: - Contribute sheet (Q4, Q5)
 
 /// Enter any amount for a target or flexible collection. Figma: "GiveAnotherAmountParticipant".
+/// "Continue" closes the sheet; the payment flow then opens with this amount.
 private struct ContributeSheet: View {
     let qattah: Qattah
-    let onPay: (Money) async -> Bool
+    let onContinue: (Money) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(ToastCenter.self) private var toasts
     @State private var amountText = ""
-    @State private var isPaying = false
 
     private var amount: Money? { Money(text: amountText) }
     private var isValid: Bool { (amount ?? .zero) > .zero }
@@ -313,7 +380,7 @@ private struct ContributeSheet: View {
                 } header: {
                     Text("How much would you like to give?")
                 } footer: {
-                    Text("Contributions are voluntary. Payments in Benah are simulated: no real money moves.")
+                    Text("Contributions are voluntary.")
                 }
 
                 if let target = qattah.target {
@@ -333,24 +400,39 @@ private struct ContributeSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button(isPaying ? "Paying…" : "Pay \((amount ?? .zero).formatted())") {
+                Button("Continue to pay \((amount ?? .zero).formatted())") {
                     guard let amount else { return }
-                    Task {
-                        isPaying = true
-                        let ok = await onPay(amount)
-                        isPaying = false
-                        if ok {
-                            toasts.show("Thank you! \(amount.formatted()) given")
-                            dismiss()
-                        }
-                    }
+                    onContinue(amount)
+                    dismiss()
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled(!isValid || isPaying)
+                .disabled(!isValid)
                 .padding(Space.s20)
                 .background(Color.benah.bgCanvas)
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Payment request for a contribution
+
+extension PaymentRequest {
+    /// A voluntary contribution to a target or flexible collection. The team's builder
+    /// `qattahShare` pays a fixed share; this one pays the amount the person chose.
+    static func qattahContribution(_ qattah: Qattah, amount: Money, hostName: String) -> PaymentRequest {
+        PaymentRequest(
+            target: .qattahShare(qattahId: qattah.id),
+            module: .qattah,
+            icon: qattah.kind.icon,
+            title: "\(qattah.title) · contribution",
+            detail: qattah.kind == .target ? "Towards \((qattah.target ?? .zero).formatted())" : "Collected by \(hostName)",
+            amount: amount,
+            breakdown: [.money("Your contribution", amount)],
+            paidTo: "\(hostName) · \(qattah.title)",
+            successMessage: "Thank you! Your contribution is recorded.",
+            groupName: qattah.title,
+            notifyUserIds: [qattah.hostId]
+        )
     }
 }

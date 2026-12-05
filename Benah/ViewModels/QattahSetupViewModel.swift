@@ -5,8 +5,8 @@
 //   • Q4 target collection:    collect towards a goal
 //   • Q5 flexible collection:  no target, people give what they want
 //
-// The host is always included. Members are chosen from "Your people" who have a
-// Benah account. (A7, the shared people picker, can replace that list later.)
+// The host is always included. Members are any Benah users, found by searching
+// their name or mobile number (QattahPeoplePicker).
 
 import Foundation
 import Observation
@@ -24,7 +24,8 @@ final class QattahSetupViewModel {
     /// Custom split only: userId → amount typed for that person.
     var customTexts: [String: String] = [:]
 
-    private(set) var people: [Person] = []
+    /// Everyone on Benah except the host, A–Z. Searched by QattahPeoplePicker.
+    private(set) var users: [AppUser] = []
     private(set) var isLoadingPeople = true
     private(set) var isSaving = false
     var errorMessage: String?
@@ -46,14 +47,14 @@ final class QattahSetupViewModel {
 
     var amount: Money? { Money(text: amountText) }
 
-    /// Host first, then the chosen people in the order of "Your people".
+    /// Host first, then the chosen people A–Z.
     var participantIds: [String] {
-        [hostId] + people.compactMap(\.userId).filter { selectedIds.contains($0) }
+        [hostId] + users.map(\.id).filter { selectedIds.contains($0) }
     }
 
     func name(for userId: String) -> String {
         if userId == hostId { return "You" }
-        return people.first { $0.userId == userId }?.name ?? "Member"
+        return users.first { $0.id == userId }?.fullName ?? "Member"
     }
 
     /// Equal split: each person's share. The first people pay the leftover fils.
@@ -107,15 +108,17 @@ final class QattahSetupViewModel {
         defer { isLoadingPeople = false }
         guard let uid = session.userId else { return }
         do {
-            let all = try await session.store.list(Person.self, in: FirestorePath.people(of: uid))
-            people = all.filter { $0.userId != nil }.sorted { $0.name < $1.name }
+            let all = try await session.store.list(AppUser.self, in: FirestorePath.users)
+            users = all
+                .filter { $0.id != uid }
+                .sorted { $0.fullName.localizedCaseInsensitiveCompare($1.fullName) == .orderedAscending }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    func toggle(_ person: Person) {
-        guard let id = person.userId else { return }
+    func toggle(_ userId: String) {
+        let id = userId
         if selectedIds.contains(id) {
             selectedIds.remove(id)
         } else {

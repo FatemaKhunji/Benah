@@ -12,7 +12,7 @@ extension SampleData {
 
     static let qattahSamples: [Qattah] = [
         // Needs your action: Maryam's receipt, Fatima hasn't picked her items yet.
-        Qattah(id: "q_saffron", title: "Saffron & Sea dinner", kind: .itemised, hostId: "u_maryam",
+        Qattah(id: "q_saffron_sample", title: "Saffron & Sea dinner", kind: .itemised, hostId: "u_maryam",
                participantIds: ["u_maryam", fatima.id, "u_sara", "u_layla"],
                total: Money(fils: 38_500),
                items: [

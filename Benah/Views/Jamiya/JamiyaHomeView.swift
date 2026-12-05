@@ -2,7 +2,8 @@
 // Figma: JamiyaList_FatimaAlrafaei_202406461, JamiyaList-NewAccountEmpty_FatimaAlrafaei_202406461
 // Task: J1 · Jam'iya list
 //
-// The Jam'iya tab: Create / Join buttons, then my Jam'iyas grouped by status.
+// The Jam'iya tab: title with a + to create, then my Jam'iyas grouped by status.
+// "Join with code" lives on Home (one place for every module), not here.
 
 import SwiftUI
 
@@ -12,7 +13,6 @@ struct JamiyaHomeView: View {
     @State private var jamiyas: [Jamiya] = []
     @State private var hasLoaded = false
     @State private var showCreate = false
-    @State private var showJoin = false
     @State private var openJamiyaId: String?
 
     private var myId: String? { session.currentUser?.id }
@@ -30,20 +30,25 @@ struct JamiyaHomeView: View {
                     Text("Monthly rotating savings")
                         .benahFont(.overline)
                         .foregroundStyle(Color.benah.jamiya)
-                    Text("Jam'iya")
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .center) {
+                        Text("Jam'iya")
+                            .benahFont(.title1)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { showCreate = true } label: {
+                            BenahIconView(.plus, size: 18)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .frame(width: 36, height: 36)
+                                .background(Color.benah.brandNavyTint, in: Circle())
+                                .frame(width: 44, height: 44) // bigger tap area
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(session.currentUser?.isLimited == true)
+                        .accessibilityLabel("Create a Jam'iya")
+                    }
                 }
                 .padding(.top, Space.s16)
-
-                HStack(spacing: Space.s12) {
-                    Button("Create Jam'iya") { showCreate = true }
-                        .buttonStyle(.benah(.primary))
-                        .disabled(session.currentUser?.isLimited == true)
-                    Button("Join with code") { showJoin = true }
-                        .buttonStyle(.benah(.secondary))
-                }
 
                 if hasLoaded && jamiyas.isEmpty {
                     emptyState
@@ -67,9 +72,7 @@ struct JamiyaHomeView: View {
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
-        .fullScreenCover(isPresented: $showJoin) {
-            JoinWithCodeFlow()
-        }
+
         .task { await listen() }
     }
 
@@ -135,7 +138,8 @@ struct JamiyaHomeView: View {
         if let myId, jamiya.invited.contains(myId) { return "Invitation" }
         switch jamiya.status {
         case .waiting: return "Waiting to start"
-        case .active: return "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
+        case .active:
+            return jamiya.hasNotStartedYet ? jamiya.startsInText : "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
         case .completed: return "Completed"
         }
     }
@@ -154,6 +158,7 @@ struct JamiyaHomeView: View {
         case .waiting:
             return "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
         case .active:
+            if let myId, jamiya.isLate(myId) { return "Your payment is late" }
             if let myId, let turn = jamiya.turns[myId] { return "Your turn: #\(turn) · \(jamiya.shortMonth(ofRound: turn))" }
             return "\(jamiya.paidCount) of \(jamiya.memberCount) paid"
         case .completed:
@@ -167,10 +172,14 @@ struct JamiyaHomeView: View {
             Text("No Jam'iya yet")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text("Start a savings circle with people you trust, or join one with a code from the host.")
+            Text("Start a savings circle with people you trust. Got a code from a host? Use Join with code on Home.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
+            Button("Create a Jam'iya") { showCreate = true }
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.brandNavy)
+                .disabled(session.currentUser?.isLimited == true)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.s32)
@@ -187,6 +196,10 @@ struct JamiyaHomeView: View {
                 jamiyas = items.sorted { $0.createdAt > $1.createdAt }
                 hasLoaded = true
                 await names.load(items.map(\.hostId), from: session.store)
+                if let me = session.currentUser {
+                    let service = JamiyaService(store: session.store, me: me)
+                    for jamiya in items where jamiya.isDueToStart { await service.autoStartIfDue(jamiya.id) }
+                }
             }
         } catch {
             hasLoaded = true

@@ -41,6 +41,10 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     /// `memberIds` (so they can see the invitation), but haven't joined.
     /// Optional so older documents without this field still load.
     var invitedIds: [String]? = nil
+    /// The round whose "due tomorrow" reminder was already sent (so it goes out once).
+    var remindedRound: Int? = nil
+    /// The round whose "missed payment" notices were already sent.
+    var lateNoticeRound: Int? = nil
 
     /// The pot one member receives each month.
     var payout: Money { monthlyContribution * memberCount }

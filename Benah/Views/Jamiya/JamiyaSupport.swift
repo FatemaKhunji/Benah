@@ -31,6 +31,14 @@ extension Jamiya {
     var freeTurns: [Int] { allRounds.filter { recipient(ofRound: $0) == nil } }
     var chosenTurnCount: Int { allRounds.count - freeTurns.count }
 
+    /// Every place is taken by someone who has joined (no pending invitations).
+    var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
+
+    /// Waiting, everyone's in, and the start date has come: time to start automatically.
+    var isDueToStart: Bool {
+        status == .waiting && everyoneJoined && (startDate.map { $0 <= .now } ?? false)
+    }
+
     var isReadyToStart: Bool {
         status == .waiting && memberIds.count >= memberCount && invited.isEmpty && freeTurns.isEmpty
     }
@@ -58,6 +66,26 @@ extension Jamiya {
     func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.wide).year()) }
     /// "Round 3 · Feb 2027"
     func roundText(_ round: Int) -> String { "Round \(round) · \(shortMonth(ofRound: round))" }
+
+    /// True before the scheduled start date.
+    var hasNotStartedYet: Bool { status == .active && firstPayoutDate > .now }
+
+    /// "Starts today" / "Starts tomorrow" / "Starts in 10 days"
+    var startsInText: String {
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now),
+                                           to: calendar.startOfDay(for: firstPayoutDate)).day ?? 0
+        switch days {
+        case ...0: return "Starts today"
+        case 1: return "Starts tomorrow"
+        default: return "Starts in \(days) days"
+        }
+    }
+
+    /// Unpaid after this round's due date.
+    func isLate(_ userId: String) -> Bool {
+        status == .active && !hasPaid(userId) && Date.now > dueDate(ofRound: currentRound)
+    }
 
     /// A turn can be swapped until its payout has happened.
     func canSwap(round: Int) -> Bool {
@@ -450,5 +478,89 @@ struct MemberRow: View {
             if let badge { StatusBadge(badge, tone: badgeTone) }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Swipe actions (rows inside cards, where List's .swipeActions isn't available)
+
+struct SwipeAction: Identifiable {
+    let id = UUID()
+    let title: String
+    let icon: BenahIcon
+    let tint: Color
+    let action: () -> Void
+}
+
+/// Swipe a row left to reveal its buttons (like Mail). With no actions it's a plain row.
+/// VoiceOver users get the same actions from the rotor.
+struct SwipeActionsRow<Content: View>: View {
+    let actions: [SwipeAction]
+    let content: Content
+
+    @State private var offset: CGFloat = 0
+    @State private var startOffset: CGFloat = 0
+    private let buttonWidth: CGFloat = 74
+
+    init(actions: [SwipeAction], @ViewBuilder content: () -> Content) {
+        self.actions = actions
+        self.content = content()
+    }
+
+    private var openWidth: CGFloat { buttonWidth * CGFloat(actions.count) }
+
+    var body: some View {
+        if actions.isEmpty {
+            content
+        } else {
+            ZStack(alignment: .trailing) {
+                HStack(spacing: 0) {
+                    ForEach(actions) { item in
+                        Button {
+                            close()
+                            item.action()
+                        } label: {
+                            VStack(spacing: 2) {
+                                BenahIconView(item.icon, size: 17)
+                                Text(item.title).benahFont(.caption)
+                            }
+                            .foregroundStyle(Color.white)
+                            .frame(width: buttonWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(item.tint)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .opacity(offset < 0 ? 1 : 0)
+
+                content
+                    .background(Color.benah.bgSurface)
+                    .offset(x: offset)
+                    .gesture(
+                        DragGesture(minimumDistance: 15)
+                            .onChanged { value in
+                                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                                offset = min(0, max(-openWidth - 30, startOffset + value.translation.width))
+                            }
+                            .onEnded { value in
+                                let shouldOpen = startOffset + value.translation.width < -openWidth / 2
+                                withAnimation(.snappy) { offset = shouldOpen ? -openWidth : 0 }
+                                startOffset = offset
+                            }
+                    )
+                    .onTapGesture { if offset != 0 { close() } }
+            }
+            .clipped()
+            .accessibilityActions {
+                ForEach(actions) { item in
+                    Button(item.title, action: item.action)
+                }
+            }
+        }
+    }
+
+    private func close() {
+        withAnimation(.snappy) { offset = 0 }
+        startOffset = 0
     }
 }

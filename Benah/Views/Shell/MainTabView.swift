@@ -115,11 +115,13 @@ private struct PlaceholderHomeView: View {
     @Environment(AppSession.self) private var session
     @State private var viewModel: PlaceholderHomeViewModel?
     @State private var showNotificationsInfo = false
+    @State private var showJoin = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s20) {
                 header
+                joinWithCode
                 SectionHeader("Your Jam'iyas")
                 if let viewModel {
                     LoadStateView(viewModel.jamiyas) { jamiyas in
@@ -149,11 +151,34 @@ private struct PlaceholderHomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .trackScreen("Home")
         .alert("The notifications list is task H2", isPresented: $showNotificationsInfo) {}
+        .sheet(isPresented: $showJoin) { JoinWithCodeFlow() }
         .task(id: session.userId) {
             let model = PlaceholderHomeViewModel(session: session)
             viewModel = model
             await model.start()
         }
+    }
+
+    /// One "Join with code" for every module: the code tells the app which group it is.
+    /// (Keep this when H1 replaces the placeholder Home.)
+    private var joinWithCode: some View {
+        Button { showJoin = true } label: {
+            HStack(spacing: Space.s12) {
+                BenahIconView(.link, size: 20)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 40, height: 40)
+                    .background(Color.benah.brandNavyTint, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Join with code").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text("Got a code from a host? Enter it here.")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer()
+                BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
+            }
+            .benahCard(padding: Space.s12)
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {

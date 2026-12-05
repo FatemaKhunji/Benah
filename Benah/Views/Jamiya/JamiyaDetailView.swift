@@ -23,9 +23,9 @@ struct JamiyaDetailView: View {
                 case .completed: CompletedJamiyaView(jamiya: jamiya)
                 }
             } else if isGone {
-                ContentUnavailableView("You're not in this Jam'iya",
+                ContentUnavailableView("This Jam'iya isn't available",
                                        systemImage: "person.2.slash",
-                                       description: Text("You left it, or the host removed it."))
+                                       description: Text("You left it, the host removed you, or it was cancelled."))
             } else {
                 ProgressView()
             }
@@ -44,7 +44,10 @@ struct JamiyaDetailView: View {
             for try await latest in service.watch(jamiyaId) {
                 jamiya = latest
                 isGone = latest == nil
-                if let latest { await MemberNames.shared.load(latest.memberIds, from: session.store) }
+                if let latest {
+                    await MemberNames.shared.load(latest.memberIds, from: session.store)
+                    if latest.isDueToStart { await service.autoStartIfDue(latest.id) }
+                }
             }
         } catch {
             isGone = jamiya == nil

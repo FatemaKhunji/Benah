@@ -4,10 +4,11 @@
 //        (all _FatimaAlrafaei_202406461)
 // Task: J2 · Create Jam'iya & calculator
 //
-// Step 1 name · Step 2 calculator · Step 3 review. Step 4 (invite) is the host's
-// waiting room, which opens right after the Jam'iya is created.
+// Step 1 name · Step 2 amount (one big number + members) · Step 3 invite people (can be skipped) → Create
+// (the host agrees to the terms) → the Jam'iya's own page opens. That page shows
+// every detail and has Edit, so it acts as the review, and nothing is final until the start.
 //
-// The same screens are used to EDIT a Jam'iya before it starts (pass `editing`).
+// The same screens (steps 1–2) EDIT a Jam'iya before it starts (pass `editing`).
 // One member = one turn = one month, so the number of members is also the
 // number of months the Jam'iya runs.
 
@@ -24,35 +25,33 @@ struct CreateJamiyaFlow: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Mode { case monthlyToPayout, payoutToMonthly }
-
     @State private var step = 1
     @State private var name = ""
     @State private var details = ""
-    @State private var mode: Mode = .monthlyToPayout
     @State private var memberCount = 8
-    @State private var amountText = "50.000"
+    @State private var amountText = "50"
+    @FocusState private var amountFocused: Bool
     @State private var showErrors = false
     @State private var isSaving = false
-    /// True when the person tapped "Edit" on the review: the button goes straight back to the review.
-    @State private var returnToReview = false
+    /// People to invite as soon as the Jam'iya is created (step 3).
+    @State private var invitees: Set<String> = []
+    /// First payment and payout day. Default: a month from today.
+    @State private var startDate: Date = Calendar.current.date(
+        byAdding: .month, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
     @State private var didLoad = false
+    @State private var showAgreement = false
 
     private var isEditing: Bool { editing != nil }
+    /// Creating: name, amounts, invite. Editing: name, amounts.
+    private var lastStep: Int { isEditing ? 3 : 4 }
     private var minMembers: Int { editing?.minimumMemberCount ?? JamiyaRules.minMembers }
 
     // MARK: Calculator
 
     private var typedAmount: Money? { Money.parse(amountText) }
 
-    private var monthly: Money? {
-        guard let typedAmount else { return nil }
-        switch mode {
-        case .monthlyToPayout: return typedAmount
-        case .payoutToMonthly:
-            return Money(fils: Int((Double(typedAmount.fils) / Double(memberCount)).rounded()))
-        }
-    }
+    /// What each member pays a month (what was typed).
+    private var monthly: Money? { typedAmount }
 
     private var payout: Money? { monthly.map { $0 * memberCount } }
 
@@ -74,12 +73,13 @@ struct CreateJamiyaFlow: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     if !isEditing {
-                        StepProgressHeader(step: step, total: 4, label: ["Basics", "Calculator", "Review"][step - 1])
+                        StepProgressHeader(step: step, total: 4, label: ["Basics", "Amount", "Start date", "Invite"][step - 1])
                     }
                     switch step {
                     case 1: basics
                     case 2: calculator
-                    default: review
+                    case 3: startDateStep
+                    default: invite
                     }
                 }
                 .padding(.horizontal, Space.s20)
@@ -92,17 +92,22 @@ struct CreateJamiyaFlow: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if step == 1 && !returnToReview {
+                    if step == 1 {
                         Button { dismiss() } label: { BenahIconView(.close, size: 18) }
                             .accessibilityLabel("Close")
                     } else {
-                        Button { goBack() } label: { BenahIconView(.back, size: 18) }
+                        Button { withAnimation { step -= 1 } } label: { BenahIconView(.back, size: 18) }
                             .accessibilityLabel("Back")
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 BottomActionBar {
+                    if step == 4 {
+                        Text("You can share a join code after creating")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textTertiary)
+                    }
                     Button {
                         Task { await next() }
                     } label: {
@@ -113,13 +118,15 @@ struct CreateJamiyaFlow: View {
                 }
             }
             .onAppear(perform: loadEditing)
+            .sheet(isPresented: $showAgreement) {
+                JamiyaTermsSheet(purpose: .create) { Task { await save() } }
+            }
         }
         .toastHost()
     }
 
     private var nextTitle: String {
-        if step == 3 { return isEditing ? "Save changes" : "Create Jam'iya" }
-        if returnToReview { return "Back to review" }
+        if step == lastStep { return isEditing ? "Save changes" : "Create Jam'iya" }
         return step == 1 ? "Next" : "Continue"
     }
 
@@ -141,51 +148,85 @@ struct CreateJamiyaFlow: View {
 
     // MARK: - Step 2 · Calculator
 
+    /// One question, one big number, a quiet members row and a one-line result.
     private var calculator: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            Text("Work out the amounts")
+        VStack(alignment: .leading, spacing: Space.s20) {
+            Text("Monthly contribution")
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            Picker("Calculate", selection: $mode) {
-                Text("Monthly → payout").tag(Mode.monthlyToPayout)
-                Text("Payout → monthly").tag(Mode.payoutToMonthly)
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: mode) { _, newMode in
-                // Keep the numbers consistent when switching direction.
-                if let monthly, let payout {
-                    amountText = newMode == .monthlyToPayout ? monthly.plainText : payout.plainText
+            // Big amount, typed straight on the screen
+            VStack(spacing: Space.s4) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                    Text("BHD")
+                        .benahFont(.title3)
+                        .foregroundStyle(Color.benah.textSecondary)
+                    TextField("50", text: $amountText)
+                        .keyboardType(.decimalPad)
+                        .focused($amountFocused)
+                        .benahFont(.amountXL)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .tint(Color.benah.jamiyaSolid)
+                        .multilineTextAlignment(.center)
+                        .fixedSize()
+                        .accessibilityLabel("Monthly amount in Bahraini dinars")
+                        .onChange(of: amountText) { _, newValue in
+                            let cleaned = Self.cleanAmount(newValue)
+                            if cleaned != newValue { amountText = cleaned }
+                        }
                 }
+                Text("per member")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Space.s8)
+            .contentShape(Rectangle())
+            .onTapGesture { amountFocused = true }
 
-            Text(mode == .monthlyToPayout
-                 ? "Enter how many people contribute and how much each pays per month. We'll calculate the payout each member receives on their turn."
-                 : "Enter the payout you'd like each member to receive on their turn. We'll calculate how much everyone pays per month.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 2) {
-                    Text("Contributing members").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
-                    Text("*").benahFont(.labelM).foregroundStyle(Color.benah.danger).accessibilityHidden(true)
+            // Members
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Members").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text("Runs \(memberCount) months").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
-                CountStepper(value: $memberCount, range: minMembers...JamiyaRules.maxMembers, label: "Contributing members")
-                Text("Including you. Each member gets one turn, so it runs for \(memberCount) months. Tap the number to type it.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                Spacer()
+                CompactStepper(value: $memberCount, range: minMembers...JamiyaRules.maxMembers, label: "Members")
             }
+            .padding(.vertical, Space.s12)
+            .overlay(alignment: .top) { Divider() }
+            .overlay(alignment: .bottom) { Divider() }
 
-            BenahTextField(label: mode == .monthlyToPayout ? "Monthly contribution per member" : "Payout per turn",
-                           text: $amountText, placeholder: "50.000", prefix: "BHD",
-                           helper: "Numbers only, up to 3 decimals, e.g. 50.000", isRequired: true,
-                           error: amountError, keyboard: .decimalPad)
-                .onChange(of: amountText) { _, newValue in
-                    let cleaned = Self.cleanAmount(newValue)
-                    if cleaned != newValue { amountText = cleaned }
+            // Result in one line
+            HStack(spacing: Space.s12) {
+                BenahIconView(.jamiya, size: 20).foregroundStyle(Color.benah.jamiya)
+                if let payout {
+                    Text("Each member gets **\(payout.formatted())** on their turn")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                } else {
+                    Text("Enter an amount to see the payout")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
                 }
+                Spacer(minLength: 0)
+            }
+            .padding(Space.s16)
+            .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .accessibilityElement(children: .combine)
 
-            resultCard
+            if let amountError {
+                Text(amountError)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { amountFocused = false }
+            }
         }
     }
 
@@ -210,104 +251,55 @@ struct CreateJamiyaFlow: View {
         return result
     }
 
-    private var resultCard: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            if let monthly, let payout {
-                Text(mode == .monthlyToPayout ? "Expected payout per turn" : "Monthly contribution per member")
-                    .benahFont(.overline)
-                    .foregroundStyle(Color.benah.jamiya)
-                Text((mode == .monthlyToPayout ? payout : monthly).formatted())
-                    .benahFont(.amountXL)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                if mode == .payoutToMonthly && payout != typedAmount {
-                    Text("Rounded to the nearest fils, so each payout is \(payout.formatted()).")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-            } else {
-                Text("Add members and an amount to see the result.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-        }
-        .padding(Space.s20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .accessibilityElement(children: .combine)
+    // MARK: - Step 3 · Start date (just a calendar)
+
+    private var earliestStart: Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
     }
 
-    // MARK: - Step 3 · Review
-
-    private var review: some View {
+    private var startDateStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            Text(isEditing ? "Review your changes" : "Review your Jam'iya")
+            Text("Start date")
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack(alignment: .top, spacing: Space.s12) {
-                    JamiyaIconTile()
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                        if !details.isEmpty {
-                            Text(details).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                        }
-                    }
-                    editButton(step: 1, label: "Edit name and description")
-                }
-                Divider()
-                HStack {
-                    Text("Amounts").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
-                    Spacer()
-                    editButton(step: 2, label: "Edit amounts")
-                }
-                InfoRow(label: "Frequency", value: "Monthly")
-                InfoRow(label: "Contributing members", value: "\(memberCount) (including you)")
-                InfoRow(label: "Monthly contribution", value: monthly?.formatted() ?? "–")
-                InfoRow(label: "Expected payout per turn", value: payout?.formatted() ?? "–")
-                InfoRow(label: "Runs for", value: "\(memberCount) months")
-                InfoRow(label: "Payment day", value: "Same day as each payout")
-                InfoRow(label: "Start date", value: editing?.startDate?.benahDay ?? "You pick it when everyone is in")
-            }
-            .benahCard()
-
-            if !isEditing {
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    Text("How it works").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    ForEach(Array(howItWorks.enumerated()), id: \.offset) { index, line in
-                        HStack(alignment: .top, spacing: Space.s12) {
-                            Text("\(index + 1)")
-                                .benahFont(.captionStrong)
-                                .foregroundStyle(Color.benah.jamiya)
-                                .frame(width: 24, height: 24)
-                                .background(Color.benah.jamiyaTint, in: Circle())
-                            Text(line).benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
-                        }
-                    }
-                }
-                .benahCard()
-            }
+            DatePicker("Start date", selection: $startDate, in: earliestStart..., displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .tint(Color.benah.jamiyaSolid)
+            Text(scheduleLine)
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
         }
     }
 
-    private func editButton(step target: Int, label: String) -> some View {
-        Button("Edit") {
-            returnToReview = true
-            withAnimation { step = target }
-        }
-        .benahFont(.labelM)
-        .foregroundStyle(Color.benah.brandNavy)
-        .accessibilityLabel(label)
+    private var scheduleLine: String {
+        let day = Calendar.current.component(.day, from: startDate)
+        let last = lastPayout.formatted(.dateTime.month(.abbreviated).year())
+        return "Payments and payouts on day \(day) of each month · last one \(last)"
     }
 
-    private var howItWorks: [String] {
-        ["Invite members or share a join code.",
-         "Each member chooses one free turn.",
-         "Once all \(memberCount) turns are taken, you pick the start date.",
-         "You can edit the details any time before it starts.",
-         "Members can swap turns with each other, no host approval needed."]
+    private var lastPayout: Date {
+        Calendar.current.date(byAdding: .month, value: memberCount - 1, to: startDate) ?? startDate
+    }
+
+    // MARK: - Step 4 · Invite (creating only)
+
+    private var invite: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Invite members")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("\(1 + invitees.count) of \(memberCount)")
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .accessibilityLabel("\(1 + invitees.count) of \(memberCount) members")
+            }
+            PeoplePicker(selected: $invitees, placesLeft: memberCount - 1, showsMe: true)
+        }
     }
 
     // MARK: - Navigation
@@ -319,18 +311,7 @@ struct CreateJamiyaFlow: View {
         details = editing.description
         memberCount = editing.memberCount
         amountText = editing.monthlyContribution.plainText
-        step = 3 // open on the review, edit only what's needed
-    }
-
-    private func goBack() {
-        if returnToReview {
-            if validate(step) {
-                returnToReview = false
-                withAnimation { step = 3 }
-            }
-        } else {
-            withAnimation { step -= 1 }
-        }
+        if let date = editing.startDate { startDate = max(date, earliestStart) }
     }
 
     /// Checks the current step. Shows the errors if something's missing.
@@ -352,11 +333,14 @@ struct CreateJamiyaFlow: View {
 
     private func next() async {
         guard validate(step) else { return }
-        if step == 3 {
-            await save()
-        } else if returnToReview {
-            returnToReview = false
-            withAnimation { step = 3 }
+        if step == lastStep {
+            if isEditing {
+                await save()
+            } else if invitees.count > memberCount - 1 {
+                toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
+            } else {
+                showAgreement = true // a new Jam'iya needs the host to agree to the terms first
+            }
         } else {
             withAnimation { step += 1 }
         }
@@ -372,12 +356,19 @@ struct CreateJamiyaFlow: View {
         do {
             if let editing {
                 try await service.updateDetails(editing.id, name: cleanName, description: cleanDetails,
-                                                memberCount: memberCount, monthly: monthly)
+                                                memberCount: memberCount, monthly: monthly, startDate: startDate)
                 toasts.show("Changes saved", tone: .success, reduceMotion: reduceMotion)
             } else {
                 let jamiya = try await service.create(name: cleanName, description: cleanDetails,
-                                                      memberCount: memberCount, monthly: monthly)
-                toasts.show("\(jamiya.name) created. Now invite your members.", tone: .success, reduceMotion: reduceMotion)
+                                                      memberCount: memberCount, monthly: monthly,
+                                                      startDate: startDate)
+                if !invitees.isEmpty {
+                    try? await service.invite(Array(invitees), to: jamiya.id)
+                }
+                toasts.show(invitees.isEmpty
+                            ? "\(jamiya.name) created. Share the join code to invite people."
+                            : "\(jamiya.name) created and \(invitees.count) invitation\(invitees.count == 1 ? "" : "s") sent.",
+                            tone: .success, reduceMotion: reduceMotion)
                 onCreated(jamiya.id)
             }
             dismiss()
@@ -387,86 +378,49 @@ struct CreateJamiyaFlow: View {
     }
 }
 
-/// − 8 + control. The number itself can be tapped and typed, for large groups.
-struct CountStepper: View {
+/// Small − 8 + control for a row.
+struct CompactStepper: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
     let label: String
 
-    @State private var text = ""
-    @FocusState private var isTyping: Bool
-
     var body: some View {
-        HStack {
-            stepButton(.minus, enabled: value > range.lowerBound) { set(value - 1) }
-            TextField("", text: $text)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
+        HStack(spacing: Space.s12) {
+            button(.minus, enabled: value > range.lowerBound) { value -= 1 }
+            Text("\(value)")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-                .focused($isTyping)
-                .onChange(of: text) { _, newValue in
-                    let digits = String(newValue.filter { $0.isASCII && $0.isNumber }.prefix(3))
-                    if digits != newValue { text = digits }
-                }
-                .onChange(of: isTyping) { _, typing in
-                    if !typing { commit() }
-                }
-                .onSubmit { commit() }
-                .accessibilityLabel(label)
-            stepButton(.plus, enabled: value < range.upperBound) { set(value + 1) }
-        }
-        .padding(6)
-        .frame(height: 52)
-        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(isTyping ? Color.benah.brandNavy : Color.benah.borderStrong, lineWidth: isTyping ? 2 : 1)
-        }
-        .toolbar {
-            if isTyping {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { isTyping = false }
-                }
-            }
-        }
-        .onAppear { text = "\(value)" }
-        .onChange(of: value) { _, newValue in
-            if !isTyping { text = "\(newValue)" }
+                .frame(minWidth: 28)
+                .contentTransition(.numericText())
+            button(.plus, enabled: value < range.upperBound) { value += 1 }
         }
         .onChange(of: range) { _, newRange in
-            if !newRange.contains(value) { set(value) }
+            value = min(max(value, newRange.lowerBound), newRange.upperBound)
         }
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value)")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: set(value + 1)
-            case .decrement: set(value - 1)
+            case .increment: if value < range.upperBound { value += 1 }
+            case .decrement: if value > range.lowerBound { value -= 1 }
             @unknown default: break
             }
         }
     }
 
-    private func set(_ newValue: Int) {
-        value = min(max(newValue, range.lowerBound), range.upperBound)
-        text = "\(value)"
-    }
-
-    private func commit() {
-        set(Int(text) ?? value)
-    }
-
-    private func stepButton(_ icon: BenahIcon, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            BenahIconView(icon, size: 18)
+    private func button(_ icon: BenahIcon, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.snappy) { action() }
+        } label: {
+            BenahIconView(icon, size: 16)
                 .foregroundStyle(enabled ? Color.benah.textPrimary : Color.benah.textTertiary)
-                .frame(width: 40, height: 40)
-                .background(Color.benah.bgSunken, in: Circle())
+                .frame(width: 36, height: 36)
+                .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel(icon == .minus ? "Fewer members" : "More members")
     }
 }
 

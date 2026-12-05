@@ -22,6 +22,7 @@ struct ActiveJamiyaView: View {
     @State private var confirmNextRound = false
     @State private var busy = false
     @State private var showSchedule = false
+    @State private var memberToMarkPaid: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -51,12 +52,15 @@ struct ActiveJamiyaView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                JamiyaTitle(title: jamiya.name, badge: "Active", badgeTone: .success)
-                if jamiya.firstPayoutDate > .now && round == 1 {
+                JamiyaTitle(title: jamiya.name,
+                            badge: jamiya.hasNotStartedYet ? jamiya.startsInText : "Active",
+                            badgeTone: jamiya.hasNotStartedYet ? .info : .success)
+                if jamiya.hasNotStartedYet {
                     NoticeCard(icon: .calendar,
-                               title: "Starts \(jamiya.firstPayoutDate.formatted(date: .abbreviated, time: .shortened))",
+                               title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(date: .abbreviated, time: .shortened))",
                                message: "The first contribution and payout are on that day.", tone: .info)
                 }
+                keyDates
                 SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
                 roundCard
                 contributionCard
@@ -86,7 +90,17 @@ struct ActiveJamiyaView: View {
         } message: {
             Text(nextRoundMessage)
         }
+        .alert("Mark \(memberToMarkPaid.map { names.name($0) } ?? "") as paid?",
+               isPresented: Binding(get: { memberToMarkPaid != nil }, set: { if !$0 { memberToMarkPaid = nil } })) {
+            Button("Mark as paid") {
+                if let uid = memberToMarkPaid { Task { await markPaid(uid) } }
+            }
+            Button("Cancel", role: .cancel) { memberToMarkPaid = nil }
+        } message: {
+            Text("Use this when they paid you in cash or by bank transfer. They'll be told.")
+        }
         .task(id: jamiya.id) { await listenSwaps() }
+        .task(id: "\(jamiya.id)-\(round)-\(iHavePaid)") { await automaticReminders() }
     }
 
     // MARK: - Round summary (navy card)
@@ -129,6 +143,54 @@ struct ActiveJamiyaView: View {
         .accessibilityElement(children: .combine)
     }
 
+    // MARK: - Key dates (my payout · payout amount)
+
+    private var keyDates: some View {
+        HStack(spacing: Space.s12) {
+            dateTile(title: "Your payout",
+                     value: myTurn.map { shortDay(jamiya.date(ofRound: $0)) } ?? "–",
+                     detail: myTurn.map { "Round \($0)" } ?? "No turn")
+            dateTile(title: "Payout per turn", value: jamiya.payout.formatted(),
+                     detail: "\(jamiya.monthlyContribution.formatted()) a month")
+        }
+    }
+
+    private var myTurn: Int? { myId.flatMap { jamiya.turns[$0] } }
+
+    private func dateTile(title: String, value: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).benahFont(.overline).foregroundStyle(Color.benah.jamiya)
+            Text(value).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                .minimumScaleFactor(0.7).lineLimit(1)
+            Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard(padding: Space.s12)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Host only, for unpaid members: Remind · Mark as paid (paid outside the app).
+    private func paymentActions(for uid: String) -> [SwipeAction] {
+        guard isHost, !jamiya.hasPaid(uid) else { return [] }
+        var actions: [SwipeAction] = []
+        if uid != myId {
+            actions.append(SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
+                Task { await remind([uid]) }
+            })
+        }
+        actions.append(SwipeAction(title: "Paid", icon: .check, tint: Color.benah.success) {
+            memberToMarkPaid = uid
+        })
+        return actions
+    }
+
+    /// Paid · Unpaid (before the due date) · Late (after it)
+    private func paymentBadge(_ uid: String) -> (text: String, tone: BadgeTone) {
+        if jamiya.hasPaid(uid) { return ("Paid", .success) }
+        if jamiya.isLate(uid) { return ("Late", .danger) }
+        return ("Unpaid", .warning)
+    }
+
     // MARK: - My contribution
 
     private var contributionCard: some View {
@@ -145,7 +207,7 @@ struct ActiveJamiyaView: View {
                         .foregroundStyle(Color.benah.textSecondary)
                 }
                 Spacer()
-                StatusBadge(iHavePaid ? "Paid" : "Unpaid", tone: iHavePaid ? .success : .danger)
+                StatusBadge(paymentBadge(myId ?? "").text, tone: paymentBadge(myId ?? "").tone)
             }
             if !iHavePaid {
                 Button("Pay \(jamiya.monthlyContribution.formatted())") { choosePayment = true }
@@ -166,10 +228,17 @@ struct ActiveJamiyaView: View {
                 Text("Round \(round)").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
             ForEach(jamiya.joinedIds, id: \.self) { uid in
-                let paid = jamiya.hasPaid(uid)
-                MemberRow(name: names.display(uid, me: myId),
-                          detail: jamiya.monthlyContribution.formatted(),
-                          badge: paid ? "Paid" : "Unpaid", badgeTone: paid ? .success : .danger)
+                SwipeActionsRow(actions: paymentActions(for: uid)) {
+                    MemberRow(name: names.display(uid, me: myId),
+                              detail: jamiya.monthlyContribution.formatted(),
+                              badge: paymentBadge(uid).text, badgeTone: paymentBadge(uid).tone)
+                        .padding(.vertical, 2)
+                }
+            }
+            if isHost && !unpaid.isEmpty {
+                Text("Swipe left on an unpaid member to remind them or mark them as paid.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textTertiary)
             }
             let others = unpaid.filter { $0 != myId }
             if isHost && !others.isEmpty {
@@ -209,6 +278,30 @@ struct ActiveJamiyaView: View {
         do {
             for try await items in service.watchSwaps(jamiya.id) { swaps = items }
         } catch {}
+    }
+
+    /// Automatic "due tomorrow" / "missed" notices + a phone reminder for my own payment.
+    private func automaticReminders() async {
+        guard let service else { return }
+        await service.sendAutomaticNotices(jamiya.id)
+        if iHavePaid {
+            JamiyaReminders.cancelDueReminder(for: jamiya)
+        } else {
+            await JamiyaReminders.scheduleDueReminder(for: jamiya)
+        }
+    }
+
+    private func markPaid(_ uid: String) async {
+        guard let service else { return }
+        memberToMarkPaid = nil
+        busy = true
+        defer { busy = false }
+        do {
+            try await service.markPaidOutside(uid, in: jamiya.id)
+            toasts.show("\(names.name(uid)) marked as paid", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
     }
 
     private func pay(_ method: PaymentRecord.Method) async {

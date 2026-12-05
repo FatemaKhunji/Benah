@@ -3,12 +3,311 @@
 //        (all _FatimaAlrafaei_202406461)
 // Task: J3 · Invite & host waiting room
 //
-// The host picks people from "Your people" or a saved group. Invited people join as
-// soon as they accept. People who aren't on Benah yet can't be invited directly:
-// share the join code with them instead.
-// Note: when the shared people picker (A7) is ready, it can replace the list below.
+// `PeoplePicker` searches the phone's contacts like WhatsApp (type a name or number, see the
+// matches): those already on Benah can be ticked and get an in-app invitation; the others
+// get the join code by message. It's used in two places:
+//   • step 3 of creating a Jam'iya (people are invited the moment it's created)
+//   • the waiting room's "Invite people" sheet (`InvitePeopleView`)
+// Invited people join as soon as they accept. People who aren't on Benah yet can't be
+// invited directly: share the join code with them instead.
+// No separate friends list: the phone's contacts are the list (team decision, Dec 2026).
 
 import SwiftUI
+import UIKit
+
+// MARK: - Picker (shared)
+
+struct PeoplePicker: View {
+    /// Selected Benah user ids.
+    @Binding var selected: Set<String>
+    /// People already in the Jam'iya (shown, not selectable).
+    var alreadyIn: [String] = []
+    /// How many more people fit.
+    let placesLeft: Int
+    /// Message to send people who aren't on Benah. nil = the Jam'iya doesn't exist yet.
+    var shareText: String? = nil
+    /// Show "You" first in the row of picked faces (when creating).
+    var showsMe: Bool = false
+
+    @Environment(AppSession.self) private var session
+    @Environment(\.openURL) private var openURL
+
+    @State private var access: PhoneContacts.Access = PhoneContacts.access
+    @State private var contacts: [PhoneContact] = []
+    @State private var usersByPhone: [String: AppUser] = [:]
+    @State private var isLoading = false
+    @State private var search = ""
+
+    private var myId: String? { session.currentUser?.id }
+
+    private var filtered: [PhoneContact] {
+        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
+        let digits = query.filter(\.isNumber)
+        guard !query.isEmpty else { return contacts }
+        return contacts.filter {
+            $0.name.lowercased().contains(query) || (!digits.isEmpty && $0.phone.contains(digits))
+        }
+    }
+
+    private var onBenah: [PhoneContact] { filtered.filter { user(for: $0) != nil } }
+    private var notOnBenah: [PhoneContact] { filtered.filter { user(for: $0) == nil } }
+
+    private func user(for contact: PhoneContact) -> AppUser? {
+        guard let user = usersByPhone[contact.phone], user.id != myId else { return nil }
+        return user
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            switch access {
+            case .notAsked: askCard
+            case .denied: deniedCard
+            case .allowed: contactList
+            }
+        }
+        .task(id: access) { if access == .allowed { await load() } }
+    }
+
+    // MARK: Permission
+
+    private var askCard: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Invite from your contacts").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+            Text("Benah checks which of your contacts already use the app, so you can invite them. Your contacts aren't saved or shared.")
+                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            Button("Allow access to contacts") {
+                Task {
+                    _ = await PhoneContacts.requestAccess()
+                    access = PhoneContacts.access
+                }
+            }
+            .buttonStyle(.benah(.primary))
+        }
+        .benahCard()
+    }
+
+    private var deniedCard: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Contacts are turned off").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+            Text("To invite people from your contacts, allow Benah in Settings → Contacts. You can still share the join code.")
+                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+            .buttonStyle(.benah(.secondary))
+        }
+        .benahCard()
+    }
+
+    // MARK: List
+
+    /// WhatsApp-style: picked faces on top, a search bar, and matches only once you type.
+    private var contactList: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            if showsMe || !selected.isEmpty { pickedFaces }
+            searchBar
+            if isLoading {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if filtered.isEmpty {
+                numberResult
+            } else {
+                alphabetical(filtered)
+            }
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: Space.s8) {
+            BenahIconView(.search, size: 16).foregroundStyle(Color.benah.textTertiary)
+            TextField("Search name or number", text: $search)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textPrimary)
+                .tint(Color.benah.brandNavy)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Search contacts")
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    BenahIconView(.close, size: 14).foregroundStyle(Color.benah.textTertiary)
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, Space.s12)
+        .frame(height: 44)
+        .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// A full number that isn't saved in the phone can still find a Benah user.
+    @ViewBuilder
+    private var numberResult: some View {
+        let digits = PhoneContacts.normalise(search)
+        if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
+            rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
+        } else if digits.count == 8 {
+            Text("\(digits) isn't on Benah yet. Share the join code with them.")
+                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+        } else {
+            Text("No contacts match \"\(search)\".")
+                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+        }
+    }
+
+    /// Picked people as round faces (tap one to remove it), "You" first when creating.
+    private var pickedFaces: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: Space.s12) {
+                if showsMe {
+                    face(initials: session.currentUser?.initials ?? "?", name: "You", isMe: true)
+                }
+                ForEach(Array(selected).sorted(), id: \.self) { uid in
+                    let user = usersByPhone.values.first { $0.id == uid }
+                    Button { withAnimation(.snappy) { _ = selected.remove(uid) } } label: {
+                        face(initials: user?.fullName.initials ?? "?", name: user?.firstName ?? "Member", isMe: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(user?.firstName ?? "member")")
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func face(initials: String, name: String, isMe: Bool) -> some View {
+        VStack(spacing: 4) {
+            AvatarView(initials: initials)
+                .overlay(alignment: .topTrailing) {
+                    if !isMe {
+                        BenahIconView(.close, size: 8)
+                            .foregroundStyle(Color.benah.bgSurface)
+                            .frame(width: 16, height: 16)
+                            .background(Color.benah.textSecondary, in: Circle())
+                            .offset(x: 4, y: -4)
+                    }
+                }
+            Text(name).benahFont(.caption).foregroundStyle(Color.benah.textSecondary).lineLimit(1)
+        }
+        .frame(width: 52)
+    }
+
+    /// All contacts A–Z under letter headings, like the Phone app; typing filters them.
+    private func alphabetical(_ items: [PhoneContact]) -> some View {
+        let groups = Dictionary(grouping: items) { contact -> String in
+            let first = contact.name.first.map { String($0).uppercased() } ?? "#"
+            return first.first?.isLetter == true ? first : "#"
+        }
+        let letters = groups.keys.sorted { a, b in a == "#" ? false : (b == "#" ? true : a < b) }
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(letters, id: \.self) { letter in
+                Text(letter)
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.textTertiary)
+                    .padding(.top, Space.s12)
+                    .padding(.bottom, Space.s4)
+                    .accessibilityAddTraits(.isHeader)
+                rows(groups[letter] ?? [])
+            }
+        }
+    }
+
+    private func rows(_ items: [PhoneContact]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(items) { contact in
+                row(contact)
+                Divider().padding(.leading, 52)
+            }
+        }
+    }
+
+    private func roundTick(_ isOn: Bool) -> some View {
+        ZStack {
+            if isOn {
+                Circle().fill(Color.benah.jamiyaSolid)
+                BenahIconView(.check, size: 12).foregroundStyle(Color.benah.textOnBrand)
+            } else {
+                Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1.5)
+            }
+        }
+        .frame(width: 24, height: 24)
+    }
+
+    @ViewBuilder
+    private func row(_ contact: PhoneContact) -> some View {
+        if let user = user(for: contact) {
+            let isIn = alreadyIn.contains(user.id)
+            let isChecked = selected.contains(user.id)
+            Button {
+                guard !isIn else { return }
+                withAnimation(.snappy) {
+                    if isChecked {
+                        selected.remove(user.id)
+                    } else if selected.count < placesLeft {
+                        selected.insert(user.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: contact.name.initials)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(contact.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                        Text(isIn ? "Already in this Jam'iya" : contact.phone)
+                            .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Spacer()
+                    if !isIn { roundTick(isChecked) }
+                }
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+                .opacity(isIn ? 0.55 : 1)
+            }
+            .buttonStyle(.plain)
+            .disabled(isIn)
+            .accessibilityAddTraits(isChecked ? .isSelected : [])
+        } else {
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: contact.name.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(contact.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text("Not on Benah")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer()
+                if let shareText {
+                    ShareLink(item: shareText) {
+                        Text("Invite").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
+                    }
+                    .accessibilityLabel("Invite \(contact.name) with the join code")
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    // MARK: Data
+
+    private func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        var phoneContacts = await PhoneContacts.load()
+        let users = (try? await session.store.list(AppUser.self, in: FirestorePath.users)) ?? []
+        var map: [String: AppUser] = [:]
+        for user in users { map[PhoneContacts.normalise(user.phone)] = user }
+        usersByPhone = map
+
+        // Sample data: the simulator's contacts don't match any sample user, so show the
+        // sample members as contacts too. (Not done with real Firebase data.)
+        if session.backend == .sample {
+            let known = Set(phoneContacts.map(\.phone))
+            for user in users where user.id != myId && !known.contains(PhoneContacts.normalise(user.phone)) {
+                phoneContacts.append(PhoneContact(id: "sample-\(user.id)", name: user.fullName,
+                                                  phone: PhoneContacts.normalise(user.phone)))
+            }
+            phoneContacts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        contacts = phoneContacts
+    }
+}
+
+// MARK: - Waiting room sheet
 
 struct InvitePeopleView: View {
     let jamiya: Jamiya
@@ -18,45 +317,30 @@ struct InvitePeopleView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Tab { case groups, people }
-
-    @State private var tab: Tab = .people
-    @State private var people: [Person] = []
-    @State private var groups: [SavedGroup] = []
-    @State private var selected: Set<String> = []   // user ids
-    @State private var search = ""
+    @State private var selected: Set<String> = []
     @State private var isSending = false
 
     private var placesLeft: Int { jamiya.openPlaces }
-
-    private var filtered: [Person] {
-        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let digits = query.filter(\.isNumber)
-        guard !query.isEmpty else { return people }
-        return people.filter {
-            $0.name.lowercased().contains(query) || (!digits.isEmpty && ($0.phone ?? "").contains(digits))
-        }
+    private var shareText: String {
+        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, tap Join with code on Home and enter \(jamiya.joinCode)"
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    Text("Invite members")
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("You need \(placesLeft) more member\(placesLeft == 1 ? "" : "s"). Directly invited people join as soon as they accept.")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
-
-                    Picker("Invite from", selection: $tab) {
-                        Text("Saved groups").tag(Tab.groups)
-                        Text("People").tag(Tab.people)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Invite members")
+                            .benahFont(.title1)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Text("\(jamiya.memberIds.count + selected.count) of \(jamiya.memberCount)")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textSecondary)
                     }
-                    .pickerStyle(.segmented)
-
-                    if tab == .people { peopleList } else { groupList }
+                    PeoplePicker(selected: $selected, alreadyIn: jamiya.memberIds, placesLeft: placesLeft,
+                                 shareText: shareText)
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)
@@ -74,10 +358,6 @@ struct InvitePeopleView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 BottomActionBar {
-                    Text(selectionSummary)
-                        .benahFont(.caption)
-                        .foregroundStyle(selected.count > placesLeft ? Color.benah.danger : Color.benah.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button {
                         Task { await send() }
                     } label: {
@@ -85,128 +365,14 @@ struct InvitePeopleView: View {
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(selected.isEmpty || selected.count > placesLeft || isSending)
-                    ShareLink(item: "Join my Jam'iya \"\(jamiya.name)\" on Benah with code \(jamiya.joinCode)") {
+                    ShareLink(item: shareText) {
                         Text("Share code")
                     }
                     .buttonStyle(.benah(.tertiary))
                 }
             }
-            .task { await load() }
         }
         .toastHost()
-    }
-
-    private var selectionSummary: String {
-        if selected.count > placesLeft { return "Only \(placesLeft) place\(placesLeft == 1 ? "" : "s") left. Unselect someone." }
-        let left = placesLeft - selected.count
-        let base = "\(selected.count) selected"
-        return left > 0 ? "\(base) · \(left) place\(left == 1 ? "" : "s") left, share your join code to fill \(left == 1 ? "it" : "them")" : base
-    }
-
-    // MARK: - People
-
-    private var peopleList: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            BenahTextField(label: "Search your contacts", text: $search, placeholder: "Name or mobile number")
-            Text("Your people").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
-            if people.isEmpty {
-                Text("No people saved yet. Share the join code instead.")
-                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(filtered) { person in
-                        personRow(person)
-                        if person.id != filtered.last?.id { Divider().padding(.leading, 52) }
-                    }
-                }
-                .benahCard(padding: Space.s12)
-            }
-        }
-    }
-
-    private func personRow(_ person: Person) -> some View {
-        let uid = person.userId
-        let alreadyIn = uid.map { jamiya.memberIds.contains($0) } ?? false
-        let isChecked = uid.map { selected.contains($0) } ?? false
-        let detail = alreadyIn ? "Already in this Jam'iya" : (uid == nil ? "Not on Benah · share the code" : (person.detail ?? "Contact"))
-
-        return Button {
-            guard let uid, !alreadyIn else { return }
-            if isChecked { selected.remove(uid) } else { selected.insert(uid) }
-        } label: {
-            HStack(spacing: Space.s12) {
-                AvatarView(initials: person.initials)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(person.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer()
-                if uid != nil && !alreadyIn {
-                    CheckboxView(isChecked: .constant(isChecked))
-                        .allowsHitTesting(false)
-                }
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-            .opacity(uid == nil || alreadyIn ? 0.55 : 1)
-        }
-        .buttonStyle(.plain)
-        .disabled(uid == nil || alreadyIn)
-        .accessibilityAddTraits(isChecked ? .isSelected : [])
-    }
-
-    // MARK: - Saved groups
-
-    private var groupList: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            if groups.isEmpty {
-                Text("No saved groups yet.").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            }
-            ForEach(groups) { group in
-                let ids = userIds(in: group)
-                let isChecked = !ids.isEmpty && ids.allSatisfy { selected.contains($0) }
-                Button {
-                    if isChecked { ids.forEach { selected.remove($0) } } else { ids.forEach { selected.insert($0) } }
-                } label: {
-                    HStack(spacing: Space.s12) {
-                        BenahIconView(.users, size: 20)
-                            .foregroundStyle(Color.benah.brandNavy)
-                            .frame(width: 40, height: 40)
-                            .background(Color.benah.brandNavyTint, in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                            Text(groupDetail(group)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                        }
-                        Spacer()
-                        CheckboxView(isChecked: .constant(isChecked)).allowsHitTesting(false)
-                    }
-                    .benahCard(padding: Space.s12)
-                }
-                .buttonStyle(.plain)
-                .disabled(ids.isEmpty)
-            }
-        }
-    }
-
-    private func userIds(in group: SavedGroup) -> [String] {
-        group.personIds.compactMap { pid in people.first { $0.id == pid }?.userId }
-            .filter { !jamiya.memberIds.contains($0) }
-    }
-
-    private func groupDetail(_ group: SavedGroup) -> String {
-        let firstNames = group.personIds.compactMap { pid in people.first { $0.id == pid }?.name.split(separator: " ").first }
-        let shown = firstNames.prefix(3).joined(separator: ", ")
-        let extra = firstNames.count > 3 ? " +\(firstNames.count - 3)" : ""
-        return "\(group.personIds.count) people · \(shown)\(extra)"
-    }
-
-    // MARK: - Data
-
-    private func load() async {
-        guard let myId = session.currentUser?.id else { return }
-        people = ((try? await session.store.list(Person.self, in: FirestorePath.people(of: myId))) ?? [])
-            .sorted { $0.name < $1.name }
-        groups = (try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: myId))) ?? []
     }
 
     private func send() async {

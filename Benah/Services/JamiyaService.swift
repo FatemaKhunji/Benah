@@ -105,10 +105,11 @@ struct JamiyaService {
 
     // MARK: - J2 · Create
 
-    func create(name: String, description: String, memberCount: Int, monthly: Money) async throws -> Jamiya {
+    func create(name: String, description: String, memberCount: Int, monthly: Money,
+                startDate: Date) async throws -> Jamiya {
         let jamiya = Jamiya(id: store.newId(), name: name, description: description, hostId: me.id,
                             memberIds: [me.id], memberCount: memberCount, monthlyContribution: monthly,
-                            joinCode: Self.makeJoinCode(from: name))
+                            joinCode: Self.makeJoinCode(from: name), startDate: startDate)
         try await store.set(jamiya, at: path(jamiya.id))
         return jamiya
     }
@@ -132,6 +133,13 @@ struct JamiyaService {
         jamiya.invitedIds = jamiya.invited + newIds
         try await store.set(jamiya, at: path(jamiya.id))
         await notify(newIds, kind: .invitation, title: "\(me.fullName) invited you to \(jamiya.name)",
+                     body: "\(jamiya.monthlyContribution.formatted()) a month · \(jamiya.memberCount) members",
+                     jamiya: jamiya)
+    }
+
+    /// Host sends an invitation again to someone who hasn't answered.
+    func remindInvitation(_ userId: String, in jamiya: Jamiya) async {
+        await notify([userId], kind: .invitation, title: "\(me.fullName) is waiting for you to join \(jamiya.name)",
                      body: "\(jamiya.monthlyContribution.formatted()) a month · \(jamiya.memberCount) members",
                      jamiya: jamiya)
     }
@@ -180,12 +188,14 @@ struct JamiyaService {
 
     /// The host can change any detail until the Jam'iya starts.
     func updateDetails(_ jamiyaId: String, name: String, description: String,
-                       memberCount: Int, monthly: Money) async throws {
+                       memberCount: Int, monthly: Money, startDate: Date) async throws {
         var jamiya = try await latest(jamiyaId)
         guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
         guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
         guard memberCount >= jamiya.minimumMemberCount else { throw JamiyaError.tooFewPlaces(jamiya.minimumMemberCount) }
         let amountChanged = jamiya.monthlyContribution != monthly || jamiya.memberCount != memberCount
+            || jamiya.startDate != startDate
+        jamiya.startDate = startDate
         jamiya.name = name
         jamiya.description = description
         jamiya.memberCount = memberCount
@@ -193,7 +203,7 @@ struct JamiyaService {
         try await store.set(jamiya, at: path(jamiya.id))
         if amountChanged {
             await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) was updated",
-                         body: "Now \(monthly.formatted()) a month · \(memberCount) members · payout \(jamiya.payout.formatted()).",
+                         body: "Now \(monthly.formatted()) a month · \(memberCount) members · starts \(startDate.benahDay).",
                          jamiya: jamiya)
         }
     }
@@ -209,6 +219,17 @@ struct JamiyaService {
         try await store.set(jamiya, at: path(jamiya.id))
         await notify([userId], kind: .general, title: "You were removed from \(jamiya.name)",
                      body: "\(me.fullName) removed you before it started.", jamiya: jamiya)
+    }
+
+    /// Host deletes the Jam'iya before it starts. Everyone else is told it was cancelled.
+    func delete(_ jamiyaId: String) async throws {
+        let jamiya = try await latest(jamiyaId)
+        guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
+        guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
+        await notify(jamiya.memberIds, kind: .general, title: "\(me.fullName) cancelled \(jamiya.name)",
+                     body: "The Jam'iya with a monthly contribution of \(jamiya.monthlyContribution.formatted()) was cancelled. Contact \(me.firstName) for details.",
+                     jamiya: jamiya)
+        try await store.delete(at: path(jamiyaId))
     }
 
     // MARK: - J3 · Invitations (invited member)
@@ -244,14 +265,18 @@ struct JamiyaService {
         code.uppercased().filter { $0.isLetter || $0.isNumber }
     }
 
-    func requestToJoin(_ jamiya: Jamiya) async throws {
+    /// Join straight away: sharing the code is the host's approval. The person only
+    /// confirms (agrees to the terms) before this is called.
+    func joinWithCode(_ jamiyaId: String) async throws {
+        var jamiya = try await latest(jamiyaId)
         guard !jamiya.memberIds.contains(me.id) else { throw JamiyaError.alreadyMember }
+        guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
         guard !jamiya.isFull else { throw JamiyaError.full }
-        let request = JoinRequest(id: store.newId(), module: .jamiya, groupId: jamiya.id, groupName: jamiya.name,
-                                  hostId: jamiya.hostId, requesterId: me.id, requesterName: me.fullName)
-        try await store.set(request, at: "\(FirestorePath.joinRequests)/\(request.id)")
-        await notify([jamiya.hostId], kind: .joinRequest, title: "\(me.fullName) wants to join \(jamiya.name)",
-                     body: "Review the request to let them in.", jamiya: jamiya, referenceId: request.id)
+        jamiya.memberIds.append(me.id)
+        try await store.set(jamiya, at: path(jamiya.id))
+        await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
+                     body: "They used your join code. \(jamiya.joinedIds.count) of \(jamiya.memberCount) members are in.",
+                     jamiya: jamiya)
     }
 
     // MARK: - J4 · Turns & start
@@ -263,18 +288,23 @@ struct JamiyaService {
         try await store.set(jamiya, at: path(jamiya.id))
     }
 
-    func start(_ jamiyaId: String, firstPayout: Date) async throws {
-        var jamiya = try await latest(jamiyaId)
-        guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
-        guard jamiya.isReadyToStart else { throw JamiyaError.notReady }
+    /// Starts the Jam'iya on its start date once everyone has joined. Anyone without a turn
+    /// gets a free one at random. Runs from whichever member's app opens it first.
+    func autoStartIfDue(_ jamiyaId: String) async {
+        guard var jamiya = try? await latest(jamiyaId), jamiya.isDueToStart else { return }
+        var free = jamiya.freeTurns.shuffled()
+        for uid in jamiya.memberIds where jamiya.turns[uid] == nil {
+            guard let turn = free.popLast() else { break }
+            jamiya.turns[uid] = turn
+        }
         jamiya.status = .active
-        jamiya.startDate = firstPayout
         jamiya.currentRound = 1
         jamiya.paidThisRound = [:]
-        try await store.set(jamiya, at: path(jamiya.id))
-        await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) starts on \(firstPayout.benahDay)",
-                     body: "Pay \(jamiya.monthlyContribution.formatted()) on that day and on the same day every month.",
-                     jamiya: jamiya)
+        guard (try? await store.set(jamiya, at: path(jamiya.id))) != nil else { return }
+        try? await NotificationService(store: store)
+            .send(to: jamiya.memberIds, kind: .general, module: .jamiya, title: "\(jamiya.name) has started",
+                  body: "Pay \(jamiya.monthlyContribution.formatted()) today. Payments and payouts are on the same day every month.",
+                  groupId: jamiya.id)
     }
 
     // MARK: - J6 · Leave before start
@@ -310,6 +340,65 @@ struct JamiyaService {
         await notify(userIds, kind: .reminder, title: "Reminder: \(jamiya.name) payment due",
                      body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) is due \(jamiya.dueDate(ofRound: jamiya.currentRound).benahDay).",
                      jamiya: jamiya)
+    }
+
+    /// Host: a member paid outside the app (cash, bank transfer…).
+    func markPaidOutside(_ userId: String, in jamiyaId: String) async throws {
+        var jamiya = try await latest(jamiyaId)
+        guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
+        jamiya.paidThisRound[userId] = true
+        try await store.set(jamiya, at: path(jamiya.id))
+        await notify([userId], kind: .paymentReceived,
+                     title: "\(me.firstName) marked your round \(jamiya.currentRound) payment as paid",
+                     body: jamiya.name, jamiya: jamiya)
+    }
+
+    /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:
+    ///  • from the day before the due date → "due tomorrow" to everyone who hasn't paid
+    ///  • after the due date → "you missed it" to them, "X missed a contribution" to the rest
+    /// (A real app would do this on a server at a fixed time; this keeps it simple.)
+    func sendAutomaticNotices(_ jamiyaId: String) async {
+        guard var jamiya = try? await latest(jamiyaId), jamiya.status == .active else { return }
+        let round = jamiya.currentRound
+        let due = jamiya.dueDate(ofRound: round)
+        let unpaid = jamiya.joinedIds.filter { !jamiya.hasPaid($0) }
+        guard !unpaid.isEmpty else { return }
+        let amount = jamiya.monthlyContribution.formatted()
+
+        if Date.now > due {
+            guard jamiya.lateNoticeRound != round else { return }
+            jamiya.lateNoticeRound = round
+            jamiya.remindedRound = round
+            guard (try? await store.set(jamiya, at: path(jamiya.id))) != nil else { return }
+            await notifyAll(unpaid, kind: .reminder, title: "You missed your \(jamiya.name) payment",
+                            body: "Your \(amount) for round \(round) was due \(due.benahDay). Please pay as soon as you can.",
+                            jamiya: jamiya)
+            for missed in unpaid {
+                let others = jamiya.joinedIds.filter { $0 != missed }
+                let missedName = await name(of: missed)
+                await notifyAll(others, kind: .general,
+                                title: "\(missedName) missed a contribution",
+                                body: "\(jamiya.name) · round \(round)", jamiya: jamiya)
+            }
+        } else if Date.now > due.addingTimeInterval(-24 * 3600) {
+            guard jamiya.remindedRound != round else { return }
+            jamiya.remindedRound = round
+            guard (try? await store.set(jamiya, at: path(jamiya.id))) != nil else { return }
+            await notifyAll(unpaid, kind: .paymentDue, title: "\(jamiya.name): payment due tomorrow",
+                            body: "Your \(amount) for round \(round) is due \(due.benahDay).", jamiya: jamiya)
+        }
+    }
+
+    /// Like `notify`, but includes me (automatic notices go to everyone concerned).
+    private func notifyAll(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String,
+                           jamiya: Jamiya) async {
+        guard !userIds.isEmpty else { return }
+        try? await NotificationService(store: store)
+            .send(to: userIds, kind: kind, module: .jamiya, title: title, body: body, groupId: jamiya.id)
+    }
+
+    private func name(of userId: String) async -> String {
+        (try? await store.get(AppUser.self, at: FirestorePath.user(userId)))?.fullName ?? "A member"
     }
 
     /// Host: payout done, move to the next round (or finish after the last one).

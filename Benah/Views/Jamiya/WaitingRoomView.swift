@@ -4,7 +4,7 @@
 // Tasks: J3 · Invite & host waiting room, J6 · Member waiting & leave
 //
 // Before a Jam'iya starts. The host shares the join code, invites people, answers
-// join requests and starts it once every turn is taken. Members choose a turn or leave.
+// starts it once every turn is taken. Members choose a turn or leave.
 // Someone who was invited sees Accept / Decline first.
 
 import SwiftUI
@@ -18,13 +18,14 @@ struct WaitingRoomView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var requests: [JoinRequest] = []
     @State private var showInvite = false
     @State private var confirmLeave = false
     @State private var confirmDecline = false
     @State private var busy = false
     @State private var showEdit = false
     @State private var memberToRemove: String?
+    @State private var showAgreement = false
+    @State private var confirmDelete = false
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -39,22 +40,15 @@ struct WaitingRoomView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                if isHost {
-                    StepProgressHeader(step: 4, total: 4, label: "Invite")
-                }
                 JamiyaTitle(title: jamiya.name,
-                            subtitle: "\(jamiya.monthlyContribution.formatted()) a month · \(jamiya.memberCount) monthly turns · "
-                                + (isHost ? "you are the host" : "hosted by \(hostName)"),
+                            subtitle: isHost ? nil : "Hosted by \(hostName)",
                             badge: "Waiting to start", badgeTone: .warning)
 
                 if isInvited {
                     invitationCard
                 } else {
-                    if isHost && jamiya.isReadyToStart {
-                        NoticeCard(icon: .check, title: "\(jamiya.name) is ready",
-                                   message: "All \(jamiya.memberCount) members have joined and every turn is taken. You can start it now.",
-                                   tone: .success)
-                    }
+                    startNotice
+                    detailsCard
                     joinCodeCard
                     membersCard
                     if !isHost {
@@ -68,7 +62,7 @@ struct WaitingRoomView: View {
             .padding(.bottom, Space.s24)
         }
         .safeAreaInset(edge: .bottom) {
-            if isHost { hostBar }
+            if isHost && hostHasAction { hostBar }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -79,6 +73,10 @@ struct WaitingRoomView: View {
                             Button { showInvite = true } label: { Label("Invite people", systemImage: "person.badge.plus") }
                         }
                         ShareLink(item: shareText) { Label("Share join code", systemImage: "square.and.arrow.up") }
+                        Divider()
+                        Button(role: .destructive) { confirmDelete = true } label: {
+                            Label("Delete Jam'iya", systemImage: "trash")
+                        }
                     } label: {
                         BenahIconView(.more, size: 18)
                     }
@@ -110,13 +108,21 @@ struct WaitingRoomView: View {
         } message: {
             Text("\(hostName) will be notified. Any turn you chose becomes free again.")
         }
+        .sheet(isPresented: $showAgreement) {
+            JamiyaTermsSheet(purpose: .join) { Task { await acceptInvitation() } }
+        }
+        .alert("Delete \(jamiya.name)?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { Task { await deleteJamiya() } }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("Every member will be told it was cancelled. This can't be undone.")
+        }
         .alert("Decline the invitation?", isPresented: $confirmDecline) {
             Button("Decline", role: .destructive) { Task { await declineInvitation() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("\(hostName) will be notified.")
         }
-        .task(id: isHost) { await listenForRequests() }
     }
 
     // MARK: - Invited
@@ -138,8 +144,7 @@ struct WaitingRoomView: View {
             InfoRow(label: "Contributing members", value: "\(jamiya.memberCount)")
             InfoRow(label: "Expected payout per turn", value: jamiya.payout.formatted())
             InfoRow(label: "Frequency", value: "Monthly")
-
-            Button("Accept invitation") { Task { await acceptInvitation() } }
+            Button("Accept invitation") { showAgreement = true }
                 .buttonStyle(.benah(.primary))
                 .disabled(busy)
             Button("Decline") { confirmDecline = true }
@@ -149,63 +154,81 @@ struct WaitingRoomView: View {
         .benahCard()
     }
 
-    // MARK: - Join code
+    // MARK: - Details (this is the review: everything can change until the start)
 
-    private var joinCodeCard: some View {
+    private var detailsCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Join code").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
-            HStack(spacing: Space.s8) {
-                Text(jamiya.joinCode)
-                    .benahFont(.amountL)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .textSelection(.enabled)
+            HStack {
+                Text("Details").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                Button("Copy") {
-                    UIPasteboard.general.string = jamiya.joinCode
-                    toasts.show("Join code copied", tone: .info, reduceMotion: reduceMotion)
-                }
-                .buttonStyle(.benah(.secondary, size: .small))
-                ShareLink(item: shareText) {
-                    BenahIconView(.share, size: 18)
+                if isHost {
+                    Button("Edit") { showEdit = true }
+                        .benahFont(.labelM)
                         .foregroundStyle(Color.benah.brandNavy)
-                        .frame(width: 36, height: 36)
-                        .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel("Edit details")
                 }
-                .accessibilityLabel("Share join code")
             }
-            Text(isHost ? "Anyone with this code can ask to join. You review each request."
-                        : "Share with people you trust. \(hostName) approves each request.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-
-            if isHost {
-                ForEach(requests) { request in requestRow(request) }
+            if !jamiya.description.isEmpty {
+                Text(jamiya.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             }
+            InfoRow(label: "Monthly contribution", value: jamiya.monthlyContribution.formatted())
+            InfoRow(label: "Payout per turn", value: jamiya.payout.formatted())
+            InfoRow(label: "Members", value: "\(jamiya.memberCount)")
+            InfoRow(label: "Runs for", value: "\(jamiya.memberCount) months")
+            InfoRow(label: "Start date", value: startDateText)
+            InfoRow(label: "Payment day", value: "Day \(Calendar.current.component(.day, from: jamiya.firstPayoutDate)) of each month")
         }
         .benahCard()
     }
 
-    private func requestRow(_ request: JoinRequest) -> some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(alignment: .top, spacing: Space.s8) {
-                BenahIconView(.users, size: 18).foregroundStyle(Color.benah.warning)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Join request").benahFont(.bodyMStrong).foregroundStyle(Color.benah.warning)
-                    Text("\(request.requesterName) used your code.")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
+    private var startDateText: String {
+        guard jamiya.startDate != nil else { return "Not set yet" }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now),
+                                           to: calendar.startOfDay(for: jamiya.firstPayoutDate)).day ?? 0
+        let when = days <= 0 ? "today" : (days == 1 ? "tomorrow" : "in \(days) days")
+        return "\(jamiya.firstPayoutDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(when)"
+    }
+
+    // MARK: - Join code
+
+    /// One slim row: code, copy, share. Anyone with the code joins straight away.
+    private var joinCodeCard: some View {
+        HStack(spacing: Space.s12) {
+            BenahIconView(.link, size: 18).foregroundStyle(Color.benah.textSecondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Join code").benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
+                Text(jamiya.joinCode)
+                    .font(.system(.body, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .textSelection(.enabled)
             }
-            HStack(spacing: Space.s8) {
-                Button("Approve") { Task { await answer(request, approve: true) } }
-                    .buttonStyle(.benah(.primary, size: .small))
-                Button("Decline") { Task { await answer(request, approve: false) } }
-                    .buttonStyle(.benah(.tertiary, size: .small))
+            Spacer()
+            Button {
+                UIPasteboard.general.string = jamiya.joinCode
+                toasts.show("Join code copied", tone: .info, reduceMotion: reduceMotion)
+            } label: {
+                BenahIconView(.copy, size: 16)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .frame(width: 36, height: 36)
+                    .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
             }
-            .disabled(busy)
+            .accessibilityLabel("Copy join code")
+            ShareLink(item: shareText) {
+                BenahIconView(.share, size: 16)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .frame(width: 36, height: 36)
+                    .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
+            }
+            .accessibilityLabel("Share join code")
         }
-        .padding(Space.s12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.benah.warningTint, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .padding(.horizontal, Space.s12)
+        .padding(.vertical, Space.s8)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                .strokeBorder(Color.benah.borderDefault, lineWidth: 1)
+        }
     }
 
     // MARK: - Members
@@ -220,21 +243,14 @@ struct WaitingRoomView: View {
                     .foregroundStyle(Color.benah.jamiya)
             }
             ForEach(jamiya.memberIds, id: \.self) { uid in
-                MemberRow(name: names.name(uid), detail: memberDetail(uid),
-                          badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone)
-                    .contextMenu {
-                        if isHost && uid != myId {
-                            Button(role: .destructive) { memberToRemove = uid } label: {
-                                Label("Remove from \(jamiya.name)", systemImage: "person.badge.minus")
-                            }
-                        }
-                    }
-                    .accessibilityAction(named: "Remove") {
-                        if isHost && uid != myId { memberToRemove = uid }
-                    }
+                SwipeActionsRow(actions: swipeActions(for: uid)) {
+                    MemberRow(name: names.name(uid), detail: memberDetail(uid),
+                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone)
+                        .padding(.vertical, 2)
+                }
             }
             if isHost && jamiya.memberIds.count > 1 {
-                Text("Press and hold a member to remove them.")
+                Text("Swipe left on a member to remind or remove them.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textTertiary)
             }
@@ -267,6 +283,27 @@ struct WaitingRoomView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Host only: invited people can be reminded; anyone but the host can be removed.
+    private func swipeActions(for uid: String) -> [SwipeAction] {
+        guard isHost, uid != myId else { return [] }
+        var actions: [SwipeAction] = []
+        if jamiya.invited.contains(uid) {
+            actions.append(SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
+                Task { await remindInvitee(uid) }
+            })
+        }
+        actions.append(SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
+            memberToRemove = uid
+        })
+        return actions
+    }
+
+    private func remindInvitee(_ uid: String) async {
+        guard let service else { return }
+        await service.remindInvitation(uid, in: jamiya)
+        toasts.show("Invitation sent again to \(names.name(uid))", tone: .success, reduceMotion: reduceMotion)
+    }
+
     private func memberDetail(_ uid: String) -> String {
         if uid == myId { return isHost ? "You · Host" : "You" }
         if uid == jamiya.hostId { return "Host" }
@@ -288,7 +325,7 @@ struct WaitingRoomView: View {
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.jamiya)
             if let myTurn {
-                Text("Your turn: \(jamiya.roundText(myTurn)). You can change it until \(hostName) starts.")
+                Text("Your turn: \(jamiya.roundText(myTurn)). You can change it until the Jam'iya starts.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             } else if !jamiya.freeTurns.isEmpty {
                 Text("Turns \(jamiya.freeTurns.map(String.init).joined(separator: ", ")) are still free.")
@@ -307,7 +344,7 @@ struct WaitingRoomView: View {
     private var leaveCard: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             Text("Changed your mind?").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-            Text("You can leave any time before \(hostName) starts the Jam'iya.")
+            Text("You can leave any time before the Jam'iya starts.")
                 .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             Button("Leave \(jamiya.name)") { confirmLeave = true }
                 .buttonStyle(.benah(.destructive))
@@ -316,7 +353,29 @@ struct WaitingRoomView: View {
         .padding(.top, Space.s8)
     }
 
+    // MARK: - Start notice (it starts by itself on the start date)
+
+    @ViewBuilder
+    private var startNotice: some View {
+        let date = jamiya.firstPayoutDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        let missing = jamiya.memberCount - jamiya.joinedIds.count
+        if jamiya.everyoneJoined {
+            NoticeCard(icon: .check, title: "Everyone's in · starts automatically on \(date)",
+                       message: jamiya.freeTurns.isEmpty ? nil
+                           : "Anyone without a turn by then gets a free one at random.",
+                       tone: .success)
+        } else if jamiya.startDate.map({ $0 <= .now }) ?? false {
+            NoticeCard(icon: .alert, title: "The start date has passed",
+                       message: isHost
+                           ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Invite people, lower the number of members, or change the date."
+                           : "Waiting for \(missing) more member\(missing == 1 ? "" : "s"). \(hostName) will update the date.",
+                       tone: .warning)
+        }
+    }
+
     // MARK: - Host bottom bar
+
+    private var hostHasAction: Bool { myTurn == nil || jamiya.openPlaces > 0 }
 
     @ViewBuilder
     private var hostBar: some View {
@@ -324,44 +383,27 @@ struct WaitingRoomView: View {
             if myTurn == nil {
                 NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
                     .buttonStyle(.benah(.primary))
-            } else if jamiya.isReadyToStart {
-                NavigationLink("Review and start") { StartJamiyaView(jamiya: jamiya) }
-                    .buttonStyle(.benah(.primary))
-            } else if jamiya.openPlaces > 0 {
+            } else {
                 Button("Invite people") { showInvite = true }
                     .buttonStyle(.benah(.primary))
-            } else {
-                Button("Waiting for everyone to choose a turn") {}
-                    .buttonStyle(.benah(.primary))
-                    .disabled(true)
             }
         }
     }
 
     private var shareText: String {
-        "Join my Jam'iya \"\(jamiya.name)\" on Benah. Open Jam'iya → Join with code and enter \(jamiya.joinCode)"
+        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, tap Join with code on Home and enter \(jamiya.joinCode)"
     }
 
     // MARK: - Actions
 
-    private func listenForRequests() async {
-        guard isHost, let service, let myId else { return }
-        do {
-            for try await notes in session.store.listen(AppNotification.self, in: FirestorePath.notifications(of: myId)) {
-                requests = await service.pendingRequests(for: jamiya.id, notes: notes)
-            }
-        } catch {}
-    }
-
-    private func answer(_ request: JoinRequest, approve: Bool) async {
+    private func deleteJamiya() async {
         guard let service else { return }
         busy = true
         defer { busy = false }
         do {
-            if approve { try await service.approve(request) } else { try await service.decline(request) }
-            requests.removeAll { $0.id == request.id }
-            toasts.show(approve ? "\(request.requesterName) joined" : "Request declined",
-                        tone: .success, reduceMotion: reduceMotion)
+            try await service.delete(jamiya.id)
+            toasts.show("\(jamiya.name) was deleted. Members have been told.", tone: .info, reduceMotion: reduceMotion)
+            dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

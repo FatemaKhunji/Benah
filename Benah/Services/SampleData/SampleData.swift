@@ -119,7 +119,7 @@ enum SampleData {
 //   • Noor asks Fatima to swap turns in Family Circle  → incoming swap request
 //   • Summer Circle 2025 (completed)                    → completed summary
 //   • Eid Savings, code EID-5K2P (Fatima not a member)  → Join with code
-//   • Friends Circle (Fatima hosts, everyone has a turn) → Review and start → calendar
+//   • Friends Circle (Fatima hosts, everyone's in) → starts by itself in 3 days
 
 extension SampleData {
     static let summerCircle = Jamiya(
@@ -139,10 +139,10 @@ extension SampleData {
     )
 
     static let friendsCircle = Jamiya(
-        id: "j_friends", name: "Friends Circle", description: "Ready to start: try scheduling it",
+        id: "j_friends", name: "Friends Circle", description: "Everyone's in: it starts by itself on the start date",
         hostId: fatima.id, memberIds: [fatima.id, "u_maryam", "u_hasan"],
         memberCount: 3, monthlyContribution: Money(dinars: 20), status: .waiting, joinCode: "FRI-8M3D",
-        turns: [fatima.id: 2, "u_maryam": 1, "u_hasan": 3]
+        startDate: days(3), turns: [fatima.id: 2, "u_maryam": 1, "u_hasan": 3]
     )
 
     static let noorSwapRequest = SwapRequest(

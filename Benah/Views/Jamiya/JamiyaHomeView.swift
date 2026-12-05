@@ -73,7 +73,7 @@ struct JamiyaHomeView: View {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
 
-        .task { await listen() }
+        .task(id: myId) { await listen() }
     }
 
     // MARK: - Sections

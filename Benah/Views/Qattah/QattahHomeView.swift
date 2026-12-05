@@ -18,9 +18,6 @@ struct QattahHomeView: View {
                 if let viewModel {
                     LoadStateView(viewModel.state) { sections in
                         VStack(alignment: .leading, spacing: Space.s24) {
-                            Button("New Qattah") { showNewQattah = true }
-                                .buttonStyle(.benah(.primary))
-                                .disabled(session.isLimited)
                             section("Needs your action", rows: sections.needsAction)
                             section("You organise", rows: sections.organise)
                             section("You take part in", rows: sections.takePart)
@@ -67,14 +64,30 @@ struct QattahHomeView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            Text("Share costs and collect together")
-                .benahFont(.overline)
-                .foregroundStyle(Color.benah.qattah)
-            Text("Qattah")
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text("Share costs and collect together")
+                    .benahFont(.overline)
+                    .foregroundStyle(Color.benah.qattah)
+                Text("Qattah")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer()
+            // New Qattah: a round "+" in the top-right corner.
+            Button {
+                showNewQattah = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.benah.textOnBrand)
+                    .frame(width: 44, height: 44)
+                    .background(Color.benah.brandNavy, in: Circle())
+            }
+            .disabled(session.isLimited)
+            .opacity(session.isLimited ? 0.4 : 1)
+            .accessibilityLabel("New Qattah")
         }
         .padding(.top, Space.s8)
     }

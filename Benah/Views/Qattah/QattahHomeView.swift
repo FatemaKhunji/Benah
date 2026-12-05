@@ -81,7 +81,7 @@ struct QattahHomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            // New Qattah: a round navy "+" in the top-right corner. Hidden while the
+            // New Qattah: a light round "+" with a navy plus in the top-right corner. Hidden while the
             // empty screen shows its big "Start a Qattah" button, so there's only one.
             if showsPlus {
                 Button {
@@ -89,9 +89,9 @@ struct QattahHomeView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(Color.benah.brandNavy)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(Color.benah.brandNavy))
+                        .background(Circle().fill(Color.benah.bgSunken))
                 }
                 .buttonStyle(.plain)
                 .disabled(session.isLimited)

@@ -28,13 +28,47 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     var isEmailVerified: Bool = false
     var language: Language = .english
     var notificationsEnabled: Bool = true
+    /// Notification topics this person turned OFF in Preferences (raw values of `NotificationTopic`).
+    /// Optional so profiles saved before this field still load.
+    var disabledNotificationTopics: [String]?
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now
 
     var fullName: String { "\(firstName) \(surname)" }
+
+    func wantsNotifications(about topic: NotificationTopic) -> Bool {
+        notificationsEnabled && !(disabledNotificationTopics ?? []).contains(topic.rawValue)
+    }
     var initials: String { fullName.initials }
     var isLimited: Bool { status == .limited }
+}
+
+/// The notification switches on Profile → Preferences (Figma: LanguageNotifications).
+enum NotificationTopic: String, CaseIterable, Identifiable, Sendable {
+    case paymentReminders, invitations, lammahUpdates, swapRequests, collectionUpdates
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .paymentReminders: "Payment reminders"
+        case .invitations: "Invitations & join requests"
+        case .lammahUpdates: "Lammah updates"
+        case .swapRequests: "Turn swap requests"
+        case .collectionUpdates: "Collection updates"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .paymentReminders: "Due dates and unpaid amounts"
+        case .invitations: "When someone invites you or asks to join"
+        case .lammahUpdates: "Votes, plan changes and reminders"
+        case .swapRequests: "Requests to swap your Jam’iya turn"
+        case .collectionUpdates: "New contributions to collections you host"
+        }
+    }
 }
 
 /// Someone in "Your people". `userId` is set when that person has a Benah account.

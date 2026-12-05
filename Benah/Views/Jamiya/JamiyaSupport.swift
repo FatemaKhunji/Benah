@@ -124,8 +124,7 @@ extension Money {
         return fils > 0 ? Money(fils: fils) : nil
     }
 
-    /// "50.000" (no currency), for putting back into a text field.
-    var plainText: String { "\(fils / 1000).\(String(format: "%03ld", fils % 1000))" }
+    // `plainText` ("50.000") lives in Lammah/LammahLogic.swift and is shared.
 }
 
 // MARK: - Member names

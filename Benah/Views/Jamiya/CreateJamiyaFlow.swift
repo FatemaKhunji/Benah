@@ -53,7 +53,16 @@ struct CreateJamiyaFlow: View {
     /// What each member pays a month (what was typed).
     private var monthly: Money? { typedAmount }
 
-    private var payout: Money? { monthly.map { $0 * memberCount } }
+    /// Only for a valid amount, so BHD 1 never shows a payout.
+    private var payout: Money? { amountProblem == nil ? monthly.map { $0 * memberCount } : nil }
+
+    /// The allowed range is always on screen; it turns red when the amount is outside it:
+    /// right away when it's too high, and once the user stops typing when it's too low.
+    private var rangeIsWrong: Bool {
+        guard let monthly else { return false }
+        if monthly > JamiyaRules.maxMonthly { return true }
+        return monthly < JamiyaRules.minMonthly && (!amountFocused || showErrors)
+    }
 
     private var nameError: String? {
         showErrors && name.trimmingCharacters(in: .whitespaces).isEmpty ? "Give your Jam'iya a name" : nil
@@ -66,7 +75,12 @@ struct CreateJamiyaFlow: View {
         return nil
     }
 
-    private var amountError: String? { showErrors ? amountProblem : nil }
+    /// Shown after Continue, or as soon as the user leaves the amount field with something typed
+    /// (not while typing, so "1" on the way to "100" doesn't flash an error).
+    private var amountError: String? {
+        let leftFieldWithAmount = !amountFocused && !amountText.isEmpty
+        return (showErrors || leftFieldWithAmount) ? amountProblem : nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -179,6 +193,9 @@ struct CreateJamiyaFlow: View {
                 Text("per member")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
+                Text("From BHD 10 to BHD 10,000")
+                    .benahFont(.caption)
+                    .foregroundStyle(rangeIsWrong ? Color.benah.danger : Color.benah.textTertiary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Space.s8)
@@ -206,7 +223,8 @@ struct CreateJamiyaFlow: View {
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textPrimary)
                 } else {
-                    Text("Enter an amount to see the payout")
+                    Text(monthly == nil ? "Enter an amount to see the payout"
+                                        : "Enter an amount in the range to see the payout")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -236,11 +254,17 @@ struct CreateJamiyaFlow: View {
         var result = ""
         var hasPoint = false
         var decimals = 0
+        var wholeDigits = 0
         for character in text {
             if character.isASCII && character.isNumber {
                 if hasPoint {
                     guard decimals < 3 else { continue }
                     decimals += 1
+                } else {
+                    // At most 6 digits (999,999): enough to show "too high", and a huge
+                    // number can't overflow when it's multiplied by the members.
+                    guard wholeDigits < 6 else { continue }
+                    wholeDigits += 1
                 }
                 result.append(character)
             } else if (character == "." || character == ",") && !hasPoint {

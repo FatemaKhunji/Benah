@@ -310,7 +310,7 @@ struct CreateJamiyaFlow: View {
         name = editing.name
         details = editing.description
         memberCount = editing.memberCount
-        amountText = editing.monthlyContribution.plainText
+        amountText = editing.monthlyContribution.jamiyaFieldText
         if let date = editing.startDate { startDate = max(date, earliestStart) }
     }
 

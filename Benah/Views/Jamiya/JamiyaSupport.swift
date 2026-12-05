@@ -124,7 +124,8 @@ extension Money {
         return fils > 0 ? Money(fils: fils) : nil
     }
 
-    // `plainText` ("50.000") lives in Lammah/LammahLogic.swift and is shared.
+    /// "50.000" (no currency), for putting back into a Jam'iya text field.
+    var jamiyaFieldText: String { "\(fils / 1000).\(String(format: "%03ld", fils % 1000))" }
 }
 
 // MARK: - Member names

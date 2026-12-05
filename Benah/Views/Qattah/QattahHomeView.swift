@@ -63,6 +63,12 @@ struct QattahHomeView: View {
         }
     }
 
+    /// The "+" shows once there are Qattahs to list (not while loading or empty).
+    private var showsPlus: Bool {
+        if case .loaded = viewModel?.state { return true }
+        return false
+    }
+
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: Space.s4) {
@@ -75,19 +81,23 @@ struct QattahHomeView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            // New Qattah: a round "+" in the top-right corner.
-            Button {
-                showNewQattah = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.benah.textOnBrand)
-                    .frame(width: 44, height: 44)
-                    .background(Color.benah.brandNavy, in: Circle())
+            // New Qattah: a round navy "+" in the top-right corner. Hidden while the
+            // empty screen shows its big "Start a Qattah" button, so there's only one.
+            if showsPlus {
+                Button {
+                    showNewQattah = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Color.benah.brandNavy))
+                }
+                .buttonStyle(.plain)
+                .disabled(session.isLimited)
+                .opacity(session.isLimited ? 0.4 : 1)
+                .accessibilityLabel("New Qattah")
             }
-            .disabled(session.isLimited)
-            .opacity(session.isLimited ? 0.4 : 1)
-            .accessibilityLabel("New Qattah")
         }
         .padding(.top, Space.s8)
     }

@@ -196,12 +196,24 @@ struct HomeActivity: Identifiable, Hashable {
             subtitle = "Date vote · \(lammah.dateVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
+        case .needsDecision, .groupDecision:
+            subtitle = "Planning · choosing the date"
+            badge = "Needs decision"
+            badgeTone = .warning
+        case .choosingVenue:
+            subtitle = "Date set · choosing a place"
+            badge = "Planning"
+            badgeTone = .lammah
         case .venueVote:
             subtitle = "Place vote · \(lammah.venueVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
+        case .finalCheck:
+            subtitle = "Final check before confirming"
+            badge = "Planning"
+            badgeTone = .lammah
         case .confirmed, .completed:
-            let date = lammah.confirmedDate?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? "Date set"
+            let date = lammah.confirmedOption.map { LammahDay.short($0.day) } ?? "Date set"
             subtitle = "\(date) · \(total) going"
             badge = "Confirmed"
             badgeTone = .success

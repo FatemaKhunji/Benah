@@ -15,6 +15,8 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var selection: AppTab = .home
+    /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
+    @State private var tabBar = TabBarVisibility()
 
     var body: some View {
         if sizeClass == .regular {
@@ -39,9 +41,13 @@ struct MainTabView: View {
                 }
             }
 
-            BenahTabBar(selection: $selection)
-                .padding(.bottom, Space.s4)
+            if !tabBar.isHidden {
+                BenahTabBar(selection: $selection)
+                    .padding(.bottom, Space.s4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .environment(tabBar)
         .ignoresSafeArea(.keyboard)
     }
 
@@ -77,11 +83,11 @@ struct MainTabView: View {
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
-        case .home: PlaceholderHomeView()
-        case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
+        case .home: HomeView(selectedTab: $selection)
+        case .jamiya: JamiyaHomeView()
         case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
         case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
-        case .profile: PlaceholderProfileView()
+        case .profile: ProfileView()
         }
     }
 }
@@ -90,12 +96,16 @@ struct MainTabView: View {
 struct ComingSoonView: View {
     let title: String
     var module: Module? = nil
+    /// Defaults to the module's icon.
+    var icon: BenahIcon? = nil
+    /// Defaults to the module's tagline.
+    var message: String? = nil
     let note: String
 
     var body: some View {
-        EmptyStateView(icon: module?.icon ?? .info, module: module,
+        EmptyStateView(icon: icon ?? module?.icon ?? .info, module: module,
                        title: LocalizedStringKey(title),
-                       message: LocalizedStringKey(module?.tagline ?? ""))
+                       message: LocalizedStringKey(message ?? module?.tagline ?? ""))
             .overlay(alignment: .bottom) {
                 StatusBadge("Coming soon · \(note)", tone: .info).padding(.bottom, 120)
             }
@@ -105,6 +115,7 @@ struct ComingSoonView: View {
     }
 }
 
+<<<<<<< HEAD
 /// Temporary Home (task H1 replaces it). Shows live data, so you can see the backend working.
 private struct PlaceholderHomeView: View {
     @Environment(AppSession.self) private var session
@@ -215,6 +226,8 @@ private struct PlaceholderProfileView: View {
     }
 }
 
+=======
+>>>>>>> origin/dev
 #Preview("iPhone") {
     MainTabView()
         .environment(AppSession.preview)

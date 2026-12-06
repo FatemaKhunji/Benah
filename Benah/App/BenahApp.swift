@@ -14,6 +14,8 @@ struct BenahApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session: AppSession
     @State private var toasts = ToastCenter()
+    /// Light / Dark / System from Profile → Preferences.
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     init() {
         let backend = AppEnvironment.configure()
@@ -28,6 +30,7 @@ struct BenahApp: App {
                 .toastHost()
                 .environment(session)
                 .environment(toasts)
+                .preferredColorScheme(appearance.colorScheme)
                 .task { await session.restore() }
                 .onOpenURL { url in AppDelegate.handle(url) }
         }

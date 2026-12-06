@@ -57,13 +57,15 @@ final class AppSession {
                        analytics: FirebaseAnalyticsService(),
                        imageUploader: makeImageUploader())
         case .sample:
-            // Opens as a just-signed-up account (no groups yet), like the real app after sign-up.
+            // Switch accounts: keep ONE of the three auth lines below active (no // in front).
             AppSession(backend: .sample, store: SampleDataStore(),
-                       // Switch accounts: keep ONE of the two lines below active (no // in front).
-                       // Fatima Ahmed: the sample account that has all the sample groups.
+                       // Real app flow (default): starts signed out → splash, onboarding,
+                       // sign-up / log-in, and remembers who logged in (tasks A1–A4).
+                       auth: SampleAuthService(),
+                       // Fatima Ahmed: always opens signed in, with all the sample groups.
                        // auth: SampleAuthService(signedInAs: SampleData.fatima.id),
-                       // New account: no groups, like the version on GitHub.
-                       auth: SampleAuthService(signedInAs: SampleData.newAccount.id),
+                       // New account: always opens signed in, with no groups.
+                       // auth: SampleAuthService(signedInAs: SampleData.newAccount.id),
                        imageUploader: makeImageUploader())
         }
     }

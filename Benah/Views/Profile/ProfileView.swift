@@ -15,7 +15,8 @@ struct ProfileView: View {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
-    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = true
+    /// Set to true after "Join the pieces"; false = the puzzle plays again.
+    @AppStorage("hasJoinedPieces") private var hasJoinedPieces = true
 
     var body: some View {
         List {
@@ -55,8 +56,12 @@ struct ProfileView: View {
             Section {
                 NavigationLink("Design system") { DesignSystemGalleryView() }
                 NavigationLink("Backend check") { BackendCheckView() }
-                // For testing task A1: goes back to the onboarding pages.
-                Button("Show onboarding again") { hasSeenOnboarding = false }
+                // For testing task A1: signs out and plays the first-time intro
+                // (Join the pieces → wave → onboarding) again.
+                Button("Show onboarding again") {
+                    hasJoinedPieces = false
+                    session.signOut()
+                }
             } header: {
                 Text("Developer")
             }

@@ -24,6 +24,7 @@ Benah/
 │   ├── NotificationService.swift   NotificationService.send(…) that everyone calls
 │   ├── AnalyticsService.swift  Firebase Analytics events
 │   ├── ImageUploadService.swift    Cloudinary photo upload
+│   ├── PaymentService.swift    simulated payments: save record, mark group paid, notify
 │   └── SampleData/             Figma sample people & groups (used without Firebase)
 ├── Resources/              Fonts, app icon, launch logo, colours (Assets.xcassets)
 └── Info.plist              launch screen + camera permission text
@@ -98,6 +99,9 @@ struct JamiyaListView: View {
 * Screens never import Firebase. Their view models call `session.store.get / set / list / listen`.
 * Photos: `session.imageUploader.upload(image, folder:)` → Cloudinary link, saved in Firestore as a string.
 * Notifications: `session.notifications.send(to:kind:module:title:body:)` (one shared API).
+* Payments: build a `PaymentRequest` (`.jamiyaRound`, `.qattahShare`, `.lammahCosts`) and present
+  `PaymentFlowView(request:)`. It calls `session.payments.pay(…)`, which saves `payments/{id}`,
+  marks you as paid on the group and notifies the host.
 * That's why the app can run on sample data: only `AppEnvironment` decides which store is used.
 * `listen` gives live updates: when another member pays, your screen updates by itself.
 
@@ -116,7 +120,7 @@ Money is stored as **fils** (an integer): BHD 10.000 → `10000`. See `Models/Mo
 | `lammahs/{id}` | `Lammah` | candidate dates, availability, votes, venues |
 | `qattahs/{id}` | `Qattah` | kind, shares, paid, receipt items |
 | `joinRequests/{id}` | `JoinRequest` | joining any group with a code |
-| `payments/{id}` | `PaymentRecord` | **simulated** payments |
+| `payments/{id}` | `PaymentRecord` | **simulated** payments (status, method, reference) |
 | `reports/{id}` | `Report` | "Report a problem", resolved by an admin |
 | `admins/{uid}` | (empty doc) | exists = staff account; added by hand in the console |
 

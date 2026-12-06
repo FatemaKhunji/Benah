@@ -47,6 +47,10 @@ struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     var round: Int?
     var status: Status = .processing
     var createdAt: Date = .now
+    /// Short code shown on the receipt, e.g. "BN-2612-0458". Optional so older documents still load.
+    var reference: String?
+    /// What was paid for, e.g. "Family Circle · Round 1". Optional for the same reason.
+    var paidTo: String?
 }
 
 /// "Report a problem" from the group menu, handled by an administrator.

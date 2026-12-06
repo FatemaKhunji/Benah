@@ -29,6 +29,8 @@ final class AppSession {
     let imageUploader: ImageUploadService
     /// The shared API for in-app notifications (see Services/NotificationService.swift).
     let notifications: NotificationService
+    /// Simulated payments (see Services/PaymentService.swift).
+    let payments: PaymentService
 
     private(set) var state: State = .loading
     private(set) var currentUser: AppUser?
@@ -44,7 +46,9 @@ final class AppSession {
         self.auth = auth
         self.analytics = analytics
         self.imageUploader = imageUploader
-        self.notifications = NotificationService(store: store)
+        let notifications = NotificationService(store: store)
+        self.notifications = notifications
+        self.payments = PaymentService(store: store, notifications: notifications, analytics: analytics)
     }
 
     /// Builds the right session for the chosen backend.

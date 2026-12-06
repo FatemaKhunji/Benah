@@ -55,6 +55,7 @@ struct ProfileView: View {
             Section {
                 NavigationLink("Design system") { DesignSystemGalleryView() }
                 NavigationLink("Backend check") { BackendCheckView() }
+                NavigationLink("Payments demo") { PaymentDemoView() }
                 // For testing task A1: goes back to the onboarding pages.
                 Button("Show onboarding again") { hasSeenOnboarding = false }
             } header: {

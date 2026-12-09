@@ -36,7 +36,7 @@ final class NameViewModel {
         self.session = session
     }
 
-    /// "FA" while typing "Fatima Ahmed"; "?" before anything is typed.
+    /// The initials while typing (e.g. two letters for first name + surname); "?" before anything is typed.
     var initials: String {
         let letters = [firstName, surname].compactMap { $0.trimmingCharacters(in: .whitespaces).first }
         return letters.isEmpty ? "?" : String(letters).uppercased()

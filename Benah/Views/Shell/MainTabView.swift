@@ -114,16 +114,3 @@ struct ComingSoonView: View {
             .navigationTitle(title)
     }
 }
-
-#Preview("iPhone") {
-    MainTabView()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
-}
-
-#Preview("iPad", traits: .landscapeLeft) {
-    MainTabView()
-        .environment(\.horizontalSizeClass, .regular)
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
-}

@@ -116,7 +116,7 @@ final class PersonalDetailsViewModel {
         trimmed(firstName) != original.firstName || trimmed(surname) != original.surname || emailChanged
     }
 
-    /// Phone shown as "+973 3912 3456".
+    /// Phone shown as "+973 3XXX XXXX".
     var formattedPhone: String {
         phone.count == 8 ? "+973 \(phone.prefix(4)) \(phone.suffix(4))" : "+973 \(phone)"
     }

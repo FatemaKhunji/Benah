@@ -142,7 +142,7 @@ final class MemberNames {
     func name(_ id: String) -> String { names[id] ?? "Member" }
     func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
 
-    /// "Fatima Ahmed (You)" for me, the name for everyone else.
+    /// "<full name> (You)" for me, the name for everyone else.
     func display(_ id: String, me: String?) -> String { id == me ? "\(name(id)) (You)" : name(id) }
 
     func load(_ ids: [String], from store: DataStore) async {
@@ -155,7 +155,7 @@ final class MemberNames {
         }
     }
 
-    /// "Ahmed Saleh and Ali Mansoor", "Zainab, Yousif and Ali"
+    /// "A and B", "A, B and C"
     func list(_ ids: [String], firstNamesOnly: Bool = false) -> String {
         let all = ids.map { firstNamesOnly ? firstName($0) : name($0) }
         guard all.count > 1, let last = all.last else { return all.first ?? "" }

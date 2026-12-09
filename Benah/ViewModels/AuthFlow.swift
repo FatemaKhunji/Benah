@@ -70,7 +70,7 @@ enum PhoneFormat {
         return "\(d.prefix(4)) \(d.dropFirst(4))"
     }
 
-    /// "39123456" → "+973 3912 3456"
+    /// "3XXXXXXX" → "+973 3XXX XXXX"
     static func display(_ number: String) -> String {
         "+973 \(typing(number))"
     }

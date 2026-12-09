@@ -221,12 +221,3 @@ struct SoftDisabledButtonStyle: ButtonStyle {
             .contentShape(Rectangle())
     }
 }
-
-#Preview {
-    NavigationStack {
-        ChooseTurnView(jamiyaId: SampleData.officeCircle.id)
-    }
-    .toastHost()
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
-}

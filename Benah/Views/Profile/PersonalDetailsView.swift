@@ -89,9 +89,3 @@ struct PersonalDetailsView: View {
         }
     }
 }
-
-#Preview {
-    NavigationStack { PersonalDetailsView() }
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
-}

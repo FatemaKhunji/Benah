@@ -146,11 +146,3 @@ struct NotificationsView: View {
         }
     }
 }
-
-#Preview("Notifications") {
-    NavigationStack {
-        NotificationsView()
-    }
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
-}

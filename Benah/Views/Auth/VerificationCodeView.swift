@@ -61,10 +61,6 @@ struct VerificationCodeView: View {
                 }
             }
             .animation(.easeOut(duration: 0.2), value: model.status)
-
-            if let testCode = model.testSMSCode, !model.isLocked {
-                TestSMSBanner(code: testCode) { model.code = testCode }
-            }
         }, actions: {
             Button(action: primaryAction) {
                 if model.isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text(model.primaryButtonTitle) }
@@ -179,41 +175,6 @@ private struct DigitBox: View {
     }
 }
 
-/// Sample data only: looks like an SMS notification, so the app can be tested without a
-/// phone. Tap to fill the code (like iOS's "From Messages" suggestion).
-private struct TestSMSBanner: View {
-    let code: String
-    let onFill: () -> Void
-
-    var body: some View {
-        Button(action: onFill) {
-            HStack(alignment: .top, spacing: Space.s12) {
-                BenahIconView(.message, size: 18)
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color.benah.success, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text("Messages · test SMS").benahFont(.captionStrong)
-                        Spacer()
-                        Text("now").benahFont(.caption)
-                    }
-                    .foregroundStyle(Color.benah.textSecondary)
-                    Text("Benah: Your code is \(code). Don't share it with anyone.")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text("Tap to fill").benahFont(.caption).foregroundStyle(Color.benah.brandNavy)
-                }
-            }
-            .padding(Space.s12)
-            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .elevation(.card)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Test SMS: your code is \(code.map(String.init).joined(separator: " ")). Double-tap to fill.")
-    }
-}
-
 /// Figma OTP-ExpiredCode banner: amber tint, clock icon, title and explanation.
 private struct ExpiredBanner: View {
     var body: some View {
@@ -313,14 +274,4 @@ private struct HelpRow: View {
         }
         .buttonStyle(.plain)
     }
-}
-
-#Preview {
-    NavigationStack {
-        VerificationCodeView(
-            request: VerificationRequest(phone: "39123456", verificationId: "preview", purpose: .logIn),
-            session: AppSession.preview,
-            onNext: { _ in })
-    }
-    .environment(ToastCenter())
 }

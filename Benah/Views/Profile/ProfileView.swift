@@ -54,8 +54,6 @@ struct ProfileView: View {
 
             #if DEBUG
             Section {
-                NavigationLink("Design system") { DesignSystemGalleryView() }
-                NavigationLink("Backend check") { BackendCheckView() }
                 // For testing task A1: signs out and plays the first-time intro
                 // (Join the pieces → wave → onboarding) again.
                 Button("Show onboarding again") {
@@ -167,10 +165,4 @@ struct ProfileRow: View {
         }
         .padding(.vertical, 2)
     }
-}
-
-#Preview {
-    NavigationStack { ProfileView() }
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

@@ -10,7 +10,7 @@
 //      there, so nobody gets stuck. VoiceOver / Reduce Motion: joins by itself.
 //   1. Greeting (≈2 s): the logo waves hello: its coral pane lifts off the stem like an
 //      arm, waves twice and settles back into the B. "Ahlan! أهلاً", or
-//      "Welcome back, Fatima" if someone has logged in on this phone before.
+//      "Welcome back, <first name>" if someone has logged in on this phone before.
 //   2. The mark glides up into the header and the onboarding appears:
 //
 //   ┌──────────── Benah mark · Benah ─────────────┐
@@ -43,7 +43,7 @@ struct OnboardingView: View {
 
     /// First time on this phone? Then the "Join the pieces" moment plays once.
     @AppStorage("hasJoinedPieces") private var hasJoinedPieces = false
-    /// Saved by RootView whenever someone logs in, for "Welcome back, Fatima".
+    /// Saved by RootView whenever someone logs in, for "Welcome back, <first name>".
     @AppStorage("lastFirstName") private var lastFirstName = ""
     @State private var current = 0
     @State private var userIsBrowsing = false

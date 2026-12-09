@@ -3,7 +3,7 @@
 // Figma: "Home_FatimaAlrafaei_202406461" and "Home-NewAccountWelcome_FatimaAlrafaei_202406461".
 //
 // Layout, top to bottom:
-//   Header           avatar (→ Profile tab) · "Welcome/Hello, Fatima" · bell (→ Notifications, H2)
+//   Header           avatar (→ Profile tab) · "Welcome/Hello, <first name>" · bell (→ Notifications, H2)
 //   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
 //   Your activities  three module tiles (→ that module's tab)
 //   Your Groups      "Add" circle + the user's saved groups
@@ -196,24 +196,4 @@ extension AppTab {
         case .qattah: self = .qattah
         }
     }
-}
-
-// MARK: - Previews
-
-// The preview uses the sample account that already has groups, to check the full layout.
-#Preview("Home") {
-    NavigationStack {
-        HomeView(selectedTab: .constant(.home))
-    }
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
-}
-
-#Preview("Home · dark") {
-    NavigationStack {
-        HomeView(selectedTab: .constant(.home))
-    }
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
-    .preferredColorScheme(.dark)
 }

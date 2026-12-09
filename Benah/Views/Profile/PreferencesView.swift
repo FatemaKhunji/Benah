@@ -99,8 +99,3 @@ struct PreferencesView: View {
                 set: { language in Task { await viewModel.setLanguage(language) } })
     }
 }
-
-#Preview {
-    NavigationStack { PreferencesView() }
-        .environment(AppSession.preview)
-}

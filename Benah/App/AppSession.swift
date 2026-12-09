@@ -1,6 +1,5 @@
 // AppSession.swift
-// The shared state of the whole app: which backend we use, who is signed in, and
-// their profile.
+// The shared state of the whole app: who is signed in, and their profile.
 //
 // 📘 Learning note: @Observable
 // `@Observable` (iOS 17) makes SwiftUI watch this object. When `currentUser`
@@ -22,7 +21,6 @@ final class AppSession {
         case signedIn
     }
 
-    let backend: Backend
     let store: DataStore
     let auth: AuthService
     let analytics: AnalyticsService
@@ -34,12 +32,10 @@ final class AppSession {
     private(set) var currentUser: AppUser?
     var lastError: String?
 
-    init(backend: Backend,
-         store: DataStore,
+    init(store: DataStore,
          auth: AuthService,
          analytics: AnalyticsService = ConsoleAnalyticsService(),
          imageUploader: ImageUploadService = LocalImageUploadService()) {
-        self.backend = backend
         self.store = store
         self.auth = auth
         self.analytics = analytics
@@ -47,27 +43,12 @@ final class AppSession {
         self.notifications = NotificationService(store: store)
     }
 
-    /// Builds the right session for the chosen backend.
-    static func make(for backend: Backend) -> AppSession {
-        switch backend {
-        case .firebase:
-            AppSession(backend: .firebase,
-                       store: FirestoreDataStore(),
-                       auth: FirebaseAuthService(),
-                       analytics: FirebaseAnalyticsService(),
-                       imageUploader: makeImageUploader())
-        case .sample:
-            // Switch accounts: keep ONE of the three auth lines below active (no // in front).
-            AppSession(backend: .sample, store: SampleDataStore(),
-                       // Real app flow (default): starts signed out → splash, onboarding,
-                       // sign-up / log-in, and remembers who logged in (tasks A1–A4).
-                       auth: SampleAuthService(),
-                       // Fatima Ahmed: always opens signed in, with all the sample groups.
-                       // auth: SampleAuthService(signedInAs: SampleData.fatima.id),
-                       // New account: always opens signed in, with no groups.
-                       // auth: SampleAuthService(signedInAs: SampleData.newAccount.id),
-                       imageUploader: makeImageUploader())
-        }
+    /// Builds the session the app uses: Firebase for sign-in and data.
+    static func make() -> AppSession {
+        AppSession(store: FirestoreDataStore(),
+                   auth: FirebaseAuthService(),
+                   analytics: FirebaseAnalyticsService(),
+                   imageUploader: makeImageUploader())
     }
 
     /// Real Cloudinary uploads once Cloudinary.plist is added; until then photos stay on the phone.
@@ -76,14 +57,6 @@ final class AppSession {
             return CloudinaryUploadService()
         }
         return LocalImageUploadService()
-    }
-
-    /// A session with sample data, signed in as Fatima. Use it in #Preview.
-    static var preview: AppSession {
-        let session = AppSession(backend: .sample, store: SampleDataStore(), auth: SampleAuthService())
-        session.currentUser = SampleData.fatima
-        session.state = .signedIn
-        return session
     }
 
     // MARK: - Lifecycle

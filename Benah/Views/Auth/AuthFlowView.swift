@@ -37,11 +37,3 @@ struct AuthFlowView: View {
         path.append(route)
     }
 }
-
-#Preview {
-    let session = AppSession(backend: .sample, store: SampleDataStore(),
-                             auth: SampleAuthService(remembersSession: false))
-    return AuthFlowView()
-        .environment(session)
-        .environment(ToastCenter())
-}

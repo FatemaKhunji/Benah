@@ -77,11 +77,3 @@ struct NewPasswordView: View {
         }
     }
 }
-
-#Preview {
-    let session = AppSession(backend: .sample, store: SampleDataStore(),
-                             auth: SampleAuthService(signedInAs: SampleData.fatima.id, remembersSession: false))
-    return NavigationStack { NewPasswordView(userId: SampleData.fatima.id, session: session) }
-        .environment(session)
-        .environment(ToastCenter())
-}

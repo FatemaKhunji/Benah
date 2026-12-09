@@ -84,7 +84,7 @@ await t('Bob saves a login email for Alice\'s number', 'deny', () => setDoc(doc(
 await t('Alice saves a login email for a number that isn\'t hers', 'deny', () => setDoc(doc(alicePhone, 'loginEmails/36000000'), { userId: 'alice', email: 'alice@example.com' }));
 await t('Signed-out phone looks up one number to log in', 'allow', () => getDoc(doc(anon, 'loginEmails/39123456')));
 await t('Signed-out phone lists every login email', 'deny', () => getDocs(collection(anon, 'loginEmails')));
-await t('Alice changes her login email', 'allow', () => setDoc(doc(alicePhone, 'loginEmails/39123456'), { userId: 'alice', email: 'fatima@example.com' }));
+await t('Alice changes her login email', 'allow', () => setDoc(doc(alicePhone, 'loginEmails/39123456'), { userId: 'alice', email: 'alice@example.com' }));
 
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);

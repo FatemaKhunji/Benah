@@ -165,6 +165,3 @@ struct LockView: View {
 }
 
 #Preview("Setup") { FaceIDSetupView(onDone: { _ in }) }
-#Preview("Lock") {
-    LockView(onUnlock: {}).environment(AppSession.preview)
-}

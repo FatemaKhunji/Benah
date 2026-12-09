@@ -76,9 +76,9 @@ struct NameView: View {
             .padding(.top, Space.s8)
 
             VStack(spacing: Space.s20) {
-                LineField(label: "First name", placeholder: "Fatima", text: $model.firstName,
+                LineField(label: "First name", placeholder: "Your first name", text: $model.firstName,
                           contentType: .givenName)
-                LineField(label: "Surname", placeholder: "Ahmed", text: $model.surname,
+                LineField(label: "Surname", placeholder: "Your surname", text: $model.surname,
                           error: model.nameError, contentType: .familyName)
                 LineField(label: "Email (optional)", placeholder: "name@example.com", text: $model.email,
                           error: model.emailError,
@@ -214,14 +214,4 @@ struct FormErrorBanner: View {
         .background(Color.benah.dangerTint, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .accessibilityElement(children: .combine)
     }
-}
-
-#Preview {
-    let session = AppSession(backend: .sample, store: SampleDataStore(),
-                             auth: SampleAuthService(remembersSession: false))
-    return NavigationStack {
-        NameView(userId: "u_36123456", phone: "36123456", session: session)
-    }
-    .environment(session)
-    .environment(ToastCenter())
 }

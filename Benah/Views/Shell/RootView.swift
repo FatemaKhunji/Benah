@@ -11,7 +11,7 @@
 //   signed in, admin             -> administrator view (X1 replaces the placeholder)
 //
 // Session (task A4): the login is remembered between launches (Firebase does this
-// itself; the sample backend saves it too), so the log-in screens only appear the first
+// itself), so the log-in screens only appear the first
 // time and after Sign out. With Face ID on, the app locks when it opens and when it
 // comes back after more than a minute in the background.
 //   signed in, member            -> main tabs
@@ -28,7 +28,7 @@ struct RootView: View {
     /// Starts locked; a fresh log in unlocks it (see onChange below).
     @State private var isLocked = true
     @State private var backgroundedAt: Date?
-    /// For "Welcome back, Fatima" on the onboarding greeting after Sign out.
+    /// For "Welcome back, <first name>" on the onboarding greeting after Sign out.
     @AppStorage("lastFirstName") private var lastFirstName = ""
     @Environment(\.scenePhase) private var scenePhase
 
@@ -111,10 +111,4 @@ private struct AdminPlaceholderView: View {
                 .navigationTitle("Admin")
         }
     }
-}
-
-#Preview {
-    RootView()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

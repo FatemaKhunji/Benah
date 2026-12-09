@@ -144,11 +144,11 @@ struct NotificationRow: View {
     let detail: String
     let onOpen: () -> Void
 
-    /// "Yousif Al-Mahroos wants to join…" → "YA". Only for notifications about a person.
+    /// "<full name> wants to join…" → their initials. Only for notifications about a person.
     private var personInitials: String? {
         switch notification.kind {
         case .joinRequest, .paymentReceived:
-            // The title starts with the person's full name, e.g. "Yousif Al-Mahroos wants to join…".
+            // The title starts with the person's full name, e.g. "<full name> wants to join…".
             let words = notification.title.split(separator: " ").prefix(2)
             guard words.count == 2 else { return nil }
             return words.compactMap(\.first).map(String.init).joined()

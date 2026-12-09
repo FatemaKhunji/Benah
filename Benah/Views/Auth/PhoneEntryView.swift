@@ -82,11 +82,3 @@ struct PhoneEntryView: View {
         }
     }
 }
-
-#Preview {
-    NavigationStack {
-        PhoneEntryView(purpose: .createAccount, auth: SampleAuthService(remembersSession: false),
-                       onNext: { _ in })
-    }
-    .environment(ToastCenter())
-}

@@ -3,7 +3,7 @@
 //
 // 📘 Learning note
 // `@main` marks where the app begins. `body` returns the first window (a Scene).
-// We set up Firebase (or sample data), create the shared objects once, and pass
+// We set up Firebase, create the shared objects once, and pass
 // them down to every screen with `.environment(...)`.
 
 import SwiftUI
@@ -18,8 +18,8 @@ struct BenahApp: App {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     init() {
-        let backend = AppEnvironment.configure()
-        _session = State(initialValue: AppSession.make(for: backend))
+        AppEnvironment.configure()
+        _session = State(initialValue: AppSession.make())
     }
 
     var body: some Scene {

@@ -15,8 +15,7 @@
 //   • A new code can be requested after 60 seconds.
 // Firebase also enforces its own limits; its errors map to the same states.
 //
-// Codes are different every time. With sample data (no Firebase) the screen shows the
-// code as a pretend SMS so you can test without a phone (`testSMSCode`).
+// Firebase test numbers (set in the console) always use the code chosen there.
 // "Send via WhatsApp" from Figma is left out: Firebase can't send WhatsApp codes for free.
 
 import Foundation
@@ -73,11 +72,6 @@ final class VerificationCodeViewModel {
     }
 
     var phoneText: String { PhoneFormat.display(request.phone) }
-
-    /// Sample data only: the code that was "texted", shown as a pretend SMS.
-    var testSMSCode: String? {
-        (session.auth as? SampleAuthService)?.lastSentCode
-    }
 
     /// Red message under the boxes, or nil.
     var errorMessage: String? {

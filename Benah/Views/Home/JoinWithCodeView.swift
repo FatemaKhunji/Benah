@@ -114,8 +114,3 @@ struct JoinWithCodeView: View {
         .padding(.top, Space.s32)
     }
 }
-
-#Preview {
-    JoinWithCodeView()
-        .environment(AppSession.preview)
-}

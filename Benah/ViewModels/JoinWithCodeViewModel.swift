@@ -8,7 +8,7 @@
 //      the host's Notifications list and on their bell straight away)
 //
 // Nothing here is pretend: the request and the host's notification are real
-// documents in Firestore (or in the sample data store).
+// documents in Firestore.
 
 import Foundation
 import Observation

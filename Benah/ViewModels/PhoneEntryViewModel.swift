@@ -8,7 +8,7 @@ import Observation
 @Observable
 @MainActor
 final class PhoneEntryViewModel {
-    /// Shown as "3912 3456" while typing.
+    /// Shown as "3XXX XXXX" while typing.
     var phone = "" {
         didSet {
             let formatted = PhoneFormat.typing(phone)

@@ -103,11 +103,3 @@ struct LogInView: View {
         Task { await model.logInTapped() }
     }
 }
-
-#Preview {
-    let session = AppSession(backend: .sample, store: SampleDataStore(),
-                             auth: SampleAuthService(remembersSession: false))
-    return NavigationStack { LogInView(session: session, onNext: { _ in }) }
-        .environment(session)
-        .environment(ToastCenter())
-}

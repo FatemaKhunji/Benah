@@ -152,10 +152,10 @@ struct CreateJamiyaFlow: View {
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            BenahTextArea(label: "Jam'iya name", text: $name, placeholder: "Family Circle",
+            BenahTextArea(label: "Jam'iya name", text: $name, placeholder: "e.g. Family Circle",
                           isRequired: true, error: nameError, maxLength: JamiyaRules.nameLimit, singleLine: true)
             BenahTextArea(label: "Description (optional)", text: $details,
-                          placeholder: "Monthly savings for the Ahmed family",
+                          placeholder: "e.g. Family savings",
                           maxLength: JamiyaRules.descriptionLimit)
         }
     }
@@ -446,10 +446,4 @@ struct CompactStepper: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
     }
-}
-
-#Preview {
-    CreateJamiyaFlow()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

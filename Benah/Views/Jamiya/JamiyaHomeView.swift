@@ -222,10 +222,3 @@ struct JamiyaHomeView: View {
         }
     }
 }
-
-#Preview {
-    NavigationStack { JamiyaHomeView() }
-        .toastHost()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
-}

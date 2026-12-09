@@ -23,7 +23,7 @@ import Observation
 @Observable
 @MainActor
 final class HomeViewModel {
-    // Raw data from Firestore (or sample data). nil = not loaded yet.
+    // Raw data from Firestore. nil = not loaded yet.
     private(set) var jamiyas: [Jamiya]?
     private(set) var lammahs: [Lammah]?
     private(set) var qattahs: [Qattah]?
@@ -104,7 +104,7 @@ final class HomeViewModel {
 
     // MARK: - What the screen shows
 
-    /// The greeting name, e.g. "Fatima".
+    /// The greeting name, the first name.
     var firstName: String { session.currentUser?.firstName ?? "there" }
     var initials: String { session.currentUser?.initials ?? "?" }
 

@@ -18,7 +18,7 @@ import FirebaseCore
 import FirebaseAuth
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    /// Only talk to Firebase when it was set up (sample-data mode has no Firebase).
+    /// Only talk to Firebase once it has started.
     private var firebaseIsOn: Bool { FirebaseApp.app() != nil }
 
     func application(

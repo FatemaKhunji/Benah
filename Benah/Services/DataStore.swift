@@ -1,19 +1,13 @@
 // DataStore.swift
 //
 // 📘 Learning note: what is this file?
-// The screens need to save and load data, but they should NOT care whether the
-// data lives in Firebase or in sample data inside the app. So we describe what a
-// data store can do in a `protocol` (a list of required functions), and write two
-// versions of it:
-//
-//   • FirestoreDataStore: the real backend (Firebase Cloud Firestore)
-//   • SampleDataStore: in memory, filled with the Figma sample people and groups
-//
-// The app picks one at launch (see AppEnvironment.swift). Screens only ever talk
-// to `DataStore`, so they work with both.
+// The screens need to save and load data, but they should NOT care how the
+// database works. So we describe what a data store can do in a `protocol` (a list
+// of required functions), and FirestoreDataStore does it with Firebase Cloud
+// Firestore. Screens only ever talk to `DataStore`.
 //
 // Firestore organises data like folders and files:
-//   collection "users"  →  document "abc123"  →  fields { firstName: "Fatima", … }
+//   collection "users"  →  document "abc123"  →  fields { firstName: "…", … }
 // A *path* is just the address: "users/abc123", "users/abc123/people/p1".
 
 import Foundation

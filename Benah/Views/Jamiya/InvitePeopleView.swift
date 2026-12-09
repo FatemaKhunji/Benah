@@ -295,32 +295,11 @@ struct PeoplePicker: View {
     private func load() async {
         isLoading = true
         defer { isLoading = false }
-        var phoneContacts = await PhoneContacts.load()
-
-        guard session.backend == .sample else {
-            // Real data: look up only the numbers in this phone's contacts, one small
-            // phoneIndex document each. The rules don't allow reading every profile.
-            usersByPhone = await PhoneContacts.benahUsers(withNumbers: phoneContacts.map(\.phone),
-                                                          in: session.store)
-            contacts = phoneContacts
-            return
-        }
-
-        let users = (try? await session.store.list(AppUser.self, in: FirestorePath.users)) ?? []
-        var map: [String: AppUser] = [:]
-        for user in users { map[PhoneContacts.normalise(user.phone)] = user }
-        usersByPhone = map
-
-        // Sample data: the simulator's contacts don't match any sample user, so show the
-        // sample members as contacts too. (Not done with real Firebase data.)
-        do {
-            let known = Set(phoneContacts.map(\.phone))
-            for user in users where user.id != myId && !known.contains(PhoneContacts.normalise(user.phone)) {
-                phoneContacts.append(PhoneContact(id: "sample-\(user.id)", name: user.fullName,
-                                                  phone: PhoneContacts.normalise(user.phone)))
-            }
-            phoneContacts.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        }
+        let phoneContacts = await PhoneContacts.load()
+        // Look up only the numbers in this phone's contacts, one small phoneIndex
+        // document each. The rules don't allow reading every profile.
+        usersByPhone = await PhoneContacts.benahUsers(withNumbers: phoneContacts.map(\.phone),
+                                                      in: session.store)
         contacts = phoneContacts
     }
 }

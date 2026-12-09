@@ -79,7 +79,7 @@ struct BenahTabBar: View {
 }
 
 #Preview {
-    struct Demo: View {
+    struct PreviewHost: View {
         @State var tab: AppTab = .home
         var body: some View {
             ZStack(alignment: .bottom) {
@@ -88,5 +88,5 @@ struct BenahTabBar: View {
             }
         }
     }
-    return Demo()
+    return PreviewHost()
 }

@@ -283,9 +283,3 @@ struct JoinWithCodeFlow: View {
         }
     }
 }
-
-#Preview {
-    JoinWithCodeFlow()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
-}

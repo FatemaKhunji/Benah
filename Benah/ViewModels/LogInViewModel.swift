@@ -33,15 +33,6 @@ final class LogInViewModel {
         return d.isEmpty ? nil : d
     }
 
-    func isSelected(_ account: TestAccount) -> Bool {
-        PhoneFormat.digits(phone) == account.phone
-    }
-
-    /// DEBUG test chips: fill in the sample account's number and test password.
-    func choose(_ account: TestAccount) {
-        phone = account.phone
-        password = SampleAuthService.testPassword
-    }
 
     /// Logs in. On success AppSession switches the app to Home.
     func logInTapped() async {

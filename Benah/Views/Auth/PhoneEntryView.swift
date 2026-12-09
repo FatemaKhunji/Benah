@@ -19,7 +19,7 @@ struct PhoneEntryView: View {
     }
 
     var body: some View {
-        AuthScaffold(trailing: { ArabicLanguageLink() }, content: {
+        AuthScaffold(trailing: { EmptyView() }, content: {
             Text(model.title)
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
@@ -65,10 +65,6 @@ struct PhoneEntryView: View {
                 }
             }
             .padding(.top, Space.s12)
-
-            #if DEBUG
-            testAccounts
-            #endif
         }, actions: {
             Button(action: next) {
                 if model.isSending { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Continue") }
@@ -79,27 +75,6 @@ struct PhoneEntryView: View {
         .onAppear { isFocused = true }
     }
 
-    #if DEBUG
-    /// Figma "Test account" chips. DEBUG builds only (what you run from Xcode).
-    private var testAccounts: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            HStack(spacing: Space.s8) {
-                Text("Test account:")
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                ForEach(TestAccount.all) { account in
-                    BenahChip(account.name, isSelected: model.isSelected(account)) {
-                        model.choose(account)
-                    }
-                }
-            }
-            Text("Khalid is an admin demo account. Hidden in the real app.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textTertiary)
-        }
-        .padding(.top, Space.s16)
-    }
-    #endif
 
     private func next() {
         Task {

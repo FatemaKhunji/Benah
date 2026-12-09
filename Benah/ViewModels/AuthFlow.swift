@@ -86,14 +86,3 @@ enum EmailFormat {
     }
 }
 
-/// Demo accounts (Figma test-account chips). DEBUG builds only, never shown to real users.
-struct TestAccount: Identifiable, Equatable {
-    let name: String
-    let phone: String
-    var id: String { phone }
-
-    static let all = [
-        TestAccount(name: SampleData.fatima.firstName, phone: SampleData.fatima.phone),
-        TestAccount(name: SampleData.khalid.firstName, phone: SampleData.khalid.phone),
-    ]
-}

@@ -44,13 +44,6 @@ final class PhoneEntryViewModel {
         }
     }
 
-    func isSelected(_ account: TestAccount) -> Bool {
-        PhoneFormat.digits(phone) == account.phone
-    }
-
-    func choose(_ account: TestAccount) {
-        phone = account.phone
-    }
 
     /// Checks the number and sends the SMS code. Returns the code screen, or nil.
     func continueTapped() async -> AuthRoute? {

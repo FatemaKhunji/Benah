@@ -16,7 +16,7 @@ struct LogInView: View {
     }
 
     var body: some View {
-        AuthScaffold(trailing: { ArabicLanguageLink() }, content: {
+        AuthScaffold(trailing: { EmptyView() }, content: {
             AuthTitle(title: "Welcome back", subtitle: "Log in with your mobile number and password.")
                 .padding(.top, Space.s8)
 
@@ -59,10 +59,6 @@ struct LogInView: View {
                     onNext(.phone(.resetPassword, prefill: model.phoneDigits))
                 }
             }
-
-            #if DEBUG
-            testAccounts
-            #endif
         }, actions: {
             Button(action: logIn) {
                 if model.isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Log in") }
@@ -78,26 +74,6 @@ struct LogInView: View {
         .onAppear { isPhoneFocused = true }
     }
 
-    #if DEBUG
-    /// Figma "Test account" chips. DEBUG builds only (what you run from Xcode).
-    private var testAccounts: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            HStack(spacing: Space.s8) {
-                Text("Test account:")
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                ForEach(TestAccount.all) { account in
-                    BenahChip(account.name, isSelected: model.isSelected(account)) {
-                        model.choose(account)
-                    }
-                }
-            }
-            Text("Fills in the test password (\(SampleAuthService.testPassword)). Hidden in the real app.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textTertiary)
-        }
-    }
-    #endif
 
     private func logIn() {
         Task { await model.logInTapped() }

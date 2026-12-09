@@ -51,7 +51,7 @@ service cloud.firestore {
       }
     }
 
-    // Phone number (digits only, e.g. 97339123456) → user id. Used to match contacts.
+    // Phone number (8 local digits, e.g. 39123456) → user id. Used to match contacts.
     match /phoneIndex/{phone} {
       allow get: if signedIn();
       allow list: if false;

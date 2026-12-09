@@ -1,10 +1,10 @@
 // NameViewModel.swift
 // Task A2 (Register), owner: Sarah. The last steps for new users, after their number is
 // verified by code. One question per screen (professional and calm):
-//   step 1  "What's your name?"   first name + surname (both required)
+//   step 1  "What's your name?"   first name + surname (both required), email (optional)
 //   step 2  "Create a password"   8+ characters, a letter and a number
-// Email is optional contact info and lives in Profile & settings (task A5), so sign-up
-// stays short.
+// An email is optional. If given, Benah sends a link to it; once opened, the user can also
+// log in with that email and their password. It can be added later in Personal details.
 
 import Foundation
 import Observation
@@ -16,10 +16,12 @@ final class NameViewModel {
 
     var firstName = "" { didSet { if oldValue != firstName { nameError = nil } } }
     var surname = "" { didSet { if oldValue != surname { nameError = nil } } }
+    var email = "" { didSet { if oldValue != email { emailError = nil } } }
     var password = "" { didSet { if oldValue != password { passwordError = nil } } }
 
     private(set) var step: Step = .name
     private(set) var nameError: String?
+    private(set) var emailError: String?
     /// Only for problems the checklist can't show (e.g. no internet).
     private(set) var passwordError: String?
     private(set) var isSaving = false
@@ -54,6 +56,11 @@ final class NameViewModel {
                       : first.isEmpty ? "Enter your first name." : "Enter your surname."
             return false
         }
+        let typedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typedEmail.isEmpty || EmailFormat.isValid(typedEmail) else {
+            emailError = AuthError.invalidEmail.errorDescription
+            return false
+        }
         step = .password
         return true
     }
@@ -64,16 +71,28 @@ final class NameViewModel {
     func createAccount() async {
         // The checklist above the button already shows what's missing.
         guard isPasswordValid else { return }
-        let user = AppUser(id: userId,
+        var user = AppUser(id: userId,
                            firstName: firstName.trimmingCharacters(in: .whitespaces),
                            surname: surname.trimmingCharacters(in: .whitespaces),
                            phone: phone)
+        let loginEmail = EmailFormat.normalised(email)
         isSaving = true
         passwordError = nil
         defer { isSaving = false }
         do {
             // Password first: saving the profile switches the app to Home straight away.
             try await session.auth.setPassword(password)
+            if !loginEmail.isEmpty {
+                do {
+                    try await session.setLoginEmail(loginEmail)
+                    user.email = loginEmail
+                } catch {
+                    // e.g. the email belongs to another account: fix it on the first screen.
+                    emailError = error.localizedDescription
+                    step = .name
+                    return
+                }
+            }
             try await session.saveProfile(user)
             session.analytics.log(.signUp)
         } catch {

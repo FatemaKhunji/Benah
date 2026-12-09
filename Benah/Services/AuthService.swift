@@ -15,6 +15,12 @@
 // "97339123456@phone.benah.app", linked to the SAME account as the phone number.
 // Users never see it; they only type their number and password.
 //
+// 📘 Learning note: logging in with email
+// Adding an email (at sign-up or in Personal details) asks Firebase to send a link to it.
+// When the user taps the link, Firebase swaps the hidden address for the real one, so
+// "email + password" works. A small lookup, loginEmails/{number} → email, lets
+// "number + password" keep working afterwards (see AppSession.logIn(phone:password:)).
+//
 // 💸 Codes: Firebase creates a new random code for every real number, but sending real
 // SMS needs the paid Blaze plan (billed per SMS). Firebase *test* numbers (console →
 // Authentication → Phone → Phone numbers for testing) never send an SMS and use the
@@ -37,8 +43,14 @@ protocol AuthService: AnyObject, Sendable {
     /// Code step 2: check the code. Signs in and returns the user id.
     func verify(code: String, verificationId: String) async throws -> String
 
-    /// Logs in with mobile number + password. Returns the user id.
+    /// Logs in with mobile number + password (the hidden address). Returns the user id.
     func signIn(phone: String, password: String) async throws -> String
+    /// Logs in with a real email + password (after its link was opened). Returns the user id.
+    func signIn(email: String, password: String) async throws -> String
+    /// Sends a link to `email`. Once the user taps it, the email logs in with their password.
+    func requestLoginEmail(_ email: String) async throws
+    /// The real email the account logs in with (verified), or nil. Checks with the server.
+    func verifiedLoginEmail() async -> String?
     /// Creates or changes the password of the signed-in user (after a code check).
     func setPassword(_ password: String) async throws
 
@@ -47,7 +59,7 @@ protocol AuthService: AnyObject, Sendable {
 
 enum AuthError: LocalizedError {
     case invalidCode, expiredCode, tooManyAttempts, invalidNumber
-    case wrongPassword, weakPassword, needsFreshCode
+    case wrongPassword, wrongEmailPassword, weakPassword, needsFreshCode, emailInUse, invalidEmail
     case unknown(String)
 
     var errorDescription: String? {
@@ -57,6 +69,9 @@ enum AuthError: LocalizedError {
         case .tooManyAttempts: "Too many attempts. Try again later."
         case .invalidNumber: "Enter a valid Bahrain mobile number."
         case .wrongPassword: "That number and password don't match. Try again, or log in with a code."
+        case .wrongEmailPassword: "That email and password don't match. If you just added this email, open the link we sent you first."
+        case .emailInUse: "This email is already used by another Benah account."
+        case .invalidEmail: "Enter an email like name@example.com"
         case .weakPassword: "Choose a stronger password: at least 8 characters, with letters and numbers."
         case .needsFreshCode: "For your security, verify your number with a new code first."
         case .unknown(let message): message
@@ -125,6 +140,37 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
         }
     }
 
+    func signIn(email: String, password: String) async throws -> String {
+        do {
+            return try await Auth.auth().signIn(withEmail: EmailFormat.normalised(email), password: password).user.uid
+        } catch {
+            let mapped = Self.map(error)
+            if case .wrongPassword = mapped { throw AuthError.wrongEmailPassword }
+            throw mapped
+        }
+    }
+
+    func requestLoginEmail(_ email: String) async throws {
+        guard EmailFormat.isValid(email) else { throw AuthError.invalidEmail }
+        guard let user = Auth.auth().currentUser else { throw AuthError.needsFreshCode }
+        guard user.providerData.contains(where: { $0.providerID == EmailAuthProviderID }) else {
+            // The password comes first; the email replaces its hidden address.
+            throw AuthError.needsFreshCode
+        }
+        do {
+            try await user.sendEmailVerification(beforeUpdatingEmail: EmailFormat.normalised(email))
+        } catch {
+            throw Self.map(error)
+        }
+    }
+
+    func verifiedLoginEmail() async -> String? {
+        guard let user = Auth.auth().currentUser else { return nil }
+        try? await user.reload()
+        guard let email = Auth.auth().currentUser?.email, !email.hasSuffix("@phone.benah.app") else { return nil }
+        return email
+    }
+
     func setPassword(_ password: String) async throws {
         guard PasswordRules.isValid(password) else { throw AuthError.weakPassword }
         guard let user = Auth.auth().currentUser, let phone = currentPhoneNumber else {
@@ -155,7 +201,9 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
         case .sessionExpired: .expiredCode
         case .tooManyRequests: .tooManyAttempts
         case .invalidPhoneNumber, .missingPhoneNumber: .invalidNumber
-        case .wrongPassword, .invalidCredential, .userNotFound, .invalidEmail: .wrongPassword
+        case .wrongPassword, .invalidCredential, .userNotFound: .wrongPassword
+        case .invalidEmail, .invalidRecipientEmail: .invalidEmail
+        case .emailAlreadyInUse, .credentialAlreadyInUse: .emailInUse
         case .weakPassword: .weakPassword
         case .requiresRecentLogin: .needsFreshCode
         default: .unknown(error.localizedDescription)
@@ -177,10 +225,12 @@ final class SampleAuthService: AuthService, @unchecked Sendable {
 
     private var codes: [String: String] = [:]              // verification id → code
     private var passwords: [String: String]                // phone → password
+    private var emails: [String: String]                   // email → phone
     private let remembersSession: Bool
     private static let userKey = "sample.signedInUserId"
     private static let phoneKey = "sample.signedInPhone"
     private static let passwordsKey = "sample.passwords"
+    private static let emailsKey = "sample.loginEmails"
 
     /// - Parameters:
     ///   - userId: start signed in as this user (previews). nil = use the saved session,
@@ -196,6 +246,9 @@ final class SampleAuthService: AuthService, @unchecked Sendable {
             seeded[user.phone] = Self.testPassword
         }
         passwords = seeded
+        emails = remembersSession
+            ? (UserDefaults.standard.dictionary(forKey: Self.emailsKey) as? [String: String]) ?? [:]
+            : [:]
 
         if let userId {
             currentUserId = userId
@@ -233,6 +286,31 @@ final class SampleAuthService: AuthService, @unchecked Sendable {
         guard let saved = passwords[digits], saved == password else { throw AuthError.wrongPassword }
         signIn(asPhone: digits)
         return currentUserId ?? ""
+    }
+
+    func signIn(email: String, password: String) async throws -> String {
+        let key = EmailFormat.normalised(email)
+        guard let phone = emails[key], passwords[phone] == password else { throw AuthError.wrongEmailPassword }
+        signIn(asPhone: phone)
+        return currentUserId ?? ""
+    }
+
+    /// No real email here: the link counts as opened straight away.
+    func requestLoginEmail(_ email: String) async throws {
+        guard EmailFormat.isValid(email) else { throw AuthError.invalidEmail }
+        guard let phone = currentPhoneNumber else { throw AuthError.needsFreshCode }
+        let key = EmailFormat.normalised(email)
+        if let owner = emails[key], owner != phone { throw AuthError.emailInUse }
+        emails = emails.filter { $0.value != phone }
+        emails[key] = phone
+        if remembersSession {
+            UserDefaults.standard.set(emails, forKey: Self.emailsKey)
+        }
+    }
+
+    func verifiedLoginEmail() async -> String? {
+        guard let phone = currentPhoneNumber else { return nil }
+        return emails.first { $0.value == phone }?.key
     }
 
     func setPassword(_ password: String) async throws {

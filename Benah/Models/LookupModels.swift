@@ -4,6 +4,10 @@
 //
 //   joinCodes/{code}      → which group a join code opens (code without the dash, e.g. "J7K2Q9")
 //   phoneIndex/{digits}   → which user owns an 8-digit Bahrain number
+//   loginEmails/{digits}  → the email a number logs in with, once the user adds one.
+//                           Readable before sign-in (that's what lets "number + password"
+//                           keep working after the email takes over), so it holds only
+//                           the user id and email.
 
 import Foundation
 
@@ -17,4 +21,10 @@ struct JoinCode: Codable, Identifiable, Hashable, Sendable {
 struct PhoneIndexEntry: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var userId: String
+}
+
+struct LoginEmailEntry: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var userId: String
+    var email: String
 }

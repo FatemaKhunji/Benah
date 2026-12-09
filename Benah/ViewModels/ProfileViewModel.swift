@@ -90,10 +90,24 @@ final class PersonalDetailsViewModel {
     }
 
     var emailError: String? {
+        guard showErrors else { return nil }
         let value = trimmed(email)
-        guard showErrors, !value.isEmpty else { return nil }
-        let looksValid = value.contains("@") && value.split(separator: "@").last?.contains(".") == true
-        return looksValid ? nil : "Enter an email like name@example.com"
+        if value.isEmpty {
+            // The email logs in once added, so it can be changed but not removed.
+            return original.email == nil ? nil : "Your email is used to log in. You can change it, but not remove it."
+        }
+        return EmailFormat.isValid(value) ? nil : "Enter an email like name@example.com"
+    }
+
+    /// Under the email field.
+    var emailHelper: String? {
+        if emailChanged && !trimmed(email).isEmpty {
+            return "We'll send a link. Once you open it, you can log in with this email."
+        }
+        if original.email != nil && !emailChanged {
+            return original.isEmailVerified ? "You can log in with this email" : "Open the link we sent to log in with this email"
+        }
+        return "Add it to log in with your email too"
     }
 
     var emailChanged: Bool { trimmed(email).lowercased() != (original.email ?? "").lowercased() }
@@ -118,14 +132,17 @@ final class PersonalDetailsViewModel {
         user.surname = trimmed(surname)
         let newEmail = trimmed(email)
         if emailChanged {
-            user.email = newEmail.isEmpty ? nil : newEmail
-            // A new email must be verified again (Figma: VerifyNewEmail, part of the email tasks).
+            user.email = EmailFormat.normalised(newEmail)
+            // A new email must be confirmed again: the link Benah sends (Figma: VerifyNewEmail).
             user.isEmailVerified = false
         }
 
         isSaving = true
         defer { isSaving = false }
         do {
+            if emailChanged {
+                try await session.setLoginEmail(newEmail)
+            }
             try await session.saveProfile(user)
             return true
         } catch {

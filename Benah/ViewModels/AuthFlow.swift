@@ -84,5 +84,10 @@ enum EmailFormat {
         let trimmed = email.trimmingCharacters(in: .whitespaces)
         return trimmed.wholeMatch(of: #/[^@\s]+@[^@\s]+\.[^@\s]{2,}/#) != nil
     }
+
+    /// Trimmed and lower-case, the way Firebase and the login lookup store it.
+    static func normalised(_ email: String) -> String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 }
 

@@ -115,6 +115,35 @@ final class AppSession {
         state = .signedIn
     }
 
+    // MARK: - Password and email login
+
+    /// Number + password. Tries the email the number logs in with (if the user added one),
+    /// then the hidden address, so it works before and after the email link is opened.
+    func logIn(phone: String, password: String) async throws -> String {
+        let digits = PhoneFormat.digits(phone)
+        if let entry = try? await store.get(LoginEmailEntry.self, at: FirestorePath.loginEmail(digits)),
+           let uid = try? await auth.signIn(email: entry.email, password: password) {
+            return uid
+        }
+        return try await auth.signIn(phone: digits, password: password)
+    }
+
+    func logIn(email: String, password: String) async throws -> String {
+        try await auth.signIn(email: email, password: password)
+    }
+
+    /// Makes `email` the signed-in user's login email: sends the confirmation link and saves
+    /// the number → email lookup. The profile's email is saved by the caller.
+    func setLoginEmail(_ email: String) async throws {
+        guard let uid = auth.currentUserId, let phone = auth.currentPhoneNumber else {
+            throw AuthError.needsFreshCode
+        }
+        let normalised = EmailFormat.normalised(email)
+        try await auth.requestLoginEmail(normalised)
+        try await store.set(LoginEmailEntry(id: phone, userId: uid, email: normalised),
+                            at: FirestorePath.loginEmail(phone))
+    }
+
     func signOut() {
         do {
             try auth.signOut()
@@ -128,12 +157,23 @@ final class AppSession {
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
+            await markEmailVerifiedIfConfirmed()
         } catch {
             lastError = error.localizedDescription
             currentUser = nil
         }
         // Signed in but no profile yet = brand-new user (Register screen will handle it).
         state = .signedIn
+    }
+
+    /// Once the user has opened the email link, the profile shows the email as verified.
+    private func markEmailVerifiedIfConfirmed() async {
+        guard var user = currentUser, let email = user.email, !user.isEmailVerified,
+              let verified = await auth.verifiedLoginEmail(),
+              verified.lowercased() == email.lowercased() else { return }
+        user.isEmailVerified = true
+        try? await store.set(user, at: FirestorePath.user(user.id))
+        currentUser = user
     }
 
     /// The signed-in user id, if any.

@@ -45,8 +45,7 @@ struct PersonalDetailsView: View {
                     .disabled(true)
                 BenahTextField(label: "Email (optional)", text: $viewModel.email,
                                placeholder: "name@example.com",
-                               helper: viewModel.emailChanged && !viewModel.email.isEmpty
-                                   ? "You'll need to verify it" : nil,
+                               helper: viewModel.emailHelper,
                                error: viewModel.emailError,
                                keyboard: .emailAddress, textContentType: .emailAddress)
                     .textInputAutocapitalization(.never)

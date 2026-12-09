@@ -153,7 +153,7 @@ struct LockView: View {
         passwordError = nil
         Task {
             do {
-                _ = try await session.auth.signIn(phone: phone, password: password)
+                _ = try await session.logIn(phone: phone, password: password)
                 showPassword = false
                 onUnlock()
             } catch {

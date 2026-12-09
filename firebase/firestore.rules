@@ -16,6 +16,11 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---------- helpers ----------
+    // Signed in with this Bahrain number (8 local digits) by SMS code.
+    function ownsNumber(digits) {
+      return signedIn() && request.auth.token.phone_number == '+973' + digits;
+    }
+
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
     function isMe(id) { return signedIn() && uid() == id; }
@@ -58,6 +63,19 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.userId == uid();
       allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();
       allow delete: if signedIn() && resource.data.userId == uid();
+    }
+
+    // Number → the email that number logs in with (once the user adds one). Read before
+    // sign-in, so "number + password" works after the email replaces the hidden address.
+    // One document per number; only the person signed in with that number can write it.
+    match /loginEmails/{phone} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if ownsNumber(phone) && request.resource.data.userId == uid()
+                    && request.resource.data.email is string;
+      allow update: if ownsNumber(phone) && resource.data.userId == uid()
+                    && request.resource.data.userId == uid() && request.resource.data.email is string;
+      allow delete: if ownsNumber(phone) && resource.data.userId == uid();
     }
 
     // Join code (e.g. J-7K2Q9) → group id + preview. Knowing the code is the invitation.

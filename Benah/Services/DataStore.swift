@@ -68,6 +68,8 @@ enum FirestorePath {
     static func joinCode(_ code: String) -> String { "joinCodes/\(code)" }
     /// Phone number (8 local digits) → user id, to match phone contacts without reading every profile.
     static func phoneIndex(_ digits: String) -> String { "phoneIndex/\(digits)" }
+    /// Phone number (8 local digits) → the email that number logs in with. See LoginEmailEntry.
+    static func loginEmail(_ digits: String) -> String { "loginEmails/\(digits)" }
 
     static let jamiyas = "jamiyas"
     static func swapRequests(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/swapRequests" }

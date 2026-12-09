@@ -80,6 +80,12 @@ struct NameView: View {
                           contentType: .givenName)
                 LineField(label: "Surname", placeholder: "Ahmed", text: $model.surname,
                           error: model.nameError, contentType: .familyName)
+                LineField(label: "Email (optional)", placeholder: "name@example.com", text: $model.email,
+                          error: model.emailError,
+                          helper: "Add it to log in with your email too. We'll send you a link to confirm it.",
+                          contentType: .emailAddress, keyboard: .emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                     .submitLabel(.continue)
                     .onSubmit(continueTapped)
             }

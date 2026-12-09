@@ -1,5 +1,6 @@
 // LogInViewModel.swift
-// Task A3 (Log in), owner: Sarah. "Welcome back": mobile number + password.
+// Task A3 (Log in), owner: Sarah. "Welcome back": mobile number + password, or email +
+// password for users who added an email (switch with "Use email instead").
 // The SMS code is the alternative ("Log in with a code") and the way to reset a password.
 
 import Foundation
@@ -8,6 +9,10 @@ import Observation
 @Observable
 @MainActor
 final class LogInViewModel {
+    enum Method { case phone, email }
+
+    private(set) var method: Method = .phone
+    var email = "" { didSet { if oldValue != email { clearErrors() } } }
     var phone = "" {
         didSet {
             let formatted = PhoneFormat.typing(phone)
@@ -34,11 +39,24 @@ final class LogInViewModel {
     }
 
 
+    func toggleMethod() {
+        method = method == .phone ? .email : .phone
+        clearErrors()
+    }
+
     /// Logs in. On success AppSession switches the app to Home.
     func logInTapped() async {
-        guard PhoneFormat.isValidBahrainMobile(phone) else {
-            phoneError = PhoneFormat.invalidMessage
-            return
+        switch method {
+        case .phone:
+            guard PhoneFormat.isValidBahrainMobile(phone) else {
+                phoneError = PhoneFormat.invalidMessage
+                return
+            }
+        case .email:
+            guard EmailFormat.isValid(email) else {
+                phoneError = AuthError.invalidEmail.errorDescription
+                return
+            }
         }
         guard !password.isEmpty else {
             passwordError = "Enter your password"
@@ -47,8 +65,11 @@ final class LogInViewModel {
         isWorking = true
         defer { isWorking = false }
         do {
-            let userId = try await session.auth.signIn(phone: PhoneFormat.digits(phone), password: password)
-            session.analytics.log(.login, ["method": "password"])
+            let userId = switch method {
+            case .phone: try await session.logIn(phone: phone, password: password)
+            case .email: try await session.logIn(email: email, password: password)
+            }
+            session.analytics.log(.login, ["method": method == .phone ? "password" : "email"])
             await session.didSignIn(uid: userId)
         } catch {
             passwordError = error.localizedDescription

@@ -183,7 +183,7 @@ struct JamiyaHomeView: View {
             Text("No Jam'iya yet")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text("Start a savings circle with people you trust. Got a code from a host? Use Join with code on Home.")
+            Text("Start a savings circle with people you trust. Got a code from a host? Use Join with a code on Home.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)

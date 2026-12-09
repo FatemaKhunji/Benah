@@ -59,8 +59,16 @@ extension Jamiya {
         Calendar.current.date(byAdding: .month, value: round - 1, to: firstPayoutDate) ?? firstPayoutDate
     }
 
-    /// Contributions are due on the same day as each payout.
-    func dueDate(ofRound round: Int) -> Date { date(ofRound: round) }
+    /// The day a round's contribution is due starts here (the same day as its payout).
+    func dueDayStart(ofRound round: Int) -> Date { Calendar.current.startOfDay(for: date(ofRound: round)) }
+
+    /// Contributions are due on the same day as each payout, by the END of that day
+    /// (23:59:59). So nobody counts as late while the due day is still running.
+    func dueDate(ofRound round: Int) -> Date {
+        let start = dueDayStart(ofRound: round)
+        let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
+        return nextDay.addingTimeInterval(-1)
+    }
 
     func shortMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.abbreviated).year()) }
     func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.wide).year()) }

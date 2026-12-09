@@ -359,8 +359,8 @@ struct JamiyaService {
     }
 
     /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:
-    ///  • from the day before the due date → "due tomorrow" to everyone who hasn't paid
-    ///  • after the due date → "you missed it" to them, "X missed a contribution" to the rest
+    ///  • from the start of the day before the due day → "due tomorrow" (or "today") to everyone who hasn't paid
+    ///  • once the whole due day has passed → "you missed it" to them, "X missed a contribution" to the rest
     /// (A real app would do this on a server at a fixed time; this keeps it simple.)
     func sendAutomaticNotices(_ jamiyaId: String) async {
         guard var jamiya = try? await latest(jamiyaId), jamiya.status == .active else { return }
@@ -385,11 +385,14 @@ struct JamiyaService {
                                 title: "\(missedName) missed a contribution",
                                 body: "\(jamiya.name) · round \(round)", jamiya: jamiya)
             }
-        } else if Date.now > due.addingTimeInterval(-24 * 3600) {
+        } else if let dayBefore = Calendar.current.date(byAdding: .day, value: -1, to: jamiya.dueDayStart(ofRound: round)),
+                  Date.now >= dayBefore {
             guard jamiya.remindedRound != round else { return }
             jamiya.remindedRound = round
             guard (try? await store.set(jamiya, at: path(jamiya.id))) != nil else { return }
-            await notifyAll(unpaid, kind: .paymentDue, title: "\(jamiya.name): payment due tomorrow",
+            let today = Date.now >= jamiya.dueDayStart(ofRound: round)
+            await notifyAll(unpaid, kind: .paymentDue,
+                            title: "\(jamiya.name): payment due \(today ? "today" : "tomorrow")",
                             body: "Your \(amount) for round \(round) is due \(due.benahDay).", jamiya: jamiya)
         }
     }

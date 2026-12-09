@@ -277,9 +277,10 @@ struct CreateJamiyaFlow: View {
 
     // MARK: - Step 3 · Start date (just a calendar)
 
-    private var earliestStart: Date {
-        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
-    }
+    /// Today is allowed: a full group whose start date is today starts as soon as a member opens it.
+    private var earliestStart: Date { Calendar.current.startOfDay(for: .now) }
+    /// The start date is saved as the very start of the chosen day.
+    private var startDay: Date { Calendar.current.startOfDay(for: startDate) }
 
     private var startDateStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
@@ -380,12 +381,12 @@ struct CreateJamiyaFlow: View {
         do {
             if let editing {
                 try await service.updateDetails(editing.id, name: cleanName, description: cleanDetails,
-                                                memberCount: memberCount, monthly: monthly, startDate: startDate)
+                                                memberCount: memberCount, monthly: monthly, startDate: startDay)
                 toasts.show("Changes saved", tone: .success, reduceMotion: reduceMotion)
             } else {
                 let jamiya = try await service.create(name: cleanName, description: cleanDetails,
                                                       memberCount: memberCount, monthly: monthly,
-                                                      startDate: startDate)
+                                                      startDate: startDay)
                 if !invitees.isEmpty {
                     try? await service.invite(Array(invitees), to: jamiya.id)
                 }

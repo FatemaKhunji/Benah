@@ -4,7 +4,7 @@
 //
 // Layout, top to bottom:
 //   Header           avatar (→ Profile tab) · "Welcome/Hello, <first name>" · bell (→ Notifications, H2)
-//   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
+//   Join with a code opens JoinWithCodeFlow: type a Jam'iya code, agree to the terms, and you're in
 //   Your activities  three module tiles (→ that module's tab)
 //   Your Groups      "Add" circle + the user's saved groups
 //   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
@@ -66,7 +66,7 @@ struct HomeView: View {
                 if let module { selectedTab = AppTab(module) }
             }
         }
-        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeView() }
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).

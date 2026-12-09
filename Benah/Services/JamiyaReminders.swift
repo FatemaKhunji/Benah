@@ -15,7 +15,8 @@ enum JamiyaReminders {
     static func scheduleDueReminder(for jamiya: Jamiya) async {
         let center = UNUserNotificationCenter.current()
         let id = identifier(jamiya.id, round: jamiya.currentRound)
-        let fireDate = Calendar.current.date(byAdding: .day, value: -1, to: jamiya.dueDate(ofRound: jamiya.currentRound))
+        // 6 pm on the day before the due day.
+        let fireDate = Calendar.current.date(byAdding: .hour, value: -6, to: jamiya.dueDayStart(ofRound: jamiya.currentRound))
         guard let fireDate, fireDate > .now else { return }
 
         let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false

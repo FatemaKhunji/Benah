@@ -364,7 +364,7 @@ struct WaitingRoomView: View {
                        message: jamiya.freeTurns.isEmpty ? nil
                            : "Anyone without a turn by then gets a free one at random.",
                        tone: .success)
-        } else if jamiya.startDate.map({ $0 <= .now }) ?? false {
+        } else if jamiya.startDate.map({ $0 < Calendar.current.startOfDay(for: .now) }) ?? false {
             NoticeCard(icon: .alert, title: "The start date has passed",
                        message: isHost
                            ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Invite people, lower the number of members, or change the date."
@@ -391,7 +391,7 @@ struct WaitingRoomView: View {
     }
 
     private var shareText: String {
-        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, tap Join with code on Home and enter \(jamiya.joinCode)"
+        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, tap Join with a code on Home and enter \(jamiya.joinCode)"
     }
 
     // MARK: - Actions

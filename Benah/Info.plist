@@ -2,44 +2,27 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Face ID unlock (task A4). Shown by iOS the first time Benah asks for Face ID. -->
-	<key>NSFaceIDUsageDescription</key>
-	<string>Benah uses Face ID to unlock the app, so only you can see your money and groups.</string>
-	<!--
-	Only the keys Xcode can't generate from build settings live here.
-	Xcode merges this file with the generated Info.plist (GENERATE_INFOPLIST_FILE = YES).
-	-->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app-1-226606497398-ios-5f230dac1b97ac0a626957</string>
+			</array>
+		</dict>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
-		<!-- Launch screen: Benah logo centred on the canvas colour (required by the brief). -->
-		<key>UIImageName</key>
-		<string>LaunchLogo</string>
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchLogo</string>
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>
-    <!-- Firebase phone login on a real iPhone checks the app with a silent push,
-         which iOS only delivers to apps that list this background mode. -->
-    <key>UIBackgroundModes</key>
-    <array>
-        <string>remote-notification</string>
-    </array>
-    <!-- Firebase phone login needs this URL scheme (your GOOGLE_APP_ID with dashes). -->
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>app-1-226606497398-ios-5f230dac1b97ac0a626957</string>
-            </array>
-        </dict>
-    </array>
-	<!-- Used later by receipt scanning (R1). -->
-	<key>NSCameraUsageDescription</key>
-	<string>Benah uses the camera to scan receipts so you can split a bill.</string>
-	<!-- Inviting people to a Jam'iya from the phone's contacts. -->
-	<key>NSContactsUsageDescription</key>
-	<string>Benah checks which of your contacts use the app so you can invite them to a group. Your contacts aren't saved or shared.</string>
 </dict>
 </plist>

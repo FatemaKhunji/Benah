@@ -34,10 +34,21 @@ enum AppEnvironment {
             fatalError("GoogleService-Info.plist is missing from the release build.")
             #endif
         }
-        if FirebaseApp.app() == nil {
-            FirebaseApp.configure()
-        }
+        // Firebase itself starts a moment later, in AppDelegate (see `startFirebase()`).
         return .firebase
+    }
+
+    /// Starts Firebase. AppDelegate calls this as soon as the app has launched.
+    ///
+    /// 📘 Learning note: why not start Firebase here in `configure()`?
+    /// `configure()` runs in BenahApp's init, and on iOS 27 that happens before iOS
+    /// has created the app object (`UIApplication`). Firebase Auth starts the moment
+    /// Firebase does, looks for the app, finds none, and quietly skips setting up
+    /// phone login. Every number then failed with "remote notifications … need to be
+    /// forwarded to FirebaseAuth". Starting Firebase after launch fixes that.
+    static func startFirebase() {
+        guard hasFirebaseConfig, FirebaseApp.app() == nil else { return }
+        FirebaseApp.configure()
     }
 
     /// True inside Xcode's preview canvas (never use Firebase there).

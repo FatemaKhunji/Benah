@@ -15,10 +15,13 @@ import Foundation
 import FirebaseFirestore
 
 final class FirestoreDataStore: DataStore, @unchecked Sendable {
-    private let db: Firestore
+    private let injectedDB: Firestore?
+    /// Looked up when first used, because Firebase starts only after launch
+    /// (see `AppEnvironment.startFirebase()`), later than this object is made.
+    private var db: Firestore { injectedDB ?? Firestore.firestore() }
 
-    init(db: Firestore = Firestore.firestore()) {
-        self.db = db
+    init(db: Firestore? = nil) {
+        injectedDB = db
     }
 
     func get<T: Codable & Sendable>(_ type: T.Type, at path: String) async throws -> T? {

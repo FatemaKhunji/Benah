@@ -25,8 +25,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        // Start Firebase now that iOS has created the app (see AppEnvironment.startFirebase).
+        AppEnvironment.startFirebase()
+        guard firebaseIsOn else { return true }
+        #if DEBUG
+        // Lets Firebase *test* numbers sign in without an Apple push or reCAPTCHA check.
+        // Only works with the fictional numbers you list in the Firebase console.
+        Auth.auth().settings?.isAppVerificationDisabledForTesting = true
+        #endif
         // Ask iOS for a push token (no permission pop-up: silent pushes don't need one).
-        if firebaseIsOn { application.registerForRemoteNotifications() }
+        application.registerForRemoteNotifications()
         return true
     }
 

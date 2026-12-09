@@ -92,13 +92,10 @@ enum PasswordRules {
 // MARK: - Firebase
 
 final class FirebaseAuthService: AuthService, @unchecked Sendable {
-    init() {
-        #if DEBUG
-        // Lets Firebase *test* numbers sign in without an Apple push or reCAPTCHA check.
-        // Only works with the fictional numbers you list in the Firebase console.
-        Auth.auth().settings?.isAppVerificationDisabledForTesting = true
-        #endif
-    }
+    // Made before Firebase has started (see `AppEnvironment.startFirebase()`),
+    // so nothing here may touch `Auth.auth()` yet. AppDelegate turns on the
+    // test-number setting once Firebase is running.
+    init() {}
 
     var currentUserId: String? { Auth.auth().currentUser?.uid }
 

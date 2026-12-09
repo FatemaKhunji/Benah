@@ -19,6 +19,12 @@
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>
+    <!-- Firebase phone login on a real iPhone checks the app with a silent push,
+         which iOS only delivers to apps that list this background mode. -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>remote-notification</string>
+    </array>
     <!-- Firebase phone login needs this URL scheme (your GOOGLE_APP_ID with dashes). -->
     <key>CFBundleURLTypes</key>
     <array>

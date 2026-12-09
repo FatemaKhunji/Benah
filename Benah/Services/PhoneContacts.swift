@@ -61,4 +61,25 @@ enum PhoneContacts {
     static func normalise(_ raw: String) -> String {
         String(raw.filter(\.isNumber).suffix(8))
     }
+
+    /// Which of these numbers belong to Benah users, keyed by 8-digit number.
+    /// Reads phoneIndex/{number} for each, then that user's profile.
+    static func benahUsers(withNumbers numbers: [String], in store: DataStore) async -> [String: AppUser] {
+        let unique = Set(numbers.map(normalise).filter { $0.count == 8 })
+        return await withTaskGroup(of: (String, AppUser?).self) { group in
+            for digits in unique {
+                group.addTask {
+                    guard let entry = try? await store.get(PhoneIndexEntry.self, at: FirestorePath.phoneIndex(digits)),
+                          let user = try? await store.get(AppUser.self, at: FirestorePath.user(entry.userId))
+                    else { return (digits, nil) }
+                    return (digits, user)
+                }
+            }
+            var found: [String: AppUser] = [:]
+            for await (digits, user) in group {
+                if let user { found[digits] = user }
+            }
+            return found
+        }
+    }
 }

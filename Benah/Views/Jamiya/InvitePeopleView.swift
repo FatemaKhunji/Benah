@@ -141,14 +141,22 @@ struct PeoplePicker: View {
     @ViewBuilder
     private var numberResult: some View {
         let digits = PhoneContacts.normalise(search)
-        if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
-            rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
-        } else if digits.count == 8 {
-            Text("\(digits) isn't on Benah yet. Share the join code with them.")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-        } else {
-            Text("No contacts match \"\(search)\".")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+        Group {
+            if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
+                rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
+            } else if digits.count == 8 {
+                Text("\(digits) isn't on Benah yet. Share the join code with them.")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            } else {
+                Text("No contacts match \"\(search)\".")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+        // A typed number that isn't in the contacts: look it up on its own.
+        .task(id: digits) {
+            guard digits.count == 8, usersByPhone[digits] == nil else { return }
+            let found = await PhoneContacts.benahUsers(withNumbers: [digits], in: session.store)
+            usersByPhone.merge(found) { current, _ in current }
         }
     }
 
@@ -288,6 +296,16 @@ struct PeoplePicker: View {
         isLoading = true
         defer { isLoading = false }
         var phoneContacts = await PhoneContacts.load()
+
+        guard session.backend == .sample else {
+            // Real data: look up only the numbers in this phone's contacts, one small
+            // phoneIndex document each. The rules don't allow reading every profile.
+            usersByPhone = await PhoneContacts.benahUsers(withNumbers: phoneContacts.map(\.phone),
+                                                          in: session.store)
+            contacts = phoneContacts
+            return
+        }
+
         let users = (try? await session.store.list(AppUser.self, in: FirestorePath.users)) ?? []
         var map: [String: AppUser] = [:]
         for user in users { map[PhoneContacts.normalise(user.phone)] = user }
@@ -295,7 +313,7 @@ struct PeoplePicker: View {
 
         // Sample data: the simulator's contacts don't match any sample user, so show the
         // sample members as contacts too. (Not done with real Firebase data.)
-        if session.backend == .sample {
+        do {
             let known = Set(phoneContacts.map(\.phone))
             for user in users where user.id != myId && !known.contains(PhoneContacts.normalise(user.phone)) {
                 phoneContacts.append(PhoneContact(id: "sample-\(user.id)", name: user.fullName,

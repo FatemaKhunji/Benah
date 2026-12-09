@@ -39,7 +39,7 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
     func list<T: Codable & Sendable>(_ type: T.Type, in collection: String,
                                      whereArray field: String?, contains value: String?) async throws -> [T] {
         let snapshot = try await query(collection, field, value).getDocuments()
-        return snapshot.documents.compactMap { try? decode(type, from: $0) }
+        return snapshot.documents.compactMap { decodeOrLog(type, from: $0) }
     }
 
     func listen<T: Codable & Sendable>(_ type: T.Type, in collection: String,
@@ -51,7 +51,7 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
                     return
                 }
                 guard let self, let snapshot else { return }
-                continuation.yield(snapshot.documents.compactMap { try? self.decode(type, from: $0) })
+                continuation.yield(snapshot.documents.compactMap { self.decodeOrLog(type, from: $0) })
             }
             // Stop listening when the screen goes away (the `.task` is cancelled).
             continuation.onTermination = { _ in registration.remove() }
@@ -70,6 +70,17 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
             return ref.whereField(field, arrayContains: value)
         }
         return ref
+    }
+
+    /// A document that doesn't match the model is skipped, but never silently: the
+    /// console says which one and why, so a schema mismatch can't pass for an empty list.
+    private func decodeOrLog<T: Decodable>(_ type: T.Type, from snapshot: DocumentSnapshot) -> T? {
+        do {
+            return try decode(type, from: snapshot)
+        } catch {
+            print("⚠️ Firestore: could not read \(snapshot.reference.path) as \(T.self): \(error)")
+            return nil
+        }
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from snapshot: DocumentSnapshot) throws -> T {

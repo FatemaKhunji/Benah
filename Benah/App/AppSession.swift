@@ -106,6 +106,11 @@ final class AppSession {
     /// Creates or updates the signed-in user's profile document.
     func saveProfile(_ user: AppUser) async throws {
         try await store.set(user, at: FirestorePath.user(user.id))
+        // Lets people who have this number in their contacts invite this user.
+        let digits = PhoneContacts.normalise(user.phone)
+        if digits.count == 8 {
+            try? await store.set(PhoneIndexEntry(id: digits, userId: user.id), at: FirestorePath.phoneIndex(digits))
+        }
         currentUser = user
         state = .signedIn
     }

@@ -26,8 +26,13 @@ enum AppEnvironment {
     static func configure() -> Backend {
         FontRegistration.registerBundledFonts()
         guard hasFirebaseConfig else {
+            #if DEBUG
             print("ℹ️ GoogleService-Info.plist not found: running with SAMPLE DATA.")
             return .sample
+            #else
+            // A release build must use real data: never ship the sample accounts.
+            fatalError("GoogleService-Info.plist is missing from the release build.")
+            #endif
         }
         if FirebaseApp.app() == nil {
             FirebaseApp.configure()

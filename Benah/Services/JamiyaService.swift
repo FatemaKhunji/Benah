@@ -109,18 +109,20 @@ struct JamiyaService {
                 startDate: Date) async throws -> Jamiya {
         let jamiya = Jamiya(id: store.newId(), name: name, description: description, hostId: me.id,
                             memberIds: [me.id], memberCount: memberCount, monthlyContribution: monthly,
-                            joinCode: Self.makeJoinCode(from: name), startDate: startDate)
+                            joinCode: Self.makeJoinCode(), startDate: startDate)
         try await store.set(jamiya, at: path(jamiya.id))
+        let lookup = JoinCode(id: Self.normalised(jamiya.joinCode), module: .jamiya,
+                              groupId: jamiya.id, hostId: me.id)
+        try await store.set(lookup, at: FirestorePath.joinCode(lookup.id))
         return jamiya
     }
 
-    /// e.g. "Family Circle" → "FAM-7Q4K"
-    static func makeJoinCode(from name: String) -> String {
-        let letters = name.uppercased().filter { $0.isASCII && $0.isLetter }
-        let prefix = String((letters + "JAM").prefix(3))
+    /// e.g. "J-7K2Q9": J for Jam'iya (Lammah uses L, Qattah Q), then 5 letters and numbers.
+    /// Letters and digits that look alike (O/0, I/1) are left out.
+    static func makeJoinCode() -> String {
         let pool = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        let suffix = String((0..<4).map { _ in pool.randomElement() ?? "X" })
-        return "\(prefix)-\(suffix)"
+        let suffix = String((0..<5).map { _ in pool.randomElement() ?? "X" })
+        return "J-\(suffix)"
     }
 
     // MARK: - J3 · Invite & join requests (host)
@@ -230,6 +232,7 @@ struct JamiyaService {
                      body: "The Jam'iya with a monthly contribution of \(jamiya.monthlyContribution.formatted()) was cancelled. Contact \(me.firstName) for details.",
                      jamiya: jamiya)
         try await store.delete(at: path(jamiyaId))
+        try? await store.delete(at: FirestorePath.joinCode(Self.normalised(jamiya.joinCode)))
     }
 
     // MARK: - J3 · Invitations (invited member)
@@ -256,9 +259,11 @@ struct JamiyaService {
 
     func find(code: String) async throws -> Jamiya? {
         let wanted = Self.normalised(code)
-        guard !wanted.isEmpty else { return nil }
-        let all = try await store.list(Jamiya.self, in: FirestorePath.jamiyas)
-        return all.first { Self.normalised($0.joinCode) == wanted }
+        guard !wanted.isEmpty,
+              let lookup = try await store.get(JoinCode.self, at: FirestorePath.joinCode(wanted)),
+              lookup.module == .jamiya else { return nil }
+        // Rules let anyone with the code read a Jam'iya that is still waiting for members.
+        return try await store.get(Jamiya.self, at: path(lookup.groupId))
     }
 
     static func normalised(_ code: String) -> String {

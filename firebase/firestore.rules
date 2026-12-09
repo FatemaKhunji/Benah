@@ -1,13 +1,14 @@
 // firestore.rules
 // Security rules for Cloud Firestore: the server checks these on EVERY read/write.
 //
-// 📘 Learning note
-// The app code can be changed by anyone who copies it, so the real protection is
-// here, on Google's servers. Each `match` is a path; each `allow` says who may
-// read / create / update / delete there. `request.auth.uid` is the signed-in user.
-// `resource.data` = the document as it is now; `request.resource.data` = as it would be after the write.
+// Principles (Sprint 2 rewrite):
+//  • You only read a group you belong to. Non-members find a group through
+//    joinCodes/{code}, which holds a short preview, never through a full list.
+//  • The host changes a group's settings. A member changes only their own turn,
+//    their own payment, or their own membership (accept, decline, leave, join).
+//  • Profiles can be read one at a time by signed-in users (names in groups), never listed.
 //
-// How to publish: Firebase console → Firestore Database → Rules → paste this file → Publish.
+// Publish: firebase deploy --only firestore:rules  (after the emulator tests pass)
 
 rules_version = '2';
 
@@ -16,103 +17,221 @@ service cloud.firestore {
 
     // ---------- helpers ----------
     function signedIn() { return request.auth != null; }
-    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function uid() { return request.auth.uid; }
+    function isMe(id) { return signedIn() && uid() == id; }
     function isAdmin() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(uid()));
     }
-    function myProfile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    // Restricted accounts (the Khalid flow) cannot create or join groups.
+    // A signed-in user whose profile is not saved yet counts as not limited.
+    function notLimited() {
+      let path = /databases/$(database)/documents/users/$(uid());
+      return !exists(path) || get(path).data.get('status', 'active') != 'limited';
     }
-    // Restricted accounts (the Khalid flow) cannot create new groups.
-    function notLimited() { return myProfile().get('status', 'active') != 'limited'; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function unchanged(field) { return !(field in changed()); }
 
     // ---------- users ----------
-    match /users/{uid} {
-      // Members see each other's names in groups.
-      allow read: if signedIn();
-      // You create your own profile, as an ordinary active member.
-      allow create: if isMe(uid)
+    match /users/{userId} {
+      // One profile at a time (member names in groups). Never the whole collection.
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isMe(userId)
         && request.resource.data.role == 'member'
         && request.resource.data.status == 'active';
-      // You may edit your profile but not promote or un-restrict yourself. Admins may change status.
-      allow update: if (isMe(uid)
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.status == resource.data.status)
-        || isAdmin();
+      allow update: if (isMe(userId) && unchanged('role') && unchanged('status')) || isAdmin();
       allow delete: if false;
 
-      match /people/{personId} { allow read, write: if isMe(uid); }
-      match /savedGroups/{groupId} { allow read, write: if isMe(uid); }
+      match /people/{personId} { allow read, write: if isMe(userId); }
+      match /savedGroups/{groupId} { allow read, write: if isMe(userId); }
       match /notifications/{notificationId} {
-        allow read, update, delete: if isMe(uid);
-        // Other members create notifications for you (e.g. "Yousif wants to join").
-        allow create: if signedIn();
+        allow read, update, delete: if isMe(userId);
+        // Other members create notifications for you (invited, joined, payment due…).
+        allow create: if signedIn() && request.resource.data.isRead == false;
       }
+    }
+
+    // Phone number (digits only, e.g. 97339123456) → user id. Used to match contacts.
+    match /phoneIndex/{phone} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();
+      allow delete: if signedIn() && resource.data.userId == uid();
+    }
+
+    // Join code (e.g. J-7K2Q9) → group id + preview. Knowing the code is the invitation.
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.hostId == uid();
+      allow update, delete: if signedIn() && resource.data.hostId == uid();
     }
 
     // ---------- Jam'iya ----------
     match /jamiyas/{jamiyaId} {
-      // Any signed-in user can read, so "join with code" can show a preview.
-      allow read: if signedIn();
+      function isMember() { return uid() in resource.data.memberIds; }
+      function isHost() { return resource.data.hostId == uid(); }
+      function data() { return request.resource.data; }
+      function old() { return resource.data; }
+      function turnsChanged() { return data().turns.diff(old().turns); }
+      function paidChanged() { return data().paidThisRound.diff(old().paidThisRound); }
+      // memberIds after the write = memberIds before, minus me only.
+      function removesOnlyMe(field) {
+        return old().get(field, []).toSet().difference(data().get(field, []).toSet()) == [uid()].toSet()
+          && data().get(field, []).toSet().difference(old().get(field, []).toSet()).size() == 0;
+      }
+
+      // Members read their own groups; a list query must filter on memberIds contains me.
+      allow list: if signedIn() && (uid() in resource.data.memberIds || isAdmin());
+      // One document by id: members, or anyone while it is still waiting for members
+      // (join with code shows a preview; the id is only found through joinCodes/{code}).
+      allow get: if signedIn() && (uid() in resource.data.memberIds || isAdmin()
+        || resource.data.status == 'waiting');
+
       allow create: if signedIn() && notLimited()
-        && request.resource.data.hostId == request.auth.uid
-        && request.auth.uid in request.resource.data.memberIds;
-      allow update: if signedIn() && (request.auth.uid in resource.data.memberIds || isAdmin()
-        || joinsWithCode());
-      // Join with code: no host approval. A signed-in user may add ONLY themselves to
-      // memberIds, only before the start, only while there's a free place, and change nothing else.
+        && data().hostId == uid()
+        && data().memberIds == [uid()]
+        && data().status == 'waiting'
+        && data().memberCount >= 3 && data().memberCount <= 24;
+
+      allow update: if signedIn() && (
+           hostEdits()
+        || joinsWithCode()
+        || acceptsInvitation()
+        || declinesOrLeaves()
+        || choosesOwnTurn()
+        || paysOwnContribution()
+        || swapsTurns()
+        || startsOnStartDate()
+        || recordsNoticeSent()
+        || isAdmin());
+
+      // Host: anything except who the host is and the join code.
+      function hostEdits() { return isHost() && unchanged('hostId') && unchanged('joinCode'); }
+
+      // Join with code: add ONLY yourself, before the start, while there's a free place.
       function joinsWithCode() {
         return notLimited()
-          && resource.data.status == 'waiting'
-          && resource.data.memberIds.size() < resource.data.memberCount
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
-          && request.resource.data.memberIds.hasAll(resource.data.memberIds)
-          && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
-          && request.auth.uid in request.resource.data.memberIds;
+          && old().status == 'waiting'
+          && old().memberIds.size() < old().memberCount
+          && changed().hasOnly(['memberIds'])
+          && data().memberIds.toSet().difference(old().memberIds.toSet()) == [uid()].toSet()
+          && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
       }
-      allow delete: if signedIn() && resource.data.hostId == request.auth.uid;
+
+      // Invited member accepts: removes only themselves from invitedIds.
+      function acceptsInvitation() {
+        return isMember() && changed().hasOnly(['invitedIds']) && removesOnlyMe('invitedIds');
+      }
+
+      // Decline an invitation or leave before the start: remove only yourself (and your turn).
+      function declinesOrLeaves() {
+        return isMember() && !isHost() && old().status == 'waiting'
+          && changed().hasOnly(['memberIds', 'invitedIds', 'turns'])
+          && removesOnlyMe('memberIds')
+          && (unchanged('invitedIds') || removesOnlyMe('invitedIds'))
+          && turnsChanged().changedKeys().union(turnsChanged().removedKeys()).union(turnsChanged().addedKeys()).hasOnly([uid()]);
+      }
+
+      // Choose or change your own turn before the start.
+      function choosesOwnTurn() {
+        return isMember() && old().status == 'waiting'
+          && changed().hasOnly(['turns'])
+          && turnsChanged().changedKeys().union(turnsChanged().addedKeys()).hasOnly([uid()])
+          && turnsChanged().removedKeys().size() == 0;
+      }
+
+      // Pay your own contribution for the current round (true only).
+      function paysOwnContribution() {
+        return isMember() && old().status == 'active'
+          && changed().hasOnly(['paidThisRound'])
+          && paidChanged().changedKeys().union(paidChanged().addedKeys()).hasOnly([uid()])
+          && paidChanged().removedKeys().size() == 0
+          && data().paidThisRound[uid()] == true;
+      }
+
+      // Accept a swap: exactly two members' turns change, one of them is you, and the
+      // set of turns stays the same (each turn belongs to one member, so they exchanged).
+      function swapsTurns() {
+        return isMember()
+          && changed().hasOnly(['turns'])
+          && turnsChanged().addedKeys().size() == 0 && turnsChanged().removedKeys().size() == 0
+          && turnsChanged().changedKeys().size() == 2
+          && uid() in turnsChanged().changedKeys()
+          && data().turns.values().toSet() == old().turns.values().toSet();
+      }
+
+      // Automatic start: any member, only on or after the start date, only when full,
+      // without changing a turn someone already chose.
+      function startsOnStartDate() {
+        return isMember()
+          && old().status == 'waiting' && data().status == 'active'
+          && request.time >= old().startDate
+          && old().memberIds.size() == old().memberCount
+          && changed().hasOnly(['status', 'turns', 'currentRound'])
+          && data().currentRound == 1
+          && turnsChanged().changedKeys().size() == 0
+          && turnsChanged().removedKeys().size() == 0;
+      }
+
+      // Automatic notices: mark that this round's reminder or late notice went out.
+      function recordsNoticeSent() {
+        return isMember() && old().status == 'active'
+          && changed().hasOnly(['remindedRound', 'lateNoticeRound'])
+          && data().get('remindedRound', old().currentRound) == old().currentRound
+          && data().get('lateNoticeRound', old().currentRound) == old().currentRound;
+      }
+
+      allow delete: if signedIn() && isHost() && resource.data.status == 'waiting';
 
       match /swapRequests/{requestId} {
-        allow read, write: if signedIn()
-          && request.auth.uid in get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data.memberIds;
+        function memberOfParent() {
+          return uid() in get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data.memberIds;
+        }
+        allow read: if signedIn() && memberOfParent();
+        allow create: if signedIn() && memberOfParent() && request.resource.data.fromUserId == uid();
+        allow update: if signedIn() && memberOfParent()
+          && (resource.data.fromUserId == uid() || uid() in resource.data.toUserIds);
+        allow delete: if signedIn() && resource.data.fromUserId == uid();
       }
     }
 
     // ---------- Lammah ----------
     match /lammahs/{lammahId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && notLimited() && request.resource.data.hostId == request.auth.uid;
-      allow update: if signedIn() && (request.auth.uid in resource.data.participantIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == request.auth.uid;
+      allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      allow create: if signedIn() && notLimited() && request.resource.data.hostId == uid();
+      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      allow delete: if signedIn() && resource.data.hostId == uid();
     }
 
     // ---------- Qattah ----------
     match /qattahs/{qattahId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && notLimited() && request.resource.data.hostId == request.auth.uid;
-      allow update: if signedIn() && (request.auth.uid in resource.data.participantIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == request.auth.uid;
+      allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      allow create: if signedIn() && notLimited() && request.resource.data.hostId == uid();
+      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      allow delete: if signedIn() && resource.data.hostId == uid();
     }
 
-    // ---------- Join requests ----------
+    // ---------- Join requests (Lammah / Qattah) ----------
     match /joinRequests/{requestId} {
-      allow create: if signedIn() && request.resource.data.requesterId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.requesterId == uid();
       allow read, update: if signedIn()
-        && (resource.data.requesterId == request.auth.uid || resource.data.hostId == request.auth.uid);
+        && (resource.data.requesterId == uid() || resource.data.hostId == uid());
     }
 
     // ---------- Payments (simulated: no real money) ----------
     match /payments/{paymentId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.payerId == request.auth.uid;
-      allow update: if signedIn() && resource.data.payerId == request.auth.uid;
-      allow delete: if false;
+      // Your own payments; a list query must filter on payerId == me.
+      allow read: if signedIn() && (resource.data.payerId == uid() || isAdmin());
+      allow create: if signedIn() && request.resource.data.payerId == uid();
+      allow update, delete: if false;
     }
 
     // ---------- Reports ----------
     match /reports/{reportId} {
-      allow create: if signedIn() && request.resource.data.reporterId == request.auth.uid;
-      allow read: if signedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && request.resource.data.reporterId == uid();
+      allow read: if signedIn() && (resource.data.reporterId == uid() || isAdmin());
       allow update: if isAdmin();
       allow delete: if false;
     }

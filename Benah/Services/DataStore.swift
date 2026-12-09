@@ -64,6 +64,11 @@ enum FirestorePath {
     static func savedGroups(of userId: String) -> String { "users/\(userId)/savedGroups" }
     static func notifications(of userId: String) -> String { "users/\(userId)/notifications" }
 
+    /// Join code (without the dash) → which group it opens. See JoinCode.
+    static func joinCode(_ code: String) -> String { "joinCodes/\(code)" }
+    /// Phone number (8 local digits) → user id, to match phone contacts without reading every profile.
+    static func phoneIndex(_ digits: String) -> String { "phoneIndex/\(digits)" }
+
     static let jamiyas = "jamiyas"
     static func swapRequests(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/swapRequests" }
     static let lammahs = "lammahs"

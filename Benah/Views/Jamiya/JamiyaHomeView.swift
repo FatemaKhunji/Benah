@@ -12,6 +12,10 @@ struct JamiyaHomeView: View {
 
     @State private var jamiyas: [Jamiya] = []
     @State private var hasLoaded = false
+    /// Set when the list can't be loaded (no connection, refused by the rules…), so a
+    /// failure never looks like "you have no Jam'iyas yet".
+    @State private var loadError: String?
+    @State private var reloadToken = 0
     @State private var showCreate = false
     @State private var openJamiyaId: String?
 
@@ -50,7 +54,14 @@ struct JamiyaHomeView: View {
                 }
                 .padding(.top, Space.s16)
 
-                if hasLoaded && jamiyas.isEmpty {
+                if let loadError {
+                    ErrorStateView(message: loadError) {
+                        self.loadError = nil
+                        hasLoaded = false
+                        reloadToken += 1
+                    }
+                    .padding(.top, Space.s32)
+                } else if hasLoaded && jamiyas.isEmpty {
                     emptyState
                 } else if !hasLoaded {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
@@ -73,7 +84,7 @@ struct JamiyaHomeView: View {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
 
-        .task(id: myId) { await listen() }
+        .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
     }
 
     // MARK: - Sections
@@ -194,6 +205,7 @@ struct JamiyaHomeView: View {
             for try await items in session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
                                                        whereArray: "memberIds", contains: myId) {
                 jamiyas = items.sorted { $0.createdAt > $1.createdAt }
+                loadError = nil
                 hasLoaded = true
                 await names.load(items.map(\.hostId), from: session.store)
                 if let me = session.currentUser {
@@ -202,6 +214,10 @@ struct JamiyaHomeView: View {
                 }
             }
         } catch {
+            if !Task.isCancelled {
+                loadError = "Your Jam'iyas couldn't be loaded. Check your connection and try again."
+                print("⚠️ Jam'iya list: \(error)")
+            }
             hasLoaded = true
         }
     }

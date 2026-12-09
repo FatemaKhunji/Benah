@@ -57,13 +57,15 @@ final class AppSession {
                        analytics: FirebaseAnalyticsService(),
                        imageUploader: makeImageUploader())
         case .sample:
-            // Opens as a just-signed-up account (no groups yet), like the real app after sign-up.
+            // Switch accounts: keep ONE of the three auth lines below active (no // in front).
             AppSession(backend: .sample, store: SampleDataStore(),
-                       // Switch accounts: keep ONE of the two lines below active (no // in front).
-                       // Fatima Ahmed: the sample account that has all the sample groups.
+                       // Real app flow (default): starts signed out → splash, onboarding,
+                       // sign-up / log-in, and remembers who logged in (tasks A1–A4).
+                       auth: SampleAuthService(),
+                       // Fatima Ahmed: always opens signed in, with all the sample groups.
                        // auth: SampleAuthService(signedInAs: SampleData.fatima.id),
-                       // New account: no groups, like the version on GitHub.
-                       auth: SampleAuthService(signedInAs: SampleData.newAccount.id),
+                       // New account: always opens signed in, with no groups.
+                       // auth: SampleAuthService(signedInAs: SampleData.newAccount.id),
                        imageUploader: makeImageUploader())
         }
     }
@@ -96,7 +98,7 @@ final class AppSession {
     }
 
     /// After a successful code check. Loads the profile, or marks the user as new
-    /// (the account feature then shows the registration form).
+    /// (RootView then shows "Nice to meet you", see `needsProfile`).
     func didSignIn(uid: String) async {
         await loadProfile(uid: uid)
     }
@@ -131,6 +133,10 @@ final class AppSession {
 
     /// The signed-in user id, if any.
     var userId: String? { auth.currentUserId }
+
+    /// Logged in (the code was right) but no profile yet: a brand-new user who still has
+    /// to say their name. RootView shows the "Nice to meet you" step (task A2).
+    var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
 
     /// Admins see the separate administrator view (tasks X1–X3).
     var isAdmin: Bool { currentUser?.role == .admin }

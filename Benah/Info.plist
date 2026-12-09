@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Face ID unlock (task A4). Shown by iOS the first time Benah asks for Face ID. -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Benah uses Face ID to unlock the app, so only you can see your money and groups.</string>
 	<!--
 	Only the keys Xcode can't generate from build settings live here.
 	Xcode merges this file with the generated Info.plist (GENERATE_INFOPLIST_FILE = YES).
@@ -16,6 +19,16 @@
 		<key>UIImageRespectsSafeAreaInsets</key>
 		<true/>
 	</dict>
+    <!-- Firebase phone login needs this URL scheme (your GOOGLE_APP_ID with dashes). -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>app-1-375905814074-ios-4f4d8d13bf991f1f525703</string>
+            </array>
+        </dict>
+    </array>
 	<!-- Used later by receipt scanning (R1). -->
 	<key>NSCameraUsageDescription</key>
 	<string>Benah uses the camera to scan receipts so you can split a bill.</string>

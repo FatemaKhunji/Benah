@@ -55,6 +55,12 @@ await t('Alice (host) changes the join code', 'deny', () => updateDoc(doc(A, 'ja
 // Leave
 await t('Bob leaves before the start', 'allow', () => updateDoc(doc(B, 'jamiyas/j1'), { memberIds: arrayRemove('bob'), 'turns.bob': deleteField() }));
 await t('Bob, after leaving, lists his Jamiyas and it is gone', 'allow', async () => { const q = await getDocs(query(collection(B, 'jamiyas'), where('memberIds', 'array-contains', 'bob'))); if (q.docs.some(d => d.id === 'j1')) throw new Error('still listed'); });
+// One member per turn (two members can't hold the same turn)
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/j3'), { ...jam, memberIds: ['alice', 'bob', 'carol'], turns: { alice: 1 } }));
+await t('Bob picks turn 1, which Alice already has', 'deny', () => updateDoc(doc(B, 'jamiyas/j3'), { 'turns.bob': 1 }));
+await t('Bob picks the free turn 2', 'allow', () => updateDoc(doc(B, 'jamiyas/j3'), { 'turns.bob': 2 }));
+await t('Alice (host) moves herself onto Bob\'s turn 2', 'deny', () => updateDoc(doc(A, 'jamiyas/j3'), { 'turns.alice': 2 }));
+await t('Alice (host) moves herself to the free turn 3', 'allow', () => updateDoc(doc(A, 'jamiyas/j3'), { 'turns.alice': 3 }));
 // Active round
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/j2'), { ...jam, memberIds: ['alice', 'bob', 'carol'], turns: { alice: 1 }, startDate: past }));
 await t('Bob starts it on the start date when full', 'allow', () => updateDoc(doc(B, 'jamiyas/j2'), { status: 'active', currentRound: 1, 'turns.bob': 2, 'turns.carol': 3 }));

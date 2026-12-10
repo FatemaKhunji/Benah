@@ -94,6 +94,8 @@ service cloud.firestore {
       function old() { return resource.data; }
       function turnsChanged() { return data().turns.diff(old().turns); }
       function paidChanged() { return data().paidThisRound.diff(old().paidThisRound); }
+      // Each turn belongs to at most one member.
+      function uniqueTurns() { return data().get('turns', {}).values().toSet().size() == data().get('turns', {}).size(); }
       // memberIds after the write = memberIds before, minus me only.
       function removesOnlyMe(field) {
         return old().get(field, []).toSet().difference(data().get(field, []).toSet()) == [uid()].toSet()
@@ -126,7 +128,7 @@ service cloud.firestore {
         || isAdmin());
 
       // Host: anything except who the host is and the join code.
-      function hostEdits() { return isHost() && unchanged('hostId') && unchanged('joinCode'); }
+      function hostEdits() { return isHost() && unchanged('hostId') && unchanged('joinCode') && uniqueTurns(); }
 
       // Join with code: add ONLY yourself, before the start, while there's a free place.
       function joinsWithCode() {
@@ -157,7 +159,8 @@ service cloud.firestore {
         return isMember() && old().status == 'waiting'
           && changed().hasOnly(['turns'])
           && turnsChanged().changedKeys().union(turnsChanged().addedKeys()).hasOnly([uid()])
-          && turnsChanged().removedKeys().size() == 0;
+          && turnsChanged().removedKeys().size() == 0
+          && uniqueTurns();
       }
 
       // Pay your own contribution for the current round (true only).
@@ -190,7 +193,8 @@ service cloud.firestore {
           && changed().hasOnly(['status', 'turns', 'currentRound'])
           && data().currentRound == 1
           && turnsChanged().changedKeys().size() == 0
-          && turnsChanged().removedKeys().size() == 0;
+          && turnsChanged().removedKeys().size() == 0
+          && uniqueTurns();
       }
 
       // Automatic notices: mark that this round's reminder or late notice went out.

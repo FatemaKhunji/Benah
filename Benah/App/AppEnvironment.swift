@@ -38,7 +38,7 @@ enum AppEnvironment {
         FirebaseApp.configure()
         #if DEBUG
         // Automated tests: use the local emulators, never the real project.
-        if EmulatorSupport.isRunningTests { EmulatorSupport.connectDefaultApp() }
+        if EmulatorSupport.isRunningTests || EmulatorSupport.isDemo { EmulatorSupport.connectDefaultApp() }
         #endif
     }
 

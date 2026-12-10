@@ -31,7 +31,12 @@ struct BenahApp: App {
                 .environment(session)
                 .environment(toasts)
                 .preferredColorScheme(appearance.colorScheme)
-                .task { await session.restore() }
+                .task {
+                    #if DEBUG
+                    await EmulatorSupport.seedDemoIfRequested() // only with -BenahEmulatorDemo
+                    #endif
+                    await session.restore()
+                }
                 .onOpenURL { url in AppDelegate.handle(url) }
         }
     }

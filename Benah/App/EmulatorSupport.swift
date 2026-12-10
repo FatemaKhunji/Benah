@@ -27,6 +27,54 @@ enum EmulatorSupport {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
+    /// Launch argument for checking screens by hand on the simulator against the local
+    /// emulators (demo account + a pending invitation). Debug builds only; the real
+    /// project, real SMS and real data are never used in this mode.
+    static let demoArgument = "-BenahEmulatorDemo"
+    static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains(demoArgument) }
+
+    /// Demo mode: signs the app in as "Fatima Demo" on the emulators, with one Jam'iya she hosts
+    /// and one invitation from "Huda" waiting for him. Does nothing outside demo mode.
+    static func seedDemoIfRequested() async {
+        guard isDemo else { return }
+        // Already the demo account from an earlier launch: keep it.
+        if Auth.auth().currentUser?.email?.hasSuffix("@test.benah.app") == true { return }
+        // An older session left in the simulator's keychain: not valid on the emulators.
+        try? Auth.auth().signOut()
+        // The signed-in app uses the project id from GoogleService-Info.plist (on the emulators).
+        let project = FirebaseApp.app()?.options.projectID ?? projectID
+        do {
+            let huda = try await makeUser("huda", project: project)
+            let hudaProfile = AppUser(id: huda.uid, firstName: "Huda", surname: "Ali", phone: "55228243")
+            try await huda.store.set(hudaProfile, at: FirestorePath.user(huda.uid))
+            try? await huda.store.set(PhoneIndexEntry(id: "55228243", userId: huda.uid),
+                                     at: FirestorePath.phoneIndex("55228243"))
+            // A number already linked by an earlier demo run stays with that account (the rules
+            // don't let anyone take over a number), so these two writes may be refused.
+            let sara = try await makeUser("sara", project: project)
+            let saraProfile = AppUser(id: sara.uid, firstName: "Sara", surname: "Hasan", phone: "55553695")
+            try await sara.store.set(saraProfile, at: FirestorePath.user(sara.uid))
+            try? await sara.store.set(PhoneIndexEntry(id: "55553695", userId: sara.uid),
+                                     at: FirestorePath.phoneIndex("55553695"))
+
+            let email = "demo-\(UUID().uuidString.prefix(8))@test.benah.app"
+            let me = try await Auth.auth().createUser(withEmail: email, password: "Passw0rd123").user.uid
+            let store = FirestoreDataStore()
+            let meProfile = AppUser(id: me, firstName: "Fatima", surname: "Demo", phone: "39000002")
+            try await store.set(meProfile, at: FirestorePath.user(me))
+
+            let mine = JamiyaService(store: store, me: meProfile)
+            _ = try await mine.create(name: "Office Circle", description: "", memberCount: 4,
+                                      monthly: Money(dinars: 50), startDate: BenahTime.today)
+            let hudas = JamiyaService(store: huda.store, me: hudaProfile)
+            let family = try await hudas.create(name: "Family Jam'iya", description: "", memberCount: 5,
+                                                monthly: Money(dinars: 100), startDate: BenahTime.today)
+            try await hudas.invite([me], to: family.id)
+        } catch {
+            print("Demo seed failed: \(error)")
+        }
+    }
+
     /// Points the default Firebase app at the emulators (used when tests launch the app,
     /// so nothing the app does on launch reaches the real project).
     static func connectDefaultApp() {
@@ -43,10 +91,13 @@ enum EmulatorSupport {
     }
 
     /// Creates a new account on the Auth emulator and signs it in, in its own Firebase app.
-    static func makeUser(_ label: String) async throws -> TestUser {
+    /// `project`: the emulator keeps each project id's data apart. Tests use "demo-benah";
+    /// demo mode passes the app's own id so its people share data with the signed-in app.
+    /// Either way the app is pointed at the local emulators before it is used.
+    static func makeUser(_ label: String, project: String = projectID) async throws -> TestUser {
         let name = "test-\(label)-\(UUID().uuidString.prefix(8))"
         let options = FirebaseOptions(googleAppID: "1:123456789012:ios:0123456789abcdef", gcmSenderID: "123456789012")
-        options.projectID = projectID
+        options.projectID = project
         // Firebase checks the format (39 characters); the emulators accept any key.
         options.apiKey = "AIzaSyDemoKeyForLocalEmulatorOnly000000"
         FirebaseApp.configure(name: name, options: options)

@@ -38,6 +38,16 @@
                ReferencedContainer = "container:Benah.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B3A100000000000000002005"
+               BuildableName = "BenahUITests.xctest"
+               BlueprintName = "BenahUITests"
+               ReferencedContainer = "container:Benah.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

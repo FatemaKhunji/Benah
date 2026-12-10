@@ -9,8 +9,7 @@
 //      finger shows how, the pieces join by themselves after 5 s, and Skip is always
 //      there, so nobody gets stuck. VoiceOver / Reduce Motion: joins by itself.
 //   1. Greeting (≈2 s): the logo waves hello: its coral pane lifts off the stem like an
-//      arm, waves twice and settles back into the B. "Ahlan! أهلاً", or
-//      "Welcome back, <first name>" if someone has logged in on this phone before.
+//      arm, waves twice and settles back into the B. "Ahlan! أهلاً".
 //   2. The mark glides up into the header and the onboarding appears:
 //
 //   ┌──────────── Benah mark · Benah ─────────────┐
@@ -43,8 +42,6 @@ struct OnboardingView: View {
 
     /// First time on this phone? Then the "Join the pieces" moment plays once.
     @AppStorage("hasJoinedPieces") private var hasJoinedPieces = false
-    /// Saved by RootView whenever someone logs in, for "Welcome back, <first name>".
-    @AppStorage("lastFirstName") private var lastFirstName = ""
     @State private var current = 0
     @State private var userIsBrowsing = false
 
@@ -89,13 +86,8 @@ struct OnboardingView: View {
                 .frame(width: 160, height: 160)
 
             VStack(spacing: 2) {
-                if lastFirstName.isEmpty {
-                    Text("Ahlan!").benahFont(.displayLarge)
-                    Text("أهلاً").benahFont(.arTitle)
-                } else {
-                    Text("Welcome back,").benahFont(.title2)
-                    Text(lastFirstName).benahFont(.displayLarge)
-                }
+                Text("Ahlan!").benahFont(.displayLarge)
+                Text("أهلاً").benahFont(.arTitle)
             }
             .foregroundStyle(WelcomePalette.accent)
             .multilineTextAlignment(.center)
@@ -103,7 +95,7 @@ struct OnboardingView: View {
             .offset(y: showGreetingText ? 0 : 10)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(lastFirstName.isEmpty ? "Ahlan! Welcome to Benah" : "Welcome back, \(lastFirstName)")
+        .accessibilityLabel("Ahlan! Welcome to Benah")
     }
 
     private func playGreeting() async {

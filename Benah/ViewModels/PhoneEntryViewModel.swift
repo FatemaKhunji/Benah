@@ -77,7 +77,7 @@ final class PhoneEntryViewModel {
         }
     }
 
-    static let numberTakenMessage = "An account with this number already exists. Log in instead."
+    static let numberTakenMessage = "An account with this number already exists."
 
     /// true / false when phoneIndex/{number} could be read; nil when it couldn't
     /// (no connection, or rules that don't allow it before sign-in): then the SMS

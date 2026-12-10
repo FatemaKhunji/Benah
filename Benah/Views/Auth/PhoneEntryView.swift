@@ -27,47 +27,20 @@ struct PhoneEntryView: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, Space.s8)
 
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack(spacing: Space.s12) {
+            AuthBoxField(label: "Mobile number", error: model.error, helper: model.hint) {
+                HStack(spacing: Space.s8) {
                     Text("🇧🇭 +973")
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textPrimary)
-                        .padding(.horizontal, Space.s12)
-                        .frame(height: 36)
-                        .background(Color.benah.bgSurface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.benah.borderDefault))
                         .accessibilityLabel("Bahrain, plus 9 7 3")
-
                     TextField("3XXX XXXX", text: $model.phone)
-                        .benahFont(.amountL)
+                        .benahFont(.bodyL)
                         .foregroundStyle(Color.benah.textPrimary)
                         .tint(Color.benah.brandNavy)
                         .keyboardType(.phonePad)
                         .textContentType(.telephoneNumber)
                         .focused($isFocused)
                         .accessibilityLabel("Mobile number")
-                }
-
-                Rectangle()
-                    .fill(model.error == nil ? Color.benah.borderStrong : Color.benah.danger)
-                    .frame(height: model.error == nil ? 1 : 2)
-
-                if let error = model.error {
-                    HStack(alignment: .top, spacing: 6) {
-                        BenahIconView(.alert, size: 14)
-                        Text(error).benahFont(.caption)
-                    }
-                    .foregroundStyle(Color.benah.danger)
-                    .accessibilityElement(children: .combine)
-                    if model.numberHasAccount {
-                        AuthLink(title: "Log in instead") {
-                            onNext(.logIn(prefill: PhoneFormat.digits(model.phone)))
-                        }
-                    }
-                } else {
-                    Text(model.hint)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
                 }
             }
             .padding(.top, Space.s12)

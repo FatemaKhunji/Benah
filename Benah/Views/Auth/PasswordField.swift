@@ -1,5 +1,5 @@
 // PasswordField.swift
-// Tasks A2/A3, owner: Sarah. A box-free password field (same style as LineField)
+// Tasks A2/A3, owner: Sarah. A boxed password field (same style as LineField)
 // with a show/hide eye button and, when creating a password, a live checklist of the
 // rules that ticks green as they are met.
 
@@ -13,52 +13,37 @@ struct PasswordField: View {
     var showsRules: Bool = false
     /// .newPassword lets iOS suggest a strong password and save it to Passwords.
     var contentType: UITextContentType = .password
+    var placeholder: String = "Enter password"
 
     @State private var isVisible = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .benahFont(.labelM)
-                .foregroundStyle(Color.benah.textSecondary)
-
-            HStack(spacing: Space.s8) {
-                Group {
-                    if isVisible {
-                        TextField("", text: $text)
-                    } else {
-                        SecureField("", text: $text)
+            AuthBoxField(label: label, error: error) {
+                HStack(spacing: Space.s8) {
+                    Group {
+                        if isVisible {
+                            TextField(placeholder, text: $text)
+                        } else {
+                            SecureField(placeholder, text: $text)
+                        }
                     }
-                }
-                .benahFont(.bodyL)
-                .foregroundStyle(Color.benah.textPrimary)
-                .tint(Color.benah.brandNavy)
-                .textContentType(contentType)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(.vertical, 6)
-                .accessibilityLabel(label)
+                    .benahFont(.bodyL)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .tint(Color.benah.brandNavy)
+                    .textContentType(contentType)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel(label)
 
-                Button { isVisible.toggle() } label: {
-                    BenahIconView(.eye, size: 18)
-                        .foregroundStyle(isVisible ? Color.benah.brandNavy : Color.benah.textTertiary)
-                        .frame(width: 44, height: 44)
+                    Button { isVisible.toggle() } label: {
+                        BenahIconView(.eye, size: 18)
+                            .foregroundStyle(isVisible ? Color.benah.brandNavy : Color.benah.textTertiary)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isVisible ? "Hide password" : "Show password")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isVisible ? "Hide password" : "Show password")
-            }
-
-            Rectangle()
-                .fill(error == nil ? Color.benah.borderStrong : Color.benah.danger)
-                .frame(height: error == nil ? 1 : 2)
-
-            if let error {
-                HStack(alignment: .top, spacing: 6) {
-                    BenahIconView(.alert, size: 14)
-                    Text(error).benahFont(.caption)
-                }
-                .foregroundStyle(Color.benah.danger)
-                .accessibilityElement(children: .combine)
             }
 
             if showsRules {

@@ -65,20 +65,20 @@ enum AuthError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidCode: "That code isn't right. Check it and try again."
+        case .invalidCode: "That code isn't right."
         case .expiredCode: "This code has expired. Ask for a new one."
-        case .tooManyAttempts: "Too many attempts. Try again later."
+        case .tooManyAttempts: "Too many attempts."
         case .invalidNumber: "Enter a valid Bahrain mobile number."
-        case .wrongPassword: "That number and password don't match. Try again, or log in with a code."
+        case .wrongPassword: "That number and password don't match."
         case .wrongEmailPassword: "That email and password don't match. If you just added this email, open the link we sent you first."
         case .emailInUse: "This email is already used by another Benah account."
         case .invalidEmail: "Enter an email like name@example.com"
         case .weakPassword: "Choose a stronger password: at least 8 characters, with letters and numbers."
         case .needsFreshCode: "For your security, verify your number with a new code first."
-        case .smsLimitReached: "We can't send more codes right now. Try again later."
-        case .checkCancelled: "The security check was closed. Tap Continue to try again."
-        case .appCheckFailed: "We couldn't confirm this request came from Benah. Try again."
-        case .noConnection: "No internet connection. Check it and try again."
+        case .smsLimitReached: "We can't send more codes right now."
+        case .checkCancelled: "The security check was closed."
+        case .appCheckFailed: "We couldn't confirm this request came from Benah."
+        case .noConnection: "No internet connection."
         case .unknown(let message): message
         }
     }

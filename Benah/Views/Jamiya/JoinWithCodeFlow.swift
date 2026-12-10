@@ -264,10 +264,10 @@ struct JoinWithCodeFlow: View {
                 sendError = nil
                 stage = .preview
             } else {
-                codeError = "No group found with this code. Check it with the host and try again."
+                codeError = "No group found with this code."
             }
         } catch {
-            codeError = "Couldn't check the code. Try again"
+            codeError = "Couldn't check the code."
         }
     }
 

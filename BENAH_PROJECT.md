@@ -1,6 +1,6 @@
 # Benah (بينّه): full project brief
 
-Last updated: 2026-12-10 (Firebase audit) · Maintained by Fatima Ahmed (with Claude Code)
+Last updated: 2026-12-10 (latest rules deployed from `dev`) · Maintained by Fatima Ahmed (with Claude Code)
 
 Use this file to brief another assistant. It describes what the app is, how it is built, where things stand and what changed on Fatima's machine.
 
@@ -211,7 +211,12 @@ demo account (new invitation) run `xcrun simctl keychain booted reset` first. Li
 
 - Branch `firebase-fix` is on GitHub: https://github.com/FatemaKhunji/Benah/tree/firebase-fix (open a pull request into `dev` to merge it: https://github.com/FatemaKhunji/Benah/pull/new/firebase-fix).
 - **Firestore rules deployed to production (benah-34f97) on 2026-12-10** with `firebase deploy --only firestore:rules --project benah-34f97` (only the rules; no data, indexes, Auth, billing or other services touched). Before deploying: the live rules were backed up (outside the repo, `~/Desktop/Benah-rules-backup/firestore.rules.production-2026-12-10.rules`), found identical to the team's latest (`feature/remove-sample-data`), so the only change was the unique-turn rule; the 61 rules tests passed, Firebase validated the file, and the 2 live Jam'iyas had no duplicate turns. After deploying, the live rules were read back and match `firebase/firestore.rules` on this branch.
-- To roll back: deploy the backup file with `firebase deploy --only firestore:rules --project benah-34f97` after copying it over `firebase/firestore.rules`.
+- **Latest rules deployed from `dev` to production (benah-34f97) on 2026-12-10, 20:40 UTC** (`dev` at `6601e21`, "Merge firebase-fix into dev"). Rules only, with `firebase deploy --only firestore:rules --project benah-34f97` run from a clean checkout of `dev`; no data, Cloud Functions, indexes, billing or Apple signing touched. Steps:
+  1. Backup of the live rules before deploying: `~/Desktop/Benah-rules-backup/firestore.rules.production-before-dev-deploy-2026-12-10.rules` (ruleset `79f5bb7b-…`, released 09:53 UTC). It was exactly the unique-turn version deployed earlier that day, so nobody had changed production in between.
+  2. Compared with `dev`: +49 / −6 lines, all from section 8 (invitation reminders with the 30-minute limit, notification sender check, device documents, swap request checks).
+  3. All **85/85** rules tests passed on the emulator; Firebase compiled the file without errors.
+  4. After deploying, the live ruleset (`9f306cfe-…`) was read back: **byte-identical** to `firebase/firestore.rules` on `dev` (SHA-256 `5223e7a6…e1cd`).
+- To roll back: copy a backup file over `firebase/firestore.rules` and run `firebase deploy --only firestore:rules --project benah-34f97`.
 - Still to do: a two-phone test (join, pay at the same moment, swap).
 
 In Xcode, ⌘U runs the same tests; the Firebase sync tests are skipped unless the emulators are running. Tests never touch the real project.
@@ -266,7 +271,7 @@ Test results (2026-12-10, iPhone 17 simulator, iOS 26):
   - device register and unregister and its privacy.
 - Rules **85/85** (24 new). Push logic **6/6**.
 - UI **7/7** (the 4 earlier plus 3 new: bell, toast and cooldown; Request swap → confirm → cancel → accept an incoming swap; a live invitation shows a device banner and tapping it opens the invitation), in light and dark.
-- Production rules for these features are **not deployed yet**. Until they are, reminders and the new swap checks are refused by the live rules.
+- Production rules for these features were **deployed on 2026-12-10** from `dev` (see section 6, Status). Reminders and the new swap checks now work against benah-34f97.
 
 ---
 
@@ -317,3 +322,4 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 | 2026-12-10 | Unique-turn Firestore rules deployed to production benah-34f97 (rules only; backed up and verified) |
 | 2026-12-10 | Manual-test fixes: calendar opens on today, contacts prompt on Create + limited access, Invitations section on Home; 100 automated tests passing |
 | 2026-12-10 | Reminder bell with 30-minute server limit, local device notifications (remote push prepared, not deployed), turn changes before the start, swap requests with payout dates; 146 automated tests passing |
+| 2026-12-10 | Latest Firestore rules deployed from `dev` to benah-34f97 (rules only; backed up, 85/85 tests, live rules verified identical) |

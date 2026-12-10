@@ -127,21 +127,21 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 
 | Commit | Change |
 |---|---|
-| `7e9adee` | Build fix: removed a target-level `IPHONEOS_DEPLOYMENT_TARGET = $(RECOMMENDED_…)` (resolved to iOS 15) added by upstream `5aa423f`; it broke the build with "only available in iOS 17.0". Team branch still has this bug |
-| `6c51818` | Signing team set to the device-testing team |
-| `fce62f4` | Real SMS on device: removed Debug-only `isAppVerificationDisabledForTesting` (it blocked real numbers), reCAPTCHA presenter, new error messages |
-| `f9c3bcb` | Added this brief |
-| `e7bb6a0` | (`firebase-fix`) Bahrain time for every schedule, deadline, display and the date picker |
-| `faee53b` | (`firebase-fix`) Firestore transactions writing only changed fields; server timestamps; one auto start / notice; friendly "turn just taken" |
-| `d4f4d52` | (`firebase-fix`) Rules: unique turns (+4 rules tests) |
-| `4f8e04b` | (`firebase-fix`) `BenahTests` target (24 tests), emulator config, shared scheme, Xcode 26.6 settings |
-| `52aab64` | (`firebase-fix`) Audit write-up; first push, remote matched local |
-| `ec9db85` | (`firebase-fix`) Final status after the push |
-| `0d1eaa8` | (`firebase-fix`) Rules deployment recorded |
-| `de3d697` | (`firebase-fix`) Fix calendar start date, contacts permission and Home invitations (manual-test issues 1–4) |
-| `19d6151` | (`firebase-fix`) Regression tests for the four issues (unit + emulator) |
-| `cfff6f1` | (`firebase-fix`) `BenahUITests` target + Debug-only emulator demo mode |
-| next commit | (`firebase-fix`) This write-up (section 7) |
+| `876f31d` | Build fix: removed a target-level `IPHONEOS_DEPLOYMENT_TARGET = $(RECOMMENDED_…)` (resolved to iOS 15) added by upstream `5aa423f`; it broke the build with "only available in iOS 17.0". Team branch still has this bug |
+| `4c89925` | Real SMS on device: removed Debug-only `isAppVerificationDisabledForTesting` (it blocked real numbers), reCAPTCHA presenter, new error messages |
+| `2360487` | Added this brief |
+| `6261514` | (`firebase-fix`) Bahrain time for every schedule, deadline, display and the date picker |
+| `bfb1877` | (`firebase-fix`) Firestore transactions writing only changed fields; server timestamps; one auto start / notice; friendly "turn just taken" |
+| `7027b4e` | (`firebase-fix`) Rules: unique turns (+4 rules tests) |
+| `5ad6c54` | (`firebase-fix`) `BenahTests` target (24 tests), emulator config, shared scheme, Xcode 26.6 settings |
+| `0e0cf14` | (`firebase-fix`) Audit write-up; first push, remote matched local |
+| `1d71c98` | (`firebase-fix`) Final status after the push |
+| `83cb8a1` | (`firebase-fix`) Rules deployment recorded |
+| `227f8f9` | (`firebase-fix`) Fix calendar start date, contacts permission and Home invitations (manual-test issues 1–4) |
+| `b013152` | (`firebase-fix`) Regression tests for the four issues (unit + emulator) |
+| `dbf3d0f` | (`firebase-fix`) `BenahUITests` target + Debug-only emulator demo mode |
+| `287628c` | (`firebase-fix`) This write-up (section 7) |
+| `38f7607` | (`firebase-fix`) Jam'iya: reminder bell, device notifications, turn changes, swap requests |
 
 ---
 

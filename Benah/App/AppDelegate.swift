@@ -28,11 +28,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // Start Firebase now that iOS has created the app (see AppEnvironment.startFirebase).
         AppEnvironment.startFirebase()
         guard firebaseIsOn else { return true }
-        #if DEBUG
-        // Lets Firebase *test* numbers sign in without an Apple push or reCAPTCHA check.
-        // Only works with the fictional numbers you list in the Firebase console.
-        Auth.auth().settings?.isAppVerificationDisabledForTesting = true
-        #endif
+        // Real SMS: Firebase must check the request comes from this app before it sends
+        // a code. It tries a silent push first (needs the paid Apple Developer Program and
+        // an APNs key in Firebase); without one it opens a short reCAPTCHA page instead.
+        // Don't set `isAppVerificationDisabledForTesting`: it skips that check, so only
+        // fictional test numbers would work and real numbers would fail.
         // Ask iOS for a push token (no permission pop-up: silent pushes don't need one).
         application.registerForRemoteNotifications()
         return true

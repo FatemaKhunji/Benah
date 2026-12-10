@@ -30,6 +30,7 @@
 
 import Foundation
 import FirebaseAuth
+import UIKit
 
 protocol AuthService: AnyObject, Sendable {
     /// The signed-in user's id, or nil.
@@ -59,6 +60,7 @@ protocol AuthService: AnyObject, Sendable {
 enum AuthError: LocalizedError {
     case invalidCode, expiredCode, tooManyAttempts, invalidNumber
     case wrongPassword, wrongEmailPassword, weakPassword, needsFreshCode, emailInUse, invalidEmail
+    case smsLimitReached, checkCancelled, appCheckFailed, noConnection
     case unknown(String)
 
     var errorDescription: String? {
@@ -73,6 +75,10 @@ enum AuthError: LocalizedError {
         case .invalidEmail: "Enter an email like name@example.com"
         case .weakPassword: "Choose a stronger password: at least 8 characters, with letters and numbers."
         case .needsFreshCode: "For your security, verify your number with a new code first."
+        case .smsLimitReached: "We can't send more codes right now. Try again later."
+        case .checkCancelled: "The security check was closed. Tap Continue to try again."
+        case .appCheckFailed: "We couldn't confirm this request came from Benah. Try again."
+        case .noConnection: "No internet connection. Check it and try again."
         case .unknown(let message): message
         }
     }
@@ -112,8 +118,14 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
         let digits = number.filter(\.isNumber)
         guard digits.count == 8 else { throw AuthError.invalidNumber }
         do {
-            return try await PhoneAuthProvider.provider().verifyPhoneNumber("+973\(digits)", uiDelegate: nil)
+            // The reCAPTCHA page (used when there is no silent push) opens over whatever is
+            // on screen, so it also works from a sheet.
+            let presenter = await TopScreenPresenter()
+            return try await PhoneAuthProvider.provider().verifyPhoneNumber("+973\(digits)", uiDelegate: presenter)
         } catch {
+            #if DEBUG
+            print("⚠️ Phone code not sent: \(error as NSError)")
+            #endif
             throw Self.map(error)
         }
     }
@@ -202,7 +214,39 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
         case .emailAlreadyInUse, .credentialAlreadyInUse: .emailInUse
         case .weakPassword: .weakPassword
         case .requiresRecentLogin: .needsFreshCode
+        case .quotaExceeded: .smsLimitReached
+        case .webContextCancelled: .checkCancelled
+        case .captchaCheckFailed, .appNotVerified, .missingAppToken, .notificationNotForwarded,
+             .appNotAuthorized, .missingClientIdentifier, .webContextAlreadyPresented: .appCheckFailed
+        case .networkError, .webNetworkRequestFailed: .noConnection
         default: .unknown(error.localizedDescription)
         }
+    }
+}
+
+/// Shows Firebase's reCAPTCHA page on top of the current screen.
+///
+/// 📘 Learning note: with `uiDelegate: nil` Firebase presents from the window's root
+/// screen. If a sheet is already open on it, iOS refuses and the code is never sent.
+/// This finds the top-most screen instead.
+@MainActor
+final class TopScreenPresenter: NSObject, @preconcurrency AuthUIDelegate {
+    func present(_ viewControllerToPresent: UIViewController, animated flag: Bool,
+                 completion: (() -> Void)? = nil) {
+        Self.topScreen()?.present(viewControllerToPresent, animated: flag, completion: completion)
+    }
+
+    func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        Self.topScreen()?.dismiss(animated: flag, completion: completion)
+    }
+
+    private static func topScreen() -> UIViewController? {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
     }
 }

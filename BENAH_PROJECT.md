@@ -88,7 +88,7 @@ Writes that several members can make at once (`JamiyaService`) go through `DataS
 | `payments` | Simulated payment records |
 | `joinRequests`, `lammahs`, `qattahs`, `reports`, `admins` | Other features |
 
-Rules live in `firebase/firestore.rules` and are pasted into the Firebase console by hand. No composite indexes are needed (every query is a single-field `array-contains`), so `firestore.indexes.json` is empty on purpose.
+Rules live in `firebase/firestore.rules`; publish them with `firebase deploy --only firestore:rules --project benah-34f97` after the rules tests pass. No composite indexes are needed (every query is a single-field `array-contains`), so `firestore.indexes.json` is empty on purpose.
 
 ---
 
@@ -136,7 +136,8 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 | `d4f4d52` | (`firebase-fix`) Rules: unique turns (+4 rules tests) |
 | `4f8e04b` | (`firebase-fix`) `BenahTests` target (24 tests), emulator config, shared scheme, Xcode 26.6 settings |
 | `52aab64` | (`firebase-fix`) Audit write-up; first push, remote matched local |
-| next commit | (`firebase-fix`) Final status (this update) |
+| `ec9db85` | (`firebase-fix`) Final status after the push |
+| next commit | (`firebase-fix`) Rules deployment recorded (this update) |
 
 ---
 
@@ -191,7 +192,9 @@ firebase/tests/node_modules/.bin/firebase emulators:exec --only auth,firestore -
 ### Status
 
 - Branch `firebase-fix` is on GitHub: https://github.com/FatemaKhunji/Benah/tree/firebase-fix (open a pull request into `dev` to merge it: https://github.com/FatemaKhunji/Benah/pull/new/firebase-fix).
-- Still to do by hand: publish `firebase/firestore.rules` in the Firebase console (unique-turn rule), and a two-phone test (join, pay at the same moment, swap).
+- **Firestore rules deployed to production (benah-34f97) on 2026-12-10** with `firebase deploy --only firestore:rules --project benah-34f97` (only the rules; no data, indexes, Auth, billing or other services touched). Before deploying: the live rules were backed up (outside the repo, `~/Desktop/Benah-rules-backup/firestore.rules.production-2026-12-10.rules`), found identical to the team's latest (`feature/remove-sample-data`), so the only change was the unique-turn rule; the 61 rules tests passed, Firebase validated the file, and the 2 live Jam'iyas had no duplicate turns. After deploying, the live rules were read back and match `firebase/firestore.rules` on this branch.
+- To roll back: deploy the backup file with `firebase deploy --only firestore:rules --project benah-34f97` after copying it over `firebase/firestore.rules`.
+- Still to do: a two-phone test (join, pay at the same moment, swap).
 
 In Xcode, ⌘U runs the same tests; the Firebase sync tests are skipped unless the emulators are running. Tests never touch the real project.
 
@@ -241,3 +244,4 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 | 2026-12-10 | Real SMS tested by Fatima on her iPhone |
 | 2026-12-10 | Firebase + calendar audit on `firebase-fix`: sync fixes, Bahrain time, unique-turn rule, 24 app tests + 61 rules tests all passing on the emulators |
 | 2026-12-10 | `firebase-fix` pushed to GitHub (new branch only) |
+| 2026-12-10 | Unique-turn Firestore rules deployed to production benah-34f97 (rules only; backed up and verified) |

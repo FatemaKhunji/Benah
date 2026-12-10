@@ -29,7 +29,7 @@ Payments (Apple Pay, BenefitPay, card) are **simulated**: a payment record is sa
 | Minimum iOS | 26.0, iPhone + iPad (iPad uses a sidebar) |
 | Backend | Firebase project **benah-34f97**: Auth (phone + email/password), Firestore, Analytics. Now on the **Blaze** plan (real SMS tested on a physical iPhone) |
 | Time | All Jam'iya dates in **Bahrain time** (`Asia/Bahrain`, UTC+3) via `Models/BenahTime.swift`; Firestore stores absolute Timestamps |
-| Tests | `BenahTests` (XCTest, 24 tests) + Firestore rules tests (Node, 61 tests), all on the local Firebase emulators |
+| Tests | `BenahTests` (XCTest, 35 tests) + `BenahUITests` (XCUITest, 4 tests) + Firestore rules tests (Node, 61 tests), all on the local Firebase emulators |
 | Packages | Firebase iOS SDK via Swift Package Manager |
 | Photos | Cloudinary (free, unsigned preset), optional `Benah/Cloudinary.plist` |
 | Receipt scanning | Apple Vision, on device |
@@ -137,7 +137,11 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 | `4f8e04b` | (`firebase-fix`) `BenahTests` target (24 tests), emulator config, shared scheme, Xcode 26.6 settings |
 | `52aab64` | (`firebase-fix`) Audit write-up; first push, remote matched local |
 | `ec9db85` | (`firebase-fix`) Final status after the push |
-| next commit | (`firebase-fix`) Rules deployment recorded (this update) |
+| `0d1eaa8` | (`firebase-fix`) Rules deployment recorded |
+| `de3d697` | (`firebase-fix`) Fix calendar start date, contacts permission and Home invitations (manual-test issues 1–4) |
+| `19d6151` | (`firebase-fix`) Regression tests for the four issues (unit + emulator) |
+| `cfff6f1` | (`firebase-fix`) `BenahUITests` target + Debug-only emulator demo mode |
+| next commit | (`firebase-fix`) This write-up (section 7) |
 
 ---
 
@@ -184,10 +188,16 @@ cd firebase/tests && npm install --legacy-peer-deps && cd ../..
 export JAVA_HOME=~/.local/jdk/Contents/Home PATH=$JAVA_HOME/bin:$PATH
 # security rules (61 tests)
 (cd firebase/tests && npm test)
-# app tests on the emulators (24 tests)
+# app tests on the emulators (35 unit/sync + 4 UI tests)
 firebase/tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-benah \
   "xcodebuild test -project Benah.xcodeproj -scheme Benah -destination 'platform=iOS Simulator,name=iPhone 17'"
 ```
+
+UI tests use demo mode (Debug only): launch argument `-BenahEmulatorDemo` signs the app in as
+"Fatima Demo" on the **local** emulators with one hosted Jam'iya and one pending invitation from
+"Huda Ali" (linked to the simulator's sample contact Anna Haro; "Sara" to Kate Bell). For a fresh
+demo account (new invitation) run `xcrun simctl keychain booted reset` first. Light/dark:
+`xcrun simctl ui booted appearance dark`. Not in Release builds (checked: the strings are absent).
 
 ### Status
 
@@ -200,7 +210,24 @@ In Xcode, ⌘U runs the same tests; the Firebase sync tests are skipped unless t
 
 ---
 
-## 7. Fatima's Mac setup
+## 7. Manual-test fixes (2026-12-10, branch `firebase-fix`)
+
+Four issues found by Fatima testing the app by hand, with their root causes:
+
+| # | Issue | Root cause | Fix |
+|---|---|---|---|
+| 1 | Create Jam'iya calendar opened on January 2027 on Dec 10, 2026 | The default start date was "today + 1 month" | `Jamiya.defaultStartDate()` = today 00:00 Bahrain. Calendar opens on the current month with today picked; earlier days disabled; the schedule line follows the picked day (month-end rules unchanged) |
+| 2 | Big "Invite from your contacts" card at the top of Invite members | The picker showed a full card while permission was not asked | Native prompt shown once when Create Jam'iya is pressed (`PhoneContacts.requestAccessIfNeeded`); never again once answered. The Invite screen keeps its design in every state; declined → one quiet line ("Contacts are off… Settings") and creating with the join code still works |
+| 3 | Limited ("Select Contacts") access couldn't be extended | Limited was treated as "all", with no way to add more and no refresh | `Access.limited` state; "Add more" opens iOS's `contactAccessPicker`, "Settings" to manage or allow all, `ContactAccessButton` while searching; reloads on `CNContactStoreDidChange` and when coming back from Settings. Each person listed once (`PhoneContacts.rows` / `displayRows`); `invite` ignores repeats |
+| 4 | A pending invitation showed under In progress on Home | Home only filtered out completed Jam'iyas, unlike the Jam'iya tab | One grouping for both screens (`Jamiya.listGroup`). Home has an Invitations section (badge, "Huda Ali invited you · …"), rows open accept/decline; invitations aren't counted in progress; accepted → moves by its Firebase status; declined → gone from both (live listeners) |
+
+Test results (2026-12-10, iPhone 17 simulator, iOS 26):
+- `BenahTests` **35/35** (13 calendar, 12 Firebase sync incl. 1 new, 10 new regression). Red check: with the old start date and the old Home filter put back, the 4 targeted tests failed (37 assertions); with the fixes, they pass.
+- `BenahUITests` **4/4** on the emulators: calendar + invite step (light and dark), contacts not asked → prompt on Create → declined → still created (light and dark), limited access through iOS's own screens + "Add more" refresh (dark), accept an invitation from Home (light). Screenshots checked by eye.
+- Rules **61/61** (rules unchanged, not redeployed). Release build OK.
+- Not done: tests on a physical iPhone; the decline-from-Home path was checked by the emulator test, not tapped in the UI.
+
+## 8. Fatima's Mac setup
 
 | Item | Value |
 |---|---|
@@ -214,7 +241,7 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 ---
 
-## 8. Known limits
+## 9. Known limits
 
 | Area | Limit |
 |---|---|
@@ -228,14 +255,14 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 ---
 
-## 9. Planning documents (in Fatima's Claude account)
+## 10. Planning documents (in Fatima's Claude account)
 
 - **Benah: repair or rebuild review** (9 Dec): verdict "repair, do not rebuild". Keep screens, design system, Jam'iya module; fix sign-in, Firestore rules, how writes are made and how errors are shown.
 - **Benah: create the 5 team accounts and the Jam'iya walkthrough** (10 Dec): presentation script. Clear test data, register the five team numbers, create accounts, run "Family Circle" through joining, payments, swaps and payouts, then "Eid Savings" to show host management.
 
 ---
 
-## 10. Change log
+## 11. Change log
 
 | Date | Change |
 |---|---|
@@ -245,3 +272,4 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 | 2026-12-10 | Firebase + calendar audit on `firebase-fix`: sync fixes, Bahrain time, unique-turn rule, 24 app tests + 61 rules tests all passing on the emulators |
 | 2026-12-10 | `firebase-fix` pushed to GitHub (new branch only) |
 | 2026-12-10 | Unique-turn Firestore rules deployed to production benah-34f97 (rules only; backed up and verified) |
+| 2026-12-10 | Manual-test fixes: calendar opens on today, contacts prompt on Create + limited access, Invitations section on Home; 100 automated tests passing |

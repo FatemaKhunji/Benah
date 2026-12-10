@@ -1,6 +1,6 @@
 # Benah (بينّه): full project brief
 
-Last updated: 2026-12-10 · Maintained by Fatima Ahmed (with Claude Code)
+Last updated: 2026-12-10 (Firebase audit) · Maintained by Fatima Ahmed (with Claude Code)
 
 Use this file to brief another assistant. It describes what the app is, how it is built, where things stand and what changed on Fatima's machine.
 
@@ -27,7 +27,9 @@ Payments (Apple Pay, BenefitPay, card) are **simulated**: a payment record is sa
 |---|---|
 | Language / UI | Swift, SwiftUI, `@Observable` view models (MVVM) |
 | Minimum iOS | 26.0, iPhone + iPad (iPad uses a sidebar) |
-| Backend | Firebase project **benah-34f97**: Auth (phone + email/password), Firestore, Analytics. Now on the **Blaze** plan |
+| Backend | Firebase project **benah-34f97**: Auth (phone + email/password), Firestore, Analytics. Now on the **Blaze** plan (real SMS tested on a physical iPhone) |
+| Time | All Jam'iya dates in **Bahrain time** (`Asia/Bahrain`, UTC+3) via `Models/BenahTime.swift`; Firestore stores absolute Timestamps |
+| Tests | `BenahTests` (XCTest, 24 tests) + Firestore rules tests (Node, 61 tests), all on the local Firebase emulators |
 | Packages | Firebase iOS SDK via Swift Package Manager |
 | Photos | Cloudinary (free, unsigned preset), optional `Benah/Cloudinary.plist` |
 | Receipt scanning | Apple Vision, on device |
@@ -44,8 +46,10 @@ Secrets kept out of git (`.gitignore`): `Benah/GoogleService-Info.plist`, `Benah
 ```
 Benah/
 ├── App/            BenahApp (@main), AppDelegate (Firebase phone-auth forwarding),
-│                   AppEnvironment (starts Firebase), AppSession (signed-in user + services)
+│                   AppEnvironment (starts Firebase), AppSession (signed-in user + services),
+│                   EmulatorSupport (Debug only: tests run on local emulators)
 ├── Models/         Codable structs: User, Jamiya, Lammah, Qattah, Activity, Money, Lookup…
+│                   BenahTime (Bahrain clock), JamiyaSchedule (rounds, due dates, notices)
 ├── ViewModels/     One @Observable class per screen (Home, LogIn, PhoneEntry, VerificationCode,
 │                   Name, Profile, Notifications, AuthFlow, LoadState)
 ├── Views/
@@ -64,9 +68,12 @@ Benah/
 └── Resources/      Fonts, Assets (app icon, launch logo, colours)
 firebase/           firestore.rules, firestore.indexes.json
 docs/               GETTING_STARTED.md, ARCHITECTURE.md, ROADMAP.md
+BenahTests/         BenahScheduleTests (dates/time zones), FirebaseSyncTests (multi-user, emulators)
 ```
 
-Rule: a View never calls Firebase. Views read their ViewModel; ViewModels call `session.store`, `session.auth`, `session.notifications`, `session.analytics`, `session.imageUploader`.
+Rule: a View never calls Firebase.
+
+Writes that several members can make at once (`JamiyaService`) go through `DataStore.update`: a Firestore **transaction** that saves only the fields that changed (map entries like `paidThisRound.<uid>`, `arrayUnion`/`arrayRemove` for member lists), so simultaneous changes never overwrite each other. New documents use `DataStore.create`, which sets `createdAt` to the **server** time. Views read their ViewModel; ViewModels call `session.store`, `session.auth`, `session.notifications`, `session.analytics`, `session.imageUploader`.
 
 ### Firestore collections
 
@@ -81,7 +88,7 @@ Rule: a View never calls Firebase. Views read their ViewModel; ViewModels call `
 | `payments` | Simulated payment records |
 | `joinRequests`, `lammahs`, `qattahs`, `reports`, `admins` | Other features |
 
-Rules live in `firebase/firestore.rules` and are pasted into the Firebase console by hand.
+Rules live in `firebase/firestore.rules` and are pasted into the Firebase console by hand. No composite indexes are needed (every query is a single-field `array-contains`), so `firestore.indexes.json` is empty on purpose.
 
 ---
 
@@ -114,18 +121,77 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 | `feature/remove-sample-data` | **Newest team work** (10 Dec): real Firebase data only, join with code, same-day start |
 | `feature/firebase-real-data`, `feature/phone-login`, `feature/payments`, `feature/qattah`, `Lammah`, `feature/onboarding`, `feature/home-notifications` | Other in-progress features |
 | **`my-edits`** | **Fatima's local branch**, cut from `feature/remove-sample-data`. Not connected to GitHub; plain `git push` disabled so nothing reaches the team repo by accident |
+| **`firebase-fix`** | Cut from `my-edits`; Firebase audit fixes + tests. Pushed to GitHub as its own new branch (no team branch touched): https://github.com/FatemaKhunji/Benah/tree/firebase-fix |
 
-### Commits on `my-edits`
+### Commits on `my-edits` and `firebase-fix`
 
 | Commit | Change |
 |---|---|
 | `7e9adee` | Build fix: removed a target-level `IPHONEOS_DEPLOYMENT_TARGET = $(RECOMMENDED_…)` (resolved to iOS 15) added by upstream `5aa423f`; it broke the build with "only available in iOS 17.0". Team branch still has this bug |
 | `6c51818` | Signing team set to the device-testing team |
 | `fce62f4` | Real SMS on device: removed Debug-only `isAppVerificationDisabledForTesting` (it blocked real numbers), reCAPTCHA presenter, new error messages |
+| `f9c3bcb` | Added this brief |
+| `e7bb6a0` | (`firebase-fix`) Bahrain time for every schedule, deadline, display and the date picker |
+| `faee53b` | (`firebase-fix`) Firestore transactions writing only changed fields; server timestamps; one auto start / notice; friendly "turn just taken" |
+| `d4f4d52` | (`firebase-fix`) Rules: unique turns (+4 rules tests) |
+| `4f8e04b` | (`firebase-fix`) `BenahTests` target (24 tests), emulator config, shared scheme, Xcode 26.6 settings |
+| next commit | (`firebase-fix`) This audit write-up |
 
 ---
 
-## 6. Fatima's Mac setup
+## 6. Firebase audit (2026-12-10, branch `firebase-fix`)
+
+### Connection status per feature
+
+| Feature | Firebase | Verified by |
+|---|---|---|
+| Phone sign-in (real SMS) | Firebase Auth, reCAPTCHA fallback | Fatima on a physical iPhone |
+| Email/password + sign out / back in | Firebase Auth | `testCreatedJamiyaPersistsAfterSignOutAndBackIn` |
+| User profiles | `users/{uid}` | sync tests (create, read after re-login) |
+| Create / edit / delete Jam'iya | `jamiyas`, `joinCodes` | sync tests |
+| Invitations (invite, accept, decline, remind) | `jamiyas` + notifications | `testInvitationAcceptDeclineAndNotifications` |
+| Join with code | `joinCodes` → `jamiyas` | `testJoinWithCodeFromAnotherAccount` |
+| Turn selection (incl. same turn at once) | `jamiyas.turns` + rules | `testTwoMembersPickTheSameTurnAtOnceOnlyOneGetsIt` |
+| Auto start on start date | `jamiyas` transaction | `testAutoStartRunsOnceWhenTwoMembersOpenItTogether` |
+| Payments (simulated) | `payments` + `paidThisRound` | `testEveryoneCanPayAtTheSameMomentAndNoPaymentIsLost` |
+| Mark paid, remind, next round, complete | `jamiyas` + notifications | `testHostMarksPaidRemindsAndRunsAllRoundsToCompletion` |
+| Direct and group swaps | `swapRequests` + `turns` | `testDirectAndGroupSwaps` |
+| Live sync between members | snapshot listeners | `testChangesShowUpLiveForOtherMembers` |
+| Privacy (non-members) | security rules | `testNonMembersCannotReadOrChangeAnActiveJamiya` + rules tests |
+| In-app notifications | `users/{uid}/notifications` (server time) | several sync tests |
+| Saved groups ("Your Groups") | `users/{uid}/savedGroups` (read only) | Read path only: **no screen creates saved groups yet**, so Home shows the empty state |
+| Lammah, Qattah | — | Not finished (unchanged) |
+
+### Fixes
+
+| Problem found | Fix |
+|---|---|
+| Every Jam'iya change overwrote the whole document: two members acting at once lost one change (tests: 2 of 4 simultaneous payments lost) | `DataStore.update` transactions writing only changed fields |
+| Two members could hold the same turn (rules allowed it) | Rule `uniqueTurns()` + transaction check; friendly "That turn was just taken" |
+| Auto start and automatic notices could run twice when two members open the Jam'iya together | Claimed inside a transaction (one "has started" / one reminder) |
+| All dates used the phone's time zone: deadlines and "today" moved for a phone abroad | `BenahTime` (Asia/Bahrain) for every calculation, display and the date picker |
+| Local "due tomorrow" reminder used phone wall-clock time | Scheduled at an absolute moment (18:00 Bahrain the day before) |
+| `createdAt` came from the phone's clock | Server timestamps on new notifications, payments, swap requests and Jam'iyas |
+| No automated tests for the app | `BenahTests` target + shared scheme; emulators configured in `firebase.json` |
+
+### Running the tests
+
+```bash
+# once: Java 21 (in ~/.local/jdk) and the test tools
+cd firebase/tests && npm install --legacy-peer-deps && cd ../..
+export JAVA_HOME=~/.local/jdk/Contents/Home PATH=$JAVA_HOME/bin:$PATH
+# security rules (61 tests)
+(cd firebase/tests && npm test)
+# app tests on the emulators (24 tests)
+firebase/tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-benah \
+  "xcodebuild test -project Benah.xcodeproj -scheme Benah -destination 'platform=iOS Simulator,name=iPhone 17'"
+```
+
+In Xcode, ⌘U runs the same tests; the Firebase sync tests are skipped unless the emulators are running. Tests never touch the real project.
+
+---
+
+## 7. Fatima's Mac setup
 
 | Item | Value |
 |---|---|
@@ -139,7 +205,7 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 ---
 
-## 7. Known limits
+## 8. Known limits
 
 | Area | Limit |
 |---|---|
@@ -148,19 +214,23 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 | Automatic Jam'iya notices ("payment due tomorrow", "missed") | Sent only around real due dates, by the first member who opens the Jam'iya |
 | Free Apple team | App on a real iPhone expires after 7 days (re-run from Xcode); max 3 apps per device |
 | Lammah, Qattah | Not finished |
+| Saved groups | Displayed on Home but nothing creates them yet |
+| Automatic notices / auto start | Still run from the first member's app that opens the Jam'iya (no server); a member's wrong phone clock can make them early or late |
 
 ---
 
-## 8. Planning documents (in Fatima's Claude account)
+## 9. Planning documents (in Fatima's Claude account)
 
 - **Benah: repair or rebuild review** (9 Dec): verdict "repair, do not rebuild". Keep screens, design system, Jam'iya module; fix sign-in, Firestore rules, how writes are made and how errors are shown.
 - **Benah: create the 5 team accounts and the Jam'iya walkthrough** (10 Dec): presentation script. Clear test data, register the five team numbers, create accounts, run "Family Circle" through joining, payments, swaps and payouts, then "Eid Savings" to show host management.
 
 ---
 
-## 9. Change log
+## 10. Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-10 | Mac set up; repo cloned; `my-edits` created; build fix; signing team; Firebase file installed |
 | 2026-12-10 | Real SMS phone login configured for physical iPhone (reCAPTCHA path) |
+| 2026-12-10 | Real SMS tested by Fatima on her iPhone |
+| 2026-12-10 | Firebase + calendar audit on `firebase-fix`: sync fixes, Bahrain time, unique-turn rule, 24 app tests + 61 rules tests all passing on the emulators |

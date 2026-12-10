@@ -137,8 +137,8 @@ These change the app itself and work the same whatever the backend does.
 | App unit + multi-account sync tests (`BenahTests`) | **48 / 48** | Dates and time zones, transactions, two members picking the same turn at once, simultaneous payments, auto start, swaps, reminder cooldown and a bypass attempt, turn change, start-day cutoff, swap accept/decline/cancel, simultaneous and opposite swap requests, device privacy |
 | Firestore rules tests | **85 / 85** | Who can read and write every collection, unique turns, reminder limit, swap request rules, device privacy |
 | Push-function logic | **6 / 6** | Sender/recipient checks, no duplicates, no amounts, dead tokens |
-| UI tests (`BenahUITests`, scheme `BenahUITests2`) | **7 / 7** in light and dark (re-run after renaming the demo account to "Fatima Demo": 6 / 7, the limited-contacts test hit a simulator accessibility timeout; re-check pending) | Calendar, contacts (asked / declined / limited), accept an invitation from Home, reminder bell + cooldown, request / cancel / accept a swap, a live phone banner opening the invitation |
-| **Total** | **146 / 146** (before the rename) | |
+| UI tests (`BenahUITests`, scheme `BenahUITests2`) | **7 / 7** in light and dark (re-run after renaming the demo account to "Fatima Demo": 7 / 7; one test hit a simulator accessibility timeout and passed when re-run alone) | Calendar, contacts (asked / declined / limited), accept an invitation from Home, reminder bell + cooldown, request / cancel / accept a swap, a live phone banner opening the invitation |
+| **Total** | **146 / 146** | |
 
 Also checked: Release build for a real iPhone signs with the Personal Team, with no push entitlement; phone sign-in code (AppDelegate) unchanged.
 

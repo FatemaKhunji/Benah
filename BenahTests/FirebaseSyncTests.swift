@@ -101,6 +101,47 @@ final class FirebaseSyncTests: XCTestCase {
         for note in hostNotes { XCTAssertLessThan(abs(note.createdAt.timeIntervalSinceNow), 60) }
     }
 
+    /// Home and the Jam'iya tab, live: an invitation is its own section until it's answered.
+    func testInvitationMovesOnHomeWhenAcceptedAndDisappearsWhenDeclined() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await alice.service.create(name: "Home sections", description: "", memberCount: 3,
+                                               monthly: Money(dinars: 10), startDate: BenahTime.today)
+        // Picked twice (or already a member): one invitation each, never duplicates.
+        try await alice.service.invite([bob.id, bob.id, carol.id, alice.id], to: j.id)
+        let invited = try await alice.service.latest(j.id)
+        XCTAssertEqual(invited.memberIds.sorted(), [alice.id, bob.id, carol.id].sorted())
+        XCTAssertEqual(invited.invited.sorted(), [bob.id, carol.id].sorted())
+
+        func homeOf(_ p: Person) async throws -> (invitations: [String], running: [String]) {
+            let mine = try await p.user.store.list(Jamiya.self, in: FirestorePath.jamiyas,
+                                                   whereArray: "memberIds", contains: p.id)
+            let split = HomeViewModel.split(mine, me: p.id)
+            return (split.invitations.map(\.id), split.running.map(\.id))
+        }
+        var bobHome = try await homeOf(bob)
+        XCTAssertEqual(bobHome.invitations, [j.id])
+        XCTAssertEqual(bobHome.running, [], "not in progress before accepting")
+        let aliceHome = try await homeOf(alice)
+        XCTAssertEqual(aliceHome.running, [j.id], "the host sees it waiting to start")
+
+        // Bob's live listener moves it once he accepts.
+        let stream = bob.user.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
+                                           whereArray: "memberIds", contains: bob.id)
+        try await bob.service.acceptInvitation(j.id)
+        var movedLive = false
+        for try await items in stream {
+            if HomeViewModel.split(items, me: bob.id).running.map(\.id) == [j.id] { movedLive = true; break }
+        }
+        XCTAssertTrue(movedLive)
+        bobHome = try await homeOf(bob)
+        XCTAssertEqual(bobHome.invitations, [])
+
+        try await carol.service.declineInvitation(j.id)
+        let carolHome = try await homeOf(carol)
+        XCTAssertEqual(carolHome.invitations, [], "declined: gone from Home")
+        XCTAssertEqual(carolHome.running, [], "and from the Jam'iya tab")
+    }
+
     func testJoinWithCodeFromAnotherAccount() async throws {
         let alice = try await person("Alice"), dave = try await person("Dave")
         let j = try await alice.service.create(name: "Code", description: "", memberCount: 3,

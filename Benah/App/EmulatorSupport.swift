@@ -73,7 +73,7 @@ enum EmulatorSupport {
             // Huda and Sara invited to Fatima's Office Circle, not answered: the reminder bell.
             try await mine.invite([huda.uid, sara.uid], to: office.id)
             // Weekend Circle (Sara hosts, starts next month): everyone has a turn and Huda
-            // has asked Fatima to swap (Huda's turn 2 for her turn 3).
+            // has asked Fatima to swap (her turn 2 for Fatima's turn 3).
             let saras = JamiyaService(store: sara.store, me: saraProfile)
             let nextMonth = BenahTime.calendar.date(byAdding: .month, value: 1, to: BenahTime.today)!
             let weekend = try await saras.create(name: "Weekend Circle", description: "", memberCount: 3,

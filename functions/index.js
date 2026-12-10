@@ -2,7 +2,7 @@
 //
 // When a notification document is created in users/{uid}/notifications, this sends it to
 // that person's devices through Firebase Cloud Messaging (FCM → APNs), even if the app is
-// closed. Deploying it needs: Fatima's approval, the Blaze plan (Cloud Functions are billed
+// closed. Deploying it needs: Fatima Ahmed's approval, the Blaze plan (Cloud Functions are billed
 // past the free tier), an Apple Developer Program account and an APNs key uploaded in the
 // Firebase console (never in this repository). See docs/remote-push/README.md.
 //

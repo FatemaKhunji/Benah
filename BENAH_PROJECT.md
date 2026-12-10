@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-10 (latest rules deployed from `dev`) · Maintained by Fatima Ahmed (with Claude Code)
 
-Use this file to brief another assistant. It describes what the app is, how it is built, where things stand and what changed on Fatima's machine.
+Use this file to brief another assistant. It describes what the app is, how it is built, where things stand and what changed on Fatima Ahmed's machine.
 
 ---
 
@@ -120,7 +120,7 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 | `dev` | Foundation + Jam'iya (5 Dec) |
 | `feature/remove-sample-data` | **Newest team work** (10 Dec): real Firebase data only, join with code, same-day start |
 | `feature/firebase-real-data`, `feature/phone-login`, `feature/payments`, `feature/qattah`, `Lammah`, `feature/onboarding`, `feature/home-notifications` | Other in-progress features |
-| **`my-edits`** | **Fatima's local branch**, cut from `feature/remove-sample-data`. Not connected to GitHub; plain `git push` disabled so nothing reaches the team repo by accident |
+| **`my-edits`** | **Fatima Ahmed's local branch**, cut from `feature/remove-sample-data`. Not connected to GitHub; plain `git push` disabled so nothing reaches the team repo by accident |
 | **`firebase-fix`** | Cut from `my-edits`; Firebase audit fixes + tests. **On GitHub** (pushed 2026-12-10 by `fatimax-11`, a new branch; `main`, `dev` and all team branches untouched): https://github.com/FatemaKhunji/Benah/tree/firebase-fix |
 
 ### Commits on `my-edits` and `firebase-fix`
@@ -151,7 +151,7 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 
 | Feature | Firebase | Verified by |
 |---|---|---|
-| Phone sign-in (real SMS) | Firebase Auth, reCAPTCHA fallback | Fatima on a physical iPhone |
+| Phone sign-in (real SMS) | Firebase Auth, reCAPTCHA fallback | Fatima Ahmed on a physical iPhone |
 | Email/password + sign out / back in | Firebase Auth | `testCreatedJamiyaPersistsAfterSignOutAndBackIn` |
 | User profiles | `users/{uid}` | sync tests (create, read after re-login) |
 | Create / edit / delete Jam'iya | `jamiyas`, `joinCodes` | sync tests |
@@ -225,7 +225,7 @@ In Xcode, ⌘U runs the same tests; the Firebase sync tests are skipped unless t
 
 ## 7. Manual-test fixes (2026-12-10, branch `firebase-fix`)
 
-Four issues found by Fatima testing the app by hand, with their root causes:
+Four issues found by Fatima Ahmed testing the app by hand, with their root causes:
 
 | # | Issue | Root cause | Fix |
 |---|---|---|---|
@@ -275,7 +275,7 @@ Test results (2026-12-10, iPhone 17 simulator, iOS 26):
 
 ---
 
-## 9. Fatima's Mac setup
+## 9. Fatima Ahmed's Mac setup
 
 | Item | Value |
 |---|---|
@@ -303,7 +303,7 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 ---
 
-## 11. Planning documents (in Fatima's Claude account)
+## 11. Planning documents (in Fatima Ahmed's Claude account)
 
 - **Benah: repair or rebuild review** (9 Dec): verdict "repair, do not rebuild". Keep screens, design system, Jam'iya module; fix sign-in, Firestore rules, how writes are made and how errors are shown.
 - **Benah: create the 5 team accounts and the Jam'iya walkthrough** (10 Dec): presentation script. Clear test data, register the five team numbers, create accounts, run "Family Circle" through joining, payments, swaps and payouts, then "Eid Savings" to show host management.
@@ -316,7 +316,7 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 |---|---|
 | 2026-12-10 | Mac set up; repo cloned; `my-edits` created; build fix; signing team; Firebase file installed |
 | 2026-12-10 | Real SMS phone login configured for physical iPhone (reCAPTCHA path) |
-| 2026-12-10 | Real SMS tested by Fatima on her iPhone |
+| 2026-12-10 | Real SMS tested by Fatima Ahmed on her iPhone |
 | 2026-12-10 | Firebase + calendar audit on `firebase-fix`: sync fixes, Bahrain time, unique-turn rule, 24 app tests + 61 rules tests all passing on the emulators |
 | 2026-12-10 | `firebase-fix` pushed to GitHub (new branch only) |
 | 2026-12-10 | Unique-turn Firestore rules deployed to production benah-34f97 (rules only; backed up and verified) |

@@ -68,7 +68,7 @@ final class JamiyaImprovementsUITests: XCTestCase {
         openJamiya("Office Circle")
         let bell = button("Remind Huda Ali")
         XCTAssertTrue(bell.waitForExistence(timeout: 10), "bell beside the invited member")
-        XCTAssertFalse(button("Remind Fatima Demo").exists, "no bell for the host herself")
+        XCTAssertFalse(button("Remind Fatima Demo").exists, "no bell for the host")
         shot("Members with reminder bells")
 
         bell.tap()

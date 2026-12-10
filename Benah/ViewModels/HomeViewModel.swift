@@ -201,7 +201,7 @@ struct HomeActivity: Identifiable, Hashable {
             badge = "Voting"
             badgeTone = .lammah
         case .confirmed, .completed:
-            let date = lammah.confirmedDate?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? "Date set"
+            let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"
             badge = "Confirmed"
             badgeTone = .success

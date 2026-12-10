@@ -176,18 +176,16 @@ struct WaitingRoomView: View {
             InfoRow(label: "Members", value: "\(jamiya.memberCount)")
             InfoRow(label: "Runs for", value: "\(jamiya.memberCount) months")
             InfoRow(label: "Start date", value: startDateText)
-            InfoRow(label: "Payment day", value: "Day \(Calendar.current.component(.day, from: jamiya.firstPayoutDate)) of each month")
+            InfoRow(label: "Payment day", value: "Day \(jamiya.paymentDayOfMonth) of each month")
         }
         .benahCard()
     }
 
     private var startDateText: String {
         guard jamiya.startDate != nil else { return "Not set yet" }
-        let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now),
-                                           to: calendar.startOfDay(for: jamiya.firstPayoutDate)).day ?? 0
+        let days = jamiya.daysUntilStart()
         let when = days <= 0 ? "today" : (days == 1 ? "tomorrow" : "in \(days) days")
-        return "\(jamiya.firstPayoutDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(when)"
+        return "\(jamiya.firstPayoutDate.benahShortDay) · \(when)"
     }
 
     // MARK: - Join code
@@ -357,14 +355,14 @@ struct WaitingRoomView: View {
 
     @ViewBuilder
     private var startNotice: some View {
-        let date = jamiya.firstPayoutDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        let date = jamiya.firstPayoutDate.benahShortDay
         let missing = jamiya.memberCount - jamiya.joinedIds.count
         if jamiya.everyoneJoined {
             NoticeCard(icon: .check, title: "Everyone's in · starts automatically on \(date)",
                        message: jamiya.freeTurns.isEmpty ? nil
                            : "Anyone without a turn by then gets a free one at random.",
                        tone: .success)
-        } else if jamiya.startDate.map({ $0 < Calendar.current.startOfDay(for: .now) }) ?? false {
+        } else if jamiya.startDate.map({ $0 < BenahTime.today }) ?? false {
             NoticeCard(icon: .alert, title: "The start date has passed",
                        message: isHost
                            ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Invite people, lower the number of members, or change the date."

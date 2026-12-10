@@ -20,8 +20,8 @@ enum JamiyaRules {
 
 // MARK: - Jamiya helpers
 
+// Dates, deadlines and "starts in…" live in Models/JamiyaSchedule.swift (Bahrain time).
 extension Jamiya {
-    var invited: [String] { invitedIds ?? [] }
     /// Members who actually joined (not just invited).
     var joinedIds: [String] { memberIds.filter { !invited.contains($0) } }
     var openPlaces: Int { max(0, memberCount - memberIds.count) }
@@ -31,69 +31,18 @@ extension Jamiya {
     var freeTurns: [Int] { allRounds.filter { recipient(ofRound: $0) == nil } }
     var chosenTurnCount: Int { allRounds.count - freeTurns.count }
 
-    /// Every place is taken by someone who has joined (no pending invitations).
-    var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
-
-    /// Waiting, everyone's in, and the start date has come: time to start automatically.
-    var isDueToStart: Bool {
-        status == .waiting && everyoneJoined && (startDate.map { $0 <= .now } ?? false)
-    }
-
     var isReadyToStart: Bool {
         status == .waiting && memberIds.count >= memberCount && invited.isEmpty && freeTurns.isEmpty
     }
 
     func isHost(_ userId: String?) -> Bool { userId == hostId }
-    func hasPaid(_ userId: String) -> Bool { paidThisRound[userId] == true }
     var paidCount: Int { joinedIds.filter { hasPaid($0) }.count }
     var collectedThisRound: Money { monthlyContribution * paidCount }
 
-    /// Date of the first payout: the start date once started, otherwise an estimate (next month).
-    var firstPayoutDate: Date {
-        if let startDate { return startDate }
-        let calendar = Calendar.current
-        return calendar.date(byAdding: .month, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
-    }
-
-    func date(ofRound round: Int) -> Date {
-        Calendar.current.date(byAdding: .month, value: round - 1, to: firstPayoutDate) ?? firstPayoutDate
-    }
-
-    /// The day a round's contribution is due starts here (the same day as its payout).
-    func dueDayStart(ofRound round: Int) -> Date { Calendar.current.startOfDay(for: date(ofRound: round)) }
-
-    /// Contributions are due on the same day as each payout, by the END of that day
-    /// (23:59:59). So nobody counts as late while the due day is still running.
-    func dueDate(ofRound round: Int) -> Date {
-        let start = dueDayStart(ofRound: round)
-        let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
-        return nextDay.addingTimeInterval(-1)
-    }
-
-    func shortMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.abbreviated).year()) }
-    func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.wide).year()) }
+    func shortMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(Date.FormatStyle.dateTime.month(.abbreviated).year().inBahrain) }
+    func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain) }
     /// "Round 3 · Feb 2027"
     func roundText(_ round: Int) -> String { "Round \(round) · \(shortMonth(ofRound: round))" }
-
-    /// True before the scheduled start date.
-    var hasNotStartedYet: Bool { status == .active && firstPayoutDate > .now }
-
-    /// "Starts today" / "Starts tomorrow" / "Starts in 10 days"
-    var startsInText: String {
-        let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now),
-                                           to: calendar.startOfDay(for: firstPayoutDate)).day ?? 0
-        switch days {
-        case ...0: return "Starts today"
-        case 1: return "Starts tomorrow"
-        default: return "Starts in \(days) days"
-        }
-    }
-
-    /// Unpaid after this round's due date.
-    func isLate(_ userId: String) -> Bool {
-        status == .active && !hasPaid(userId) && Date.now > dueDate(ofRound: currentRound)
-    }
 
     /// A turn can be swapped until its payout has happened.
     func canSwap(round: Int) -> Bool {
@@ -113,7 +62,9 @@ extension Jamiya {
 
 extension Date {
     /// "Thu, 10 Dec 2026" style date used across the Jam'iya screens.
-    var benahDay: String { formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()) }
+    var benahDay: String { formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().inBahrain) }
+    /// "Thu 5 Mar" in Bahrain time.
+    var benahShortDay: String { formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) }
 }
 
 extension Money {

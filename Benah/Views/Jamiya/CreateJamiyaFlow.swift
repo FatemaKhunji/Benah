@@ -36,8 +36,8 @@ struct CreateJamiyaFlow: View {
     /// People to invite as soon as the Jam'iya is created (step 3).
     @State private var invitees: Set<String> = []
     /// First payment and payout day. Default: a month from today.
-    @State private var startDate: Date = Calendar.current.date(
-        byAdding: .month, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
+    @State private var startDate: Date = BenahTime.calendar.date(
+        byAdding: .month, value: 1, to: BenahTime.today) ?? BenahTime.today
     @State private var didLoad = false
     @State private var showAgreement = false
 
@@ -278,9 +278,9 @@ struct CreateJamiyaFlow: View {
     // MARK: - Step 3 · Start date (just a calendar)
 
     /// Today is allowed: a full group whose start date is today starts as soon as a member opens it.
-    private var earliestStart: Date { Calendar.current.startOfDay(for: .now) }
-    /// The start date is saved as the very start of the chosen day.
-    private var startDay: Date { Calendar.current.startOfDay(for: startDate) }
+    private var earliestStart: Date { BenahTime.today }
+    /// The start date is saved as the very start (00:00 Bahrain) of the chosen day.
+    private var startDay: Date { BenahTime.startOfDay(startDate) }
 
     private var startDateStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
@@ -292,6 +292,9 @@ struct CreateJamiyaFlow: View {
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .tint(Color.benah.jamiyaSolid)
+                // Show and pick days in Bahrain time, whatever zone the phone is in.
+                .environment(\.timeZone, BenahTime.timeZone)
+                .environment(\.calendar, BenahTime.calendar)
             Text(scheduleLine)
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
@@ -299,13 +302,13 @@ struct CreateJamiyaFlow: View {
     }
 
     private var scheduleLine: String {
-        let day = Calendar.current.component(.day, from: startDate)
-        let last = lastPayout.formatted(.dateTime.month(.abbreviated).year())
+        let day = BenahTime.calendar.component(.day, from: startDay)
+        let last = lastPayout.formatted(Date.FormatStyle.dateTime.month(.abbreviated).year().inBahrain)
         return "Payments and payouts on day \(day) of each month · last one \(last)"
     }
 
     private var lastPayout: Date {
-        Calendar.current.date(byAdding: .month, value: memberCount - 1, to: startDate) ?? startDate
+        BenahTime.calendar.date(byAdding: .month, value: memberCount - 1, to: startDay) ?? startDay
     }
 
     // MARK: - Step 4 · Invite (creating only)

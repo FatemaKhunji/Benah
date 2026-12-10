@@ -28,8 +28,9 @@ final class LogInViewModel {
 
     private let session: AppSession
 
-    init(session: AppSession) {
+    init(session: AppSession, prefill: String? = nil) {
         self.session = session
+        if let prefill { phone = PhoneFormat.typing(prefill) }
     }
 
     /// The 8 digits, for "Forgot password?" and "Log in with a code" (pre-filled there).

@@ -147,33 +147,14 @@ struct LineField: View {
     var keyboard: UIKeyboardType = .default
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .benahFont(.labelM)
-                .foregroundStyle(Color.benah.textSecondary)
+        AuthBoxField(label: label, error: error, helper: helper) {
             TextField(placeholder, text: $text)
                 .benahFont(.bodyL)
                 .foregroundStyle(Color.benah.textPrimary)
                 .tint(Color.benah.brandNavy)
                 .textContentType(contentType)
                 .keyboardType(keyboard)
-                .padding(.vertical, 6)
                 .accessibilityLabel(label)
-            Rectangle()
-                .fill(error == nil ? Color.benah.borderStrong : Color.benah.danger)
-                .frame(height: error == nil ? 1 : 2)
-            if let error {
-                HStack(alignment: .top, spacing: 6) {
-                    BenahIconView(.alert, size: 14)
-                    Text(error).benahFont(.caption)
-                }
-                .foregroundStyle(Color.benah.danger)
-                .accessibilityElement(children: .combine)
-            } else if let helper {
-                Text(helper)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
         }
     }
 }

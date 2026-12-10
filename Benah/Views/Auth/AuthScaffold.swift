@@ -153,3 +153,56 @@ struct ArabicLanguageLink: View {
         .accessibilityLabel("Switch to Arabic")
     }
 }
+
+/// Account-screen field: a label above a rounded, filled box. On error the box gets a
+/// red outline and the message sits right under it; otherwise an optional helper line.
+/// Used by Log in and every sign-up step so they all look the same.
+struct AuthBoxField<Content: View>: View {
+    let label: String
+    var error: String? = nil
+    var helper: String? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.textSecondary)
+            content
+                .padding(.horizontal, Space.s16)
+                .frame(minHeight: 56)
+                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(error == nil ? Color.benah.borderDefault : Color.benah.danger,
+                                      lineWidth: error == nil ? 1 : 1.5)
+                )
+            if let error {
+                Text(error)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            } else if let helper {
+                Text(helper)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+    }
+}
+
+/// Centred outline pill, e.g. "Forgot your password?".
+struct AuthPillButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .benahFont(.bodyMStrong)
+            .foregroundStyle(Color.benah.textPrimary)
+            .padding(.horizontal, Space.s24)
+            .padding(.vertical, Space.s12)
+            .overlay(Capsule().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
+            .contentShape(Capsule())
+            .frame(maxWidth: .infinity)
+    }
+}

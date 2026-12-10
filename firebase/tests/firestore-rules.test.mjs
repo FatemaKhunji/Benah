@@ -83,6 +83,9 @@ await t('Alice registers her phone in the index', 'allow', () => setDoc(doc(A, '
 await t('Bob overwrites Alice\'s phone entry', 'deny', () => setDoc(doc(B, 'phoneIndex/97339123456'), { userId: 'bob' }));
 await t('Bob looks up one number', 'allow', () => getDoc(doc(B, 'phoneIndex/97339123456')));
 await t('Bob lists the phone index', 'deny', () => getDocs(collection(B, 'phoneIndex')));
+await t('Signed-out phone checks whether one number has an account', 'allow', () => getDoc(doc(anon, 'phoneIndex/97339123456')));
+await t('Signed-out phone lists the phone index', 'deny', () => getDocs(collection(anon, 'phoneIndex')));
+await t('Signed-out phone writes a phone entry', 'deny', () => setDoc(doc(anon, 'phoneIndex/36000000'), { userId: 'x' }));
 // Login email lookup (number → email), readable before sign-in
 const alicePhone = env.authenticatedContext('alice', { phone_number: '+97339123456' }).firestore();
 await t('Alice saves her login email for her own number', 'allow', () => setDoc(doc(alicePhone, 'loginEmails/39123456'), { userId: 'alice', email: 'alice@example.com' }));

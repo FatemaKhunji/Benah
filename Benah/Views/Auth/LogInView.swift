@@ -1,6 +1,6 @@
 // LogInView.swift
 // Task A3 (Log in), owner: Sarah. "Welcome back": mobile number (or email) + password, with
-// "Forgot password?" and "Log in with a code instead" (SMS) as the ways out.
+// "Forgot password?" and a switch between mobile number and email. Same look as sign-up.
 
 import SwiftUI
 
@@ -12,9 +12,9 @@ struct LogInView: View {
 
     private enum Field { case phone, email }
 
-    init(session: AppSession, onNext: @escaping (AuthRoute) -> Void) {
+    init(session: AppSession, prefill: String? = nil, onNext: @escaping (AuthRoute) -> Void) {
         self.onNext = onNext
-        _model = State(initialValue: LogInViewModel(session: session))
+        _model = State(initialValue: LogInViewModel(session: session, prefill: prefill))
     }
 
     var body: some View {
@@ -24,22 +24,17 @@ struct LogInView: View {
                                                        : "Log in with your email and password.")
                 .padding(.top, Space.s8)
 
-            VStack(alignment: .leading, spacing: Space.s8) {
+            VStack(spacing: Space.s20) {
                 if model.method == .phone { phoneField } else { emailField }
-                AuthLink(title: model.method == .phone ? "Use email instead" : "Use mobile number instead") {
-                    model.toggleMethod()
-                    focus = model.method == .phone ? .phone : .email
-                }
-            }
-
-            VStack(alignment: .trailing, spacing: Space.s4) {
                 PasswordField(label: "Password", text: $model.password, error: model.passwordError)
                     .submitLabel(.go)
                     .onSubmit(logIn)
-                AuthLink(title: "Forgot password?") {
-                    onNext(.phone(.resetPassword, prefill: model.method == .phone ? model.phoneDigits : nil))
-                }
             }
+
+            AuthPillButton(title: "Forgot your password?") {
+                onNext(.phone(.resetPassword, prefill: model.method == .phone ? model.phoneDigits : nil))
+            }
+            .padding(.top, Space.s16)
         }, actions: {
             Button(action: logIn) {
                 if model.isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Log in") }
@@ -47,21 +42,19 @@ struct LogInView: View {
             .buttonStyle(.benah(.primary))
             .disabled(model.isWorking)
 
-            Button("Log in with a code instead") {
-                onNext(.phone(.logIn, prefill: model.method == .phone ? model.phoneDigits : nil))
+            Button(model.method == .phone ? "Log in with email instead" : "Log in with mobile number instead") {
+                model.toggleMethod()
+                focus = model.method == .phone ? .phone : .email
             }
             .buttonStyle(.benah(.tertiary))
         })
-        .onAppear { focus = .phone }
+        .onAppear { focus = model.phone.isEmpty ? .phone : nil }
     }
 
     // MARK: - Fields
 
     private var phoneField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Mobile number")
-                .benahFont(.labelM)
-                .foregroundStyle(Color.benah.textSecondary)
+        AuthBoxField(label: "Mobile number", error: model.phoneError) {
             HStack(spacing: Space.s8) {
                 Text("🇧🇭 +973")
                     .benahFont(.bodyMStrong)
@@ -74,24 +67,13 @@ struct LogInView: View {
                     .keyboardType(.phonePad)
                     .textContentType(.username)     // lets iOS Passwords pair it with the password
                     .focused($focus, equals: .phone)
-                    .padding(.vertical, 6)
                     .accessibilityLabel("Mobile number")
-            }
-            Rectangle()
-                .fill(model.phoneError == nil ? Color.benah.borderStrong : Color.benah.danger)
-                .frame(height: model.phoneError == nil ? 1 : 2)
-            if let error = model.phoneError {
-                HStack(alignment: .top, spacing: 6) {
-                    BenahIconView(.alert, size: 14)
-                    Text(error).benahFont(.caption)
-                }
-                .foregroundStyle(Color.benah.danger)
             }
         }
     }
 
     private var emailField: some View {
-        LineField(label: "Email", placeholder: "name@example.com", text: $model.email,
+        LineField(label: "Email address", placeholder: "Enter your email", text: $model.email,
                   error: model.phoneError, contentType: .username, keyboard: .emailAddress)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()

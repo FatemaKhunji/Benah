@@ -2,7 +2,7 @@
 
 **Status (10 Dec 2026):** Benah shows *local* device notifications while the app is running
 (`Benah/Services/DeviceNotifications.swift`). It does **not** yet receive remote push while
-the app is closed. That needs the steps below, which cost money or need an account Fatima
+the app is closed. That needs the steps below, which cost money or need an account Fatima Ahmed
 does not have yet. Nothing here has been deployed.
 
 | | Local (active) | Remote push (prepared) |
@@ -22,7 +22,7 @@ does not have yet. Nothing here has been deployed.
 - `functions` is **not** listed in `firebase.json`, so `firebase deploy` cannot deploy it
   by accident.
 
-## Steps to turn it on (each needs Fatima's approval)
+## Steps to turn it on (each needs Fatima Ahmed's approval)
 1. **Apple Developer Program** (paid). The free Personal Team cannot use the Push Notifications capability.
 2. In Xcode: Signing & Capabilities → **+ Push Notifications** (adds `aps-environment`), and
    Background Modes → *Remote notifications* (already on for phone sign-in).

@@ -34,6 +34,26 @@ protocol DataStore: AnyObject, Sendable {
 
     /// A new random id for a document you are about to create.
     func newId() -> String
+
+    /// Creates a new document. Its `createdAt` field (if any) is set by the server's
+    /// clock, so a phone with the wrong time can't put it out of order.
+    func create<T: Codable & Sendable>(_ value: T, at path: String) async throws
+
+    /// Reads the newest copy, lets `change` edit it, and saves it as ONE transaction.
+    /// If someone else saves the same document in between, Firestore runs `change`
+    /// again on their newer copy, so neither change is lost. Throws
+    /// `DataStoreError.notFound` if the document doesn't exist, or whatever `change`
+    /// throws (then nothing is saved). Returns the saved copy.
+    ///
+    /// 📘 Learning note: `change` may run more than once, so it must only edit the
+    /// value it is given (no notifications or other saves inside it).
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
+                                       _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
+}
+
+enum DataStoreError: LocalizedError {
+    case notFound
+    var errorDescription: String? { "This item no longer exists." }
 }
 
 extension DataStore {

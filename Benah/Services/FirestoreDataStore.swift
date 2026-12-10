@@ -65,7 +65,89 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         db.collection("_").document().documentID
     }
 
+    func create<T: Codable & Sendable>(_ value: T, at path: String) async throws {
+        var data = try Firestore.Encoder().encode(value)
+        if data["createdAt"] != nil { data["createdAt"] = FieldValue.serverTimestamp() }
+        try await db.document(path).setData(data)
+    }
+
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
+                                       _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
+        let ref = db.document(path)
+        let outcome = TransactionOutcome<T>()
+        do {
+            _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+                do {
+                    let snapshot = try transaction.getDocument(ref)
+                    guard snapshot.exists else { throw DataStoreError.notFound }
+                    let original = try self.decode(type, from: snapshot)
+                    var value = original
+                    try change(&value)
+                    // Save only the fields the edit changed. Both copies go through the same
+                    // encoder, so a field nobody touched (e.g. a server `createdAt`) compares
+                    // equal and is never re-written; the rules see exactly what changed.
+                    let before = try Firestore.Encoder().encode(original)
+                    let after = try Firestore.Encoder().encode(value)
+                    let fields = Self.changes(from: before, to: after)
+                    if !fields.isEmpty { transaction.updateData(fields, forDocument: ref) }
+                    outcome.value = value
+                    outcome.error = nil
+                } catch {
+                    // Stops the transaction without saving; rethrown below as it was.
+                    outcome.error = error
+                    errorPointer?.pointee = error as NSError
+                }
+                return nil
+            }
+        } catch {
+            throw outcome.error ?? error
+        }
+        if let error = outcome.error { throw error }
+        guard let value = outcome.value else { throw DataStoreError.notFound }
+        return value
+    }
+
     // MARK: - Helpers
+
+    private static func same(_ a: Any?, _ b: Any) -> Bool {
+        guard let a else { return false }
+        return (a as AnyObject).isEqual(b as AnyObject)
+    }
+
+    /// The smallest update that turns `before` into `after`.
+    ///
+    /// 📘 Learning note: why so narrow?
+    /// If two members save at the same moment, Firestore checks the security rules against
+    /// the NEWEST copy. A write that re-sends a whole map or list would look like it erases
+    /// the other member's entry, and the rules refuse it. So:
+    ///  • maps (turns, paidThisRound): only the entries that changed, e.g. `paidThisRound.<my id>`
+    ///  • lists that only grew / only shrank (memberIds, invitedIds): arrayUnion / arrayRemove
+    /// Then a write made at the same moment as someone else's just retries and succeeds.
+    static func changes(from before: [String: Any], to after: [String: Any]) -> [AnyHashable: Any] {
+        var fields: [AnyHashable: Any] = [:]
+        for (key, newValue) in after where !same(before[key], newValue) {
+            if let old = before[key] as? [String: Any], let new = newValue as? [String: Any] {
+                for (sub, value) in new where !same(old[sub], value) { fields[FieldPath([key, sub])] = value }
+                for sub in old.keys where new[sub] == nil { fields[FieldPath([key, sub])] = FieldValue.delete() }
+            } else if let old = before[key] as? [Any], let new = newValue as? [Any] {
+                let oldItems = old as NSArray, newItems = new as NSArray
+                let added = new.filter { !oldItems.contains($0) }
+                let removed = old.filter { !newItems.contains($0) }
+                let onlyAdds = removed.isEmpty && Array(new.prefix(old.count)).elementsEqual(old, by: { same($0, $1) })
+                if onlyAdds, !added.isEmpty, Set(new.map { "\($0)" }).count == new.count {
+                    fields[FieldPath([key])] = FieldValue.arrayUnion(added)
+                } else if added.isEmpty, !removed.isEmpty, Set(old.map { "\($0)" }).count == old.count {
+                    fields[FieldPath([key])] = FieldValue.arrayRemove(removed)
+                } else {
+                    fields[FieldPath([key])] = newValue
+                }
+            } else {
+                fields[FieldPath([key])] = newValue
+            }
+        }
+        for key in before.keys where after[key] == nil { fields[FieldPath([key])] = FieldValue.delete() }
+        return fields
+    }
 
     private func query(_ collection: String, _ field: String?, _ value: String?) -> Query {
         let ref = db.collection(collection)
@@ -87,8 +169,16 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from snapshot: DocumentSnapshot) throws -> T {
-        var data = snapshot.data() ?? [:]
+        // `.estimate`: a server time that hasn't come back yet reads as the local time
+        // instead of nil, so a brand-new document shows up straight away.
+        var data = snapshot.data(with: .estimate) ?? [:]
         data["id"] = snapshot.documentID
         return try Firestore.Decoder().decode(type, from: data)
     }
+}
+
+/// Carries the result out of a Firestore transaction (its block may run several times).
+private final class TransactionOutcome<T>: @unchecked Sendable {
+    var value: T?
+    var error: Error?
 }

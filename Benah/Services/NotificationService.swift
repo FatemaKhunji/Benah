@@ -40,7 +40,7 @@ final class NotificationService {
             let notification = AppNotification(id: store.newId(), kind: kind, module: module,
                                                title: title, body: body,
                                                groupId: groupId, referenceId: referenceId)
-            try await store.set(notification, at: path(userId, notification.id))
+            try await store.create(notification, at: path(userId, notification.id))
         }
     }
 

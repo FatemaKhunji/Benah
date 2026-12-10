@@ -34,6 +34,11 @@ service cloud.firestore {
       return !exists(path) || get(path).data.get('status', 'active') != 'limited';
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // The reminder stamp for this member is written in the same batch, at this moment.
+    function reminderStampedNow(jamiyaId, memberId) {
+      return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/inviteReminders/$(memberId))
+        .data.lastSentAt == request.time;
+    }
     function unchanged(field) { return !(field in changed()); }
 
     // ---------- users ----------
@@ -49,10 +54,18 @@ service cloud.firestore {
 
       match /people/{personId} { allow read, write: if isMe(userId); }
       match /savedGroups/{groupId} { allow read, write: if isMe(userId); }
+      // This person's signed-in devices (push tokens, for remote push later). Only they
+      // can read or change them; the Cloud Function uses admin access.
+      match /devices/{deviceId} { allow read, write: if isMe(userId); }
       match /notifications/{notificationId} {
         allow read, update, delete: if isMe(userId);
         // Other members create notifications for you (invited, joined, payment due…).
-        allow create: if signedIn() && request.resource.data.isRead == false;
+        // A sender, if named, must be the signed-in person. An invitation reminder must be
+        // saved together with its reminder stamp (30-minute limit, see inviteReminders).
+        allow create: if signedIn() && request.resource.data.isRead == false
+          && request.resource.data.get('fromUserId', uid()) == uid()
+          && (request.resource.data.get('kind', '') != 'invitationReminder'
+              || reminderStampedNow(request.resource.data.groupId, userId));
       }
     }
 
@@ -207,14 +220,45 @@ service cloud.firestore {
 
       allow delete: if signedIn() && isHost() && resource.data.status == 'waiting';
 
-      match /swapRequests/{requestId} {
-        function memberOfParent() {
-          return uid() in get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data.memberIds;
+      // Host reminders to invited members: one stamp per member, server time only,
+      // at most one every 30 minutes (the notification needs a fresh stamp, see above).
+      match /inviteReminders/{memberId} {
+        function parentJamiya() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        function validStamp() {
+          return parentJamiya().hostId == uid()
+            && parentJamiya().status == 'waiting'
+            && memberId in parentJamiya().get('invitedIds', [])
+            && request.resource.data.keys().hasOnly(['id', 'lastSentAt', 'sentBy'])
+            && request.resource.data.get('id', memberId) == memberId
+            && request.resource.data.lastSentAt == request.time
+            && request.resource.data.sentBy == uid();
         }
+        allow get: if signedIn() && parentJamiya().hostId == uid();
+        allow list: if false;
+        allow create: if signedIn() && validStamp();
+        allow update: if signedIn() && validStamp()
+          && request.time >= resource.data.lastSentAt + duration.value(30, 'm');
+        allow delete: if false;
+      }
+
+      match /swapRequests/{requestId} {
+        function parentData() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        function memberOfParent() { return uid() in parentData().memberIds; }
+        function newRequest() { return request.resource.data; }
         allow read: if signedIn() && memberOfParent();
-        allow create: if signedIn() && memberOfParent() && request.resource.data.fromUserId == uid();
+        // A new request is pending, from me, for the turn I hold now (and, for a direct
+        // request, the turn the other member holds now).
+        allow create: if signedIn() && memberOfParent() && newRequest().fromUserId == uid()
+          && newRequest().status == 'pending'
+          && newRequest().get('fromRound', -1) == parentData().turns.get(uid(), -2)
+          && (!('toRound' in newRequest())
+              || newRequest().toRound == parentData().turns.get(newRequest().toUserIds[0], -2));
+        // Only the people in it answer or cancel it, only while it's pending, and nobody
+        // rewrites who asked whom for which turns.
         allow update: if signedIn() && memberOfParent()
-          && (resource.data.fromUserId == uid() || uid() in resource.data.toUserIds);
+          && (resource.data.fromUserId == uid() || uid() in resource.data.toUserIds)
+          && resource.data.status == 'pending'
+          && !changed().hasAny(['fromUserId', 'toUserIds', 'kind', 'fromRound', 'toRound', 'createdAt', 'wantsLater']);
         allow delete: if signedIn() && resource.data.fromUserId == uid();
       }
     }

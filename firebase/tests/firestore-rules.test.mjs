@@ -1,5 +1,5 @@
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, getDocs, collection, query, where, updateDoc, arrayUnion, arrayRemove, deleteField, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, collection, query, where, updateDoc, arrayUnion, arrayRemove, deleteField, Timestamp, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { readFileSync } from 'fs';
 const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
 const env = await initializeTestEnvironment({ projectId: 'demo-benah', firestore: { rules, host: '127.0.0.1', port: 8080 } });
@@ -91,6 +91,50 @@ await t('Alice saves a login email for a number that isn\'t hers', 'deny', () =>
 await t('Signed-out phone looks up one number to log in', 'allow', () => getDoc(doc(anon, 'loginEmails/39123456')));
 await t('Signed-out phone lists every login email', 'deny', () => getDocs(collection(anon, 'loginEmails')));
 await t('Alice changes her login email', 'allow', () => setDoc(doc(alicePhone, 'loginEmails/39123456'), { userId: 'alice', email: 'alice@example.com' }));
+
+// Invitation reminders: host only, invited members only, server time, 30 minutes apart
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  await setDoc(doc(f, 'jamiyas/r1'), { ...jam, memberIds: ['alice', 'bob', 'carol'], invitedIds: ['bob'] });
+  await setDoc(doc(f, 'jamiyas/r2'), { ...jam, memberIds: ['alice', 'bob', 'carol'], invitedIds: ['bob', 'carol'] });
+  await setDoc(doc(f, 'jamiyas/r2/inviteReminders/bob'), { id: 'bob', lastSentAt: Timestamp.fromDate(new Date(Date.now() - 31 * 60000)), sentBy: 'alice' });
+  await setDoc(doc(f, 'jamiyas/r2/inviteReminders/carol'), { id: 'carol', lastSentAt: Timestamp.fromDate(new Date(Date.now() - 5 * 60000)), sentBy: 'alice' });
+});
+const remind = (ctx, jid, member, sender = 'alice', stamp = true, at = serverTimestamp()) => {
+  const batch = writeBatch(ctx);
+  if (stamp) batch.set(doc(ctx, `jamiyas/${jid}/inviteReminders/${member}`), { id: member, lastSentAt: at, sentBy: sender });
+  batch.set(doc(ctx, `users/${member}/notifications/rem-${jid}-${Math.random()}`),
+    { kind: 'invitationReminder', module: 'jamiya', title: 'Reminder', body: '', groupId: jid, isRead: false, fromUserId: sender, createdAt: serverTimestamp() });
+  return batch.commit();
+};
+await t('Alice (host) reminds invited Bob', 'allow', () => remind(A, 'r1', 'bob'));
+await t('Alice reminds Bob again straight away', 'deny', () => remind(A, 'r1', 'bob'));
+await t('Alice sends a reminder notification without the stamp', 'deny', () => remind(A, 'r1', 'bob', 'alice', false));
+await t('Carol (not the host) reminds Bob', 'deny', () => remind(C, 'r1', 'bob', 'carol'));
+await t('Alice reminds Carol, who already joined', 'deny', () => remind(A, 'r1', 'carol'));
+await t('Alice stamps a reminder with her phone\'s clock', 'deny', () => remind(A, 'r2', 'bob', 'alice', true, Timestamp.now()));
+await t('Alice reminds Bob 31 minutes after the last one', 'allow', () => remind(A, 'r2', 'bob'));
+await t('Alice reminds Carol 5 minutes after the last one', 'deny', () => remind(A, 'r2', 'carol'));
+await t('Bob reads the host\'s reminder stamps', 'deny', () => getDoc(doc(B, 'jamiyas/r2/inviteReminders/bob')));
+await t('Alice reads her reminder stamp', 'allow', () => getDoc(doc(A, 'jamiyas/r2/inviteReminders/bob')));
+await t('Bob sends a notification signed as Alice', 'deny', () => setDoc(doc(B, 'users/carol/notifications/fake'), { title: 'Hi', isRead: false, fromUserId: 'alice' }));
+// Devices (push tokens): only the owner
+await t('Alice registers her device', 'allow', () => setDoc(doc(A, 'users/alice/devices/d1'), { id: 'd1', platform: 'ios', pushToken: null, notificationsAllowed: true }));
+await t('Bob reads Alice\'s devices', 'deny', () => getDocs(collection(B, 'users/alice/devices')));
+await t('Bob adds a device to Alice\'s account', 'deny', () => setDoc(doc(B, 'users/alice/devices/evil'), { id: 'evil', pushToken: 'x' }));
+await t('Alice removes her device when signing out', 'allow', () => updateDoc(doc(A, 'users/alice/devices/d1'), { notificationsAllowed: false }).then(() => setDoc(doc(A, 'users/alice/devices/d1'), {})).then(() => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'users/alice/devices/d1')))));
+// Swap requests: valid turns, only the people in it, only while pending
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/s1'), { ...jam, memberIds: ['alice', 'bob', 'carol'], turns: { alice: 1, bob: 2, carol: 3 } }));
+const swap = (from, to, fromRound, toRound, status = 'pending') => ({ fromUserId: from, toUserIds: [to], kind: 'direct', status, fromRound, toRound, createdAt: serverTimestamp() });
+await t('Bob asks Alice to swap his turn 2 for her turn 1', 'allow', () => setDoc(doc(B, 'jamiyas/s1/swapRequests/q1'), swap('bob', 'alice', 2, 1)));
+await t('Bob asks with a turn he doesn\'t hold', 'deny', () => setDoc(doc(B, 'jamiyas/s1/swapRequests/q2'), swap('bob', 'alice', 3, 1)));
+await t('Bob asks for a turn Alice doesn\'t hold', 'deny', () => setDoc(doc(B, 'jamiyas/s1/swapRequests/q3'), swap('bob', 'alice', 2, 3)));
+await t('Bob creates a request that is already accepted', 'deny', () => setDoc(doc(B, 'jamiyas/s1/swapRequests/q4'), swap('bob', 'alice', 2, 1, 'accepted')));
+await t('Dave (not a member) asks for a swap', 'deny', () => setDoc(doc(D, 'jamiyas/s1/swapRequests/q5'), swap('dave', 'alice', 2, 1)));
+await t('Carol (not in the request) cancels it', 'deny', () => updateDoc(doc(C, 'jamiyas/s1/swapRequests/q1'), { status: 'cancelled' }));
+await t('Bob changes which turn he asked for', 'deny', () => updateDoc(doc(B, 'jamiyas/s1/swapRequests/q1'), { toRound: 3 }));
+await t('Alice declines Bob\'s request', 'allow', () => updateDoc(doc(A, 'jamiyas/s1/swapRequests/q1'), { status: 'declined' }));
+await t('Bob reopens the declined request', 'deny', () => updateDoc(doc(B, 'jamiyas/s1/swapRequests/q1'), { status: 'pending' }));
 
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);

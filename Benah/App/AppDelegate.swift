@@ -14,10 +14,11 @@
 // `@UIApplicationDelegateAdaptor` in BenahApp.swift plugs it in.
 
 import UIKit
+import UserNotifications
 import FirebaseCore
 import FirebaseAuth
 
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// Only talk to Firebase once it has started.
     private var firebaseIsOn: Bool { FirebaseApp.app() != nil }
 
@@ -27,6 +28,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         // Start Firebase now that iOS has created the app (see AppEnvironment.startFirebase).
         AppEnvironment.startFirebase()
+        // Banners while the app is open, and opening the right screen when one is tapped.
+        UNUserNotificationCenter.current().delegate = self
         guard firebaseIsOn else { return true }
         // Real SMS: Firebase must check the request comes from this app before it sends
         // a code. It tries a silent push first (needs the paid Apple Developer Program and
@@ -61,6 +64,26 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             return
         }
         completionHandler(.noData)
+    }
+
+    // MARK: Device notifications (DeviceNotifications.swift)
+
+    /// Show the banner even while Benah is on screen.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async
+        -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound, .badge]
+    }
+
+    /// Tapped: open the invitation / Jam'iya / swap request it's about.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        let groupId = info["groupId"] as? String
+        let module = info["module"] as? String
+        await MainActor.run {
+            NotificationRouter.shared.open(userInfo: ["groupId": groupId ?? "", "module": module ?? ""])
+        }
     }
 
     // 3. Links that open the app (reCAPTCHA comes back this way).

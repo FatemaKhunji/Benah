@@ -186,11 +186,19 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 # once: Java 21 (in ~/.local/jdk) and the test tools
 cd firebase/tests && npm install --legacy-peer-deps && cd ../..
 export JAVA_HOME=~/.local/jdk/Contents/Home PATH=$JAVA_HOME/bin:$PATH
-# security rules (61 tests)
+# security rules (85 tests)
 (cd firebase/tests && npm test)
-# app tests on the emulators (35 unit/sync + 4 UI tests)
+# app tests on the emulators (48 unit/sync tests)
 firebase/tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-benah \
   "xcodebuild test -project Benah.xcodeproj -scheme Benah -destination 'platform=iOS Simulator,name=iPhone 17'"
+# UI tests (7): scheme BenahUITests2; reset first for a fresh demo account
+xcrun simctl keychain booted reset; xcrun simctl uninstall booted com.benah.app
+firebase/tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-benah \
+  "xcodebuild test -project Benah.xcodeproj -scheme BenahUITests2 -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:BenahUITests/JamiyaImprovementsUITests"
+# ManualFixesUITests: same, in its own emulator session, after a clean install also run
+#   xcrun simctl privacy booted grant contacts com.benah.app   (its first test expects full access)
+# prepared Cloud Function logic (6 tests, nothing deployed)
+(cd functions && npm test)
 ```
 
 UI tests use demo mode (Debug only): launch argument `-BenahEmulatorDemo` signs the app in as
@@ -227,7 +235,42 @@ Test results (2026-12-10, iPhone 17 simulator, iOS 26):
 - Rules **61/61** (rules unchanged, not redeployed). Release build OK.
 - Not done: tests on a physical iPhone; the decline-from-Home path was checked by the emulator test, not tapped in the UI.
 
-## 8. Fatima's Mac setup
+## 8. Reminders, device notifications, turn changes and swaps (2026-12-10, branch `firebase-fix`)
+
+**Invitation reminders.** The host sees a small bell beside each invited member who hasn't answered (`MemberRow.onRemind`). It disappears once they accept, decline or are removed, because they leave `invitedIds`. Tapping it shows "Reminder sent to Huda". `JamiyaService.remindInvitation` writes two documents in one batch: the stamp `jamiyas/{id}/inviteReminders/{memberId}` (`lastSentAt` = **server time**, `sentBy`) and an `invitationReminder` notification. The rules allow a new stamp only from the host, only for an invited member, only stamped `request.time`, and only 30 minutes after the last one. The notification is allowed only together with a fresh stamp (`getAfter`), so a modified app can't skip the limit either. Too soon → "You reminded Huda 10 minutes ago. You can remind again in 20 minutes." Swipe-to-remind still works and goes through the same path.
+
+**Device notifications.** This is `Services/DeviceNotifications.swift`.
+- **Local** (works now, free Apple account). While the app runs, `LocalNotifier` listens to the account's notifications and shows a banner with sound and the badge for new invitations, reminders, swap requests and swap answers.
+  - No flood on first launch; each one is shown once (the notification id is the request id).
+  - The text never contains amounts.
+  - Tapping it opens the Jam'iya, invitation or swap request (`NotificationRouter` → Jam'iya tab). The in-app list does the same.
+  - iOS permission is asked only after creating, joining or accepting a Jam'iya, or asking for a swap; never at launch.
+- **Remote push** (prepared, **not active**). `users/{uid}/devices/{deviceId}` holds one document per signed-in device, readable only by its owner. It is removed on sign-out (`AppSession.signOut()` is now async). `functions/` has the push function: it re-checks sender and recipient on the server, never sends twice, collapses duplicates and removes dead tokens. It is not in `firebase.json` and not deployed. Steps and costs are in `docs/remote-push/README.md`. No APNs key or server credential is in the app or the repo.
+
+**Changing turns before the start.** In Choose your turn, a member with a turn can pick a free one. One transaction takes the new turn and releases the old one; the unique-turn rule still applies. Direct changes stop on the start day (Bahrain calendar, `Jamiya.allowsDirectTurnChange`) or once the Jam'iya isn't waiting; after that the screen says to ask for a swap.
+
+**Swap requests (the existing system, extended).**
+- On a turn someone else holds, **Request swap** opens a sheet. It shows both members' turns and payout dates now and after the swap, and says payment days and amounts don't change. The recipient's request screen shows the same.
+- Direct requests now record `toRound`. Before sending, the app re-reads the requests: one pending request per sender, and no request back to someone who already asked you. The rules require the request to be `pending` and to match the turns both members hold now. Afterwards only the two members can answer or cancel, only while it's pending, and the turns in it can't be edited.
+- Accepting re-checks both owners and that both turns can still be swapped, inside the transaction. A stale request is closed (`invalidated`), and other requests that no longer match are closed after a swap.
+- Declining or cancelling leaves both turns unchanged. Cancelling tells the recipient (`swapCancelled`); accepting tells both members.
+- The waiting room shows incoming requests (accept or decline) and your own pending request with Cancel. During the rotation, swaps work as before; completed or paid-out turns can never be swapped.
+
+**Tests (2026-12-10, iPhone 17 simulator, local emulators):**
+- Unit/sync **48/48**: the 35 before plus 13 new. The new sync tests cover:
+  - the server-enforced reminder cooldown and a bypass attempt, host-only reminders, invited members only;
+  - atomic turn change and two members moving to the same free turn at once;
+  - the start-day cutoff;
+  - swap decline, cancel and accept with notifications;
+  - simultaneous and opposite swap requests, with stale requests invalidated;
+  - device register and unregister and its privacy.
+- Rules **85/85** (24 new). Push logic **6/6**.
+- UI **7/7** (the 4 earlier plus 3 new: bell, toast and cooldown; Request swap → confirm → cancel → accept an incoming swap; a live invitation shows a device banner and tapping it opens the invitation), in light and dark.
+- Production rules for these features are **not deployed yet**. Until they are, reminders and the new swap checks are refused by the live rules.
+
+---
+
+## 9. Fatima's Mac setup
 
 | Item | Value |
 |---|---|
@@ -241,12 +284,12 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 ---
 
-## 9. Known limits
+## 10. Known limits
 
 | Area | Limit |
 |---|---|
 | Payments | Simulated only |
-| Push notifications | None (needs paid Apple account); in-app notifications only |
+| Push notifications | Local device notifications only while the app is running; nothing while it is closed. Remote push is prepared but needs a paid Apple account, an APNs key and Cloud Functions (Blaze). See `docs/remote-push/README.md` |
 | Automatic Jam'iya notices ("payment due tomorrow", "missed") | Sent only around real due dates, by the first member who opens the Jam'iya |
 | Free Apple team | App on a real iPhone expires after 7 days (re-run from Xcode); max 3 apps per device |
 | Lammah, Qattah | Not finished |
@@ -255,14 +298,14 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 ---
 
-## 10. Planning documents (in Fatima's Claude account)
+## 11. Planning documents (in Fatima's Claude account)
 
 - **Benah: repair or rebuild review** (9 Dec): verdict "repair, do not rebuild". Keep screens, design system, Jam'iya module; fix sign-in, Firestore rules, how writes are made and how errors are shown.
 - **Benah: create the 5 team accounts and the Jam'iya walkthrough** (10 Dec): presentation script. Clear test data, register the five team numbers, create accounts, run "Family Circle" through joining, payments, swaps and payouts, then "Eid Savings" to show host management.
 
 ---
 
-## 11. Change log
+## 12. Change log
 
 | Date | Change |
 |---|---|
@@ -273,3 +316,4 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 | 2026-12-10 | `firebase-fix` pushed to GitHub (new branch only) |
 | 2026-12-10 | Unique-turn Firestore rules deployed to production benah-34f97 (rules only; backed up and verified) |
 | 2026-12-10 | Manual-test fixes: calendar opens on today, contacts prompt on Create + limited access, Invitations section on Home; 100 automated tests passing |
+| 2026-12-10 | Reminder bell with 30-minute server limit, local device notifications (remote push prepared, not deployed), turn changes before the start, swap requests with payout dates; 146 automated tests passing |

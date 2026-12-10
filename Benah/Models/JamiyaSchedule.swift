@@ -124,3 +124,52 @@ extension Jamiya {
         }
     }
 }
+
+// MARK: - Changing turns and swap requests
+
+extension Jamiya {
+    /// A member who already has a turn can move to a free one only while the Jam'iya is
+    /// waiting and its start day (Bahrain calendar) hasn't come yet. From the start day on,
+    /// even if it's still waiting for people, turns change only by swapping.
+    func allowsDirectTurnChange(now: Date = .now) -> Bool {
+        guard status == .waiting else { return false }
+        guard let startDate else { return true }
+        return BenahTime.startOfDay(now) < BenahTime.startOfDay(startDate)
+    }
+}
+
+extension SwapRequest {
+    /// Still pending and both members still hold the turns it was made for, and those
+    /// turns can still be swapped (not paid out, not completed).
+    func isStillValid(in jamiya: Jamiya) -> Bool {
+        guard status == .pending else { return false }
+        guard let fromRound, jamiya.turns[fromUserId] == fromRound else { return false }
+        guard jamiya.status != .completed, jamiya.status == .waiting || fromRound > jamiya.currentRound else { return false }
+        if kind == .direct {
+            guard let to = toUserIds.first, let toRound, jamiya.turns[to] == toRound else { return false }
+            return jamiya.status == .waiting || toRound > jamiya.currentRound
+        }
+        return true
+    }
+}
+
+/// Invitation reminders: one per member per Jam'iya every 30 minutes (the rules enforce it
+/// with the server's clock; this only shows the right message first).
+enum ReminderCooldown {
+    static let interval: TimeInterval = 30 * 60
+
+    /// Seconds left before another reminder is allowed, or nil if it can be sent now.
+    static func remaining(lastSentAt: Date?, now: Date = .now) -> TimeInterval? {
+        guard let lastSentAt else { return nil }
+        let left = lastSentAt.addingTimeInterval(interval).timeIntervalSince(now)
+        return left > 0 ? left : nil
+    }
+
+    /// "You reminded Ahmed 12 minutes ago. You can remind again in 18 minutes."
+    static func message(name: String, lastSentAt: Date, now: Date = .now) -> String {
+        let ago = max(0, Int(now.timeIntervalSince(lastSentAt) / 60))
+        let left = max(1, Int(ceil((remaining(lastSentAt: lastSentAt, now: now) ?? 0) / 60)))
+        let agoText = ago < 1 ? "just now" : "\(ago) minute\(ago == 1 ? "" : "s") ago"
+        return "You reminded \(name) \(agoText). You can remind again in \(left) minute\(left == 1 ? "" : "s")."
+    }
+}

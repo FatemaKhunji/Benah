@@ -36,6 +36,9 @@ struct BenahApp: App {
                     await EmulatorSupport.seedDemoIfRequested() // only with -BenahEmulatorDemo
                     #endif
                     await session.restore()
+                    #if DEBUG
+                    await EmulatorSupport.sendLiveDemoInviteIfRequested()
+                    #endif
                 }
                 .onOpenURL { url in AppDelegate.handle(url) }
         }

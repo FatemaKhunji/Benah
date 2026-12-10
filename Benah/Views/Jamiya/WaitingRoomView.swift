@@ -26,6 +26,10 @@ struct WaitingRoomView: View {
     @State private var memberToRemove: String?
     @State private var showAgreement = false
     @State private var confirmDelete = false
+    /// Members a reminder is being sent to right now (no double taps).
+    @State private var reminding: Set<String> = []
+    /// Swap requests (shown before the start too: asked from Choose your turn).
+    @State private var swaps: [SwapRequest] = []
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -51,6 +55,9 @@ struct WaitingRoomView: View {
                     detailsCard
                     joinCodeCard
                     membersCard
+                    // Swap requests before the start (asked from Choose your turn).
+                    SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
+                    outgoingSwapCard
                     if !isHost {
                         turnCard
                         leaveCard
@@ -117,6 +124,7 @@ struct WaitingRoomView: View {
         } message: {
             Text("Every member will be told it was cancelled. This can't be undone.")
         }
+        .task(id: jamiya.id) { await listenSwaps() }
         .alert("Decline the invitation?", isPresented: $confirmDecline) {
             Button("Decline", role: .destructive) { Task { await declineInvitation() } }
             Button("Cancel", role: .cancel) {}
@@ -243,12 +251,14 @@ struct WaitingRoomView: View {
             ForEach(jamiya.memberIds, id: \.self) { uid in
                 SwipeActionsRow(actions: swipeActions(for: uid)) {
                     MemberRow(name: names.name(uid), detail: memberDetail(uid),
-                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone)
+                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone,
+                              onRemind: canRemind(uid) ? { Task { await remindInvitee(uid) } } : nil)
                         .padding(.vertical, 2)
                 }
             }
             if isHost && jamiya.memberIds.count > 1 {
-                Text("Swipe left on a member to remind or remove them.")
+                Text(jamiya.invited.isEmpty ? "Swipe left on a member to remove them."
+                                            : "Tap the bell to remind someone · swipe left to remove.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textTertiary)
             }
@@ -296,10 +306,28 @@ struct WaitingRoomView: View {
         return actions
     }
 
+    /// Only the host, only for someone invited who hasn't answered (gone once they accept,
+    /// decline or are removed: they leave `invitedIds`).
+    private func canRemind(_ uid: String) -> Bool {
+        isHost && uid != myId && jamiya.invited.contains(uid)
+    }
+
     private func remindInvitee(_ uid: String) async {
-        guard let service else { return }
-        await service.remindInvitation(uid, in: jamiya)
-        toasts.show("Invitation sent again to \(names.name(uid))", tone: .success, reduceMotion: reduceMotion)
+        guard let service, !reminding.contains(uid) else { return }
+        reminding.insert(uid)
+        defer { reminding.remove(uid) }
+        let name = names.firstName(uid)
+        do {
+            switch try await service.remindInvitation(uid, in: jamiya.id) {
+            case .sent:
+                toasts.show("Reminder sent to \(name)", tone: .success, reduceMotion: reduceMotion)
+            case .tooSoon(let lastSentAt):
+                toasts.show(ReminderCooldown.message(name: name, lastSentAt: lastSentAt),
+                            tone: .info, reduceMotion: reduceMotion)
+            }
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
     }
 
     private func memberDetail(_ uid: String) -> String {
@@ -313,6 +341,50 @@ struct WaitingRoomView: View {
         if jamiya.invited.contains(uid) { return ("Invited", .neutral) }
         if let turn = jamiya.turns[uid] { return ("Turn \(turn)", .jamiya) }
         return ("No turn yet", .neutral)
+    }
+
+    // MARK: - My swap request
+
+    @ViewBuilder
+    private var outgoingSwapCard: some View {
+        if let request = swaps.first(where: { $0.fromUserId == myId && $0.isStillValid(in: jamiya) }),
+           let to = request.toUserIds.first, let from = request.fromRound, let toRound = request.toRound {
+            HStack(spacing: Space.s12) {
+                BenahIconView(.swap, size: 20)
+                    .foregroundStyle(Color.benah.jamiya)
+                    .frame(width: 40, height: 40)
+                    .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Swap request sent to \(names.firstName(to))")
+                        .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text("Your turn \(from) for their turn \(toRound) · waiting for an answer")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                Button("Cancel") { Task { await cancelSwap(request) } }
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.danger)
+                    .accessibilityLabel("Cancel swap request")
+            }
+            .benahCard()
+        }
+    }
+
+    private func cancelSwap(_ request: SwapRequest) async {
+        guard let service else { return }
+        do {
+            try await service.cancel(request, in: jamiya.id)
+            toasts.show("Swap request cancelled. Both turns stay the same.", tone: .info, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func listenSwaps() async {
+        guard let service else { return }
+        do {
+            for try await items in service.watchSwaps(jamiya.id) { swaps = items }
+        } catch {}
     }
 
     // MARK: - Member: turn & leave
@@ -427,6 +499,7 @@ struct WaitingRoomView: View {
         defer { busy = false }
         do {
             try await service.acceptInvitation(jamiya.id)
+            Task { await askForNotificationsAtMeaningfulMoment(session) }
             toasts.show("You've joined \(jamiya.name). Choose your turn when you're ready.",
                         tone: .success, reduceMotion: reduceMotion)
         } catch {

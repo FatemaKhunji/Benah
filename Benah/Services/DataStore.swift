@@ -49,6 +49,18 @@ protocol DataStore: AnyObject, Sendable {
     /// value it is given (no notifications or other saves inside it).
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
+
+    /// Writes several documents in ONE batch: all are saved or none is. Each listed
+    /// `serverTimeFields` field (and `createdAt`) gets the server's clock, the same moment
+    /// for every document, so the rules can check one against another.
+    func writeTogether(_ writes: [BatchWrite]) async throws
+}
+
+/// One document of a `writeTogether` batch (replaces the document if it exists).
+struct BatchWrite: @unchecked Sendable {
+    let path: String
+    let value: any Encodable
+    var serverTimeFields: [String] = []
 }
 
 enum DataStoreError: LocalizedError {
@@ -82,6 +94,10 @@ enum FirestorePath {
     static func joinCode(_ code: String) -> String { "joinCodes/\(code)" }
     /// Phone number (8 local digits) → user id, to match phone contacts without reading every profile.
     static func phoneIndex(_ digits: String) -> String { "phoneIndex/\(digits)" }
+    static func inviteReminder(_ jamiyaId: String, _ memberId: String) -> String {
+        "jamiyas/\(jamiyaId)/inviteReminders/\(memberId)"
+    }
+    static func device(_ userId: String, _ deviceId: String) -> String { "users/\(userId)/devices/\(deviceId)" }
     /// Phone number (8 local digits) → the email that number logs in with. See LoginEmailEntry.
     static func loginEmail(_ digits: String) -> String { "loginEmails/\(digits)" }
 

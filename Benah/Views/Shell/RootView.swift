@@ -105,7 +105,7 @@ private struct AdminPlaceholderView: View {
             EmptyStateView(icon: .shield,
                            title: "Administrator",
                            message: "You're signed in as staff. The admin overview, reports and account tools are tasks X1–X4.",
-                           primary: ("Sign out", { session.signOut() }))
+                           primary: ("Sign out", { Task { await session.signOut() } }))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .benahScreenBackground()
                 .navigationTitle("Admin")

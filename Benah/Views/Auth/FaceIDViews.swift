@@ -96,7 +96,7 @@ struct LockView: View {
 
             Button("Use password") { showPassword = true }
                 .buttonStyle(.benah(.secondary))
-            Button("Log out") { session.signOut() }
+            Button("Log out") { Task { await session.signOut() } }
                 .buttonStyle(.benah(.tertiary))
         }
         .padding(Space.s24)

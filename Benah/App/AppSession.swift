@@ -117,7 +117,13 @@ final class AppSession {
                             at: FirestorePath.loginEmail(phone))
     }
 
-    func signOut() {
+    func signOut() async {
+        // This device stops getting this account's notifications: forget it first,
+        // while still signed in (the rules only let the owner delete it).
+        if let uid = userId {
+            LocalNotifier.shared.stop()
+            await DeviceRegistry.unregister(userId: uid, store: store)
+        }
         do {
             try auth.signOut()
         } catch {

@@ -14,6 +14,10 @@ struct AppNotification: Codable, Identifiable, Hashable, Sendable {
         case joinRequest, requestApproved, requestDeclined, invitation, invitationDeclined
         case paymentDue, paymentReceived, reminder
         case swapRequest, swapAccepted, swapDeclined
+        /// Host nudged an invited member (at most once every 30 minutes, enforced by the rules).
+        case invitationReminder
+        /// The asker withdrew a swap request.
+        case swapCancelled
         case voteOpen, voteResults, planConfirmed
         case accountLimited, accountRestored, general
     }
@@ -29,6 +33,28 @@ struct AppNotification: Codable, Identifiable, Hashable, Sendable {
     var referenceId: String?
     var isRead: Bool = false
     var createdAt: Date = .now
+    /// Who sent it (the rules check it's the signed-in sender).
+    var fromUserId: String? = nil
+}
+
+/// When the host last reminded an invited member: jamiyas/{id}/inviteReminders/{memberId}.
+/// `lastSentAt` is the server's clock; the rules allow the next one 30 minutes later.
+struct InviteReminder: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var lastSentAt: Date
+    var sentBy: String
+}
+
+/// One signed-in device: users/{uid}/devices/{deviceId}. Several per account.
+/// `pushToken` stays nil until remote push is turned on (paid Apple account + APNs key,
+/// see docs/remote-push). Removed when the person signs out on that device.
+struct RegisteredDevice: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var platform: String = "ios"
+    var pushToken: String? = nil
+    var notificationsAllowed: Bool = false
+    var appVersion: String = ""
+    var updatedAt: Date = .now
 }
 
 /// A payment. Payments are SIMULATED: no real money moves (see README).

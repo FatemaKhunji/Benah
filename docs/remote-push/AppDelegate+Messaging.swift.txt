@@ -1,0 +1,23 @@
+// NOT compiled (a .txt on purpose). Add to Benah/App once FirebaseMessaging is linked and
+// the Push Notifications capability exists (docs/remote-push/README.md, step 4).
+import FirebaseMessaging
+
+extension AppDelegate: MessagingDelegate {
+    func enableRemotePush() {
+        Messaging.messaging().delegate = self
+    }
+
+    // In application(_:didRegisterForRemoteNotificationsWithDeviceToken:), keep
+    //   Auth.auth().setAPNSToken(deviceToken, type: .unknown)
+    // and add
+    //   Messaging.messaging().apnsToken = deviceToken
+
+    nonisolated func messaging(_ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?) {
+        Task { @MainActor in
+            DeviceRegistry.pushToken = fcmToken
+            if let session = AppSession.current, let uid = session.userId {
+                await DeviceRegistry.register(userId: uid, store: session.store)
+            }
+        }
+    }
+}

@@ -58,7 +58,7 @@ struct ProfileView: View {
                 // (Join the pieces → wave → onboarding) again.
                 Button("Show onboarding again") {
                     hasJoinedPieces = false
-                    session.signOut()
+                    Task { await session.signOut() }
                 }
             } header: {
                 Text("Developer")
@@ -79,7 +79,7 @@ struct ProfileView: View {
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
-            Button("Sign out", role: .destructive) { session.signOut() }
+            Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("You'll need a verification code to sign in again. Your groups and activities stay saved.")

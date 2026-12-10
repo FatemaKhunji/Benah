@@ -112,6 +112,7 @@ struct NotificationsView: View {
                                     Task {
                                         await viewModel.open(notification)
                                         onOpenModule(notification.module)
+                                        NotificationRouter.shared.open(notification)
                                     }
                                 })
                         }

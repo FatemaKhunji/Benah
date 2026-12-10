@@ -277,6 +277,7 @@ struct JoinWithCodeFlow: View {
         defer { isWorking = false }
         do {
             try await service.joinWithCode(found.id)
+            Task { await askForNotificationsAtMeaningfulMoment(session) }
             stage = .sent
         } catch {
             sendError = error.localizedDescription

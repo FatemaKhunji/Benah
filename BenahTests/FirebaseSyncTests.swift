@@ -319,3 +319,198 @@ final class FirebaseSyncTests: XCTestCase {
         XCTAssertNil(code ?? nil, "its join code is removed too")
     }
 }
+
+// MARK: - Reminders, turn changes, waiting-room swaps, devices (Dec 2026)
+
+extension FirebaseSyncTests {
+
+    /// Host + `joined` (accepted) + `pending` (invited, not answered), starting in a month.
+    private func groupWithInvites(host: Person, joined: [Person], pending: [Person]) async throws -> Jamiya {
+        let j = try await host.service.create(name: "Rem \(UUID().uuidString.prefix(4))", description: "",
+                                              memberCount: 1 + joined.count + pending.count,
+                                              monthly: Money(dinars: 50), startDate: nextMonth)
+        try await host.service.invite((joined + pending).map(\.id), to: j.id)
+        for p in joined { try await p.service.acceptInvitation(j.id) }
+        return try await host.service.latest(j.id)
+    }
+
+    private var nextMonth: Date { BenahTime.calendar.date(byAdding: .month, value: 1, to: BenahTime.today)! }
+
+    private func swaps(_ p: Person, _ jamiyaId: String) async throws -> [SwapRequest] {
+        try await p.user.store.list(SwapRequest.self, in: FirestorePath.swapRequests(of: jamiyaId))
+    }
+
+    func testReminderSendsNotificationAndServerEnforces30MinuteCooldown() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await groupWithInvites(host: alice, joined: [carol], pending: [bob])
+
+        let first = try await alice.service.remindInvitation(bob.id, in: j.id)
+        XCTAssertEqual(first, .sent)
+        let notes = try await notifications(of: bob)
+        let reminder = try XCTUnwrap(notes.first { $0.kind == .invitationReminder })
+        XCTAssertEqual(reminder.fromUserId, alice.id)
+        XCTAssertEqual(reminder.groupId, j.id)
+        XCTAssertFalse(reminder.title.contains("BHD"), "no amounts on the lock screen")
+
+        // Stamp is server time.
+        let stampRead = try await alice.user.store.get(InviteReminder.self, at: FirestorePath.inviteReminder(j.id, bob.id))
+        let stamp = try XCTUnwrap(stampRead)
+        XCTAssertLessThan(abs(stamp.lastSentAt.timeIntervalSinceNow), 60)
+
+        // Again straight away: the app says "too soon".
+        let second = try await alice.service.remindInvitation(bob.id, in: j.id)
+        guard case .tooSoon = second else { return XCTFail("cooldown") }
+        // A modified app skipping the check: the server refuses it.
+        let note = AppNotification(id: UUID().uuidString, kind: .invitationReminder, module: .jamiya, title: "Again",
+                                   body: "", groupId: j.id, fromUserId: alice.id)
+        do {
+            try await alice.user.store.writeTogether([
+                BatchWrite(path: FirestorePath.inviteReminder(j.id, bob.id),
+                           value: InviteReminder(id: bob.id, lastSentAt: .now, sentBy: alice.id), serverTimeFields: ["lastSentAt"]),
+                BatchWrite(path: NotificationService.path(bob.id, note.id), value: note),
+            ])
+            XCTFail("server must refuse a reminder within 30 minutes")
+        } catch {}
+        let count = try await notifications(of: bob).filter { $0.kind == .invitationReminder }.count
+        XCTAssertEqual(count, 1, "exactly one reminder delivered")
+
+        // Only the host; only people who haven't answered.
+        do { _ = try await carol.service.remindInvitation(bob.id, in: j.id); XCTFail("only host") } catch JamiyaError.notHost {}
+        do { _ = try await alice.service.remindInvitation(carol.id, in: j.id); XCTFail("joined") } catch JamiyaError.notInvited {}
+        try await bob.service.declineInvitation(j.id)
+        do { _ = try await alice.service.remindInvitation(bob.id, in: j.id); XCTFail("declined") } catch JamiyaError.notInvited {}
+    }
+
+    func testChangingTurnBeforeStartReleasesOldTurnAtomically() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await waitingGroup(host: alice, others: [bob, carol], start: nextMonth)
+        try await bob.service.chooseTurn(1, in: j.id)
+        try await carol.service.chooseTurn(3, in: j.id)
+
+        try await bob.service.chooseTurn(2, in: j.id)           // 1 → 2
+        var live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns[bob.id], 2)
+        XCTAssertNil(live.recipient(ofRound: 1), "old turn released")
+        do { try await bob.service.chooseTurn(3, in: j.id); XCTFail("Carol's") } catch JamiyaError.turnTaken {}
+
+        // Bob and Carol both move to the free turn 1 at the same moment.
+        func move(_ p: Person) async -> String {
+            do { try await p.service.chooseTurn(1, in: j.id); return "ok" }
+            catch JamiyaError.turnTaken { return "taken" } catch { return "other: \(error)" }
+        }
+        async let b = move(bob)
+        async let c = move(carol)
+        let results = await [b, c].sorted()
+        XCTAssertEqual(results, ["ok", "taken"])
+        live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns.values.filter { $0 == 1 }.count, 1)
+        XCTAssertEqual(Set(live.turns.values).count, live.turns.count, "no turn held twice")
+        XCTAssertEqual(live.turns.count, 2, "each still holds exactly one turn")
+    }
+
+    func testDirectTurnChangeClosesOnStartDay() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob")
+        let j = try await waitingGroup(host: alice, others: [bob], size: 3)   // starts today, still waiting (1 free place)
+        try await bob.service.chooseTurn(1, in: j.id)
+        do { try await bob.service.chooseTurn(2, in: j.id); XCTFail("closed") } catch JamiyaError.turnChangeClosed {}
+        let live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns[bob.id], 1)
+    }
+
+    func testWaitingRoomSwapDeclineCancelAndAccept() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await waitingGroup(host: alice, others: [bob, carol], start: nextMonth)
+        try await alice.service.chooseTurn(1, in: j.id)
+        try await bob.service.chooseTurn(2, in: j.id)
+        try await carol.service.chooseTurn(3, in: j.id)
+
+        // Need a turn first.
+        let dave = try await person("Dave")
+        do { _ = try await dave.service.requestTurnSwap(1, in: j.id); XCTFail() } catch {}
+
+        // Bob asks Alice for turn 1. No second request, no opposite request.
+        let request = try await bob.service.requestTurnSwap(1, in: j.id)
+        XCTAssertEqual(request.fromRound, 2)
+        XCTAssertEqual(request.toRound, 1)
+        XCTAssertEqual(request.toUserIds, [alice.id])
+        do { _ = try await bob.service.requestTurnSwap(3, in: j.id); XCTFail() } catch JamiyaError.pendingRequest {}
+        do { _ = try await alice.service.requestTurnSwap(2, in: j.id); XCTFail() } catch JamiyaError.swapConflict {}
+
+        // Decline: nothing moves.
+        try await alice.service.respond(to: request, accept: false, in: j.id)
+        var live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns, [alice.id: 1, bob.id: 2, carol.id: 3])
+        let bobNotes1 = try await notifications(of: bob)
+        XCTAssertTrue(bobNotes1.contains { $0.kind == .swapDeclined })
+
+        // Cancel: nothing moves, Carol is told.
+        let toCarol = try await bob.service.requestTurnSwap(3, in: j.id)
+        try await bob.service.cancel(toCarol, in: j.id)
+        live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns, [alice.id: 1, bob.id: 2, carol.id: 3])
+        let carolNotes = try await notifications(of: carol)
+        XCTAssertTrue(carolNotes.contains { $0.kind == .swapCancelled })
+        do { try await carol.service.respond(to: toCarol, accept: true, in: j.id); XCTFail("cancelled") } catch {}
+        live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns[carol.id], 3)
+
+        // Accept: exchanged in one transaction; both told; payout dates follow the turns.
+        let again = try await bob.service.requestTurnSwap(1, in: j.id)
+        try await alice.service.respond(to: again, accept: true, in: j.id)
+        live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns, [alice.id: 2, bob.id: 1, carol.id: 3])
+        XCTAssertEqual(live.date(ofRound: live.turns[bob.id]!), j.date(ofRound: 1), "schedule unchanged")
+        let bobNotes = try await notifications(of: bob), aliceNotes = try await notifications(of: alice)
+        XCTAssertTrue(bobNotes.contains { $0.kind == .swapAccepted })
+        XCTAssertTrue(aliceNotes.contains { $0.kind == .swapAccepted })
+    }
+
+    func testSimultaneousSwapRequestsOnlyOneSwapHappensAndStaleOnesAreInvalidated() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await waitingGroup(host: alice, others: [bob, carol], start: nextMonth)
+        try await alice.service.chooseTurn(1, in: j.id)
+        try await bob.service.chooseTurn(2, in: j.id)
+        try await carol.service.chooseTurn(3, in: j.id)
+
+        // Bob and Carol both ask Alice for turn 1 at the same moment.
+        async let fromBob = bob.service.requestTurnSwap(1, in: j.id)
+        async let fromCarol = carol.service.requestTurnSwap(1, in: j.id)
+        let (rb, rc) = try await (fromBob, fromCarol)
+
+        try await alice.service.respond(to: rb, accept: true, in: j.id)
+        // Carol's request is now stale (Alice no longer holds turn 1): it can't be accepted.
+        do { try await alice.service.respond(to: rc, accept: true, in: j.id); XCTFail("stale") } catch {}
+        let live = try await alice.service.latest(j.id)
+        XCTAssertEqual(live.turns, [alice.id: 2, bob.id: 1, carol.id: 3])
+        let closed = try await swaps(carol, j.id).first { $0.id == rc.id }
+        XCTAssertEqual(closed?.status, .cancelled)
+        XCTAssertEqual(closed?.invalidated, true)
+
+        // Opposite requests at the same moment: at most one exchange ever happens.
+        async let a = try? bob.service.requestTurnSwap(3, in: j.id)
+        async let b = try? carol.service.requestTurnSwap(1, in: j.id)
+        let made = await [a, b].compactMap { $0 }
+        XCTAssertFalse(made.isEmpty)
+        for r in made {
+            let answerer = r.fromUserId == bob.id ? carol : bob
+            try? await answerer.service.respond(to: r, accept: true, in: j.id)
+        }
+        let end = try await alice.service.latest(j.id)
+        XCTAssertEqual(end.turns[alice.id], 2)
+        XCTAssertEqual(Set([end.turns[bob.id], end.turns[carol.id]]), [1, 3], "one clean exchange, never two")
+        XCTAssertEqual(Set(end.turns.values).count, 3)
+    }
+
+    func testDeviceRegisteredForOwnerOnlyAndRemovedOnSignOut() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob")
+        await DeviceRegistry.register(userId: bob.id, store: bob.user.store)
+        let path = FirestorePath.device(bob.id, DeviceRegistry.deviceId)
+        let device = try await bob.user.store.get(RegisteredDevice.self, at: path)
+        XCTAssertNotNil(device)
+        XCTAssertNil(device?.pushToken, "no remote push token until remote push is enabled")
+        do { _ = try await alice.user.store.get(RegisteredDevice.self, at: path); XCTFail("private") } catch {}
+        await DeviceRegistry.unregister(userId: bob.id, store: bob.user.store)
+        let gone = try? await bob.user.store.get(RegisteredDevice.self, at: path)
+        XCTAssertNil(gone ?? nil)
+    }
+}

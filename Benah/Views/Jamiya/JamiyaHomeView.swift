@@ -86,6 +86,12 @@ struct JamiyaHomeView: View {
         }
 
         .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
+        // Opened from a notification (device banner or the in-app list).
+        .onChange(of: NotificationRouter.shared.pendingJamiyaId, initial: true) { _, id in
+            guard let id else { return }
+            openJamiyaId = id
+            NotificationRouter.shared.pendingJamiyaId = nil
+        }
     }
 
     // MARK: - Sections

@@ -42,7 +42,7 @@ struct NameView: View {
                     Color.clear.frame(width: 44, height: 44)
                 }
                 Spacer()
-                Button("Change number") { session.signOut() }
+                Button("Change number") { Task { await session.signOut() } }
                     .benahFont(.labelM)
                     .foregroundStyle(Color.benah.brandNavy)
                     .frame(minHeight: 44)

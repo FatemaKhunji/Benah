@@ -401,6 +401,7 @@ struct CreateJamiyaFlow: View {
                             : "\(jamiya.name) created and \(invitees.count) invitation\(invitees.count == 1 ? "" : "s") sent.",
                             tone: .success, reduceMotion: reduceMotion)
                 onCreated(jamiya.id)
+                Task { await askForNotificationsAtMeaningfulMoment(session) }
             }
             dismiss()
         } catch {

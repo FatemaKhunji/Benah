@@ -71,6 +71,18 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         try await db.document(path).setData(data)
     }
 
+    func writeTogether(_ writes: [BatchWrite]) async throws {
+        let batch = db.batch()
+        for write in writes {
+            var data = try Firestore.Encoder().encode(write.value)
+            for field in write.serverTimeFields + ["createdAt"] where data[field] != nil {
+                data[field] = FieldValue.serverTimestamp()
+            }
+            batch.setData(data, forDocument: db.document(write.path))
+        }
+        try await batch.commit()
+    }
+
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
         let ref = db.document(path)

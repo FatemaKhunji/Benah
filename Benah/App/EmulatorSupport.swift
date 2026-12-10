@@ -64,14 +64,54 @@ enum EmulatorSupport {
             try await store.set(meProfile, at: FirestorePath.user(me))
 
             let mine = JamiyaService(store: store, me: meProfile)
-            _ = try await mine.create(name: "Office Circle", description: "", memberCount: 4,
-                                      monthly: Money(dinars: 50), startDate: BenahTime.today)
+            let office = try await mine.create(name: "Office Circle", description: "", memberCount: 4,
+                                               monthly: Money(dinars: 50), startDate: BenahTime.today)
             let hudas = JamiyaService(store: huda.store, me: hudaProfile)
             let family = try await hudas.create(name: "Family Jam'iya", description: "", memberCount: 5,
                                                 monthly: Money(dinars: 100), startDate: BenahTime.today)
             try await hudas.invite([me], to: family.id)
+            // Huda and Sara invited to Fatima's Office Circle, not answered: the reminder bell.
+            try await mine.invite([huda.uid, sara.uid], to: office.id)
+            // Weekend Circle (Sara hosts, starts next month): everyone has a turn and Huda
+            // has asked Fatima to swap (Huda's turn 2 for her turn 3).
+            let saras = JamiyaService(store: sara.store, me: saraProfile)
+            let nextMonth = BenahTime.calendar.date(byAdding: .month, value: 1, to: BenahTime.today)!
+            let weekend = try await saras.create(name: "Weekend Circle", description: "", memberCount: 3,
+                                                 monthly: Money(dinars: 30), startDate: nextMonth)
+            try await saras.invite([huda.uid, me], to: weekend.id)
+            try await hudas.acceptInvitation(weekend.id)
+            try await mine.acceptInvitation(weekend.id)
+            try await saras.chooseTurn(1, in: weekend.id)
+            try await hudas.chooseTurn(2, in: weekend.id)
+            try await mine.chooseTurn(3, in: weekend.id)
+            try await hudas.requestTurnSwap(3, in: weekend.id, message: "My salary comes later that month")
+            demoInviter = (saras, me)
         } catch {
             print("Demo seed failed: \(error)")
+        }
+    }
+
+    /// Sara, kept for the live-notification demo below.
+    nonisolated(unsafe) private static var demoInviter: (JamiyaService, String)?
+
+    /// With `-BenahDemoLiveInvite` as well: 15 seconds after launch Sara invites Fatima to a new
+    /// Jam'iya while the app runs, to check the local device notification and opening it.
+    static func sendLiveDemoInviteIfRequested() async {
+        guard isDemo, ProcessInfo.processInfo.arguments.contains("-BenahDemoLiveInvite") else { return }
+        if demoInviter == nil {
+            // Already seeded by an earlier launch: make a Sara for this run.
+            guard let me = Auth.auth().currentUser?.uid,
+                  let project = FirebaseApp.app()?.options.projectID,
+                  let sara = try? await makeUser("sara", project: project) else { return }
+            let profile = AppUser(id: sara.uid, firstName: "Sara", surname: "Hasan", phone: "55553695")
+            try? await sara.store.set(profile, at: FirestorePath.user(sara.uid))
+            demoInviter = (JamiyaService(store: sara.store, me: profile), me)
+        }
+        guard let (sara, me) = demoInviter else { return }
+        try? await Task.sleep(for: .seconds(15))
+        if let club = try? await sara.create(name: "Book Club", description: "", memberCount: 4,
+                                             monthly: Money(dinars: 20), startDate: BenahTime.today) {
+            try? await sara.invite([me], to: club.id)
         }
     }
 

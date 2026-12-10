@@ -425,18 +425,35 @@ struct MemberRow: View {
     let detail: String
     var badge: String? = nil
     var badgeTone: BadgeTone = .neutral
+    /// Host only, for an invited member who hasn't answered: a small bell to remind them.
+    var onRemind: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: Space.s12) {
-            AvatarView(initials: name.initials)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: name.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                if let badge { StatusBadge(badge, tone: badgeTone) }
             }
-            Spacer(minLength: Space.s8)
-            if let badge { StatusBadge(badge, tone: badgeTone) }
+            .accessibilityElement(children: .combine)
+            if let onRemind {
+                Button(action: onRemind) {
+                    BenahIconView(.bell, size: 16)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(width: 32, height: 32)
+                        .background(Color.benah.brandNavyTint, in: Circle())
+                        .frame(width: 44, height: 44) // comfortable tap area
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remind \(name)")
+                .padding(.leading, -Space.s8)
+            }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

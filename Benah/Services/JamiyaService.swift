@@ -13,10 +13,11 @@
 
 import Foundation
 
-enum JamiyaError: LocalizedError {
+enum JamiyaError: LocalizedError, Equatable {
     case notFound, turnTaken, full, alreadyMember, notHost, notReady, alreadyPaid
     case swapNotPossible, requestClosed, pendingRequest, alreadyStarted
     case tooFewPlaces(Int)
+    case notInvited, turnChangeClosed, chooseTurnFirst, swapConflict
 
     var errorDescription: String? {
         switch self {
@@ -32,6 +33,10 @@ enum JamiyaError: LocalizedError {
         case .pendingRequest: "You already have a swap request waiting"
         case .alreadyStarted: "This can't be changed after the Jam'iya starts"
         case .tooFewPlaces(let minimum): "It needs at least \(minimum) members (people already in it or with a turn)"
+        case .notInvited: "This person has already answered the invitation"
+        case .turnChangeClosed: "Turns can't be changed directly any more. Ask another member to swap"
+        case .chooseTurnFirst: "Choose a turn first, then you can ask to swap"
+        case .swapConflict: "This member has already asked to swap with you. Open their request instead"
         }
     }
 }
@@ -118,12 +123,12 @@ struct JamiyaService {
     /// Sends through the team's shared NotificationService (task F7). A failed
     /// notification never undoes the change itself, so errors are ignored here.
     private func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String,
-                        jamiya: Jamiya, referenceId: String? = nil) async {
-        let others = userIds.filter { $0 != me.id }
+                        jamiya: Jamiya, referenceId: String? = nil, includingMe: Bool = false) async {
+        let others = includingMe ? userIds : userIds.filter { $0 != me.id }
         guard !others.isEmpty else { return }
         try? await NotificationService(store: store)
             .send(to: others, kind: kind, module: .jamiya, title: title, body: body,
-                  groupId: jamiya.id, referenceId: referenceId)
+                  groupId: jamiya.id, referenceId: referenceId, from: me.id)
     }
 
     // MARK: - J2 · Create
@@ -165,11 +170,45 @@ struct JamiyaService {
                      jamiya: jamiya)
     }
 
-    /// Host sends an invitation again to someone who hasn't answered.
-    func remindInvitation(_ userId: String, in jamiya: Jamiya) async {
-        await notify([userId], kind: .invitation, title: "\(me.fullName) is waiting for you to join \(jamiya.name)",
-                     body: "\(jamiya.monthlyContribution.formatted()) a month · \(jamiya.memberCount) members",
-                     jamiya: jamiya)
+    /// Result of reminding an invited member.
+    enum ReminderResult: Equatable {
+        case sent
+        /// Reminded less than 30 minutes ago (by this or another device of the host).
+        case tooSoon(lastSentAt: Date)
+    }
+
+    /// Host reminds one invited member. The reminder stamp (server time) and the
+    /// notification are saved together; the rules refuse both within 30 minutes of the
+    /// last one, so the limit holds even for a modified app.
+    func remindInvitation(_ userId: String, in jamiyaId: String) async throws -> ReminderResult {
+        let jamiya = try await latest(jamiyaId)
+        guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
+        guard jamiya.status == .waiting, jamiya.invited.contains(userId) else { throw JamiyaError.notInvited }
+        let stampPath = FirestorePath.inviteReminder(jamiyaId, userId)
+        if let last = try? await store.get(InviteReminder.self, at: stampPath),
+           ReminderCooldown.remaining(lastSentAt: last.lastSentAt) != nil {
+            return .tooSoon(lastSentAt: last.lastSentAt)
+        }
+        // No amounts in the text: it can show on a locked screen.
+        let note = AppNotification(id: store.newId(), kind: .invitationReminder, module: .jamiya,
+                                   title: "\(me.fullName) is waiting for you to join \(jamiya.name)",
+                                   body: "Open the invitation to accept or decline.",
+                                   groupId: jamiyaId, fromUserId: me.id)
+        let stamp = InviteReminder(id: userId, lastSentAt: .now, sentBy: me.id)
+        do {
+            try await store.writeTogether([
+                BatchWrite(path: stampPath, value: stamp, serverTimeFields: ["lastSentAt"]),
+                BatchWrite(path: NotificationService.path(userId, note.id), value: note),
+            ])
+        } catch let error as NSError where error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+            // The server says too soon (another device, or this phone's clock is off).
+            if let last = try? await store.get(InviteReminder.self, at: stampPath),
+               ReminderCooldown.remaining(lastSentAt: last.lastSentAt) != nil {
+                return .tooSoon(lastSentAt: last.lastSentAt)
+            }
+            throw error
+        }
+        return .sent
     }
 
     func approve(_ request: JoinRequest) async throws {
@@ -325,6 +364,11 @@ struct JamiyaService {
                 guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
                 guard jamiya.allRounds.contains(turn) else { throw JamiyaError.turnTaken }
                 if let owner = jamiya.recipient(ofRound: turn), owner != myId { throw JamiyaError.turnTaken }
+                // Moving from one turn to another: only until the start day (Bahrain).
+                // One transaction takes the new turn and releases the old one.
+                if let current = jamiya.turns[myId], current != turn, !jamiya.allowsDirectTurnChange() {
+                    throw JamiyaError.turnChangeClosed
+                }
                 jamiya.turns[myId] = turn
             }
         } catch let error as NSError where error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
@@ -509,24 +553,50 @@ struct JamiyaService {
 
     func requestDirectSwap(in jamiya: Jamiya, with userId: String, message: String,
                            existing: [SwapRequest]) async throws {
-        guard !existing.contains(where: { $0.fromUserId == me.id && $0.status == .pending }) else {
-            throw JamiyaError.pendingRequest
-        }
-        guard let mine = jamiya.turns[me.id], let theirs = jamiya.turns[userId],
+        _ = try await sendDirectSwap(jamiyaId: jamiya.id, to: userId, message: message)
+    }
+
+    /// Before the start (or during the rotation): ask the member who holds `turn` to swap.
+    @discardableResult
+    func requestTurnSwap(_ turn: Int, in jamiyaId: String, message: String = "") async throws -> SwapRequest {
+        let jamiya = try await latest(jamiyaId)
+        guard jamiya.turns[me.id] != nil else { throw JamiyaError.chooseTurnFirst }
+        guard let owner = jamiya.recipient(ofRound: turn), owner != me.id else { throw JamiyaError.swapNotPossible }
+        return try await sendDirectSwap(jamiyaId: jamiyaId, to: owner, message: message)
+    }
+
+    /// Which existing request blocks a new one from `from` to `to`, if any. Only requests
+    /// that are still valid count (one whose turns changed no longer blocks anything).
+    nonisolated static func swapConflict(_ existing: [SwapRequest], from: String, to: String, in jamiya: Jamiya) -> JamiyaError? {
+        let live = existing.filter { $0.isStillValid(in: jamiya) }
+        if live.contains(where: { $0.fromUserId == from }) { return .pendingRequest }
+        if live.contains(where: { $0.fromUserId == to && $0.toUserIds.contains(from) }) { return .swapConflict }
+        return nil
+    }
+
+    private func sendDirectSwap(jamiyaId: String, to userId: String, message: String) async throws -> SwapRequest {
+        let jamiya = try await latest(jamiyaId)
+        guard let mine = jamiya.turns[me.id] else { throw JamiyaError.chooseTurnFirst }
+        guard let theirs = jamiya.turns[userId], userId != me.id,
               jamiya.canSwap(round: mine), jamiya.canSwap(round: theirs) else { throw JamiyaError.swapNotPossible }
+        // Fresh list (not what the screen had): no duplicate or opposite request.
+        let existing = try await store.list(SwapRequest.self, in: FirestorePath.swapRequests(of: jamiyaId))
+        if let conflict = Self.swapConflict(existing, from: me.id, to: userId, in: jamiya) { throw conflict }
         let request = SwapRequest(id: store.newId(), fromUserId: me.id, toUserIds: [userId], kind: .direct,
-                                  message: message.isEmpty ? nil : message, fromRound: mine)
+                                  message: message.isEmpty ? nil : message, fromRound: mine, toRound: theirs)
         try await store.create(request, at: swapPath(jamiya.id, request.id))
         await notify([userId], kind: .swapRequest, title: "\(me.fullName) asked to swap turns",
                      body: "\(jamiya.name) · their \(jamiya.roundText(mine)) for your \(jamiya.roundText(theirs))",
                      jamiya: jamiya, referenceId: request.id)
+        return request
     }
 
     // MARK: - J9 · Group swap
 
     func requestGroupSwap(in jamiya: Jamiya, wantsLater: Bool, message: String,
                           existing: [SwapRequest]) async throws {
-        guard !existing.contains(where: { $0.fromUserId == me.id && $0.status == .pending }) else {
+        let fresh = (try? await store.list(SwapRequest.self, in: FirestorePath.swapRequests(of: jamiya.id))) ?? existing
+        guard !fresh.contains(where: { $0.fromUserId == me.id && $0.isStillValid(in: jamiya) }) else {
             throw JamiyaError.pendingRequest
         }
         guard let mine = jamiya.turns[me.id], jamiya.canSwap(round: mine) else { throw JamiyaError.swapNotPossible }
@@ -565,14 +635,29 @@ struct JamiyaService {
 
         if current.kind == .direct {
             if accept {
-                let jamiya = try await swapTurns(current.fromUserId, myId, in: jamiyaId, expectedRound: current.fromRound)
+                let jamiya: Jamiya
+                do {
+                    // Re-checks inside the transaction: both members still hold the turns
+                    // the request was made for, and both can still be swapped.
+                    jamiya = try await swapTurns(current.fromUserId, myId, in: jamiyaId,
+                                                 expectedRound: current.fromRound, expectedOther: current.toRound)
+                } catch JamiyaError.swapNotPossible {
+                    try? await invalidate(current, in: jamiyaId)
+                    throw JamiyaError.swapNotPossible
+                }
                 try await changeSwap(current, in: jamiyaId) { updated in
+                    guard updated.status == .pending else { throw JamiyaError.requestClosed }
                     updated.status = .accepted
                     updated.acceptedBy = myId
                 }
                 await notify([current.fromUserId], kind: .swapAccepted, title: "\(me.fullName) accepted your swap",
                              body: "Your turn is now \(jamiya.roundText(jamiya.turns[current.fromUserId] ?? 0)).",
                              jamiya: jamiya)
+                let askerName = await name(of: current.fromUserId)
+                await notify([myId], kind: .swapAccepted, title: "You swapped turns with \(askerName)",
+                             body: "Your turn is now \(jamiya.roundText(jamiya.turns[myId] ?? 0)).",
+                             jamiya: jamiya, includingMe: true)
+                await invalidateOutdated(in: jamiya)
             } else {
                 try await changeSwap(current, in: jamiyaId) { updated in
                     guard updated.status == .pending else { throw JamiyaError.requestClosed }
@@ -607,15 +692,42 @@ struct JamiyaService {
             guard updated.status == .pending else { throw JamiyaError.requestClosed }
             updated.status = .cancelled
         }
+        if let jamiya = try? await latest(jamiyaId) {
+            let waiting = request.toUserIds.filter { !request.hasAnswered($0) || request.kind == .direct }
+            await notify(waiting, kind: .swapCancelled, title: "\(me.fullName) cancelled their swap request",
+                         body: "Your turn stays the same.", jamiya: jamiya, referenceId: request.id)
+        }
+    }
+
+    /// Closes a request whose turns changed since it was sent (it can't be accepted).
+    private func invalidate(_ request: SwapRequest, in jamiyaId: String) async throws {
+        try await changeSwap(request, in: jamiyaId) { updated in
+            guard updated.status == .pending else { throw JamiyaError.requestClosed }
+            updated.status = .cancelled
+            updated.invalidated = true
+        }
+    }
+
+    /// After a swap: close every other pending request I'm part of that no longer matches
+    /// the turns. (Requests between other members are closed by them, or shown as no
+    /// longer valid, and can never be accepted.)
+    private func invalidateOutdated(in jamiya: Jamiya) async {
+        guard let all = try? await store.list(SwapRequest.self, in: FirestorePath.swapRequests(of: jamiya.id)) else { return }
+        for request in all where request.status == .pending && !request.isStillValid(in: jamiya)
+            && (request.fromUserId == me.id || request.toUserIds.contains(me.id)) {
+            try? await invalidate(request, in: jamiya.id)
+        }
     }
 
     /// Swaps two members' turns. Fails if a turn is already paid out or the asker's
     /// turn changed since they asked.
-    private func swapTurns(_ a: String, _ b: String, in jamiyaId: String, expectedRound: Int?) async throws -> Jamiya {
+    private func swapTurns(_ a: String, _ b: String, in jamiyaId: String, expectedRound: Int?,
+                           expectedOther: Int? = nil) async throws -> Jamiya {
         try await change(jamiyaId) { jamiya in
             guard let turnA = jamiya.turns[a], let turnB = jamiya.turns[b],
                   jamiya.canSwap(round: turnA), jamiya.canSwap(round: turnB) else { throw JamiyaError.swapNotPossible }
             if let expectedRound, expectedRound != turnA { throw JamiyaError.swapNotPossible }
+            if let expectedOther, expectedOther != turnB { throw JamiyaError.swapNotPossible }
             jamiya.turns[a] = turnB
             jamiya.turns[b] = turnA
         }

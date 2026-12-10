@@ -36,6 +36,10 @@ enum AppEnvironment {
     static func startFirebase() {
         guard hasFirebaseConfig, FirebaseApp.app() == nil else { return }
         FirebaseApp.configure()
+        #if DEBUG
+        // Automated tests: use the local emulators, never the real project.
+        if EmulatorSupport.isRunningTests { EmulatorSupport.connectDefaultApp() }
+        #endif
     }
 
     /// True inside Xcode's preview canvas (never use Firebase there).

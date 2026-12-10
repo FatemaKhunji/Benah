@@ -35,9 +35,9 @@ struct CreateJamiyaFlow: View {
     @State private var isSaving = false
     /// People to invite as soon as the Jam'iya is created (step 3).
     @State private var invitees: Set<String> = []
-    /// First payment and payout day. Default: a month from today.
-    @State private var startDate: Date = BenahTime.calendar.date(
-        byAdding: .month, value: 1, to: BenahTime.today) ?? BenahTime.today
+    /// First payment and payout day. Default: today in Bahrain, so the calendar opens on
+    /// the current month with today picked (it used to add a month and open on next month).
+    @State private var startDate: Date = Jamiya.defaultStartDate()
     @State private var didLoad = false
     @State private var showAgreement = false
 
@@ -132,6 +132,9 @@ struct CreateJamiyaFlow: View {
                 }
             }
             .onAppear(perform: loadEditing)
+            // Pressing Create Jam'iya asks for contacts once (the native iOS prompt), so the
+            // Invite step can list them. Already answered: nothing is asked again.
+            .task { if !isEditing { await PhoneContacts.requestAccessIfNeeded() } }
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .create) { Task { await save() } }
             }

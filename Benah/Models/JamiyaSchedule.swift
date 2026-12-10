@@ -97,3 +97,30 @@ extension Jamiya {
     var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
     func hasPaid(_ userId: String) -> Bool { paidThisRound[userId] == true }
 }
+
+// MARK: - Start date default
+
+extension Jamiya {
+    /// The day the Create Jam'iya calendar opens on: today in Bahrain (00:00), never a month
+    /// ahead. Today is allowed; earlier days are disabled.
+    static func defaultStartDate(now: Date = .now) -> Date { BenahTime.startOfDay(now) }
+}
+
+// MARK: - Which list a Jam'iya belongs in
+
+/// Where a Jam'iya appears for one person. Home and the Jam'iya tab both use this, so an
+/// invitation that hasn't been accepted is never counted as "in progress".
+enum JamiyaListGroup: Equatable, Sendable {
+    case invitation, waiting, active, completed
+}
+
+extension Jamiya {
+    func listGroup(for uid: String?) -> JamiyaListGroup {
+        if let uid, invited.contains(uid) { return .invitation }
+        switch status {
+        case .waiting: return .waiting
+        case .active: return .active
+        case .completed: return .completed
+        }
+    }
+}

@@ -22,10 +22,11 @@ struct JamiyaHomeView: View {
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
 
-    private var invitations: [Jamiya] { jamiyas.filter { j in myId.map { j.invited.contains($0) } ?? false } }
-    private var waiting: [Jamiya] { jamiyas.filter { $0.status == .waiting && !invitations.contains($0) } }
-    private var active: [Jamiya] { jamiyas.filter { $0.status == .active } }
-    private var completed: [Jamiya] { jamiyas.filter { $0.status == .completed } }
+    // Same grouping as Home (Jamiya.listGroup), so both screens always agree.
+    private var invitations: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .invitation } }
+    private var waiting: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .waiting } }
+    private var active: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .active } }
+    private var completed: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .completed } }
 
     var body: some View {
         ScrollView {

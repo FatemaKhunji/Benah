@@ -153,7 +153,8 @@ struct JamiyaService {
     func invite(_ userIds: [String], to jamiyaId: String) async throws {
         let added = Captured<[String]>([])
         let jamiya = try await change(jamiyaId) { jamiya in
-            let newIds = userIds.filter { !jamiya.memberIds.contains($0) }
+            var seen = Set(jamiya.memberIds) // never the same person twice
+            let newIds = userIds.filter { seen.insert($0).inserted }
             guard jamiya.memberIds.count + newIds.count <= jamiya.memberCount else { throw JamiyaError.full }
             jamiya.memberIds += newIds
             jamiya.invitedIds = jamiya.invited + newIds

@@ -29,6 +29,8 @@ struct HomeView: View {
     @State private var viewModel: HomeViewModel?
     @State private var showNotifications = false
     @State private var showJoinWithCode = false
+    /// An invitation tapped on Home: opens that Jam'iya to accept or decline.
+    @State private var openJamiyaId: String?
 
     var body: some View {
         ScrollView {
@@ -45,6 +47,7 @@ struct HomeView: View {
                             .buttonStyle(.benah(.secondary))
                         activitiesSection(viewModel)
                         groupsSection(viewModel)
+                        invitationsSection(viewModel)
                         inProgressSection(viewModel)
                     }
                 } else {
@@ -66,6 +69,7 @@ struct HomeView: View {
                 if let module { selectedTab = AppTab(module) }
             }
         }
+        .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
@@ -134,6 +138,31 @@ struct HomeView: View {
                 }
             }
             .scrollClipDisabled() // faces run to the screen edge, like Figma
+        }
+    }
+
+    // MARK: - Invitations
+
+    /// Only when there are pending invitations. Same rows and card as In progress.
+    @ViewBuilder
+    private func invitationsSection(_ viewModel: HomeViewModel) -> some View {
+        let invitations = viewModel.invitations
+        if !invitations.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                SectionHeader("Invitations")
+                VStack(spacing: 0) {
+                    ForEach(Array(invitations.enumerated()), id: \.element.id) { index, invitation in
+                        if index > 0 {
+                            Divider().overlay(Color.benah.borderDefault)
+                        }
+                        ActivityRow(activity: invitation) { openJamiyaId = invitation.jamiyaId }
+                            .accessibilityHint("Opens the invitation to accept or decline")
+                    }
+                }
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s4)
+                .benahCard(padding: 0)
+            }
         }
     }
 

@@ -17,16 +17,23 @@ struct PhoneContact: Identifiable, Hashable, Sendable {
     let name: String
     /// Last 8 digits, e.g. "39123456".
     let phone: String
+    /// The phone's contact card this number belongs to (one card can have several numbers).
+    var contactId: String = ""
 }
 
 enum PhoneContacts {
-    enum Access { case notAsked, allowed, denied }
+    /// notAsked: never answered · limited: only the contacts the person picked ·
+    /// allowed: all contacts · denied: off (or restricted by Screen Time).
+    enum Access: Equatable, Sendable { case notAsked, limited, allowed, denied }
 
-    static var access: Access {
-        switch CNContactStore.authorizationStatus(for: .contacts) {
+    static var access: Access { access(for: CNContactStore.authorizationStatus(for: .contacts)) }
+
+    static func access(for status: CNAuthorizationStatus) -> Access {
+        switch status {
         case .notDetermined: .notAsked
         case .denied, .restricted: .denied
-        default: .allowed // authorized, or limited to the contacts the person picked
+        case .limited: .limited
+        default: .allowed
         }
     }
 
@@ -35,26 +42,62 @@ enum PhoneContacts {
         (try? await CNContactStore().requestAccess(for: .contacts)) ?? false
     }
 
+    /// Asks only if the person has never answered; otherwise does nothing (no repeat prompts).
+    @discardableResult
+    static func requestAccessIfNeeded() async -> Access {
+        if access == .notAsked { _ = await requestAccess() }
+        return access
+    }
+
     /// Every contact with a phone number, one row per number, sorted by name.
+    /// With limited access this is only the contacts the person shared.
     static func load() async -> [PhoneContact] {
         await Task.detached(priority: .userInitiated) { () -> [PhoneContact] in
             let keys: [CNKeyDescriptor] = [CNContactGivenNameKey as CNKeyDescriptor,
                                            CNContactFamilyNameKey as CNKeyDescriptor,
                                            CNContactPhoneNumbersKey as CNKeyDescriptor]
-            var result: [PhoneContact] = []
-            var seen: Set<String> = []
+            var entries: [(id: String, name: String, numbers: [String])] = []
             try? CNContactStore().enumerateContacts(with: CNContactFetchRequest(keysToFetch: keys)) { contact, _ in
                 let name = [contact.givenName, contact.familyName].filter { !$0.isEmpty }.joined(separator: " ")
-                for number in contact.phoneNumbers {
-                    let phone = normalise(number.value.stringValue)
-                    guard phone.count == 8, !seen.contains(phone) else { continue }
-                    seen.insert(phone)
-                    result.append(PhoneContact(id: "\(contact.identifier)-\(phone)",
-                                               name: name.isEmpty ? phone : name, phone: phone))
-                }
+                entries.append((contact.identifier, name, contact.phoneNumbers.map(\.value.stringValue)))
             }
-            return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return rows(from: entries)
         }.value
+    }
+
+    /// One row per Bahrain number (8 digits), sorted by name. The same number saved twice
+    /// (two cards, or "+973…" and "3…") appears once, so nobody is listed or invited twice.
+    static func rows(from entries: [(id: String, name: String, numbers: [String])]) -> [PhoneContact] {
+        var result: [PhoneContact] = []
+        var seen: Set<String> = []
+        for entry in entries {
+            for number in entry.numbers {
+                let phone = normalise(number)
+                guard phone.count == 8, seen.insert(phone).inserted else { continue }
+                result.append(PhoneContact(id: "\(entry.id)-\(phone)",
+                                           name: entry.name.isEmpty ? phone : entry.name, phone: phone,
+                                           contactId: entry.id))
+            }
+        }
+        return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// What the invite list shows: each person once. A card's numbers that are on Benah show
+    /// as one row per Benah account (never the same account twice, even from two cards); a card
+    /// with no number on Benah shows once, whatever how many numbers it has.
+    static func displayRows(_ rows: [PhoneContact], benahUserId: (String) -> String?) -> [PhoneContact] {
+        var shownUsers: Set<String> = []
+        var shownCards: Set<String> = []
+        var result: [PhoneContact] = []
+        let cardsOnBenah = Set(rows.filter { benahUserId($0.phone) != nil }.map(\.contactId))
+        for row in rows {
+            if let uid = benahUserId(row.phone) {
+                if shownUsers.insert(uid).inserted { result.append(row) }
+            } else if !cardsOnBenah.contains(row.contactId), shownCards.insert(row.contactId).inserted {
+                result.append(row)
+            }
+        }
+        return result
     }
 
     /// Digits only, last 8 (Bahrain mobile numbers).

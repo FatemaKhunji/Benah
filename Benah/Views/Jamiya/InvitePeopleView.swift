@@ -14,6 +14,8 @@
 
 import SwiftUI
 import UIKit
+import Contacts
+import ContactsUI
 
 // MARK: - Picker (shared)
 
@@ -31,8 +33,12 @@ struct PeoplePicker: View {
 
     @Environment(AppSession.self) private var session
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var access: PhoneContacts.Access = PhoneContacts.access
+    /// Bumped when the shared contacts change, so the list loads again without a restart.
+    @State private var reloadToken = 0
+    @State private var showAccessPicker = false
     @State private var contacts: [PhoneContact] = []
     @State private var usersByPhone: [String: AppUser] = [:]
     @State private var isLoading = false
@@ -43,10 +49,16 @@ struct PeoplePicker: View {
     private var filtered: [PhoneContact] {
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         let digits = query.filter(\.isNumber)
-        guard !query.isEmpty else { return contacts }
-        return contacts.filter {
+        let matches = query.isEmpty ? contacts : contacts.filter {
             $0.name.lowercased().contains(query) || (!digits.isEmpty && $0.phone.contains(digits))
         }
+        // Each person once (a card with three numbers isn't listed three times).
+        return PhoneContacts.displayRows(matches) { phone in user(forPhone: phone)?.id }
+    }
+
+    private func user(forPhone phone: String) -> AppUser? {
+        guard let user = usersByPhone[phone], user.id != myId else { return nil }
+        return user
     }
 
     private var onBenah: [PhoneContact] { filtered.filter { user(for: $0) != nil } }
@@ -58,45 +70,68 @@ struct PeoplePicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            switch access {
-            case .notAsked: askCard
-            case .denied: deniedCard
-            case .allowed: contactList
+        contactList
+            .task(id: "\(access)-\(reloadToken)") {
+                if access == .allowed || access == .limited { await load() } else { contacts = [] }
             }
-        }
-        .task(id: access) { if access == .allowed { await load() } }
+            // Contacts shared or changed (the "add more" picker, or Settings): reload right away.
+            .onReceive(NotificationCenter.default.publisher(for: .CNContactStoreDidChange)) { _ in
+                refreshAccess(reload: true)
+            }
+            // Back from Settings: the permission may have changed.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { refreshAccess(reload: false) }
+            }
+            // Native iOS picker to share more contacts (limited access).
+            .contactAccessPicker(isPresented: $showAccessPicker) { _ in refreshAccess(reload: true) }
     }
 
-    // MARK: Permission
-
-    private var askCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Invite from your contacts").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-            Text("Benah checks which of your contacts already use the app, so you can invite them. Your contacts aren't saved or shared.")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            Button("Allow access to contacts") {
-                Task {
-                    _ = await PhoneContacts.requestAccess()
-                    access = PhoneContacts.access
-                }
-            }
-            .buttonStyle(.benah(.primary))
-        }
-        .benahCard()
+    private func refreshAccess(reload: Bool) {
+        let now = PhoneContacts.access
+        if now != access { access = now } else if reload { reloadToken += 1 }
     }
 
-    private var deniedCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Contacts are turned off").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-            Text("To invite people from your contacts, allow Benah in Settings → Contacts. You can still share the join code.")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+    // MARK: Permission (one quiet line under the search bar, not a card)
+
+    @ViewBuilder
+    private var accessNote: some View {
+        switch access {
+        case .allowed:
+            EmptyView()
+        case .notAsked:
+            note("Find people from your contacts.", action: "Allow") {
+                Task { access = await PhoneContacts.requestAccessIfNeeded() }
             }
-            .buttonStyle(.benah(.secondary))
+        case .limited:
+            HStack(spacing: Space.s12) {
+                Text("You're sharing some contacts.")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                Spacer(minLength: Space.s8)
+                Button("Add more") { showAccessPicker = true }
+                    .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
+                Button("Settings") { openSettings() }
+                    .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
+                    .accessibilityLabel("Manage shared contacts or allow all in Settings")
+            }
+        case .denied:
+            note(shareText == nil
+                 ? "Contacts are off. Type a full number, or share the join code after creating."
+                 : "Contacts are off. Type a full number, or share the join code.",
+                 action: "Settings") { openSettings() }
         }
-        .benahCard()
+    }
+
+    private func note(_ text: String, action: String, perform: @escaping () -> Void) -> some View {
+        HStack(spacing: Space.s12) {
+            Text(text).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            Spacer(minLength: Space.s8)
+            Button(action, action: perform)
+                .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
+        }
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
     }
 
     // MARK: List
@@ -106,12 +141,20 @@ struct PeoplePicker: View {
         VStack(alignment: .leading, spacing: Space.s16) {
             if showsMe || !selected.isEmpty { pickedFaces }
             searchBar
+            accessNote
             if isLoading {
                 ProgressView().frame(maxWidth: .infinity)
             } else if filtered.isEmpty {
-                numberResult
+                // Nothing typed and no contacts yet: show nothing (not 'No contacts match ""').
+                if !search.isEmpty { numberResult }
             } else {
                 alphabetical(filtered)
+            }
+            // Limited access: iOS's own button lists matching contacts that aren't shared
+            // yet; tapping one shares it with Benah and it appears above.
+            if access == .limited, !search.trimmingCharacters(in: .whitespaces).isEmpty {
+                ContactAccessButton(queryString: search) { _ in refreshAccess(reload: true) }
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
     }

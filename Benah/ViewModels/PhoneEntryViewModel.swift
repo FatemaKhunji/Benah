@@ -13,18 +13,25 @@ final class PhoneEntryViewModel {
         didSet {
             let formatted = PhoneFormat.typing(phone)
             if formatted != phone { phone = formatted }
-            if error != nil, oldValue != phone { error = nil }
+            if oldValue != phone {
+                error = nil
+                numberHasAccount = false
+            }
         }
     }
     private(set) var error: String?
     private(set) var isSending = false
+    /// Create account with a number that already has an account: the screen offers "Log in instead".
+    private(set) var numberHasAccount = false
 
     let purpose: CodePurpose
     private let auth: AuthService
+    private let store: DataStore?
 
-    init(purpose: CodePurpose, prefill: String?, auth: AuthService) {
+    init(purpose: CodePurpose, prefill: String?, auth: AuthService, store: DataStore? = nil) {
         self.purpose = purpose
         self.auth = auth
+        self.store = store
         if let prefill { phone = PhoneFormat.typing(prefill) }
     }
 
@@ -54,11 +61,32 @@ final class PhoneEntryViewModel {
         let number = PhoneFormat.digits(phone)
         isSending = true
         defer { isSending = false }
+        // Creating an account with a number that already has one: say so before any
+        // robot check or SMS, and offer to log in instead.
+        if purpose == .createAccount, await hasAccount(number) == true {
+            error = Self.numberTakenMessage
+            numberHasAccount = true
+            return nil
+        }
         do {
             let verificationId = try await auth.sendCode(toLocalNumber: number)
             return .code(VerificationRequest(phone: number, verificationId: verificationId, purpose: purpose))
         } catch {
             self.error = error.localizedDescription
+            return nil
+        }
+    }
+
+    static let numberTakenMessage = "An account with this number already exists. Log in instead."
+
+    /// true / false when phoneIndex/{number} could be read; nil when it couldn't
+    /// (no connection, or rules that don't allow it before sign-in): then the SMS
+    /// goes as before and the code screen logs the existing account in.
+    private func hasAccount(_ number: String) async -> Bool? {
+        guard let store else { return nil }
+        do {
+            return try await store.get(PhoneIndexEntry.self, at: FirestorePath.phoneIndex(number)) != nil
+        } catch {
             return nil
         }
     }

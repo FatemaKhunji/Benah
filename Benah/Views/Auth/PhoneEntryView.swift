@@ -12,10 +12,11 @@ struct PhoneEntryView: View {
     @State private var model: PhoneEntryViewModel
     @FocusState private var isFocused: Bool
 
-    init(purpose: CodePurpose, prefill: String? = nil, auth: AuthService,
+    init(purpose: CodePurpose, prefill: String? = nil, auth: AuthService, store: DataStore? = nil,
          onNext: @escaping (AuthRoute) -> Void) {
         self.onNext = onNext
-        _model = State(initialValue: PhoneEntryViewModel(purpose: purpose, prefill: prefill, auth: auth))
+        _model = State(initialValue: PhoneEntryViewModel(purpose: purpose, prefill: prefill,
+                                                         auth: auth, store: store))
     }
 
     var body: some View {
@@ -58,6 +59,11 @@ struct PhoneEntryView: View {
                     }
                     .foregroundStyle(Color.benah.danger)
                     .accessibilityElement(children: .combine)
+                    if model.numberHasAccount {
+                        AuthLink(title: "Log in instead") {
+                            onNext(.logIn(prefill: PhoneFormat.digits(model.phone)))
+                        }
+                    }
                 } else {
                     Text(model.hint)
                         .benahFont(.caption)

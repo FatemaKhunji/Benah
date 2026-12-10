@@ -12,9 +12,9 @@ struct LogInView: View {
 
     private enum Field { case phone, email }
 
-    init(session: AppSession, onNext: @escaping (AuthRoute) -> Void) {
+    init(session: AppSession, prefill: String? = nil, onNext: @escaping (AuthRoute) -> Void) {
         self.onNext = onNext
-        _model = State(initialValue: LogInViewModel(session: session))
+        _model = State(initialValue: LogInViewModel(session: session, prefill: prefill))
     }
 
     var body: some View {
@@ -52,7 +52,7 @@ struct LogInView: View {
             }
             .buttonStyle(.benah(.tertiary))
         })
-        .onAppear { focus = .phone }
+        .onAppear { focus = model.phone.isEmpty ? .phone : nil }
     }
 
     // MARK: - Fields

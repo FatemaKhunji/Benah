@@ -31,8 +31,8 @@ enum CodePurpose: Hashable {
 enum AuthRoute: Hashable {
     /// "What's your mobile number?" for a code (create account, log in by code, reset).
     case phone(CodePurpose, prefill: String?)
-    /// Mobile number + password.
-    case logIn
+    /// Mobile number + password (the number pre-filled when we already know it).
+    case logIn(prefill: String?)
     case code(VerificationRequest)
     /// Code was right but this number has no account yet: name, email, password.
     case name(userId: String, phone: String)

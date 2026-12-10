@@ -71,7 +71,9 @@ service cloud.firestore {
 
     // Phone number (8 local digits, e.g. 39123456) → user id. Used to match contacts.
     match /phoneIndex/{phone} {
-      allow get: if signedIn();
+      // One number at a time, also before sign-in, so "Create account" can say the
+      // number already has an account before sending an SMS. Listing stays closed.
+      allow get: if true;
       allow list: if false;
       allow create: if signedIn() && request.resource.data.userId == uid();
       allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();

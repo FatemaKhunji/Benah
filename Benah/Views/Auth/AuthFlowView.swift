@@ -11,7 +11,7 @@ struct AuthFlowView: View {
     var body: some View {
         NavigationStack(path: $path) {
             OnboardingView(onCreateAccount: { path.append(.phone(.createAccount, prefill: nil)) },
-                           onLogIn: { path.append(.logIn) })
+                           onLogIn: { path.append(.logIn(prefill: nil)) })
                 .navigationDestination(for: AuthRoute.self, destination: screen(for:))
         }
         .tint(Color.benah.brandNavy)
@@ -21,9 +21,10 @@ struct AuthFlowView: View {
     private func screen(for route: AuthRoute) -> some View {
         switch route {
         case .phone(let purpose, let prefill):
-            PhoneEntryView(purpose: purpose, prefill: prefill, auth: session.auth, onNext: go)
-        case .logIn:
-            LogInView(session: session, onNext: go)
+            PhoneEntryView(purpose: purpose, prefill: prefill, auth: session.auth,
+                           store: session.store, onNext: go)
+        case .logIn(let prefill):
+            LogInView(session: session, prefill: prefill, onNext: go)
         case .code(let request):
             VerificationCodeView(request: request, session: session, onNext: go)
         case .name(let userId, let phone):

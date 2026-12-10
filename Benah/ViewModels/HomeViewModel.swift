@@ -23,7 +23,7 @@ import Observation
 @Observable
 @MainActor
 final class HomeViewModel {
-    // Raw data from Firestore (or sample data). nil = not loaded yet.
+    // Raw data from Firestore. nil = not loaded yet.
     private(set) var jamiyas: [Jamiya]?
     private(set) var lammahs: [Lammah]?
     private(set) var qattahs: [Qattah]?
@@ -55,7 +55,12 @@ final class HomeViewModel {
         do {
             let stream = session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
                                               whereArray: "memberIds", contains: uid)
-            for try await items in stream { jamiyas = items }
+            for try await items in stream {
+                jamiyas = items
+                // Host names for the Invitations rows ("Huda invited you").
+                let hosts = Self.split(items, me: uid).invitations.map(\.hostId)
+                if !hosts.isEmpty { Task { await MemberNames.shared.load(hosts, from: session.store) } }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -104,7 +109,7 @@ final class HomeViewModel {
 
     // MARK: - What the screen shows
 
-    /// The greeting name, e.g. "Fatima".
+    /// The greeting name, the first name.
     var firstName: String { session.currentUser?.firstName ?? "there" }
     var initials: String { session.currentUser?.initials ?? "?" }
 
@@ -116,7 +121,22 @@ final class HomeViewModel {
         !isLoading && runningJamiyas.isEmpty && runningLammahs.isEmpty && openQattahs.isEmpty
     }
 
-    private var runningJamiyas: [Jamiya] { (jamiyas ?? []).filter { $0.status != .completed } }
+    /// Pending invitations vs Jam'iyas I'm really in that are still running. Uses the same
+    /// grouping as the Jam'iya tab, so an unaccepted invitation is never "in progress".
+    nonisolated static func split(_ jamiyas: [Jamiya], me uid: String?) -> (invitations: [Jamiya], running: [Jamiya]) {
+        let invitations = jamiyas.filter { $0.listGroup(for: uid) == .invitation }
+        let running = jamiyas.filter { [.waiting, .active].contains($0.listGroup(for: uid)) }
+        return (invitations, running)
+    }
+
+    private var runningJamiyas: [Jamiya] { Self.split(jamiyas ?? [], me: session.userId).running }
+
+    /// Pending Jam'iya invitations, newest first (Home's "Invitations" section).
+    var invitations: [HomeActivity] {
+        Self.split(jamiyas ?? [], me: session.userId).invitations
+            .sorted { $0.createdAt > $1.createdAt }
+            .map { HomeActivity(invitation: $0, hostName: MemberNames.shared.name($0.hostId)) }
+    }
     private var runningLammahs: [Lammah] { (lammahs ?? []).filter { $0.stage != .completed } }
     private var openQattahs: [Qattah] {
         (qattahs ?? []).filter { $0.status == .open || $0.status == .voting }
@@ -159,6 +179,21 @@ struct HomeActivity: Identifiable, Hashable {
     let badge: String
     let badgeTone: BadgeTone
     let createdAt: Date
+    /// Set for an invitation: tapping it opens this Jam'iya to accept or decline.
+    var jamiyaId: String? = nil
+
+    /// A Jam'iya invitation I haven't answered yet.
+    init(invitation jamiya: Jamiya, hostName: String) {
+        id = "invitation-\(jamiya.id)"
+        module = .jamiya
+        icon = .calendar
+        title = jamiya.name
+        createdAt = jamiya.createdAt
+        jamiyaId = jamiya.id
+        subtitle = "\(hostName) invited you · \(jamiya.monthlyContribution.formatted()) a month"
+        badge = "Invitation"
+        badgeTone = .info
+    }
 
     init(jamiya: Jamiya, me uid: String) {
         id = "jamiya-\(jamiya.id)"
@@ -201,7 +236,7 @@ struct HomeActivity: Identifiable, Hashable {
             badge = "Voting"
             badgeTone = .lammah
         case .confirmed, .completed:
-            let date = lammah.confirmedDate?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? "Date set"
+            let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"
             badge = "Confirmed"
             badgeTone = .success

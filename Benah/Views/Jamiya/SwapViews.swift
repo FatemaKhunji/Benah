@@ -64,7 +64,8 @@ struct SwapBanners: View {
     private var names: MemberNames { MemberNames.shared }
 
     var body: some View {
-        ForEach(swaps.incoming(to: myId)) { request in
+        // Only requests that can still be accepted (both turns unchanged since they were sent).
+        ForEach(swaps.incoming(to: myId).filter { $0.isStillValid(in: jamiya) }) { request in
             NavigationLink {
                 IncomingSwapView(jamiyaId: jamiya.id, request: request)
             } label: {
@@ -638,11 +639,17 @@ struct IncomingSwapView: View {
 
                 if let jamiya, let myId, let mine = jamiya.turns[myId], let theirs = jamiya.turns[request.fromUserId] {
                     VStack(alignment: .leading, spacing: Space.s8) {
+                        Text("Now").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
+                        InfoRow(label: "You", value: "\(jamiya.roundText(mine)) · payout \(jamiya.date(ofRound: mine).benahShortDay)")
+                        InfoRow(label: asker, value: "\(jamiya.roundText(theirs)) · payout \(jamiya.date(ofRound: theirs).benahShortDay)")
+                        Divider().overlay(Color.benah.borderDefault)
                         Text("After the swap").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
-                        InfoRow(label: "You", value: jamiya.roundText(theirs))
-                        InfoRow(label: asker, value: jamiya.roundText(mine))
+                        InfoRow(label: "You", value: "\(jamiya.roundText(theirs)) · payout \(jamiya.date(ofRound: theirs).benahShortDay)")
+                        InfoRow(label: asker, value: "\(jamiya.roundText(mine)) · payout \(jamiya.date(ofRound: mine).benahShortDay)")
                     }
                     .benahCard()
+                    Text("Payment days and amounts stay the same for everyone.")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
 
                 if request.kind == .group {

@@ -35,7 +35,7 @@ struct ActiveJamiyaView: View {
     private var recipientName: String { recipient.map { names.name($0) } ?? "the member" }
     private var recipientDisplay: String { recipient.map { names.display($0, me: myId) } ?? "–" }
     private func shortDay(_ date: Date) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        date.benahShortDay
     }
     private var nextRoundMessage: String {
         if isLastRound { return "Confirm that \(recipientName) received the final payout." }
@@ -57,7 +57,7 @@ struct ActiveJamiyaView: View {
                             badgeTone: jamiya.hasNotStartedYet ? .info : .success)
                 if jamiya.hasNotStartedYet {
                     NoticeCard(icon: .calendar,
-                               title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(date: .abbreviated, time: .shortened))",
+                               title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))",
                                message: "The first contribution and payout are on that day.", tone: .info)
                 }
                 keyDates

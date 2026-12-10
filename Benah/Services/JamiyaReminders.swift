@@ -15,8 +15,10 @@ enum JamiyaReminders {
     static func scheduleDueReminder(for jamiya: Jamiya) async {
         let center = UNUserNotificationCenter.current()
         let id = identifier(jamiya.id, round: jamiya.currentRound)
-        let fireDate = Calendar.current.date(byAdding: .day, value: -1, to: jamiya.dueDate(ofRound: jamiya.currentRound))
-        guard let fireDate, fireDate > .now else { return }
+        // 6 pm Bahrain time on the day before the due day (an exact moment, so it fires
+        // at the right time even if the phone is in another time zone).
+        let fireDate = jamiya.dueDayStart(ofRound: jamiya.currentRound).addingTimeInterval(-6 * 3600)
+        guard fireDate > .now else { return }
 
         let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         guard granted else { return }
@@ -26,9 +28,8 @@ enum JamiyaReminders {
         content.body = "Your \(jamiya.monthlyContribution.formatted()) for round \(jamiya.currentRound) is due tomorrow."
         content.sound = .default
 
-        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
-        let request = UNNotificationRequest(identifier: id, content: content,
-                                            trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fireDate.timeIntervalSinceNow), repeats: false)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
         center.removePendingNotificationRequests(withIdentifiers: [id])
         try? await center.add(request)
     }

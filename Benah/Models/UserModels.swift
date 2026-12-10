@@ -3,8 +3,7 @@
 //
 // 📘 Learning note
 // These are plain Swift structs. `Codable` lets them be turned into a dictionary
-// for Firestore and back again automatically. They don't import Firebase at all,
-// so the same structs also work with the built-in sample data.
+// for Firestore and back again automatically. They don't import Firebase at all.
 //
 // Firestore paths (see docs/ARCHITECTURE.md):
 //   users/{userId}                       → AppUser
@@ -15,14 +14,14 @@ import Foundation
 
 struct AppUser: Codable, Identifiable, Hashable, Sendable {
     enum Role: String, Codable, Sendable { case member, admin }
-    /// "limited" = restricted by an administrator (the Khalid flow).
+    /// "limited" = restricted by an administrator (the restricted-account flow in Figma).
     enum AccountStatus: String, Codable, Sendable { case active, limited }
     enum Language: String, Codable, Sendable { case english = "en", arabic = "ar" }
 
     var id: String
     var firstName: String
     var surname: String
-    /// Local Bahrain number without +973, e.g. "36123456".
+    /// Local Bahrain number without +973, e.g. "3XXXXXXX".
     var phone: String
     var email: String?
     var isEmailVerified: Bool = false
@@ -83,7 +82,7 @@ struct Person: Codable, Identifiable, Hashable, Sendable {
     var initials: String { name.initials }
 }
 
-/// A named collection of people, e.g. "Ahmed family (6 people)".
+/// A named collection of people, e.g. "Family (6 people)".
 struct SavedGroup: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var name: String

@@ -68,7 +68,7 @@ final class NotificationsViewModel {
 
     /// "Today" and "Earlier", like the Figma screen. Empty sections are left out.
     var sections: [Section] {
-        let calendar = Calendar.current
+        let calendar = BenahTime.calendar
         let today = filtered.filter { calendar.isDateInToday($0.createdAt) }
         let earlier = filtered.filter { !calendar.isDateInToday($0.createdAt) }
         return [Section(title: "Today", items: today), Section(title: "Earlier", items: earlier)]
@@ -77,15 +77,15 @@ final class NotificationsViewModel {
 
     /// The grey line under the title: the body, then the time ("9:12 am" or "Yesterday · 6:30 pm").
     func detailLine(for notification: AppNotification) -> String {
-        let time = notification.createdAt.formatted(date: .omitted, time: .shortened).lowercased()
-        let calendar = Calendar.current
+        let time = notification.createdAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).inBahrain).lowercased()
+        let calendar = BenahTime.calendar
         let when: String
         if calendar.isDateInToday(notification.createdAt) {
             when = time
         } else if calendar.isDateInYesterday(notification.createdAt) {
             when = "Yesterday · \(time)"
         } else {
-            when = notification.createdAt.formatted(.dateTime.day().month(.abbreviated)) + " · \(time)"
+            when = notification.createdAt.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain) + " · \(time)"
         }
         return notification.body.isEmpty ? when : "\(notification.body) · \(when)"
     }

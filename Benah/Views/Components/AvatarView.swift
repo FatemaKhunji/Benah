@@ -46,7 +46,7 @@ struct AvatarView: View {
 }
 
 extension String {
-    /// "Fatima Alrafaei" → "FA"
+    /// first name + surname → their two initials
     var initials: String {
         split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
     }

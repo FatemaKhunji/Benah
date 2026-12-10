@@ -77,6 +77,11 @@ struct SwapRequest: Codable, Identifiable, Hashable, Sendable {
     var message: String? = nil
     /// The asker's round when the request was sent.
     var fromRound: Int? = nil
+    /// Direct requests: the other member's round when it was sent. If either round has
+    /// changed since, the request is no longer valid and can't be accepted.
+    var toRound: Int? = nil
+    /// Closed because the turns it was about changed (shown as "no longer valid").
+    var invalidated: Bool? = nil
     /// Group requests: true = wants a later turn, false = an earlier one.
     var wantsLater: Bool? = nil
     /// Group requests: members who said yes (the asker then picks one) or no.

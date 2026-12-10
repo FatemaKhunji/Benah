@@ -20,8 +20,8 @@ enum JamiyaRules {
 
 // MARK: - Jamiya helpers
 
+// Dates, deadlines and "starts in…" live in Models/JamiyaSchedule.swift (Bahrain time).
 extension Jamiya {
-    var invited: [String] { invitedIds ?? [] }
     /// Members who actually joined (not just invited).
     var joinedIds: [String] { memberIds.filter { !invited.contains($0) } }
     var openPlaces: Int { max(0, memberCount - memberIds.count) }
@@ -31,61 +31,18 @@ extension Jamiya {
     var freeTurns: [Int] { allRounds.filter { recipient(ofRound: $0) == nil } }
     var chosenTurnCount: Int { allRounds.count - freeTurns.count }
 
-    /// Every place is taken by someone who has joined (no pending invitations).
-    var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
-
-    /// Waiting, everyone's in, and the start date has come: time to start automatically.
-    var isDueToStart: Bool {
-        status == .waiting && everyoneJoined && (startDate.map { $0 <= .now } ?? false)
-    }
-
     var isReadyToStart: Bool {
         status == .waiting && memberIds.count >= memberCount && invited.isEmpty && freeTurns.isEmpty
     }
 
     func isHost(_ userId: String?) -> Bool { userId == hostId }
-    func hasPaid(_ userId: String) -> Bool { paidThisRound[userId] == true }
     var paidCount: Int { joinedIds.filter { hasPaid($0) }.count }
     var collectedThisRound: Money { monthlyContribution * paidCount }
 
-    /// Date of the first payout: the start date once started, otherwise an estimate (next month).
-    var firstPayoutDate: Date {
-        if let startDate { return startDate }
-        let calendar = Calendar.current
-        return calendar.date(byAdding: .month, value: 1, to: calendar.startOfDay(for: .now)) ?? .now
-    }
-
-    func date(ofRound round: Int) -> Date {
-        Calendar.current.date(byAdding: .month, value: round - 1, to: firstPayoutDate) ?? firstPayoutDate
-    }
-
-    /// Contributions are due on the same day as each payout.
-    func dueDate(ofRound round: Int) -> Date { date(ofRound: round) }
-
-    func shortMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.abbreviated).year()) }
-    func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(.dateTime.month(.wide).year()) }
+    func shortMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(Date.FormatStyle.dateTime.month(.abbreviated).year().inBahrain) }
+    func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain) }
     /// "Round 3 · Feb 2027"
     func roundText(_ round: Int) -> String { "Round \(round) · \(shortMonth(ofRound: round))" }
-
-    /// True before the scheduled start date.
-    var hasNotStartedYet: Bool { status == .active && firstPayoutDate > .now }
-
-    /// "Starts today" / "Starts tomorrow" / "Starts in 10 days"
-    var startsInText: String {
-        let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now),
-                                           to: calendar.startOfDay(for: firstPayoutDate)).day ?? 0
-        switch days {
-        case ...0: return "Starts today"
-        case 1: return "Starts tomorrow"
-        default: return "Starts in \(days) days"
-        }
-    }
-
-    /// Unpaid after this round's due date.
-    func isLate(_ userId: String) -> Bool {
-        status == .active && !hasPaid(userId) && Date.now > dueDate(ofRound: currentRound)
-    }
 
     /// A turn can be swapped until its payout has happened.
     func canSwap(round: Int) -> Bool {
@@ -105,7 +62,9 @@ extension Jamiya {
 
 extension Date {
     /// "Thu, 10 Dec 2026" style date used across the Jam'iya screens.
-    var benahDay: String { formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()) }
+    var benahDay: String { formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().inBahrain) }
+    /// "Thu 5 Mar" in Bahrain time.
+    var benahShortDay: String { formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) }
 }
 
 extension Money {
@@ -142,7 +101,7 @@ final class MemberNames {
     func name(_ id: String) -> String { names[id] ?? "Member" }
     func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
 
-    /// "Fatima Ahmed (You)" for me, the name for everyone else.
+    /// "<full name> (You)" for me, the name for everyone else.
     func display(_ id: String, me: String?) -> String { id == me ? "\(name(id)) (You)" : name(id) }
 
     func load(_ ids: [String], from store: DataStore) async {
@@ -155,7 +114,7 @@ final class MemberNames {
         }
     }
 
-    /// "Ahmed Saleh and Ali Mansoor", "Zainab, Yousif and Ali"
+    /// "A and B", "A, B and C"
     func list(_ ids: [String], firstNamesOnly: Bool = false) -> String {
         let all = ids.map { firstNamesOnly ? firstName($0) : name($0) }
         guard all.count > 1, let last = all.last else { return all.first ?? "" }
@@ -466,18 +425,35 @@ struct MemberRow: View {
     let detail: String
     var badge: String? = nil
     var badgeTone: BadgeTone = .neutral
+    /// Host only, for an invited member who hasn't answered: a small bell to remind them.
+    var onRemind: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: Space.s12) {
-            AvatarView(initials: name.initials)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: name.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                if let badge { StatusBadge(badge, tone: badgeTone) }
             }
-            Spacer(minLength: Space.s8)
-            if let badge { StatusBadge(badge, tone: badgeTone) }
+            .accessibilityElement(children: .combine)
+            if let onRemind {
+                Button(action: onRemind) {
+                    BenahIconView(.bell, size: 16)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(width: 32, height: 32)
+                        .background(Color.benah.brandNavyTint, in: Circle())
+                        .frame(width: 44, height: 44) // comfortable tap area
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remind \(name)")
+                .padding(.leading, -Space.s8)
+            }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

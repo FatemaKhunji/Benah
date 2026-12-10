@@ -6,7 +6,7 @@
 Benah/
 ├── App/                    Start of the app and shared state
 │   ├── BenahApp.swift          @main entry point
-│   ├── AppEnvironment.swift    Firebase or sample data?
+│   ├── AppEnvironment.swift    Checks Firebase is set up, starts it
 │   └── AppSession.swift        who is signed in + all services (store, auth, analytics, uploads, notifications)
 ├── Models/                 M: data shapes (Codable structs) saved in Firestore
 ├── ViewModels/             VM: @Observable classes that load data and handle taps
@@ -23,8 +23,7 @@ Benah/
 │   ├── AuthService.swift       phone sign-in
 │   ├── NotificationService.swift   NotificationService.send(…) that everyone calls
 │   ├── AnalyticsService.swift  Firebase Analytics events
-│   ├── ImageUploadService.swift    Cloudinary photo upload
-│   └── SampleData/             Figma sample people & groups (used without Firebase)
+│   └── ImageUploadService.swift    Cloudinary photo upload
 ├── Resources/              Fonts, app icon, launch logo, colours (Assets.xcassets)
 └── Info.plist              launch screen + camera permission text
 firebase/                   Firestore security rules + indexes
@@ -87,9 +86,9 @@ struct JamiyaListView: View {
  Screen (SwiftUI View)
    │  reads  @Environment(AppSession.self)
    ▼
- AppSession ──── auth:  AuthService   (FirebaseAuthService | SampleAuthService)
+ AppSession ──── auth:  AuthService   (FirebaseAuthService)
    │
-   └──────────── store: DataStore     (FirestoreDataStore  | SampleDataStore)
+   └──────────── store: DataStore     (FirestoreDataStore)
                           │
                           ▼
                  Cloud Firestore (free Spark plan)
@@ -98,7 +97,6 @@ struct JamiyaListView: View {
 * Screens never import Firebase. Their view models call `session.store.get / set / list / listen`.
 * Photos: `session.imageUploader.upload(image, folder:)` → Cloudinary link, saved in Firestore as a string.
 * Notifications: `session.notifications.send(to:kind:module:title:body:)` (one shared API).
-* That's why the app can run on sample data: only `AppEnvironment` decides which store is used.
 * `listen` gives live updates: when another member pays, your screen updates by itself.
 
 ## Firestore data model
@@ -109,7 +107,7 @@ Money is stored as **fils** (an integer): BHD 10.000 → `10000`. See `Models/Mo
 |---|---|---|
 | `users/{uid}` | `AppUser` | name, phone, language, `role` (member/admin), `status` (active/limited) |
 | `users/{uid}/people/{id}` | `Person` | "Your people" |
-| `users/{uid}/savedGroups/{id}` | `SavedGroup` | e.g. "Ahmed family" |
+| `users/{uid}/savedGroups/{id}` | `SavedGroup` | e.g. "Family" |
 | `users/{uid}/notifications/{id}` | `AppNotification` | in-app notifications |
 | `jamiyas/{id}` | `Jamiya` | `memberIds`, `turns` (uid → turn), `paidThisRound` |
 | `jamiyas/{id}/swapRequests/{id}` | `SwapRequest` | direct or group swap |

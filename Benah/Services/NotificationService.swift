@@ -35,13 +35,20 @@ final class NotificationService {
               title: String,
               body: String,
               groupId: String? = nil,
-              referenceId: String? = nil) async throws {
+              referenceId: String? = nil,
+              from senderId: String? = nil) async throws {
         for userId in Set(userIds) {
             let notification = AppNotification(id: store.newId(), kind: kind, module: module,
                                                title: title, body: body,
-                                               groupId: groupId, referenceId: referenceId)
-            try await store.set(notification, at: path(userId, notification.id))
+                                               groupId: groupId, referenceId: referenceId,
+                                               fromUserId: senderId)
+            try await store.create(notification, at: path(userId, notification.id))
         }
+    }
+
+    /// Where a notification document lives (for batched writes).
+    static func path(_ userId: String, _ id: String) -> String {
+        "\(FirestorePath.notifications(of: userId))/\(id)"
     }
 
     /// Live list for the signed-in user, newest first.

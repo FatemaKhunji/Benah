@@ -13,16 +13,31 @@
 import SwiftUI
 
 struct MainTabView: View {
+    @Environment(AppSession.self) private var session
     @Environment(\.horizontalSizeClass) private var sizeClass
+    private var router: NotificationRouter { NotificationRouter.shared }
     @State private var selection: AppTab = .home
     /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
     @State private var tabBar = TabBarVisibility()
 
     var body: some View {
-        if sizeClass == .regular {
-            splitLayout
-        } else {
-            tabLayout
+        Group {
+            if sizeClass == .regular {
+                splitLayout
+            } else {
+                tabLayout
+            }
+        }
+        // Device notifications for this account while the app runs, and this device's
+        // registration (for remote push later). Nothing is asked here.
+        .task(id: session.userId) {
+            guard let uid = session.userId else { return }
+            LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
+            await DeviceRegistry.register(userId: uid, store: session.store)
+        }
+        // A tapped notification: show the Jam'iya tab (JamiyaHomeView opens the group).
+        .onChange(of: router.pendingJamiyaId) { _, id in
+            if id != nil { selection = .jamiya }
         }
     }
 
@@ -113,17 +128,4 @@ struct ComingSoonView: View {
             .benahScreenBackground()
             .navigationTitle(title)
     }
-}
-
-#Preview("iPhone") {
-    MainTabView()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
-}
-
-#Preview("iPad", traits: .landscapeLeft) {
-    MainTabView()
-        .environment(\.horizontalSizeClass, .regular)
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

@@ -35,9 +35,9 @@ struct CreateJamiyaFlow: View {
     @State private var isSaving = false
     /// People to invite as soon as the Jam'iya is created (step 3).
     @State private var invitees: Set<String> = []
-    /// First payment and payout day. Default: a month from today.
-    @State private var startDate: Date = Calendar.current.date(
-        byAdding: .month, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
+    /// First payment and payout day. Default: today in Bahrain, so the calendar opens on
+    /// the current month with today picked (it used to add a month and open on next month).
+    @State private var startDate: Date = Jamiya.defaultStartDate()
     @State private var didLoad = false
     @State private var showAgreement = false
 
@@ -132,6 +132,9 @@ struct CreateJamiyaFlow: View {
                 }
             }
             .onAppear(perform: loadEditing)
+            // Pressing Create Jam'iya asks for contacts once (the native iOS prompt), so the
+            // Invite step can list them. Already answered: nothing is asked again.
+            .task { if !isEditing { await PhoneContacts.requestAccessIfNeeded() } }
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .create) { Task { await save() } }
             }
@@ -152,10 +155,10 @@ struct CreateJamiyaFlow: View {
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            BenahTextArea(label: "Jam'iya name", text: $name, placeholder: "Family Circle",
+            BenahTextArea(label: "Jam'iya name", text: $name, placeholder: "e.g. Family Circle",
                           isRequired: true, error: nameError, maxLength: JamiyaRules.nameLimit, singleLine: true)
             BenahTextArea(label: "Description (optional)", text: $details,
-                          placeholder: "Monthly savings for the Ahmed family",
+                          placeholder: "e.g. Family savings",
                           maxLength: JamiyaRules.descriptionLimit)
         }
     }
@@ -277,9 +280,10 @@ struct CreateJamiyaFlow: View {
 
     // MARK: - Step 3 · Start date (just a calendar)
 
-    private var earliestStart: Date {
-        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: .now)) ?? .now
-    }
+    /// Today is allowed: a full group whose start date is today starts as soon as a member opens it.
+    private var earliestStart: Date { BenahTime.today }
+    /// The start date is saved as the very start (00:00 Bahrain) of the chosen day.
+    private var startDay: Date { BenahTime.startOfDay(startDate) }
 
     private var startDateStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
@@ -291,6 +295,9 @@ struct CreateJamiyaFlow: View {
                 .datePickerStyle(.graphical)
                 .labelsHidden()
                 .tint(Color.benah.jamiyaSolid)
+                // Show and pick days in Bahrain time, whatever zone the phone is in.
+                .environment(\.timeZone, BenahTime.timeZone)
+                .environment(\.calendar, BenahTime.calendar)
             Text(scheduleLine)
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
@@ -298,13 +305,13 @@ struct CreateJamiyaFlow: View {
     }
 
     private var scheduleLine: String {
-        let day = Calendar.current.component(.day, from: startDate)
-        let last = lastPayout.formatted(.dateTime.month(.abbreviated).year())
+        let day = BenahTime.calendar.component(.day, from: startDay)
+        let last = lastPayout.formatted(Date.FormatStyle.dateTime.month(.abbreviated).year().inBahrain)
         return "Payments and payouts on day \(day) of each month · last one \(last)"
     }
 
     private var lastPayout: Date {
-        Calendar.current.date(byAdding: .month, value: memberCount - 1, to: startDate) ?? startDate
+        BenahTime.calendar.date(byAdding: .month, value: memberCount - 1, to: startDay) ?? startDay
     }
 
     // MARK: - Step 4 · Invite (creating only)
@@ -380,12 +387,12 @@ struct CreateJamiyaFlow: View {
         do {
             if let editing {
                 try await service.updateDetails(editing.id, name: cleanName, description: cleanDetails,
-                                                memberCount: memberCount, monthly: monthly, startDate: startDate)
+                                                memberCount: memberCount, monthly: monthly, startDate: startDay)
                 toasts.show("Changes saved", tone: .success, reduceMotion: reduceMotion)
             } else {
                 let jamiya = try await service.create(name: cleanName, description: cleanDetails,
                                                       memberCount: memberCount, monthly: monthly,
-                                                      startDate: startDate)
+                                                      startDate: startDay)
                 if !invitees.isEmpty {
                     try? await service.invite(Array(invitees), to: jamiya.id)
                 }
@@ -394,6 +401,7 @@ struct CreateJamiyaFlow: View {
                             : "\(jamiya.name) created and \(invitees.count) invitation\(invitees.count == 1 ? "" : "s") sent.",
                             tone: .success, reduceMotion: reduceMotion)
                 onCreated(jamiya.id)
+                Task { await askForNotificationsAtMeaningfulMoment(session) }
             }
             dismiss()
         } catch {
@@ -446,10 +454,4 @@ struct CompactStepper: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
     }
-}
-
-#Preview {
-    CreateJamiyaFlow()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

@@ -12,16 +12,21 @@ struct JamiyaHomeView: View {
 
     @State private var jamiyas: [Jamiya] = []
     @State private var hasLoaded = false
+    /// Set when the list can't be loaded (no connection, refused by the rules…), so a
+    /// failure never looks like "you have no Jam'iyas yet".
+    @State private var loadError: String?
+    @State private var reloadToken = 0
     @State private var showCreate = false
     @State private var openJamiyaId: String?
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
 
-    private var invitations: [Jamiya] { jamiyas.filter { j in myId.map { j.invited.contains($0) } ?? false } }
-    private var waiting: [Jamiya] { jamiyas.filter { $0.status == .waiting && !invitations.contains($0) } }
-    private var active: [Jamiya] { jamiyas.filter { $0.status == .active } }
-    private var completed: [Jamiya] { jamiyas.filter { $0.status == .completed } }
+    // Same grouping as Home (Jamiya.listGroup), so both screens always agree.
+    private var invitations: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .invitation } }
+    private var waiting: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .waiting } }
+    private var active: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .active } }
+    private var completed: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .completed } }
 
     var body: some View {
         ScrollView {
@@ -50,7 +55,14 @@ struct JamiyaHomeView: View {
                 }
                 .padding(.top, Space.s16)
 
-                if hasLoaded && jamiyas.isEmpty {
+                if let loadError {
+                    ErrorStateView(message: loadError) {
+                        self.loadError = nil
+                        hasLoaded = false
+                        reloadToken += 1
+                    }
+                    .padding(.top, Space.s32)
+                } else if hasLoaded && jamiyas.isEmpty {
                     emptyState
                 } else if !hasLoaded {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
@@ -73,7 +85,13 @@ struct JamiyaHomeView: View {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
 
-        .task(id: myId) { await listen() }
+        .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
+        // Opened from a notification (device banner or the in-app list).
+        .onChange(of: NotificationRouter.shared.pendingJamiyaId, initial: true) { _, id in
+            guard let id else { return }
+            openJamiyaId = id
+            NotificationRouter.shared.pendingJamiyaId = nil
+        }
     }
 
     // MARK: - Sections
@@ -172,7 +190,7 @@ struct JamiyaHomeView: View {
             Text("No Jam'iya yet")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text("Start a savings circle with people you trust. Got a code from a host? Use Join with code on Home.")
+            Text("Start a savings circle with people you trust. Got a code from a host? Use Join with a code on Home.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
@@ -194,6 +212,7 @@ struct JamiyaHomeView: View {
             for try await items in session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
                                                        whereArray: "memberIds", contains: myId) {
                 jamiyas = items.sorted { $0.createdAt > $1.createdAt }
+                loadError = nil
                 hasLoaded = true
                 await names.load(items.map(\.hostId), from: session.store)
                 if let me = session.currentUser {
@@ -202,14 +221,11 @@ struct JamiyaHomeView: View {
                 }
             }
         } catch {
+            if !Task.isCancelled {
+                loadError = "Your Jam'iyas couldn't be loaded. Check your connection and try again."
+                print("⚠️ Jam'iya list: \(error)")
+            }
             hasLoaded = true
         }
     }
-}
-
-#Preview {
-    NavigationStack { JamiyaHomeView() }
-        .toastHost()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

@@ -139,7 +139,7 @@ struct JoinWithCodeFlow: View {
             Text("Ask the host for their code. We'll find the group it belongs to.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            BenahTextField(label: "Join code", text: $code, placeholder: "FAM-9X2K", isRequired: true, error: codeError)
+            BenahTextField(label: "Join code", text: $code, placeholder: "J-7K2Q9", isRequired: true, error: codeError)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .onSubmit { Task { await findJamiya() } }
@@ -277,15 +277,10 @@ struct JoinWithCodeFlow: View {
         defer { isWorking = false }
         do {
             try await service.joinWithCode(found.id)
+            Task { await askForNotificationsAtMeaningfulMoment(session) }
             stage = .sent
         } catch {
             sendError = error.localizedDescription
         }
     }
-}
-
-#Preview {
-    JoinWithCodeFlow()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

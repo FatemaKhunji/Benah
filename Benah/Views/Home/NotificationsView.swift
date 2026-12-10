@@ -112,6 +112,7 @@ struct NotificationsView: View {
                                     Task {
                                         await viewModel.open(notification)
                                         onOpenModule(notification.module)
+                                        NotificationRouter.shared.open(notification)
                                     }
                                 })
                         }
@@ -145,12 +146,4 @@ struct NotificationsView: View {
             }
         }
     }
-}
-
-#Preview("Notifications") {
-    NavigationStack {
-        NotificationsView()
-    }
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
 }

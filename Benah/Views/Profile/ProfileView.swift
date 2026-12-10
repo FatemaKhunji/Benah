@@ -15,7 +15,8 @@ struct ProfileView: View {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
-    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = true
+    /// Set to true after "Join the pieces"; false = the puzzle plays again.
+    @AppStorage("hasJoinedPieces") private var hasJoinedPieces = true
 
     var body: some View {
         List {
@@ -53,10 +54,12 @@ struct ProfileView: View {
 
             #if DEBUG
             Section {
-                NavigationLink("Design system") { DesignSystemGalleryView() }
-                NavigationLink("Backend check") { BackendCheckView() }
-                // For testing task A1: goes back to the onboarding pages.
-                Button("Show onboarding again") { hasSeenOnboarding = false }
+                // For testing task A1: signs out and plays the first-time intro
+                // (Join the pieces → wave → onboarding) again.
+                Button("Show onboarding again") {
+                    hasJoinedPieces = false
+                    Task { await session.signOut() }
+                }
             } header: {
                 Text("Developer")
             }
@@ -76,7 +79,7 @@ struct ProfileView: View {
         .navigationBarTitleDisplayMode(.large)
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
-            Button("Sign out", role: .destructive) { session.signOut() }
+            Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("You'll need a verification code to sign in again. Your groups and activities stay saved.")
@@ -162,10 +165,4 @@ struct ProfileRow: View {
         }
         .padding(.vertical, 2)
     }
-}
-
-#Preview {
-    NavigationStack { ProfileView() }
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

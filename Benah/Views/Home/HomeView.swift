@@ -3,8 +3,8 @@
 // Figma: "Home_FatimaAlrafaei_202406461" and "Home-NewAccountWelcome_FatimaAlrafaei_202406461".
 //
 // Layout, top to bottom:
-//   Header           avatar (→ Profile tab) · "Welcome/Hello, Fatima" · bell (→ Notifications, H2)
-//   Join with a code opens the sheet to request to join a Jam'iya / Lammah by its code
+//   Header           avatar (→ Profile tab) · "Welcome/Hello, <first name>" · bell (→ Notifications, H2)
+//   Join with a code opens JoinWithCodeFlow: type a Jam'iya code, agree to the terms, and you're in
 //   Your activities  three module tiles (→ that module's tab)
 //   Your Groups      "Add" circle + the user's saved groups
 //   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
@@ -29,6 +29,8 @@ struct HomeView: View {
     @State private var viewModel: HomeViewModel?
     @State private var showNotifications = false
     @State private var showJoinWithCode = false
+    /// An invitation tapped on Home: opens that Jam'iya to accept or decline.
+    @State private var openJamiyaId: String?
 
     var body: some View {
         ScrollView {
@@ -45,6 +47,7 @@ struct HomeView: View {
                             .buttonStyle(.benah(.secondary))
                         activitiesSection(viewModel)
                         groupsSection(viewModel)
+                        invitationsSection(viewModel)
                         inProgressSection(viewModel)
                     }
                 } else {
@@ -66,7 +69,8 @@ struct HomeView: View {
                 if let module { selectedTab = AppTab(module) }
             }
         }
-        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeView() }
+        .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -137,6 +141,31 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - Invitations
+
+    /// Only when there are pending invitations. Same rows and card as In progress.
+    @ViewBuilder
+    private func invitationsSection(_ viewModel: HomeViewModel) -> some View {
+        let invitations = viewModel.invitations
+        if !invitations.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                SectionHeader("Invitations")
+                VStack(spacing: 0) {
+                    ForEach(Array(invitations.enumerated()), id: \.element.id) { index, invitation in
+                        if index > 0 {
+                            Divider().overlay(Color.benah.borderDefault)
+                        }
+                        ActivityRow(activity: invitation) { openJamiyaId = invitation.jamiyaId }
+                            .accessibilityHint("Opens the invitation to accept or decline")
+                    }
+                }
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s4)
+                .benahCard(padding: 0)
+            }
+        }
+    }
+
     // MARK: - In progress
 
     private func inProgressSection(_ viewModel: HomeViewModel) -> some View {
@@ -196,24 +225,4 @@ extension AppTab {
         case .qattah: self = .qattah
         }
     }
-}
-
-// MARK: - Previews
-
-// The preview uses the sample account that already has groups, to check the full layout.
-#Preview("Home") {
-    NavigationStack {
-        HomeView(selectedTab: .constant(.home))
-    }
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
-}
-
-#Preview("Home · dark") {
-    NavigationStack {
-        HomeView(selectedTab: .constant(.home))
-    }
-    .environment(AppSession.preview)
-    .environment(ToastCenter())
-    .preferredColorScheme(.dark)
 }

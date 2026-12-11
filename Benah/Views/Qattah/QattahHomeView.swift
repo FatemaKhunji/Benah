@@ -174,6 +174,8 @@ extension QattahRow.Badge {
         case .actionNeeded: "Action needed"
         case .unpaid: "Unpaid"
         case .paid: "Paid"
+        case .notYet: "Not paid yet"
+        case .open: "Open"
         case .voteNow: "Vote now"
         case .voting: "Voting"
         case .closed: "Closed"
@@ -185,7 +187,8 @@ extension QattahRow.Badge {
         switch self {
         case .actionNeeded, .voteNow: .warning
         case .unpaid: .danger
-        case .paid: .success
+        case .paid, .open: .success
+        case .notYet: .neutral
         case .voting: .info
         case .closed, .finalised: .neutral
         }

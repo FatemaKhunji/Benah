@@ -14,7 +14,7 @@ import Observation
 /// One row on the Qattah home screen.
 struct QattahRow: Identifiable, Hashable {
     enum Badge: Hashable {
-        case actionNeeded, unpaid, paid, voteNow, voting, closed, finalised
+        case actionNeeded, unpaid, paid, notYet, voteNow, voting, open, closed, finalised
     }
 
     let qattah: Qattah
@@ -107,21 +107,26 @@ final class QattahHomeViewModel {
         }
     }
 
+    /// The one badge on a row. The host cares whether it's still open; a member cares
+    /// whether they've paid (open or closed alike).
     private func badge(for qattah: Qattah, uid: String) -> QattahRow.Badge? {
-        switch qattah.status {
-        case .closed: return .closed
-        case .finalised: return .finalised
-        case .voting: return qattah.votes[uid] == nil ? .voteNow : .voting
-        case .open: break
+        if qattah.hostId == uid {
+            switch qattah.status {
+            case .open: return .open
+            case .closed: return .closed
+            case .finalised: return .finalised
+            case .voting: return .voting
+            }
         }
-        guard qattah.hostId != uid else { return nil }
+        if qattah.status == .voting { return qattah.votes[uid] == nil ? .voteNow : .voting }
         switch qattah.kind {
         case .equal, .custom:
             return qattah.hasPaid(uid) ? .paid : .unpaid
         case .itemised:
-            return needsAction(qattah, uid: uid) ? .actionNeeded : nil
+            if qattah.hasPaid(uid) { return .paid }
+            return needsAction(qattah, uid: uid) && qattah.status == .open ? .actionNeeded : .unpaid
         case .target, .flexible:
-            return (qattah.paid[uid] ?? .zero) > .zero ? .paid : nil
+            return (qattah.paid[uid] ?? .zero) > .zero ? .paid : .notYet
         }
     }
 

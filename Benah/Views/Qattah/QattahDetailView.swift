@@ -152,7 +152,10 @@ private struct QattahDetailContent: View {
                 HStack {
                     StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
                     Spacer()
-                    StatusBadge(statusText, tone: qattah.status == .open ? .success : .neutral)
+                    // Open / Closed is for the host; members see whether they paid below.
+                    if viewModel.isHost {
+                        StatusBadge(statusText, tone: qattah.status == .open ? .success : .neutral)
+                    }
                 }
 
                 switch qattah.kind {

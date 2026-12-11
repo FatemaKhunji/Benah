@@ -356,7 +356,7 @@ private struct QattahDetailContent: View {
                 .disabled(viewModel.unpaidIds.isEmpty || !viewModel.isOpen)
             }
             if !isSplit && viewModel.isOpen {
-                Button("Contribute yourself") { paying = .contribution }
+                Button("Contribute") { paying = .contribution }
             }
             Button(isSplit ? "Close Qattah" : "End collection", role: .destructive) {
                 confirmClose = true

@@ -117,7 +117,13 @@ final class AppSession {
                             at: FirestorePath.loginEmail(phone))
     }
 
+    /// Set by Sign out from the app: the account screens open straight on Log in,
+    /// without the "Ahlan!" welcome again. Not set for a new user who hasn't finished
+    /// sign-up (they go back to the welcome screen).
+    var opensLogInAfterSignOut = false
+
     func signOut() async {
+        opensLogInAfterSignOut = currentUser != nil
         // This device stops getting this account's notifications: forget it first,
         // while still signed in (the rules only let the owner delete it).
         if let uid = userId {

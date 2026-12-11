@@ -15,6 +15,14 @@ struct AuthFlowView: View {
                 .navigationDestination(for: AuthRoute.self, destination: screen(for:))
         }
         .tint(Color.benah.brandNavy)
+        .onAppear {
+            // Just signed out: show Log in right away (back arrow still leads to the welcome screen).
+            guard session.opensLogInAfterSignOut else { return }
+            session.opensLogInAfterSignOut = false
+            var noAnimation = Transaction()
+            noAnimation.disablesAnimations = true
+            withTransaction(noAnimation) { path = [.logIn(prefill: nil)] }
+        }
     }
 
     @ViewBuilder

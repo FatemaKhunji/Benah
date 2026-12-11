@@ -150,12 +150,14 @@ private struct QattahDetailContent: View {
         Section {
             VStack(alignment: .leading, spacing: Space.s12) {
                 HStack {
-                    StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
-                    Spacer()
-                    // Open / Closed is for the host; members see whether they paid below.
+                    // One sign, in place of the type name: the host sees Open / Closed,
+                    // a member sees whether they've paid.
                     if viewModel.isHost {
                         StatusBadge(statusText, tone: qattah.status == .open ? .success : .neutral)
+                    } else {
+                        StatusBadge(myPaidText, tone: myPaidTone)
                     }
+                    Spacer()
                 }
 
                 switch qattah.kind {
@@ -201,6 +203,14 @@ private struct QattahDetailContent: View {
         case .finalised: "Finalised"
         }
     }
+
+    private var iPaid: Bool {
+        isSplit ? qattah.hasPaid(viewModel.uid) : (qattah.paid[viewModel.uid] ?? .zero) > .zero
+    }
+
+    private var myPaidText: String { iPaid ? "Paid" : (isSplit ? "Unpaid" : "Not paid yet") }
+
+    private var myPaidTone: BadgeTone { iPaid ? .success : (isSplit ? .danger : .neutral) }
 
     private func fraction(_ part: Money, of whole: Money) -> Double {
         guard whole.fils > 0 else { return 0 }

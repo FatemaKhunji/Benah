@@ -148,6 +148,9 @@ struct PeoplePicker: View {
                 // Nothing typed and no contacts yet: show nothing (not 'No contacts match ""').
                 if !search.isEmpty { numberResult }
             } else {
+                // A full mobile number that isn't one of the matching contacts: offer it too,
+                // so anyone on Benah can be added by number without saving them first.
+                if typedNumberIsNew { numberResult }
                 alphabetical(filtered)
             }
             // Limited access: iOS's own button lists matching contacts that aren't shared
@@ -162,7 +165,7 @@ struct PeoplePicker: View {
     private var searchBar: some View {
         HStack(spacing: Space.s8) {
             BenahIconView(.search, size: 16).foregroundStyle(Color.benah.textTertiary)
-            TextField("Search name or number", text: $search)
+            TextField("Search a name or type a mobile number", text: $search)
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textPrimary)
                 .tint(Color.benah.brandNavy)
@@ -178,6 +181,13 @@ struct PeoplePicker: View {
         .padding(.horizontal, Space.s12)
         .frame(height: 44)
         .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    /// True when the search is a full 8-digit number that none of the listed contacts has.
+    private var typedNumberIsNew: Bool {
+        let digits = PhoneContacts.normalise(search)
+        return digits.count == 8 && search.filter(\.isNumber).count >= 8
+            && !filtered.contains { $0.phone == digits }
     }
 
     /// A full number that isn't saved in the phone can still find a Benah user.

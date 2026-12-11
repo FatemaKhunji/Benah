@@ -1,16 +1,18 @@
 // NewQattahTypeSheet.swift
 // Task Q1 (Ghufran Shehab). Figma: "NewQattah-ChooseType".
-// A page pushed from "New Qattah" on the Qattah home screen (not a sheet).
-// Each option opens QattahSetupView
+// Slides up from "New Qattah" on the Qattah home screen. Tapping a type opens its
+// setup as a normal page inside the sheet (back arrow returns here). Each option opens QattahSetupView
 // (Q2 equal, Q3 custom, Q4 target, Q5 flexible); the receipt option is R1.
 
 import SwiftUI
 
 struct NewQattahTypeSheet: View {
-    /// Called after a Qattah is saved: goes back to the Qattah home.
-    var onCreated: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    /// The pages opened inside the sheet (one at most: the chosen type's setup).
+    @State private var path: [Qattah.Kind] = []
 
     var body: some View {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s20) {
                     Text("What do you need?")
@@ -41,17 +43,24 @@ struct NewQattahTypeSheet: View {
             .benahScreenBackground()
             .navigationTitle("New Qattah")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
-            .hidesBenahTabBar()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                }
+            }
             .navigationDestination(for: Qattah.Kind.self) { kind in
                 if kind == .itemised {
                     // Receipt scanning is tasks Q5–Q8.
                     ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
                 } else {
-                    QattahSetupView(kind: kind, onCreated: onCreated)
-                        .hidesBenahTabBar()
+                    // Created: close the whole sheet, back to the Qattah home.
+                    QattahSetupView(kind: kind) { dismiss() }
                 }
             }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 
     private func group(_ title: LocalizedStringKey, kinds: [Qattah.Kind]) -> some View {
@@ -65,7 +74,7 @@ struct NewQattahTypeSheet: View {
                     if index > 0 {
                         Divider().padding(.leading, 56)
                     }
-                    NavigationLink(value: kind) {
+                    Button { path.append(kind) } label: {
                         kindRow(kind)
                     }
                     .buttonStyle(.plain)

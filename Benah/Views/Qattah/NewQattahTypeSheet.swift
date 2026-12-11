@@ -1,15 +1,16 @@
 // NewQattahTypeSheet.swift
 // Task Q1 (Ghufran Shehab). Figma: "NewQattah-ChooseType".
-// Opens from "New Qattah" on the Qattah home screen. Each option opens QattahSetupView
+// A page pushed from "New Qattah" on the Qattah home screen (not a sheet).
+// Each option opens QattahSetupView
 // (Q2 equal, Q3 custom, Q4 target, Q5 flexible); the receipt option is R1.
 
 import SwiftUI
 
 struct NewQattahTypeSheet: View {
-    @Environment(\.dismiss) private var dismiss
+    /// Called after a Qattah is saved: goes back to the Qattah home.
+    var onCreated: () -> Void
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s20) {
                     Text("What do you need?")
@@ -40,25 +41,17 @@ struct NewQattahTypeSheet: View {
             .benahScreenBackground()
             .navigationTitle("New Qattah")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("Close")
-                }
-            }
+            .toolbar(.visible, for: .navigationBar)
+            .hidesBenahTabBar()
             .navigationDestination(for: Qattah.Kind.self) { kind in
                 if kind == .itemised {
-                    // Receipt scanning is tasks R1–R4 (Fatima Ahmed).
+                    // Receipt scanning is tasks Q5–Q8.
                     ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
                 } else {
-                    QattahSetupView(kind: kind) { dismiss() }
+                    QattahSetupView(kind: kind, onCreated: onCreated)
+                        .hidesBenahTabBar()
                 }
             }
-        }
     }
 
     private func group(_ title: LocalizedStringKey, kinds: [Qattah.Kind]) -> some View {

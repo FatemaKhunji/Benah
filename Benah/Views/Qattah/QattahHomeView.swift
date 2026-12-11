@@ -52,8 +52,9 @@ struct QattahHomeView: View {
                 QattahDetailView(qattahId: qattah.id, title: qattah.title)
             }
         }
-        .sheet(isPresented: $showNewQattah) {
-            NewQattahTypeSheet()
+        // A page that slides in (back arrow to return), not a sheet from the bottom.
+        .navigationDestination(isPresented: $showNewQattah) {
+            NewQattahTypeSheet { showNewQattah = false }
         }
         .trackScreen("Qattah")
         .task(id: session.userId) {

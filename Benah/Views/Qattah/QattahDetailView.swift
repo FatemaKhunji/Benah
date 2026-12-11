@@ -150,14 +150,9 @@ private struct QattahDetailContent: View {
         Section {
             VStack(alignment: .leading, spacing: Space.s12) {
                 HStack {
-                    // One sign, in place of the type name: the host sees Open / Closed,
-                    // a member sees whether they've paid.
-                    if viewModel.isHost {
-                        StatusBadge(statusText, tone: qattah.status == .open ? .success : .neutral)
-                    } else {
-                        StatusBadge(myPaidText, tone: myPaidTone)
-                    }
+                    // Only the type, on the right. Open / Closed and Paid show in the Qattah list.
                     Spacer()
+                    StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
                 }
 
                 switch qattah.kind {
@@ -194,23 +189,6 @@ private struct QattahDetailContent: View {
         }
         .accessibilityElement(children: .combine)
     }
-
-    private var statusText: String {
-        switch qattah.status {
-        case .open: "Open"
-        case .closed: "Closed"
-        case .voting: "Voting"
-        case .finalised: "Finalised"
-        }
-    }
-
-    private var iPaid: Bool {
-        isSplit ? qattah.hasPaid(viewModel.uid) : (qattah.paid[viewModel.uid] ?? .zero) > .zero
-    }
-
-    private var myPaidText: String { iPaid ? "Paid" : (isSplit ? "Unpaid" : "Not paid yet") }
-
-    private var myPaidTone: BadgeTone { iPaid ? .success : (isSplit ? .danger : .neutral) }
 
     private func fraction(_ part: Money, of whole: Money) -> Double {
         guard whole.fils > 0 else { return 0 }

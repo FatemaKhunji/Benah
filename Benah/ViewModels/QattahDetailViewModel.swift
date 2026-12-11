@@ -3,8 +3,8 @@
 //   • Equal / custom split: who paid, pay my share, host marks paid (with undo) and reminds unpaid
 //   • Target / flexible collection: progress, contribute any amount, host ends the collection
 //
-// 💳 There is no in-app "Pay" button yet: it waits for the team's shared payment flow
-// (task P1). Until then the host records who paid (cash or transfer) with "Mark paid".
+// 💳 Paying is SIMULATED (no real money): SimulatedPaySheet + QattahPaymentService save a
+// payment record and add the amount to `paid`. The host can also "Mark paid" for cash.
 
 import Foundation
 import Observation
@@ -18,7 +18,7 @@ final class QattahDetailViewModel {
     private(set) var isWorking = false
     var errorMessage: String?
 
-    private let session: AppSession
+    let session: AppSession
     private var names: [String: String] = [:]
 
     init(qattahId: String, session: AppSession) {

@@ -51,6 +51,13 @@ private struct QattahDetailContent: View {
 
     @Environment(ToastCenter.self) private var toasts
     @State private var confirmClose = false
+    /// Opens the simulated payment sheet (P1): a fixed share, or a contribution (amount typed).
+    @State private var paying: PayKind?
+
+    private enum PayKind: String, Identifiable {
+        case share, contribution
+        var id: String { rawValue }
+    }
 
     private var isSplit: Bool { qattah.kind == .equal || qattah.kind == .custom }
 
@@ -99,6 +106,18 @@ private struct QattahDetailContent: View {
             Button(viewModel.leftToTarget > .zero ? "Continue collection" : "Cancel", role: .cancel) {}
         } message: {
             Text(closeMessage)
+        }
+        .sheet(item: $paying) { kind in
+            SimulatedPaySheet(
+                title: kind == .share ? "Pay your share" : "Contribute",
+                paidTo: "\(viewModel.hostName == "yourself" ? "You" : viewModel.hostName) · \(qattah.title)",
+                amount: kind == .share ? viewModel.myAmountDue : nil,
+                amountNote: qattah.kind == .target && viewModel.leftToTarget > .zero
+                    ? "\(viewModel.leftToTarget.formatted()) still needed. Give any amount you like."
+                    : "Give any amount you like."
+            ) { amount, method in
+                try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: method)
+            }
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -193,11 +212,10 @@ private struct QattahDetailContent: View {
             Section("Your share") {
                 LabeledContent("Your share", value: (qattah.shares[viewModel.uid] ?? .zero).formatted())
                 if viewModel.myAmountDue > .zero {
-                    // In-app paying comes with task P1; until then the host marks you as paid.
-                    Label("\(viewModel.myAmountDue.formatted()) to pay. The host marks it paid when you've paid them.",
-                          systemImage: "clock")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
+                    Button("Pay \(viewModel.myAmountDue.formatted())") { paying = .share }
+                        .buttonStyle(.benah(.primary))
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 } else {
                     Label("You've paid", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(Color.benah.success)
@@ -206,6 +224,12 @@ private struct QattahDetailContent: View {
         } else if qattah.kind == .target || qattah.kind == .flexible {
             Section("Your contribution") {
                 LabeledContent("You gave", value: (qattah.paid[viewModel.uid] ?? .zero).formatted())
+                Button((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
+                    paying = .contribution
+                }
+                .buttonStyle(.benah(.primary))
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             }
         }
     }
@@ -316,6 +340,9 @@ private struct QattahDetailContent: View {
                     }
                 }
                 .disabled(viewModel.unpaidIds.isEmpty || !viewModel.isOpen)
+            }
+            if !isSplit && viewModel.isOpen {
+                Button("Contribute yourself") { paying = .contribution }
             }
             Button(isSplit ? "Close Qattah" : "End collection", role: .destructive) {
                 confirmClose = true

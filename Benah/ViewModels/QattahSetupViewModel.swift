@@ -1,0 +1,181 @@
+// QattahSetupViewModel.swift
+// Tasks Q2–Q5 (Ghufran Shehab): creating a Qattah.
+//   • Q2 equal split:          total ÷ people
+//   • Q3 custom split:         an amount per person that must add up to the total
+//   • Q4 target collection:    collect towards a goal
+//   • Q5 flexible collection:  no target, people give what they want
+//
+// The host is always included. Members are picked with the shared PeoplePicker (the
+// phone's contacts that are on Benah), the same one Jam'iya uses.
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class QattahSetupViewModel {
+    let kind: Qattah.Kind
+
+    var title = ""
+    /// The bill total (equal / custom) or the target (target collection).
+    var amountText = ""
+    /// userIds of the people chosen, not counting the host.
+    var selectedIds: Set<String> = []
+    /// Custom split only: userId → amount typed for that person.
+    var customTexts: [String: String] = [:]
+
+    /// userId → full name of the people picked (read one profile at a time: the rules
+    /// don't allow listing every user).
+    private(set) var names: [String: String] = [:]
+    private(set) var isSaving = false
+    var errorMessage: String?
+
+    private let session: AppSession
+
+    init(kind: Qattah.Kind, session: AppSession) {
+        self.kind = kind
+        self.session = session
+    }
+
+    // MARK: - What the screen shows
+
+    var hostId: String { session.userId ?? "" }
+
+    var needsAmount: Bool { kind != .flexible }
+
+    var amountLabel: String { kind == .target ? "Target amount" : "Bill total" }
+
+    var amount: Money? { Money(text: amountText) }
+
+    /// Host first, then the chosen people A–Z.
+    var participantIds: [String] {
+        let others = selectedIds.sorted {
+            name(for: $0).localizedCaseInsensitiveCompare(name(for: $1)) == .orderedAscending
+        }
+        return [hostId] + others
+    }
+
+    func name(for userId: String) -> String {
+        if userId == hostId { return "You" }
+        return names[userId] ?? "Member"
+    }
+
+    /// Equal split: each person's share. The first people pay the leftover fils.
+    var equalShares: [String: Money] {
+        guard let amount, participantIds.count > 1 else { return [:] }
+        let parts = amount.split(into: participantIds.count)
+        return Dictionary(uniqueKeysWithValues: zip(participantIds, parts))
+    }
+
+    /// Custom split: what has been typed for each person (blank counts as zero).
+    var customShares: [String: Money] {
+        var shares: [String: Money] = [:]
+        for id in participantIds {
+            shares[id] = Money(text: customTexts[id] ?? "") ?? .zero
+        }
+        return shares
+    }
+
+    var allocated: Money { customShares.values.reduce(.zero, +) }
+
+    var remaining: Money { (amount ?? .zero) - allocated }
+
+    /// Ids whose typed amount can't be read as money.
+    private var invalidCustomIds: [String] {
+        participantIds.filter { id in
+            let text = customTexts[id] ?? ""
+            return !text.trimmingCharacters(in: .whitespaces).isEmpty && Money(text: text) == nil
+        }
+    }
+
+    /// Why "Create" is disabled, in words. nil when everything is ready.
+    var validationMessage: String? {
+        if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give it a name." }
+        if needsAmount {
+            guard let amount, amount > .zero else { return "Enter the \(amountLabel.lowercased())." }
+        }
+        if selectedIds.isEmpty { return "Choose at least one person." }
+        if kind == .custom {
+            if !invalidCustomIds.isEmpty { return "Check the amounts: use numbers like 12.500." }
+            if remaining > .zero { return "Amounts must add up to the total: \(remaining.formatted()) left." }
+            if remaining < .zero { return "Amounts are \(Money(fils: -remaining.fils).formatted()) over the total." }
+        }
+        return nil
+    }
+
+    var canCreate: Bool { validationMessage == nil && !isSaving }
+
+    // MARK: - Actions
+
+    /// Reads the name of each person picked (once), so the amounts list can show it.
+    func loadNames() async {
+        for id in selectedIds where names[id] == nil {
+            if let user = try? await session.store.get(AppUser.self, at: FirestorePath.user(id)) {
+                names[id] = user.fullName
+            }
+        }
+    }
+
+    func toggle(_ userId: String) {
+        let id = userId
+        if selectedIds.contains(id) {
+            selectedIds.remove(id)
+        } else {
+            selectedIds.insert(id)
+        }
+    }
+
+    /// Custom split: fill every amount with the equal share, as a starting point.
+    func startWithEqualShares() {
+        guard let amount, !participantIds.isEmpty else { return }
+        let parts = amount.split(into: participantIds.count)
+        for (id, part) in zip(participantIds, parts) {
+            customTexts[id] = part.plainText
+        }
+    }
+
+    /// Saves the new Qattah and tells the members. Returns true when it worked.
+    func create() async -> Bool {
+        guard canCreate, let uid = session.userId else { return false }
+        isSaving = true
+        defer { isSaving = false }
+
+        let name = title.trimmingCharacters(in: .whitespaces)
+        var qattah = Qattah(id: session.store.newId(), title: name, kind: kind,
+                            hostId: uid, participantIds: participantIds)
+        switch kind {
+        case .equal:
+            qattah.total = amount ?? .zero
+            qattah.shares = equalShares
+        case .custom:
+            qattah.total = amount ?? .zero
+            qattah.shares = customShares
+        case .target:
+            qattah.target = amount
+        case .flexible, .itemised:
+            break
+        }
+        // The host's own share counts as paid: they paid the bill.
+        if let hostShare = qattah.shares[uid] {
+            qattah.paid[uid] = hostShare
+        }
+
+        do {
+            try await session.store.create(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)")
+            let hostName = session.currentUser?.fullName ?? "Someone"
+            let body: String = switch kind {
+            case .equal, .custom: "Your share is ready to pay."
+            case .target: "Help reach \((amount ?? .zero).formatted())."
+            default: "Give any amount you like."
+            }
+            try? await session.notifications.send(
+                to: Array(selectedIds), kind: .paymentDue, module: .qattah,
+                title: "\(hostName) added you to \(name)", body: body, groupId: qattah.id)
+            session.analytics.log(.groupCreated, ["module": "qattah", "kind": kind.rawValue])
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+}

@@ -18,6 +18,8 @@ struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
     var showsBack: Bool = true
     /// false = no top bar at all (the screen draws its own, e.g. NameView's progress bar).
     var showsNavBar: Bool = true
+    /// What the back chevron does; nil = go back one screen.
+    var onBack: (() -> Void)? = nil
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
     @ViewBuilder var actions: () -> Actions
@@ -39,7 +41,7 @@ struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
             if showsNavBar {
             HStack {
                 if showsBack {
-                    CircleBackButton { dismiss() }
+                    CircleBackButton { if let onBack { onBack() } else { dismiss() } }
                 }
                 Spacer()
                 trailing()
@@ -77,9 +79,10 @@ struct AuthScaffold<Content: View, Actions: View, Trailing: View>: View {
 extension AuthScaffold where Trailing == EmptyView {
     init(showsBack: Bool = true,
          showsNavBar: Bool = true,
+         onBack: (() -> Void)? = nil,
          @ViewBuilder content: @escaping () -> Content,
          @ViewBuilder actions: @escaping () -> Actions) {
-        self.init(showsBack: showsBack, showsNavBar: showsNavBar, trailing: { EmptyView() },
+        self.init(showsBack: showsBack, showsNavBar: showsNavBar, onBack: onBack, trailing: { EmptyView() },
                   content: content, actions: actions)
     }
 }

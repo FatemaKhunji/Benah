@@ -1,9 +1,9 @@
 // NameView.swift
 // Task A2 (Register), owner: Sarah. The last steps for new users, after their code is
-// accepted. One question per screen, with a thin progress bar on top:
-//   "What's your name?"   avatar fills in with their initials as they type → Continue
-//   "Create a password"   eye button + checklist that ticks green → Create account
-// "Change number" (top right) signs out and starts again.
+// accepted. One question per screen, laid out exactly like Log in:
+//   "What's your name?"   boxed fields → Continue
+//   "Create a password"   boxed password + checklist that ticks green → Create account
+// Back on the first step signs out and starts again.
 // Replaces the Figma Register form (the mobile number was already given and verified).
 
 import SwiftUI
@@ -17,63 +17,23 @@ struct NameView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            Group {
-                switch model.step {
-                case .name: nameStep.transition(.move(edge: .leading).combined(with: .opacity))
-                case .password: passwordStep.transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+        Group {
+            switch model.step {
+            case .name: nameStep.transition(.move(edge: .leading).combined(with: .opacity))
+            case .password: passwordStep.transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            .animation(.spring(duration: 0.4, bounce: 0.1), value: model.step)
         }
-        .benahScreenBackground()
-        .toolbar(.hidden, for: .navigationBar)
+        .animation(.spring(duration: 0.4, bounce: 0.1), value: model.step)
     }
 
-    // MARK: - Top bar: back (password step), progress, Change number
-
-    private var topBar: some View {
-        VStack(spacing: Space.s12) {
-            HStack {
-                if model.step == .password {
-                    CircleBackButton { model.backToName() }
-                } else {
-                    Color.clear.frame(width: 44, height: 44)
-                }
-                Spacer()
-                Button("Change number") { Task { await session.signOut() } }
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(minHeight: 44)
-            }
-            ProgressView(value: model.progress)
-                .tint(Color.benah.brandNavy)
-                .animation(.easeInOut, value: model.progress)
-                .accessibilityLabel("Step \(model.step == .name ? 2 : 3) of 3")
-        }
-        .padding(.horizontal, Space.s20)
-        .padding(.top, Space.s8)
-        .frame(maxWidth: 520)
-    }
+    private func changeNumber() { Task { await session.signOut() } }
 
     // MARK: - Step 1: name
 
     private var nameStep: some View {
-        AuthScaffold(showsBack: false, showsNavBar: false, content: {
-            VStack(alignment: .leading, spacing: Space.s16) {
-                AvatarView(initials: model.initials, size: .large)
-                    .animation(.spring(duration: 0.3, bounce: 0.4), value: model.initials)
-                    .accessibilityHidden(true)
-                Text("What's your name?")
-                    .benahFont(.title1)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text("So the people in your groups know it's you.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            .padding(.top, Space.s8)
+        AuthScaffold(onBack: changeNumber, content: {
+            AuthTitle(title: "What's your name?", subtitle: "So the people in your groups know it's you.")
+                .padding(.top, Space.s8)
 
             VStack(spacing: Space.s20) {
                 LineField(label: "First name", placeholder: "Your first name", text: $model.firstName,
@@ -89,7 +49,7 @@ struct NameView: View {
                     .submitLabel(.continue)
                     .onSubmit(continueTapped)
             }
-            .padding(.top, Space.s8)
+
         }, actions: {
             Button("Continue", action: continueTapped)
                 .buttonStyle(.benah(.primary))
@@ -99,23 +59,15 @@ struct NameView: View {
     // MARK: - Step 2: password
 
     private var passwordStep: some View {
-        AuthScaffold(showsBack: false, showsNavBar: false, content: {
-            VStack(alignment: .leading, spacing: Space.s8) {
-                Text("Create a password")
-                    .benahFont(.title1)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text("You'll use it to log in if a text message doesn't arrive.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            .padding(.top, Space.s8)
+        AuthScaffold(onBack: { model.backToName() }, content: {
+            AuthTitle(title: "Create a password",
+                      subtitle: "You'll use it to log in if a text message doesn't arrive.")
+                .padding(.top, Space.s8)
 
             PasswordField(label: "Password", text: $model.password, error: model.passwordError,
                           showsRules: true, contentType: .newPassword)
                 .submitLabel(.done)
                 .onSubmit(createAccount)
-                .padding(.top, Space.s8)
         }, actions: {
             Button(action: createAccount) {
                 if model.isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Create account") }

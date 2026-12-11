@@ -39,12 +39,9 @@ struct VerificationCodeView: View {
                 codeBoxes
 
                 if let message = model.errorMessage {
-                    HStack(alignment: .top, spacing: 6) {
-                        BenahIconView(.alert, size: 14)
-                        Text(message).benahFont(.caption)
-                    }
-                    .foregroundStyle(Color.benah.danger)
-                    .accessibilityElement(children: .combine)
+                    Text(message)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
                 }
 
                 HStack {
@@ -102,7 +99,7 @@ struct VerificationCodeView: View {
                 .accessibilityLabel("Verification code")
                 .accessibilityValue(model.code.isEmpty ? "Empty" : model.code.map(String.init).joined(separator: " "))
 
-            HStack(spacing: Space.s12) {
+            HStack(spacing: Space.s8) {
                 ForEach(0..<VerificationCodeViewModel.length, id: \.self) { index in
                     DigitBox(digit: digit(at: index),
                              isActive: isFieldFocused && !model.isLocked
@@ -147,31 +144,31 @@ struct VerificationCodeView: View {
 
 // MARK: - Pieces
 
-/// One digit on a line (premium style, no box). Navy line where the next digit goes;
-/// red digit and line when the code was wrong or expired.
+/// One digit in a rounded box, same look as the account fields (AuthBoxField):
+/// navy outline where the next digit goes, red outline and digit when the code was wrong.
 private struct DigitBox: View {
     let digit: String
     let isActive: Bool
     let hasError: Bool
 
     var body: some View {
-        VStack(spacing: 6) {
-            Text(digit.isEmpty ? " " : digit)
-                .benahFont(.amountL)
-                .foregroundStyle(hasError ? Color.benah.danger : Color.benah.textPrimary)
-                .frame(height: 40)
-            Capsule()
-                .fill(lineColor)
-                .frame(height: isActive || hasError || !digit.isEmpty ? 3 : 2)
-        }
-        .frame(width: 40)
-        .animation(.easeOut(duration: 0.15), value: isActive)
+        Text(digit.isEmpty ? " " : digit)
+            .benahFont(.title2)
+            .foregroundStyle(hasError ? Color.benah.danger : Color.benah.textPrimary)
+            .frame(maxWidth: 52)
+            .frame(height: 56)
+            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: hasError || isActive ? 1.5 : 1)
+            )
+            .animation(.easeOut(duration: 0.15), value: isActive)
     }
 
-    private var lineColor: Color {
+    private var borderColor: Color {
         if hasError { return Color.benah.danger }
         if isActive { return Color.benah.brandNavy }
-        return digit.isEmpty ? Color.benah.borderStrong : Color.benah.textPrimary
+        return Color.benah.borderDefault
     }
 }
 

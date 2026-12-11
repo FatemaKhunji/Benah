@@ -149,12 +149,6 @@ private struct QattahDetailContent: View {
     private var summarySection: some View {
         Section {
             VStack(alignment: .leading, spacing: Space.s12) {
-                HStack {
-                    // Only the type, on the right. Open / Closed and Paid show in the Qattah list.
-                    Spacer()
-                    StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
-                }
-
                 switch qattah.kind {
                 case .equal, .custom, .itemised:
                     amountLine(big: qattah.collected, caption: "paid of \(qattah.total.formatted())")
@@ -173,6 +167,10 @@ private struct QattahDetailContent: View {
                 case .flexible:
                     amountLine(big: qattah.collected, caption: "collected · no target")
                 }
+            }
+            // The type sits on the right of the amount line, with no empty row above it.
+            .overlay(alignment: .topTrailing) {
+                StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
             }
             .padding(.vertical, Space.s4)
         }

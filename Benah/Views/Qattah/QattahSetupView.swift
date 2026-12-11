@@ -207,6 +207,10 @@ struct QattahSetupForm: View {
     /// The sentence above the button. While typing, it talks about the field you're in;
     /// otherwise it says what is still missing (change note 7).
     private var hint: String? {
+        // Collections: the small note about voluntary giving always sits above the button.
+        if viewModel.kind == .target || viewModel.kind == .flexible {
+            return "Contributions are voluntary: people choose their own amount."
+        }
         switch focus {
         case .name:
             return "What's it for? Give it a name."

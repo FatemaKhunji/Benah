@@ -47,7 +47,7 @@ struct QattahAddPeople: View {
                 .benahFont(.bodyM)
                 .accessibilityLabel("Mobile number")
             Button { showContacts = true } label: {
-                Image(systemName: "person.text.rectangle")
+                Image(systemName: "phone.fill")
                     .font(.system(size: 22))
                     .foregroundStyle(Color.benah.qattah)
                     .frame(width: 44, height: 44)

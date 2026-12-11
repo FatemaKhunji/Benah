@@ -22,18 +22,6 @@ struct NewQattahTypeSheet: View {
 
                     group("Split a cost", kinds: [.equal, .custom, .itemised])
                     group("Collect voluntary contributions", kinds: [.target, .flexible])
-
-                    HStack(alignment: .top, spacing: Space.s12) {
-                        BenahIconView(.info, size: 18)
-                            .foregroundStyle(Color.benah.info)
-                            .accessibilityHidden(true)
-                        Text("Contributions are voluntary: people choose their own amount.")
-                            .benahFont(.bodyM)
-                            .foregroundStyle(Color.benah.textPrimary)
-                    }
-                    .padding(Space.s16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.bottom, Space.s32)

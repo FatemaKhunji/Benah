@@ -77,7 +77,7 @@ struct QattahSetupForm: View {
             switch viewModel.kind {
             case .equal: equalPreview
             case .custom: customAmounts
-            case .target, .flexible: contributionNote
+            case .target, .flexible: EmptyView()
             case .itemised: EmptyView()
             }
         }
@@ -127,10 +127,11 @@ struct QattahSetupForm: View {
 
     // MARK: Custom split (Q3)
 
+    /// Shows once people are added (like the equal split preview).
+    @ViewBuilder
     private var customAmounts: some View {
+        if !viewModel.selectedIds.isEmpty {
         Section {
-            Button("Start with equal shares") { viewModel.startWithEqualShares() }
-                .disabled(viewModel.amount == nil || viewModel.selectedIds.isEmpty)
             ForEach(viewModel.participantIds, id: \.self) { id in
                 HStack {
                     Text(viewModel.name(for: id))
@@ -145,35 +146,27 @@ struct QattahSetupForm: View {
                 }
             }
         } header: {
-            Text("Amounts")
-        } footer: {
-            VStack(alignment: .leading, spacing: Space.s4) {
-                Text("Allocated \(viewModel.allocated.formatted()) of \((viewModel.amount ?? .zero).formatted())")
-                Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
-                    .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
+            HStack {
+                Text("Amounts")
+                Spacer()
+                // A small text button on the header line, not a full-width button.
+                Button("Start with equal shares") { viewModel.startWithEqualShares() }
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .textCase(nil)
+                    .disabled(viewModel.amount == nil)
             }
-            .benahFont(.caption)
+        } footer: {
+            Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
+                .benahFont(.caption)
+                .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
+        }
         }
     }
 
     private func customBinding(for id: String) -> Binding<String> {
         Binding(get: { viewModel.customTexts[id] ?? "" },
                 set: { viewModel.customTexts[id] = $0 })
-    }
-
-    // MARK: Target / flexible (Q4, Q5)
-
-    private var contributionNote: some View {
-        Section {
-            Label {
-                Text(viewModel.kind == .target
-                     ? "Members give what they want until the target is reached. You can end the collection at any time."
-                     : "No target: each person chooses what to give. You can end the collection at any time.")
-                    .benahFont(.bodyM)
-            } icon: {
-                BenahIconView(.info, size: 18).foregroundStyle(Color.benah.info)
-            }
-        }
     }
 
     // MARK: Create button
@@ -204,29 +197,12 @@ struct QattahSetupForm: View {
         .background(Color.benah.bgCanvas)
     }
 
-    /// The sentence above the button. While typing, it talks about the field you're in;
-    /// otherwise it says what is still missing (change note 7).
+    /// The small line above the button: only for collections, saying how giving works.
     private var hint: String? {
-        // Collections: the small note about voluntary giving always sits above the button.
-        if viewModel.kind == .target || viewModel.kind == .flexible {
-            return "Contributions are voluntary: people choose their own amount."
-        }
-        switch focus {
-        case .name:
-            return "What's it for? Give it a name."
-        case .amount:
-            return viewModel.kind == .target ? "What's the target amount?" : "What's the amount?"
-        case .search:
-            return "Who's included? Type a mobile number, or pick from your contacts."
-        case .custom(let id):
-            let left = viewModel.remaining
-            let who = id == viewModel.hostId ? "you" : viewModel.name(for: id)
-            if left == .zero { return "How much does \(who) pay? The amounts add up." }
-            if left > .zero { return "How much does \(who) pay? \(left.formatted()) left." }
-            let over = Money(fils: -left.fils)
-            return "How much does \(who) pay? \(over.formatted()) over the total."
-        case nil:
-            return viewModel.validationMessage
+        switch viewModel.kind {
+        case .target: "Members give what they want until the target is reached. You can end it at any time."
+        case .flexible: "No target: each person chooses what to give. You can end it at any time."
+        default: nil
         }
     }
 

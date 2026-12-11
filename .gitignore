@@ -62,8 +62,6 @@ fastlane/screenshots/**/*.png
 fastlane/test_output
 
 # ---- Benah ----
-# Firebase settings file: each developer downloads their own from the Firebase console.
-GoogleService-Info.plist
 # macOS / Xcode noise
 .DS_Store
 DerivedData/

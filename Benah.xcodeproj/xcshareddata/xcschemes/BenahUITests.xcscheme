@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
-   LastUpgradeVersion = "2660"
+   LastUpgradeVersion = "2700"
    version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
@@ -21,7 +21,6 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "B3A100000000000000002005"
                BuildableName = "BenahUITests.xctest"
-               BlueprintName = "BenahUITests"
                ReferencedContainer = "container:Benah.xcodeproj">
             </BuildableReference>
          </TestableReference>
@@ -37,7 +36,7 @@
       debugDocumentVersioning = "YES"
       debugServiceExtension = "internal"
       allowLocationSimulation = "YES"
-      queueDebuggingEnableBacktraceRecording = "Yes">
+      queueDebuggingEnabled = "No">
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"

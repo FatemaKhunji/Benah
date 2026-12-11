@@ -36,7 +36,7 @@ struct QattahSetupView: View {
     }
 }
 
-private struct QattahSetupForm: View {
+struct QattahSetupForm: View {
     @Bindable var viewModel: QattahSetupViewModel
     var onCreated: () -> Void
 
@@ -96,9 +96,8 @@ private struct QattahSetupForm: View {
 
     private var peopleSection: some View {
         Section {
-            // The shared picker (the same one Jam'iya uses): your phone contacts that are on Benah.
-            PeoplePicker(selected: $viewModel.selectedIds, placesLeft: 50, showsMe: true)
-                .focused($focus, equals: .search)
+            // A mobile-number field with a contacts button, then the people added.
+            QattahAddPeople(viewModel: viewModel, focus: $focus)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
         } header: {
@@ -108,7 +107,7 @@ private struct QattahSetupForm: View {
                 Text("\(viewModel.participantIds.count) chosen")
             }
         } footer: {
-            Text("You're always included. Only people already on Benah can be added.")
+            Text("You're always included. Only people with a Benah account can be added.")
         }
     }
 
@@ -214,7 +213,7 @@ private struct QattahSetupForm: View {
         case .amount:
             return viewModel.kind == .target ? "What's the target amount?" : "What's the amount?"
         case .search:
-            return "Who's included? Search by name or number."
+            return "Who's included? Type a mobile number, or pick from your contacts."
         case .custom(let id):
             let left = viewModel.remaining
             let who = id == viewModel.hostId ? "you" : viewModel.name(for: id)

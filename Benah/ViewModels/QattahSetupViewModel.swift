@@ -116,6 +116,16 @@ final class QattahSetupViewModel {
         }
     }
 
+    /// Adds a person found by their number (their name is known already).
+    func add(_ user: AppUser) {
+        names[user.id] = user.fullName
+        selectedIds.insert(user.id)
+    }
+
+    func remove(_ userId: String) {
+        selectedIds.remove(userId)
+    }
+
     func toggle(_ userId: String) {
         let id = userId
         if selectedIds.contains(id) {

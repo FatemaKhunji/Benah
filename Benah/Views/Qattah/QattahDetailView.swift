@@ -249,7 +249,8 @@ private struct QattahDetailContent: View {
             Button("Undo") {
                 Task {
                     await viewModel.undoMarkPaid()
-                    toasts.show("Undone", tone: .info)
+                    // If it couldn't be undone, the error alert explains why instead.
+                    if viewModel.errorMessage == nil { toasts.show("Undone", tone: .info) }
                 }
             }
             .buttonStyle(.plain)

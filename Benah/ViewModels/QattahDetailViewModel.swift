@@ -92,12 +92,13 @@ final class QattahDetailViewModel {
     }
 
     /// The last "Mark paid", kept so the host can undo it (change note 2).
-    private(set) var lastMarked: (userId: String, previous: Money?)?
+    /// `marked` is what was written, so undo can tell if the member paid since.
+    private(set) var lastMarked: (userId: String, previous: Money?, marked: Money)?
 
     /// Host: record that a member paid outside the app (cash, transfer).
     func markPaid(_ userId: String) async {
         guard let qattah, isHost, let share = qattah.shares[userId] else { return }
-        lastMarked = (userId, qattah.paid[userId])
+        lastMarked = (userId, qattah.paid[userId], share)
         // Only this person's entry changes, inside a transaction, so two taps at once can't overwrite each other.
         await perform { try await self.change { $0.paid[userId] = share } }
     }
@@ -106,7 +107,14 @@ final class QattahDetailViewModel {
     func undoMarkPaid() async {
         guard isHost, let last = lastMarked else { return }
         lastMarked = nil
-        await perform { try await self.change { $0.paid[last.userId] = last.previous } }
+        // Only undo if nothing changed since: if the member paid in the app meanwhile,
+        // putting the old value back would erase their payment.
+        await perform {
+            try await self.change { qattah in
+                guard qattah.paid[last.userId] == last.marked else { throw UndoError.changedSince }
+                qattah.paid[last.userId] = last.previous
+            }
+        }
     }
 
     func clearUndo() { lastMarked = nil }
@@ -139,8 +147,13 @@ final class QattahDetailViewModel {
 
     /// Reads the newest copy, applies `edit` and saves it as one transaction
     /// (if someone else saved in between, Firestore runs `edit` again on their copy).
-    private func change(_ edit: @escaping @Sendable (inout Qattah) -> Void) async throws {
-        _ = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattahId)") { edit(&$0) }
+    private func change(_ edit: @escaping @Sendable (inout Qattah) throws -> Void) async throws {
+        _ = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattahId)") { try edit(&$0) }
+    }
+
+    private enum UndoError: LocalizedError {
+        case changedSince
+        var errorDescription: String? { "Can't undo: they've paid since." }
     }
 
     private func perform(_ work: @escaping () async throws -> Void) async {

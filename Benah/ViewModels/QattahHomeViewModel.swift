@@ -20,6 +20,8 @@ struct QattahRow: Identifiable, Hashable {
     let qattah: Qattah
     let subtitle: String
     let badge: Badge?
+    /// Closed, and you're a participant (not the host): the row is shown faded.
+    var isDimmed = false
 
     var id: String { qattah.id }
 }
@@ -75,7 +77,9 @@ final class QattahHomeViewModel {
         for qattah in qattahs.sorted(by: { $0.createdAt > $1.createdAt }) {
             let row = QattahRow(qattah: qattah,
                                 subtitle: subtitle(for: qattah, uid: uid),
-                                badge: badge(for: qattah, uid: uid))
+                                badge: badge(for: qattah, uid: uid),
+                                isDimmed: qattah.hostId != uid
+                                    && (qattah.status == .closed || qattah.status == .finalised))
             let isHost = qattah.hostId == uid
             if qattah.status == .closed || qattah.status == .finalised {
                 sections.completed.append(row)

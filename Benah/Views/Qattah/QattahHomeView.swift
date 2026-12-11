@@ -163,6 +163,7 @@ struct QattahRowView: View {
                 .accessibilityHidden(true)
         }
         .padding(.vertical, Space.s8)
+        .opacity(row.isDimmed ? 0.5 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

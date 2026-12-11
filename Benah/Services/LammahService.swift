@@ -1,0 +1,105 @@
+// LammahService.swift
+// Every change a Lammah screen makes is saved here, so the screens stay simple
+// and the rules (who can do what) live in one place. Same idea as JamiyaService.
+//
+// Tasks: L2 create (people first and place first)
+
+import Foundation
+
+enum LammahError: LocalizedError, Equatable {
+    case notFound
+
+    var errorDescription: String? {
+        switch self {
+        case .notFound: "This Lammah couldn't be found"
+        }
+    }
+}
+
+/// Limits for creating a Lammah, in one place so the screens and the rules agree.
+enum LammahRules {
+    static let nameLimit = 40
+    static let descriptionLimit = 120
+    static let placeNameLimit = 60
+    /// Most people one Lammah can invite (the host not counted).
+    static let maxInvites = 50
+    /// How far ahead the calendar goes.
+    static let monthsAhead = 12
+}
+
+@MainActor
+struct LammahService {
+    let store: DataStore
+    let me: AppUser
+
+    private func path(_ id: String) -> String { "\(FirestorePath.lammahs)/\(id)" }
+
+    // MARK: - L2 · Create
+
+    /// What the create flow collected. People first fills `candidateDates` and
+    /// `myAvailability`; place first fills `venue` and `placeTimes`.
+    struct NewLammah {
+        var title: String
+        var description: String
+        var approach: Lammah.PlanningApproach
+        var invitees: [String]
+        var candidateDates: [Date] = []
+        var myAvailability: [DayTimes] = []
+        var venue: Venue? = nil
+        var placeTimes: [DayTimes] = []
+    }
+
+    /// Saves the new Lammah, its join code and the invitations.
+    /// People first starts by collecting everyone's free days (the host's are already in);
+    /// place first goes straight to voting on one of the place's free times.
+    func create(_ new: NewLammah) async throws -> Lammah {
+        var seen: Set<String> = [me.id] // never the host, never the same person twice
+        let invitees = new.invitees.filter { seen.insert($0).inserted }
+        var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
+                            hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
+                            approach: new.approach, joinCode: Self.makeJoinCode())
+        switch new.approach {
+        case .dateFirst:
+            lammah.stage = .collectingAvailability
+            lammah.candidateDates = new.candidateDates.map(BenahTime.startOfDay).sorted()
+            lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
+        case .placeFirst:
+            lammah.stage = .dateVote
+            let times = new.placeTimes.sorted { $0.day < $1.day }
+            lammah.placeTimes = times
+            lammah.candidateDates = times.map(\.day)
+            if let venue = new.venue {
+                lammah.venues = [venue]
+                lammah.confirmedVenueId = venue.id
+            }
+        }
+
+        try await store.create(lammah, at: path(lammah.id))
+        let lookup = JoinCode(id: JamiyaService.normalised(lammah.joinCode), module: .lammah,
+                              groupId: lammah.id, hostId: me.id)
+        try await store.set(lookup, at: FirestorePath.joinCode(lookup.id))
+        await notifyInvited(invitees, lammah: lammah)
+        return lammah
+    }
+
+    /// e.g. "L-7K2Q9": L for Lammah, then 5 letters and numbers (no O/0, I/1).
+    static func makeJoinCode() -> String {
+        let pool = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let suffix = String((0..<5).map { _ in pool.randomElement() ?? "X" })
+        return "L-\(suffix)"
+    }
+
+    // MARK: - Notifications
+
+    /// A failed notification never undoes the Lammah itself, so errors are ignored.
+    private func notifyInvited(_ userIds: [String], lammah: Lammah) async {
+        guard !userIds.isEmpty else { return }
+        let body = lammah.approach == .dateFirst
+            ? "Pick the days you're free\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
+            : "Vote on a date\(lammah.confirmedVenue.map { " at \($0.name)" } ?? "")."
+        try? await NotificationService(store: store)
+            .send(to: userIds, kind: .invitation, module: .lammah,
+                  title: "\(me.fullName) invited you to \(lammah.title)", body: body,
+                  groupId: lammah.id, from: me.id)
+    }
+}

@@ -139,6 +139,26 @@ await t('Bob changes which turn he asked for', 'deny', () => updateDoc(doc(B, 'j
 await t('Alice declines Bob\'s request', 'allow', () => updateDoc(doc(A, 'jamiyas/s1/swapRequests/q1'), { status: 'declined' }));
 await t('Bob reopens the declined request', 'deny', () => updateDoc(doc(B, 'jamiyas/s1/swapRequests/q1'), { status: 'pending' }));
 
+// Lammah: create (L2)
+const lam = { title: 'Family Winter Camp', description: '', hostId: 'alice', participantIds: ['alice', 'bob'], invitedIds: ['bob'],
+  approach: 'dateFirst', stage: 'collectingAvailability', joinCode: 'L-7K2Q9', candidateDates: [future], placeTimes: [],
+  availability: { alice: [{ day: future, parts: ['maghrib', 'isha'] }] }, dateVotes: {}, venues: [], venueVotes: {},
+  childrenCount: {}, optionalCosts: [], createdAt: serverTimestamp() };
+await t('Alice creates a people-first Lammah and invites Bob', 'allow', () => setDoc(doc(A, 'lammahs/l1'), lam));
+await t('Alice creates a place-first Lammah (date vote open)', 'allow', () => setDoc(doc(A, 'lammahs/l2'), { ...lam, approach: 'placeFirst', stage: 'dateVote', availability: {} }));
+await t('Alice creates a Lammah with nobody invited', 'allow', () => setDoc(doc(A, 'lammahs/l3'), { ...lam, participantIds: ['alice'], invitedIds: [] }));
+await t('Alice creates a Lammah hosted by Bob', 'deny', () => setDoc(doc(A, 'lammahs/l4'), { ...lam, hostId: 'bob' }));
+await t('Alice adds Bob as a member without inviting him', 'deny', () => setDoc(doc(A, 'lammahs/l5'), { ...lam, invitedIds: [] }));
+await t('Alice creates a Lammah without herself in it', 'deny', () => setDoc(doc(A, 'lammahs/l6'), { ...lam, participantIds: ['bob'], invitedIds: ['bob'] }));
+await t('Alice fills in Bob\'s availability', 'deny', () => setDoc(doc(A, 'lammahs/l7'), { ...lam, availability: { bob: [] } }));
+await t('Alice creates a Lammah with votes already in', 'deny', () => setDoc(doc(A, 'lammahs/l8'), { ...lam, dateVotes: { bob: future } }));
+await t('Alice creates a Lammah that is already confirmed', 'deny', () => setDoc(doc(A, 'lammahs/l9'), { ...lam, stage: 'confirmed' }));
+await t('Alice creates a Lammah with no name', 'deny', () => setDoc(doc(A, 'lammahs/l10'), { ...lam, title: '' }));
+await t('Alice lists her Lammahs (participantIds contains alice)', 'allow', () => getDocs(query(collection(A, 'lammahs'), where('participantIds', 'array-contains', 'alice'))));
+await t('Bob (invited) reads the Lammah', 'allow', () => getDoc(doc(B, 'lammahs/l1')));
+await t('Carol (not invited) reads the Lammah', 'deny', () => getDoc(doc(C, 'lammahs/l1')));
+await t('Alice creates the Lammah join code entry', 'allow', () => setDoc(doc(A, 'joinCodes/L7K2Q9'), { id: 'L7K2Q9', module: 'lammah', groupId: 'l1', hostId: 'alice' }));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

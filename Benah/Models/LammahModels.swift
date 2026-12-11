@@ -1,6 +1,7 @@
 // LammahModels.swift
 // Lammah = planning a gathering. The organiser either picks dates first
-// (members mark availability, then vote) or a place first (vote on venue slots).
+// ("People first": members mark availability, then vote) or a place first
+// ("Place first": the place's free days and times, then members vote on one).
 //
 // Firestore path:
 //   lammahs/{lammahId} → Lammah
@@ -8,6 +9,8 @@
 import Foundation
 
 struct Lammah: Codable, Identifiable, Hashable, Sendable {
+    /// Raw values stay "dateFirst" / "placeFirst" in Firestore. On screen they are
+    /// "People first" and "Place first" (Figma Create-BasicsPlanningApproach).
     enum PlanningApproach: String, Codable, Sendable { case dateFirst, placeFirst }
 
     enum Stage: String, Codable, Sendable {
@@ -24,15 +27,23 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
 
     var id: String
     var title: String
+    var description: String = ""
     var hostId: String
+    /// Everyone who can open this Lammah: the host, members and people still invited.
+    /// (The security rules and the list query use this field.)
     var participantIds: [String]
+    /// People invited who haven't accepted or declined yet (also in participantIds).
+    var invitedIds: [String] = []
     var approach: PlanningApproach
     var stage: Stage = .collectingAvailability
     var joinCode: String
     /// The days the organiser offered (members can only mark these).
+    /// Place first: the days the place is free.
     var candidateDates: [Date] = []
-    /// userId → the days that member is free.
-    var availability: [String: [Date]] = [:]
+    /// Place first: the times the place is free on each candidate day.
+    var placeTimes: [DayTimes] = []
+    /// userId → the days (and parts of the day) that member is free.
+    var availability: [String: [DayTimes]] = [:]
     /// userId → chosen date option (for the date vote).
     var dateVotes: [String: Date] = [:]
     var venues: [Venue] = []
@@ -50,14 +61,83 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var confirmedVenue: Venue? { venues.first { $0.id == confirmedVenueId } }
 }
 
+/// One day and the parts of it that work, e.g. Fri 11 Dec · Maghrib + Isha.
+struct DayTimes: Codable, Hashable, Sendable {
+    /// 00:00 Bahrain time of the day.
+    var day: Date
+    var parts: [DayPart]
+
+    var isAllDay: Bool { Set(parts) == Set(DayPart.allCases) }
+}
+
+/// The parts of a day people plan around in Bahrain (Figma TimeRangeForADay).
+/// Morning 8 am – 12 pm · Dhuhr 12 – 3 pm · Asr 3 – 6 pm · Maghrib 6 – 8 pm · Isha 8 – 11 pm.
+enum DayPart: String, Codable, CaseIterable, Comparable, Sendable {
+    case morning, dhuhr, asr, maghrib, isha
+
+    var name: String {
+        switch self {
+        case .morning: "Morning"
+        case .dhuhr: "Dhuhr"
+        case .asr: "Asr"
+        case .maghrib: "Maghrib"
+        case .isha: "Isha"
+        }
+    }
+
+    /// Hours on a 24-hour clock, Bahrain time.
+    var startHour: Int {
+        switch self {
+        case .morning: 8
+        case .dhuhr: 12
+        case .asr: 15
+        case .maghrib: 18
+        case .isha: 20
+        }
+    }
+
+    var endHour: Int {
+        switch self {
+        case .morning: 12
+        case .dhuhr: 15
+        case .asr: 18
+        case .maghrib: 20
+        case .isha: 23
+        }
+    }
+
+    private var order: Int { DayPart.allCases.firstIndex(of: self) ?? 0 }
+    static func < (a: DayPart, b: DayPart) -> Bool { a.order < b.order }
+}
+
 struct Venue: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var name: String
-    var area: String
+    /// e.g. maps.app.goo.gl/… so everyone can find it.
+    var mapLink: String = ""
+    var area: String = ""
     var notes: String = ""
     var suggestedBy: String
-    /// Optional cost per person for this place.
-    var costPerPerson: Money?
+    /// nil = the place is free.
+    var cost: VenueCost?
+}
+
+/// What a place costs and how it's shared (Figma Venue-AddAPlace, "This place costs money").
+struct VenueCost: Codable, Hashable, Sendable {
+    enum Split: String, Codable, CaseIterable, Sendable {
+        /// Everyone attending pays the same.
+        case equal
+        /// Adult 1 share, child under 12 half a share.
+        case weighted
+    }
+
+    var price: Money
+    /// Part of the price, collected early to book. Usually not refunded.
+    var deposit: Money?
+    var depositDeadline: Date?
+    /// Held for damage and returned after the Lammah.
+    var insurance: Money?
+    var split: Split = .equal
 }
 
 struct CostItem: Codable, Identifiable, Hashable, Sendable {

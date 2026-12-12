@@ -44,6 +44,8 @@ struct LammahService {
         var approach: Lammah.PlanningApproach
         var invitees: [String]
         var candidateDates: [Date] = []
+        /// People first: the parts of each candidate day that could work (all day unless changed).
+        var candidateTimes: [DayTimes] = []
         var myAvailability: [DayTimes] = []
         var venue: Venue? = nil
         var placeTimes: [DayTimes] = []
@@ -62,6 +64,7 @@ struct LammahService {
         case .dateFirst:
             lammah.stage = .collectingAvailability
             lammah.candidateDates = new.candidateDates.map(BenahTime.startOfDay).sorted()
+            lammah.placeTimes = new.candidateTimes.sorted { $0.day < $1.day }
             lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
         case .placeFirst:
             lammah.stage = .dateVote

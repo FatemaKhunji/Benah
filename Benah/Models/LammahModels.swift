@@ -40,7 +40,8 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     /// The days the organiser offered (members can only mark these).
     /// Place first: the days the place is free.
     var candidateDates: [Date] = []
-    /// Place first: the times the place is free on each candidate day.
+    /// The times that work on each candidate day: when the place is free (place first),
+    /// or the parts of the day the organiser offered (people first, all day unless changed).
     var placeTimes: [DayTimes] = []
     /// userId → the days (and parts of the day) that member is free.
     var availability: [String: [DayTimes]] = [:]

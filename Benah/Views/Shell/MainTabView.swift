@@ -32,6 +32,9 @@ struct MainTabView: View {
         // registration (for remote push later). Nothing is asked here.
         .task(id: session.userId) {
             guard let uid = session.userId else { return }
+            LocalNotifier.shared.isMuted = { [session] groupId in
+                session.currentUser?.hasMuted(groupId) ?? false
+            }
             LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
             await DeviceRegistry.register(userId: uid, store: session.store)
         }

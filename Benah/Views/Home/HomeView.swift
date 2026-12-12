@@ -34,6 +34,7 @@ struct HomeView: View {
     /// Your Groups (task H5): "Add" opens the new-group sheet, a group circle opens that group.
     @State private var showNewGroup = false
     @State private var openGroupId: String?
+    @State private var showAllGroups = false
 
     var body: some View {
         ScrollView {
@@ -74,6 +75,7 @@ struct HomeView: View {
         }
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+        .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
@@ -129,7 +131,12 @@ struct HomeView: View {
 
     private func groupsSection(_ viewModel: HomeViewModel) -> some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            SectionHeader("Your Groups")
+            // "View all" opens the full list (the same screen as Profile → Your groups).
+            if viewModel.savedGroups.isEmpty {
+                SectionHeader("Your Groups")
+            } else {
+                SectionHeader("Your Groups", actionTitle: "View all") { showAllGroups = true }
+            }
             // Figma: the "Add" circle first, then one circle per saved group.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {

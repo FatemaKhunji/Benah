@@ -1,13 +1,12 @@
 // GroupDetailView.swift
 // Task H5 · Your groups (Sarah Aljannusani).
-// One saved group: who's in it, and Edit / Delete.
+// One saved group: who's in it, Edit (top right) and Delete.
 //
 //   ┌ (FA)  Family
 //   │       5 people
 //   ├ People
 //   │ (AH) Ali Hasan                    (swipe: Remove)
 //   │ (HM) Huda Mohamed
-//   ├ [ Edit group ]
 //   └ [ Delete group ]
 
 import SwiftUI
@@ -115,10 +114,8 @@ struct GroupDetailView: View {
                 Text("Swipe left on someone to take them out of the group.")
             }
 
+            // Edit is the button at the top right, so only Delete is down here.
             Section {
-                Button { showEdit = true } label: {
-                    ProfileRow(icon: .edit, title: "Edit group", subtitle: "Change the name or the people")
-                }
                 Button { confirmDelete = true } label: {
                     ProfileRow(icon: .trash, title: "Delete group", isDestructive: true)
                 }

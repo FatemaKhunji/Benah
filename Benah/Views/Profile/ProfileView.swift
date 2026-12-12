@@ -3,7 +3,7 @@
 // layout in grouped sections like the iPhone Settings / Apple Account screen.
 //
 //   ┌ header: avatar, name, phone, Hosting / Participating
-//   ├ Account:  Personal details, Your people
+//   ├ Account:  Personal details, Your groups
 //   ├ Settings: Preferences, Privacy & security
 //   ├ Developer (Debug builds only)
 //   └ Sign out
@@ -29,13 +29,9 @@ struct ProfileView: View {
                 NavigationLink { PersonalDetailsView() } label: {
                     ProfileRow(icon: .edit, title: "Personal details")
                 }
-                NavigationLink {
-                    ComingSoonView(title: "Your people", icon: .users,
-                                   message: "Your people and saved groups.",
-                                   note: "Your people task")
-                } label: {
-                    ProfileRow(icon: .users, title: "Your people",
-                               subtitle: viewModel?.peopleSummary ?? "People and saved groups")
+                NavigationLink { YourGroupsView() } label: {
+                    ProfileRow(icon: .users, title: "Your groups",
+                               subtitle: viewModel?.groupsSummary ?? "People you invite together")
                 }
             }
 
@@ -85,6 +81,8 @@ struct ProfileView: View {
             Text("You'll need a verification code to sign in again. Your groups and activities stay saved.")
         }
         .refreshable { await viewModel?.load() }
+        // Back from Your groups: the count may have changed.
+        .onAppear { Task { await viewModel?.loadGroupCount() } }
         .trackScreen("Profile")
         .task(id: session.userId) {
             let model = ProfileViewModel(session: session)

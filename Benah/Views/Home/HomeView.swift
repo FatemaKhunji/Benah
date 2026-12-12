@@ -31,6 +31,9 @@ struct HomeView: View {
     @State private var showJoinWithCode = false
     /// An invitation tapped on Home: opens that Jam'iya to accept or decline.
     @State private var openJamiyaId: String?
+    /// Your Groups (task H5): "Add" opens the new-group sheet, a group circle opens that group.
+    @State private var showNewGroup = false
+    @State private var openGroupId: String?
 
     var body: some View {
         ScrollView {
@@ -70,6 +73,8 @@ struct HomeView: View {
             }
         }
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
+        .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+        .sheet(isPresented: $showNewGroup) { GroupEditorView() }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
@@ -128,12 +133,13 @@ struct HomeView: View {
             // Figma: the "Add" circle first, then one circle per saved group.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
-                    AddFace {
-                        // Creating a saved group needs the people picker (A7) and
-                        // Saved groups (H5); connect it here when they are merged.
-                    }
+                    AddFace { showNewGroup = true }
                     ForEach(viewModel.savedGroups) { group in
-                        SavedGroupFace(group: group)
+                        Button { openGroupId = group.id } label: {
+                            SavedGroupFace(group: group)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the group")
                     }
                 }
             }

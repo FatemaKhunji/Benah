@@ -30,6 +30,9 @@ struct PeoplePicker: View {
     var shareText: String? = nil
     /// Show "You" first in the row of picked faces (when creating).
     var showsMe: Bool = false
+    /// Show the person's saved groups (Your groups, task H5) as chips: one tap ticks
+    /// everyone in the group. Off inside the group editor itself.
+    var showsSavedGroups: Bool = true
 
     @Environment(AppSession.self) private var session
     @Environment(\.openURL) private var openURL
@@ -43,6 +46,7 @@ struct PeoplePicker: View {
     @State private var usersByPhone: [String: AppUser] = [:]
     @State private var isLoading = false
     @State private var search = ""
+    @State private var savedGroups: [SavedGroup] = []
 
     private var myId: String? { session.currentUser?.id }
 
@@ -71,6 +75,7 @@ struct PeoplePicker: View {
 
     var body: some View {
         contactList
+            .task { await loadSavedGroups() }
             .task(id: "\(access)-\(reloadToken)") {
                 if access == .allowed || access == .limited { await load() } else { contacts = [] }
             }
@@ -140,6 +145,7 @@ struct PeoplePicker: View {
     private var contactList: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             if showsMe || !selected.isEmpty { pickedFaces }
+            if showsSavedGroups && !savedGroups.isEmpty { groupChips }
             searchBar
             accessNote
             if isLoading {
@@ -212,8 +218,11 @@ struct PeoplePicker: View {
                 }
                 ForEach(Array(selected).sorted(), id: \.self) { uid in
                     let user = usersByPhone.values.first { $0.id == uid }
+                    // Someone added from a saved group may not be in this phone's contacts.
+                    let fullName = user?.fullName ?? MemberNames.shared.name(uid)
                     Button { withAnimation(.snappy) { _ = selected.remove(uid) } } label: {
-                        face(initials: user?.fullName.initials ?? "?", name: user?.firstName ?? "Member", isMe: false)
+                        face(initials: fullName.initials,
+                             name: user?.firstName ?? MemberNames.shared.firstName(uid), isMe: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(user?.firstName ?? "member")")
@@ -333,6 +342,44 @@ struct PeoplePicker: View {
         }
     }
 
+    // MARK: Saved groups (Your groups, task H5)
+
+    /// "Family · 5", "Uni friends · 3": tap to tick everyone in the group (as many as fit).
+    private var groupChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s8) {
+                ForEach(savedGroups) { group in
+                    let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
+                    let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
+                    Button {
+                        withAnimation(.snappy) { toggle(members, allPicked: allPicked) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            BenahIconView(allPicked ? .check : .users, size: 14)
+                            Text("\(group.name) · \(members.count)").benahFont(.labelM)
+                        }
+                        .foregroundStyle(allPicked ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s12)
+                        .frame(height: 36)
+                        .background(allPicked ? Color.benah.brandNavy : Color.benah.brandNavyTint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(members.isEmpty)
+                    .accessibilityLabel("\(group.name), \(members.count) people")
+                    .accessibilityHint(allPicked ? "Untick everyone in this group" : "Tick everyone in this group")
+                }
+            }
+        }
+    }
+
+    private func toggle(_ members: [String], allPicked: Bool) {
+        if allPicked {
+            selected.subtract(members)
+        } else {
+            for id in members where selected.count < placesLeft { selected.insert(id) }
+        }
+    }
+
     // MARK: Data
 
     private func load() async {
@@ -344,6 +391,15 @@ struct PeoplePicker: View {
         usersByPhone = await PhoneContacts.benahUsers(withNumbers: phoneContacts.map(\.phone),
                                                       in: session.store)
         contacts = phoneContacts
+    }
+
+    /// Your groups load even when contacts are off: their members are already Benah users.
+    private func loadSavedGroups() async {
+        if showsSavedGroups, let myId {
+            let groups = (try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: myId))) ?? []
+            savedGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            await MemberNames.shared.load(Array(Set(groups.flatMap(\.personIds))), from: session.store)
+        }
     }
 }
 

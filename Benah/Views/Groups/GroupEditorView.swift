@@ -1,0 +1,139 @@
+// GroupEditorView.swift
+// Task H5 · Your groups (Sarah Aljannusani).
+// The sheet for a new group (Home → Your Groups → Add, or Your groups → New group)
+// and for editing one (group screen → Edit).
+//
+//   ┌ Close                       New group / Edit group
+//   │ Group name  [ Family            ]
+//   │ People      picked faces · search · contacts on Benah (shared PeoplePicker)
+//   └ [ Create group / Save changes ]
+//
+// Only people who are on Benah can be added: a group is for inviting them in the app.
+
+import SwiftUI
+
+struct GroupEditorView: View {
+    /// nil = a new group.
+    var editing: SavedGroup? = nil
+    /// Called with the group's id after it's saved (Home opens the new group).
+    var onSaved: (String) -> Void = { _ in }
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var model: YourGroupsViewModel?
+    @State private var name = ""
+    @State private var selected: Set<String> = []
+    @State private var showErrors = false
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    private var isNew: Bool { editing == nil }
+    private var nameError: String? { model?.nameError(name, editing: editing?.id) }
+    private var hasChanges: Bool {
+        guard let editing else { return !YourGroupsViewModel.cleanName(name).isEmpty || !selected.isEmpty }
+        return YourGroupsViewModel.cleanName(name) != editing.name || selected != Set(editing.personIds)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s20) {
+                    BenahTextField(label: "Group name", text: $name, placeholder: "e.g. Family, Uni friends",
+                                   helper: "Only you can see your groups.", isRequired: true,
+                                   error: showErrors ? nameError : nil)
+
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("People")
+                                .benahFont(.title3)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Text("\(selected.count) picked")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        if showErrors && selected.isEmpty {
+                            Text("Pick at least one person.")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.danger)
+                        }
+                        PeoplePicker(selected: $selected, placesLeft: YourGroupsViewModel.maxMembers,
+                                     showsSavedGroups: false)
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.danger)
+                    }
+                }
+                .padding(.horizontal, Space.s20)
+                .padding(.top, Space.s8)
+                .padding(.bottom, Space.s24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .benahScreenBackground()
+            .navigationTitle(isNew ? "New group" : "Edit group")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { BenahIconView(.close, size: 18) }
+                        .accessibilityLabel("Close")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                BottomActionBar {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if isSaving {
+                            ProgressView().tint(Color.benah.textOnBrand)
+                        } else {
+                            Text(isNew ? "Create group" : "Save changes")
+                        }
+                    }
+                    .buttonStyle(.benah(.primary))
+                    .disabled(isSaving || !hasChanges)
+                }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+        .task {
+            if model == nil {
+                let new = YourGroupsViewModel(session: session)
+                model = new
+                if let editing {
+                    name = editing.name
+                    selected = Set(editing.personIds)
+                }
+                await new.start()
+            }
+        }
+    }
+
+    private func save() async {
+        showErrors = true
+        errorMessage = nil
+        guard let model, nameError == nil, !selected.isEmpty else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            if let editing {
+                try await model.save(editing.id, name: name, memberIds: selected)
+                toasts.show("Changes saved", tone: .success, reduceMotion: reduceMotion)
+                onSaved(editing.id)
+            } else {
+                let id = try await model.create(name: name, memberIds: selected)
+                toasts.show("\(YourGroupsViewModel.cleanName(name)) created", tone: .success, reduceMotion: reduceMotion)
+                onSaved(id)
+            }
+            dismiss()
+        } catch {
+            errorMessage = "Couldn't save the group. Check your connection and try again."
+        }
+    }
+}

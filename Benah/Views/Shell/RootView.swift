@@ -25,6 +25,8 @@ struct RootView: View {
     /// Face ID settings (Profile & settings, task A5, can switch these too).
     @AppStorage("faceIDEnabled") private var faceIDEnabled = false
     @AppStorage("faceIDAsked") private var faceIDAsked = false
+    /// Contacts + notifications explained once after sign-up (PermissionsView).
+    @AppStorage("permissionsAsked") private var permissionsAsked = false
     /// Starts locked; a fresh log in unlocks it (see onChange below).
     @State private var isLocked = true
     @State private var backgroundedAt: Date?
@@ -55,6 +57,8 @@ struct RootView: View {
                     }
                 case .signedIn where session.isAdmin:
                     AdminPlaceholderView()
+                case .signedIn where !permissionsAsked:
+                    PermissionsView { permissionsAsked = true }
                 case .signedIn:
                     MainTabView()
                 case .signedOut, .loading:
@@ -66,6 +70,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
         .animation(.easeInOut(duration: 0.3), value: isLocked)
         .animation(.easeInOut(duration: 0.3), value: faceIDAsked)
+        .animation(.easeInOut(duration: 0.3), value: permissionsAsked)
         .onChange(of: session.state) { old, new in
             // Just logged in with a code or password: no need for Face ID as well.
             if old == .signedOut && new == .signedIn { isLocked = false }

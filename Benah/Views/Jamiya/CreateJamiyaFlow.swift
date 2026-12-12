@@ -17,6 +17,8 @@ import SwiftUI
 struct CreateJamiyaFlow: View {
     /// Pass a Jam'iya to edit it instead of creating a new one.
     var editing: Jamiya? = nil
+    /// Editing only: the step to open on (3 = start date, from "Pick a new start date").
+    var startStep: Int = 1
     /// Called with the new Jam'iya's id so the list can open it.
     var onCreated: (String) -> Void = { _ in }
 
@@ -56,14 +58,6 @@ struct CreateJamiyaFlow: View {
     /// Only for a valid amount, so BHD 1 never shows a payout.
     private var payout: Money? { amountProblem == nil ? monthly.map { $0 * memberCount } : nil }
 
-    /// The allowed range is always on screen; it turns red when the amount is outside it:
-    /// right away when it's too high, and once the user stops typing when it's too low.
-    private var rangeIsWrong: Bool {
-        guard let monthly else { return false }
-        if monthly > JamiyaRules.maxMonthly { return true }
-        return monthly < JamiyaRules.minMonthly && (!amountFocused || showErrors)
-    }
-
     private var nameError: String? {
         showErrors && name.trimmingCharacters(in: .whitespaces).isEmpty ? "Give your Jam'iya a name" : nil
     }
@@ -75,11 +69,31 @@ struct CreateJamiyaFlow: View {
         return nil
     }
 
-    /// Shown after Continue, or as soon as the user leaves the amount field with something typed
-    /// (not while typing, so "1" on the way to "100" doesn't flash an error).
-    private var amountError: String? {
-        let leftFieldWithAmount = !amountFocused && !amountText.isEmpty
-        return (showErrors || leftFieldWithAmount) ? amountProblem : nil
+    enum AmountIssue: Equatable {
+        case empty, tooLow, tooHigh
+        var message: String {
+            switch self {
+            case .empty: "Enter an amount"
+            case .tooLow: "Too low. The least is BHD 10."
+            case .tooHigh: "Too high. The most is BHD 10,000."
+            }
+        }
+        var fix: Money? {
+            switch self {
+            case .empty: nil
+            case .tooLow: JamiyaRules.minMonthly
+            case .tooHigh: JamiyaRules.maxMonthly
+            }
+        }
+    }
+
+    /// Only after Continue is pressed; typing again clears it until the next Continue.
+    private var amountIssue: AmountIssue? {
+        guard showErrors else { return nil }
+        guard let monthly else { return .empty }
+        if monthly > JamiyaRules.maxMonthly { return .tooHigh }
+        if monthly < JamiyaRules.minMonthly { return .tooLow }
+        return nil
     }
 
     var body: some View {
@@ -132,9 +146,6 @@ struct CreateJamiyaFlow: View {
                 }
             }
             .onAppear(perform: loadEditing)
-            // Pressing Create Jam'iya asks for contacts once (the native iOS prompt), so the
-            // Invite step can list them. Already answered: nothing is asked again.
-            .task { if !isEditing { await PhoneContacts.requestAccessIfNeeded() } }
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .create) { Task { await save() } }
             }
@@ -173,8 +184,8 @@ struct CreateJamiyaFlow: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            // Big amount, typed straight on the screen
-            VStack(spacing: Space.s4) {
+            // Option B3: a boxed amount field that turns red, with a one-tap fix.
+            VStack(alignment: .leading, spacing: Space.s8) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
                     Text("BHD")
                         .benahFont(.title3)
@@ -182,28 +193,69 @@ struct CreateJamiyaFlow: View {
                     TextField("50", text: $amountText)
                         .keyboardType(.decimalPad)
                         .focused($amountFocused)
-                        .benahFont(.amountXL)
+                        .benahFont(.amountL)
                         .foregroundStyle(Color.benah.textPrimary)
                         .tint(Color.benah.jamiyaSolid)
-                        .multilineTextAlignment(.center)
-                        .fixedSize()
-                        .accessibilityLabel("Monthly amount in Bahraini dinars")
+                        .accessibilityLabel("Monthly amount per member in Bahraini dinars")
                         .onChange(of: amountText) { _, newValue in
                             let cleaned = Self.cleanAmount(newValue)
                             if cleaned != newValue { amountText = cleaned }
+                            showErrors = false // red only comes back on the next Continue
                         }
                 }
-                Text("per member")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-                Text("From BHD 10 to BHD 10,000")
-                    .benahFont(.caption)
-                    .foregroundStyle(rangeIsWrong ? Color.benah.danger : Color.benah.textTertiary)
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s12)
+                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                        .strokeBorder(amountIssue != nil ? Color.benah.danger
+                                      : amountFocused ? Color.benah.brandNavy : Color.benah.borderDefault,
+                                      lineWidth: amountIssue != nil || amountFocused ? 2 : 1)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { amountFocused = true }
+
+                if let issue = amountIssue {
+                    Label(issue.message, systemImage: "exclamationmark.circle.fill")
+                        .benahFont(.captionStrong)
+                        .foregroundStyle(Color.benah.danger)
+                    if let fix = issue.fix {
+                        Button("Use BHD \((fix.fils / 1000).formatted())") {
+                            amountText = String(fix.fils / 1000)
+                            amountFocused = false
+                        }
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s16)
+                        .padding(.vertical, Space.s8)
+                        .background(Color.benah.brandNavyTint, in: Capsule())
+                    }
+                } else {
+                    Text("Per member · BHD 10 to 10,000")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
+                }
+
+                // Quick picks
+                HStack(spacing: Space.s8) {
+                    ForEach([50, 100, 250, 500], id: \.self) { value in
+                        let isPicked = typedAmount == Money(dinars: value)
+                        Button("\(value)") {
+                            amountText = String(value)
+                            amountFocused = false
+                        }
+                        .benahFont(.labelM)
+                        .foregroundStyle(isPicked ? Color.benah.textOnBrand : Color.benah.textPrimary)
+                        .padding(.horizontal, Space.s16)
+                        .padding(.vertical, Space.s8)
+                        .background(isPicked ? Color.benah.brandNavy : Color.clear, in: Capsule())
+                        .overlay { Capsule().strokeBorder(isPicked ? Color.clear : Color.benah.borderStrong) }
+                        .accessibilityLabel("BHD \(value)")
+                    }
+                }
+                .padding(.top, Space.s4)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.s8)
-            .contentShape(Rectangle())
-            .onTapGesture { amountFocused = true }
+            .animation(.easeOut(duration: 0.2), value: amountIssue)
 
             // Members
             HStack {
@@ -218,35 +270,31 @@ struct CreateJamiyaFlow: View {
             .overlay(alignment: .top) { Divider() }
             .overlay(alignment: .bottom) { Divider() }
 
-            // Result in one line
-            HStack(spacing: Space.s12) {
-                BenahIconView(.jamiya, size: 20).foregroundStyle(Color.benah.jamiya)
-                if let payout {
-                    Text("Each member gets **\(payout.formatted())** on their turn")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textPrimary)
-                } else {
-                    Text(monthly == nil ? "Enter an amount to see the payout"
-                                        : "Enter an amount in the range to see the payout")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
+            // Payout (only for an amount in range)
+            if let payout {
+                HStack(spacing: Space.s12) {
+                    BenahIconView(.jamiya, size: 22)
+                        .foregroundStyle(Color.benah.jamiya)
+                        .frame(width: 44, height: 44)
+                        .background(Color.benah.bgSurface, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Each member gets")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                        Text(payout.formatted())
+                            .benahFont(.amountM)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text("on their turn")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-            }
-            .padding(Space.s16)
-            .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .accessibilityElement(children: .combine)
-
-            if let amountError {
-                Text(amountError)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.danger)
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { amountFocused = false }
+                .padding(Space.s16)
+                .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -338,6 +386,7 @@ struct CreateJamiyaFlow: View {
     private func loadEditing() {
         guard let editing, !didLoad else { return }
         didLoad = true
+        step = startStep
         name = editing.name
         details = editing.description
         memberCount = editing.memberCount

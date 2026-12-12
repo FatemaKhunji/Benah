@@ -434,7 +434,9 @@ struct MemberRow: View {
                 AvatarView(initials: name.initials)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    if !detail.isEmpty {
+                        Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    }
                 }
                 Spacer(minLength: Space.s8)
                 if let badge { StatusBadge(badge, tone: badgeTone) }

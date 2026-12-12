@@ -16,6 +16,7 @@ import SwiftUI
 import UIKit
 import Contacts
 import ContactsUI
+import MessageUI
 
 // MARK: - Picker (shared)
 
@@ -30,6 +31,9 @@ struct PeoplePicker: View {
     var shareText: String? = nil
     /// Show "You" first in the row of picked faces (when creating).
     var showsMe: Bool = false
+    /// Set in the waiting room: each Benah row gets its own Invite button that sends at once
+    /// (no ticking, no Send button). Returns true when the invitation went out.
+    var inviteNow: ((String) async -> Bool)? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(\.openURL) private var openURL
@@ -43,6 +47,11 @@ struct PeoplePicker: View {
     @State private var usersByPhone: [String: AppUser] = [:]
     @State private var isLoading = false
     @State private var search = ""
+    /// A contact not on Benah being invited by text message.
+    @State private var smsInvite: SMSInvite?
+    /// Invited from this sheet (inviteNow), and the one being sent.
+    @State private var invitedHere: Set<String> = []
+    @State private var sendingTo: String?
 
     private var myId: String? { session.currentUser?.id }
 
@@ -84,6 +93,15 @@ struct PeoplePicker: View {
             }
             // Native iOS picker to share more contacts (limited access).
             .contactAccessPicker(isPresented: $showAccessPicker) { _ in refreshAccess(reload: true) }
+            .sheet(item: $smsInvite) { invite in
+                if MFMessageComposeViewController.canSendText() {
+                    MessageComposer(recipient: invite.phone, body: invite.body) { smsInvite = nil }
+                        .ignoresSafeArea()
+                } else {
+                    // No Messages (e.g. the Simulator): the share sheet instead.
+                    ActivityShareSheet(text: invite.body).presentationDetents([.medium, .large])
+                }
+            }
     }
 
     private func refreshAccess(reload: Bool) {
@@ -283,7 +301,43 @@ struct PeoplePicker: View {
 
     @ViewBuilder
     private func row(_ contact: PhoneContact) -> some View {
-        if let user = user(for: contact) {
+        if let user = user(for: contact), let inviteNow {
+            let isIn = alreadyIn.contains(user.id) || invitedHere.contains(user.id)
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: contact.name.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(contact.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text(invitedHere.contains(user.id) ? "Invited" : alreadyIn.contains(user.id) ? "Already in this Jam'iya" : contact.phone)
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer()
+                if invitedHere.contains(user.id) {
+                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.success)
+                } else if !isIn {
+                    Button {
+                        Task {
+                            sendingTo = user.id
+                            if await inviteNow(user.id) { invitedHere.insert(user.id) }
+                            sendingTo = nil
+                        }
+                    } label: {
+                        Group {
+                            if sendingTo == user.id { ProgressView() } else { Text("Invite") }
+                        }
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, 6)
+                        .background(Color.benah.brandNavyTint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sendingTo != nil || placesLeft - invitedHere.count <= 0)
+                    .accessibilityLabel("Invite \(contact.name)")
+                }
+            }
+            .padding(.vertical, 6)
+            .opacity(alreadyIn.contains(user.id) ? 0.55 : 1)
+        } else if let user = user(for: contact) {
             let isIn = alreadyIn.contains(user.id)
             let isChecked = selected.contains(user.id)
             Button {
@@ -322,15 +376,27 @@ struct PeoplePicker: View {
                         .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
                 Spacer()
-                if let shareText {
-                    ShareLink(item: shareText) {
-                        Text("Invite").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
-                    }
-                    .accessibilityLabel("Invite \(contact.name) with the join code")
+                Button {
+                    smsInvite = SMSInvite(phone: contact.phone, body: inviteText)
+                } label: {
+                    Text("Invite")
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, 6)
+                        .background(Color.benah.brandNavyTint, in: Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(shareText == nil ? "Invite \(contact.name) to Benah"
+                                                     : "Invite \(contact.name) with the join code")
             }
             .padding(.vertical, 6)
         }
+    }
+
+    /// With a join code once the Jam'iya exists; before that, an invite to get the app.
+    private var inviteText: String {
+        shareText ?? "I'm starting a Jam'iya on Benah and want you in it. Download Benah and I'll send you the join code."
     }
 
     // MARK: Data
@@ -359,6 +425,8 @@ struct InvitePeopleView: View {
 
     @State private var selected: Set<String> = []
     @State private var isSending = false
+    /// Invitations sent from this sheet (for the "x of y" count).
+    @State private var sentCount = 0
 
     private var placesLeft: Int { jamiya.openPlaces }
     private var shareText: String {
@@ -375,12 +443,12 @@ struct InvitePeopleView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Text("\(jamiya.memberIds.count + selected.count) of \(jamiya.memberCount)")
+                        Text("\(jamiya.memberIds.count + sentCount) of \(jamiya.memberCount)")
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     PeoplePicker(selected: $selected, alreadyIn: jamiya.memberIds, placesLeft: placesLeft,
-                                 shareText: shareText)
+                                 shareText: shareText, inviteNow: { await inviteOne($0) })
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)
@@ -398,13 +466,7 @@ struct InvitePeopleView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 BottomActionBar {
-                    Button {
-                        Task { await send() }
-                    } label: {
-                        if isSending { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send invitations") }
-                    }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(selected.isEmpty || selected.count > placesLeft || isSending)
+                    // Each row's Invite sends straight away, so no "Send invitations" here.
                     ShareLink(item: shareText) {
                         Text("Share code")
                     }
@@ -413,6 +475,21 @@ struct InvitePeopleView: View {
             }
         }
         .toastHost()
+    }
+
+    /// One person, from their row's Invite button.
+    private func inviteOne(_ userId: String) async -> Bool {
+        guard let me = session.currentUser else { return false }
+        do {
+            try await JamiyaService(store: session.store, me: me).invite([userId], to: jamiya.id)
+            sentCount += 1
+            toasts.show("Invitation sent",
+                        tone: .success, reduceMotion: reduceMotion)
+            return true
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+            return false
+        }
     }
 
     private func send() async {
@@ -428,4 +505,49 @@ struct InvitePeopleView: View {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }
+}
+
+// MARK: - Text message invite
+
+struct SMSInvite: Identifiable {
+    let id = UUID()
+    let phone: String
+    let body: String
+}
+
+/// The system Messages composer, filled in with one recipient and the invite text.
+struct MessageComposer: UIViewControllerRepresentable {
+    let recipient: String
+    let body: String
+    let onFinish: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
+
+    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
+        let controller = MFMessageComposeViewController()
+        controller.recipients = [recipient]
+        controller.body = body
+        controller.messageComposeDelegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
+        let onFinish: () -> Void
+        init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+        func messageComposeViewController(_ controller: MFMessageComposeViewController,
+                                          didFinishWith result: MessageComposeResult) {
+            onFinish()
+        }
+    }
+}
+
+/// The system share sheet for a piece of text.
+struct ActivityShareSheet: UIViewControllerRepresentable {
+    let text: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

@@ -91,7 +91,8 @@ struct WaitingRoomView: View {
                 } else {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
                               shareText: shareText,
-                              onLeave: { await leave() })
+                              onLeave: { await leave() },
+                              module: .jamiya)
                 }
             }
         }

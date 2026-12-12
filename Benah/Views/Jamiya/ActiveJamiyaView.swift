@@ -77,7 +77,7 @@ struct ActiveJamiyaView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                GroupMenu(groupId: jamiya.id, groupName: jamiya.name)
+                GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya)
             }
         }
         .confirmationDialog("Pay \(jamiya.monthlyContribution.formatted())", isPresented: $choosePayment,

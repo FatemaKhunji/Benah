@@ -11,10 +11,13 @@ struct GroupMenu: View {
     var shareText: String? = nil
     /// What Leave does. nil = no Leave item (e.g. for the host).
     var onLeave: (() async -> Void)? = nil
+    /// Which module the group is in, saved with a report.
+    var module: Module? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @State private var confirmLeave = false
+    @State private var showReport = false
 
     private var isMuted: Bool {
         session.currentUser?.hasMuted(groupId) ?? false
@@ -36,6 +39,11 @@ struct GroupMenu: View {
                     Label("Share invite", systemImage: "square.and.arrow.up")
                 }
             }
+            Button {
+                showReport = true
+            } label: {
+                Label("Report a problem", systemImage: "exclamationmark.bubble")
+            }
             if onLeave != nil {
                 Divider()
                 Button(role: .destructive) {
@@ -48,6 +56,9 @@ struct GroupMenu: View {
             BenahIconView(.more, size: 18)
         }
         .accessibilityLabel("Group options")
+        .sheet(isPresented: $showReport) {
+            ReportProblemView(groupId: groupId, groupName: groupName, module: module)
+        }
         .alert("Leave \(groupName)?", isPresented: $confirmLeave) {
             Button("Leave", role: .destructive) {
                 Task { await onLeave?() }

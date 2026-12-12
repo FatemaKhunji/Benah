@@ -317,7 +317,8 @@ struct CreateLammahFlow: View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("Choose the place")
             BenahTextArea(label: "Place name", text: $placeName, placeholder: "e.g. Grandpa's farm",
-                          isRequired: true, error: placeNameError, maxLength: LammahRules.placeNameLimit, singleLine: true)
+                          isRequired: true, error: placeNameError, maxLength: LammahRules.placeNameLimit,
+                          showsCounter: false, singleLine: true)
             BenahTextField(label: "Map link (optional)", text: $mapLink, placeholder: "maps.app.goo.gl/…",
                            helper: "So everyone can find it. We can't see the place's bookings, so you'll add its free dates next.",
                            keyboard: .URL)

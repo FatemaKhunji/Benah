@@ -26,12 +26,18 @@ struct GroupEditorView: View {
     @State private var model: YourGroupsViewModel?
     @State private var name = ""
     @State private var selected: Set<String> = []
-    @State private var showErrors = false
     @State private var isSaving = false
     @State private var errorMessage: String?
 
     private var isNew: Bool { editing == nil }
     private var nameError: String? { model?.nameError(name, editing: editing?.id) }
+    /// Shown as soon as there's a name to check (too long, or the same as another group).
+    /// An empty name shows nothing: the button simply stays off until there is one.
+    private var visibleNameError: String? {
+        YourGroupsViewModel.cleanName(name).isEmpty ? nil : nameError
+    }
+    /// Create / Save turns on only with a good name and at least one person.
+    private var canSave: Bool { model != nil && nameError == nil && !selected.isEmpty && hasChanges && !isSaving }
     private var hasChanges: Bool {
         guard let editing else { return !YourGroupsViewModel.cleanName(name).isEmpty || !selected.isEmpty }
         return YourGroupsViewModel.cleanName(name) != editing.name || selected != Set(editing.personIds)
@@ -43,7 +49,7 @@ struct GroupEditorView: View {
                 VStack(alignment: .leading, spacing: Space.s20) {
                     BenahTextField(label: "Group name", text: $name, placeholder: "e.g. Family, Uni friends",
                                    helper: "Only you can see your groups.", isRequired: true,
-                                   error: showErrors ? nameError : nil)
+                                   error: visibleNameError)
 
                     VStack(alignment: .leading, spacing: Space.s8) {
                         HStack(alignment: .firstTextBaseline) {
@@ -56,10 +62,10 @@ struct GroupEditorView: View {
                                 .benahFont(.bodyMStrong)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        if showErrors && selected.isEmpty {
-                            Text("Pick at least one person.")
+                        if selected.isEmpty {
+                            Text("Pick at least one person who's on Benah.")
                                 .benahFont(.caption)
-                                .foregroundStyle(Color.benah.danger)
+                                .foregroundStyle(Color.benah.textSecondary)
                         }
                         PeoplePicker(selected: $selected, placesLeft: YourGroupsViewModel.maxMembers,
                                      showsSavedGroups: false)
@@ -97,7 +103,7 @@ struct GroupEditorView: View {
                         }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(isSaving || !hasChanges)
+                    .disabled(!canSave)
                 }
             }
         }
@@ -116,9 +122,8 @@ struct GroupEditorView: View {
     }
 
     private func save() async {
-        showErrors = true
         errorMessage = nil
-        guard let model, nameError == nil, !selected.isEmpty else { return }
+        guard let model, canSave else { return }
         isSaving = true
         defer { isSaving = false }
         do {

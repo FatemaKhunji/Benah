@@ -89,6 +89,9 @@ final class LocalNotifier {
     private var userId: String?
     /// Only notifications this recent are shown (older ones stay in the in-app list).
     static let freshness: TimeInterval = 10 * 60
+    
+    /// Asks whether the signed-in person muted a group. Set by MainTabView.
+    var isMuted: (String) -> Bool = { _ in false }
 
     /// Starts listening for this account (once; calling again for the same account does nothing).
     func start(userId: String, notifications: NotificationService) {
@@ -133,6 +136,7 @@ final class LocalNotifier {
         let unread = items.filter { !$0.isRead }.count
         let seen = Self.seen(for: userId)
         let announce = Self.toAnnounce(items, seen: seen, isFirstSnapshot: isFirstSnapshot)
+            .filter { !isMuted($0.groupId ?? "") }   // no alerts from muted groups
         Self.remember(items.map(\.id), for: userId)
         guard await NotificationPermission.isAllowed() else { return }
         try? await center.setBadgeCount(unread)

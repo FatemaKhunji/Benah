@@ -13,7 +13,7 @@ final class JamiyaImprovementsUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-BenahEmulatorDemo"]
+        app.launchArguments = ["-BenahEmulatorDemo", "-permissionsAsked", "YES"]
     }
 
     // MARK: Helpers

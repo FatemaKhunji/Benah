@@ -16,7 +16,7 @@ final class ManualFixesUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-BenahEmulatorDemo"]
+        app.launchArguments = ["-BenahEmulatorDemo", "-permissionsAsked", "YES"]
     }
 
     // MARK: Helpers
@@ -173,6 +173,10 @@ final class ManualFixesUITests: XCTestCase {
 
         // Still creates; the join code is how people are invited.
         button("Create Jam'iya").tap()
+        // Terms: one card per point, "Got it, next" until the last one.
+        let next = button("Got it, next")
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        while next.exists { next.tap() }
         let agree = button("Agree and create")
         XCTAssertTrue(agree.waitForExistence(timeout: 10))
         agree.tap()
@@ -264,6 +268,10 @@ final class ManualFixesUITests: XCTestCase {
         XCTAssertTrue(accept.waitForExistence(timeout: 10), "tapping the invitation opens accept/decline")
         shot("Invitation opened from Home")
         accept.tap()
+        // Terms: one card per point, "Got it, next" until the last one.
+        let next = button("Got it, next")
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        while next.exists { next.tap() }
         let agree = button("Agree and join")
         XCTAssertTrue(agree.waitForExistence(timeout: 10))
         agree.tap()

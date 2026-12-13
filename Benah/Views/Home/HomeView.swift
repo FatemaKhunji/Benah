@@ -58,8 +58,10 @@ struct HomeView: View {
             .padding(.top, Space.s4)
             .padding(.bottom, 120) // room for the floating tab bar
             .frame(maxWidth: 700)  // stays readable on iPad
-            .frame(maxWidth: .infinity)
+            // Pin the content to the screen width so it can never be dragged sideways.
+            .containerRelativeFrame(.horizontal)
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showNotifications) {
@@ -138,6 +140,7 @@ struct HomeView: View {
                 }
             }
             .scrollClipDisabled() // faces run to the screen edge, like Figma
+            .scrollBounceBehavior(.basedOnSize) // no wobble when the faces fit
         }
     }
 

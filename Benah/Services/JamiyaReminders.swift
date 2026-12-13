@@ -20,8 +20,8 @@ enum JamiyaReminders {
         let fireDate = jamiya.dueDayStart(ofRound: jamiya.currentRound).addingTimeInterval(-6 * 3600)
         guard fireDate > .now else { return }
 
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        guard granted else { return }
+        // Asked once after sign-up (PermissionsView); never pop up from here.
+        guard await NotificationPermission.isAllowed() else { return }
 
         let content = UNMutableNotificationContent()
         content.title = "\(jamiya.name): payment due tomorrow"
@@ -32,6 +32,27 @@ enum JamiyaReminders {
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
         center.removePendingNotificationRequests(withIdentifiers: [id])
         try? await center.add(request)
+    }
+
+    /// Host only: 9 am (Bahrain) on the start day, if places are still open then, tells the
+    /// host it can't start and opens the Jam'iya (to pick a new date). Rescheduled whenever
+    /// the date or the members change; removed once everyone has joined.
+    static func scheduleStartCheck(for jamiya: Jamiya) async {
+        let center = UNUserNotificationCenter.current()
+        let id = "jamiya-\(jamiya.id)-start-check"
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        guard jamiya.status == .waiting, !jamiya.everyoneJoined, let start = jamiya.startDate else { return }
+        let fireDate = BenahTime.startOfDay(start).addingTimeInterval(9 * 3600)
+        guard fireDate > .now, await NotificationPermission.isAllowed() else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "\(jamiya.name) can't start today"
+        content.body = "Not everyone has joined yet. Tap to pick a new start date."
+        content.sound = .default
+        content.userInfo = ["groupId": jamiya.id, "module": Module.jamiya.rawValue]
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fireDate.timeIntervalSinceNow), repeats: false)
+        try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
 
     /// Call after paying, so the reminder doesn't fire.

@@ -65,11 +65,11 @@ private struct QattahDetailContent: View {
         List {
             summarySection
 
+            peopleSection
+
             if !viewModel.isHost && viewModel.isOpen {
                 memberActionSection
             }
-
-            peopleSection
 
             if viewModel.isHost {
                 hostActionSection
@@ -168,24 +168,27 @@ private struct QattahDetailContent: View {
                     amountLine(big: qattah.collected, caption: "collected · no target")
                 }
             }
-            // The type sits on the right of the amount line, with no empty row above it.
-            .overlay(alignment: .topTrailing) {
-                StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
-            }
             .padding(.vertical, Space.s4)
         }
     }
 
+    /// The amount on the left and the type badge on the right, in one row so they never overlap.
     private func amountLine(big: Money, caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(big.formatted())
-                .benahFont(.amountL)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text(caption)
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
+        HStack(alignment: .top, spacing: Space.s8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(big.formatted())
+                    .benahFont(.amountL)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(caption)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: Space.s8)
+            StatusBadge(qattah.kind.title, tone: .qattah, showsDot: false)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func fraction(_ part: Money, of whole: Money) -> Double {
@@ -200,19 +203,24 @@ private struct QattahDetailContent: View {
         if isSplit {
             Section("Your share") {
                 LabeledContent("Your share", value: (qattah.shares[viewModel.uid] ?? .zero).formatted())
-                if viewModel.myAmountDue > .zero {
+                if !(viewModel.myAmountDue > .zero) {
+                    Label("You've paid", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color.benah.success)
+                }
+            }
+            if viewModel.myAmountDue > .zero {
+                Section {
                     Button("Pay \(viewModel.myAmountDue.formatted())") { paying = .share }
                         .buttonStyle(.benah(.primary))
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
-                } else {
-                    Label("You've paid", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(Color.benah.success)
                 }
             }
         } else if qattah.kind == .target || qattah.kind == .flexible {
             Section("Your contribution") {
                 LabeledContent("You gave", value: (qattah.paid[viewModel.uid] ?? .zero).formatted())
+            }
+            Section {
                 Button((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
                     paying = .contribution
                 }

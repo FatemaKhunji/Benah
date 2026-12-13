@@ -101,7 +101,7 @@ struct MainTabView: View {
         case .home: HomeView(selectedTab: $selection)
         case .jamiya: JamiyaHomeView()
         case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
-        case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
+        case .qattah: QattahHomeView()
         case .profile: ProfileView()
         }
     }

@@ -17,8 +17,10 @@
 //   4. Welcome:
 //
 //   ┌─────────────────────────────────────────────┐
-//   │        [ Benah logo, then it turns into     │  ← LogoMorphView: B → Jam'iya →
-//   │          Jam'iya → Lammah → Qattah → B ]    │    Lammah → Qattah → B, on a loop
+//   │  (soft coral / teal / amber clouds drift    │  ← WelcomeAmbientBackground
+//   │   slowly behind everything)                 │
+//   │     (Jam'iya)  [ still B ]  (Lammah)        │  ← WelcomeOrbitLogo: the features
+//   │            (Qattah)                         │    circle the B, one lap / 18 s
 //   │                    Benah                    │
 //   │                    بينّه                     │
 //   │       Save, plan and split, together.       │
@@ -26,10 +28,15 @@
 //   │    I already have an account                │  → log in
 //   └─────────────────────────────────────────────┘
 //
+// Welcome is deliberately calm: the onboarding before it is full of motion, it is
+// where people decide, and returning users see it after every sign-out. So the B stays
+// still, the features circle it slowly and the background drifts; there is no sound
+// (the splash already plays Benah's). On arrival the logo, the title and the buttons
+// come in once, one after another (≈0.8 s).
+//
 // Light mode: light canvas; dark mode: brand navy (WelcomePalette).
-// Reduce Motion: no greeting animation, the logo stays a B, cross-fades only.
+// Reduce Motion: no greeting animation, still background, no entrance movement.
 
-import AVFoundation
 import SwiftUI
 
 struct OnboardingView: View {
@@ -42,6 +49,8 @@ struct OnboardingView: View {
     @State private var phase: Phase
     @State private var showGreetingText = false
     @State private var waveCount = 0
+    /// Welcome's one-time entrance: false until the screen appears.
+    @State private var welcomeShown = false
 
     /// First time on this phone? Then the puzzle, the wave and the feature pages play once.
     @AppStorage("hasJoinedPieces") private var hasJoinedPieces = false
@@ -68,8 +77,11 @@ struct OnboardingView: View {
                 OnboardingPagesView(onFinish: finishPages)
                     .transition(.opacity)
             case .welcome:
-                welcome
-                    .transition(.opacity)
+                ZStack {
+                    WelcomeAmbientBackground()
+                    welcome
+                }
+                .transition(.opacity)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -128,8 +140,12 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             Spacer(minLength: Space.s24)
 
-            LogoMorphView()
-                .frame(width: 220, height: 220)
+            // A still B with Jam'iya, Lammah and Qattah circling it slowly
+            // (WelcomeOrbitLogo). The B settles in first, then the dots come out of it.
+            WelcomeOrbitLogo(shown: welcomeShown)
+                .scaleEffect(welcomeShown || reduceMotion ? 1 : 0.9)
+                .opacity(welcomeShown ? 1 : 0)
+                .animation(entrance(delay: 0.05), value: welcomeShown)
 
             VStack(spacing: Space.s8) {
                 VStack(spacing: 0) {
@@ -148,6 +164,9 @@ struct OnboardingView: View {
             }
             .padding(.top, Space.s32)
             .padding(.horizontal, Space.s24)
+            .offset(y: welcomeShown || reduceMotion ? 0 : 14)
+            .opacity(welcomeShown ? 1 : 0)
+            .animation(entrance(delay: 0.2), value: welcomeShown)
 
             Spacer(minLength: Space.s24)
 
@@ -155,108 +174,26 @@ struct OnboardingView: View {
                 WelcomePrimaryButton(title: "Sign up", action: onCreateAccount)
                 WelcomeTextButton(title: "I already have an account", action: onLogIn)
             }
+            .offset(y: welcomeShown || reduceMotion ? 0 : 24)
+            .opacity(welcomeShown ? 1 : 0)
+            .animation(entrance(delay: 0.35), value: welcomeShown)
         }
         .padding(.horizontal, Space.s24)
         .padding(.bottom, Space.s8)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
-    }
-}
-
-// MARK: - Logo morph
-
-/// The welcome logo: the Benah B turns into the Jam'iya, Lammah and Qattah icons, one
-/// after another, then back into the B, on a loop. Each icon sits on its tile in the
-/// logo colour that the feature pages use (amber, coral, teal).
-///
-/// 📘 Learning note: `.id(step)` gives each shape its own identity, so when `step`
-/// changes SwiftUI removes the old one and inserts the new one with `.transition`.
-private struct LogoMorphView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private enum Step: Int, CaseIterable {
-        case benah, jamiya, lammah, qattah
-
-        /// Resources/Sounds/morph-….m4a, cut from the splash's ta-ta-DUM so they sound
-        /// like Benah: the "ta" rising (Jam'iya, Lammah a third higher, Qattah a fifth
-        /// higher) and a softer "DUM" when the B comes back.
-        var soundName: String { "morph-\(self)" }
-    }
-    @State private var step: Step = .benah
-    @State private var changes = 0
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 64, style: .continuous)
-                .fill(tileColor)
-                .frame(width: 220, height: 220)
-
-            Circle()
-                .fill(Color.benah.bgSurface)
-                .frame(width: 140, height: 140)
-                .opacity(step == .benah ? 0 : 1)
-
-            symbol
-                .id(step)
-                .transition(.asymmetric(
-                    insertion: .scale(scale: 0.4).combined(with: .opacity),
-                    removal: .scale(scale: 1.4).combined(with: .opacity)))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Benah: Jam'iya, Lammah and Qattah")
-        .task {
-            guard !reduceMotion else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(step == .benah ? 1.6 : 1.1))
-                if Task.isCancelled { return }
-                let next = Step(rawValue: (step.rawValue + 1) % Step.allCases.count) ?? .benah
-                // A short "ta" for each change, only during the first round, so the
-                // loop stays quiet after that.
-                if changes < Step.allCases.count { MorphSound.play(next.soundName) }
-                changes += 1
-                withAnimation(.spring(duration: 0.55, bounce: 0.3)) { step = next }
-            }
-        }
+        .onAppear(perform: showWelcome)
     }
 
-    @ViewBuilder private var symbol: some View {
-        switch step {
-        case .benah:
-            BenahLogo(size: 150)
-        case .jamiya:
-            BenahIconView(Module.jamiya.icon, size: 72).foregroundStyle(Module.jamiya.logoShade)
-        case .lammah:
-            BenahIconView(Module.lammah.icon, size: 72).foregroundStyle(Module.lammah.logoShade)
-        case .qattah:
-            BenahIconView(Module.qattah.icon, size: 72).foregroundStyle(Module.qattah.logoShade)
-        }
+    /// Logo, then title, then buttons, one after another (≈0.8 s in total): each part
+    /// has its own `.animation(entrance(delay:))`, so one change plays them in turn.
+    private func showWelcome() {
+        welcomeShown = true
     }
 
-    private var tileColor: Color {
-        switch step {
-        case .benah: Color.benah.bgSurface.opacity(0)
-        case .jamiya: Module.jamiya.logoTint
-        case .lammah: Module.lammah.logoTint
-        case .qattah: Module.qattah.logoTint
-        }
-    }
-}
-
-// MARK: - Morph sound
-
-/// Plays the welcome logo's sounds (cut from Benah's own splash sound). Like the splash
-/// sound it uses the `.ambient` category: silent when the iPhone's silent switch is on,
-/// and it mixes with music instead of stopping it.
-@MainActor
-private enum MorphSound {
-    private static var player: AVAudioPlayer?
-
-    static func play(_ name: String) {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return }
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.volume = 0.45
-        player?.play()
+    /// The entrance spring for one part of Welcome. Reduce Motion: a quick fade, no delay.
+    private func entrance(delay: Double) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.7, bounce: 0.25).delay(delay)
     }
 }
 

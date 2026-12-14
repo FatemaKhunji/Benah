@@ -20,8 +20,11 @@ struct YourGroupsView: View {
     @State private var reloadToken = 0
 
     var body: some View {
-        content
-            .benahScreenBackground()
+        ZStack {
+            // One background for the whole page, title area included.
+            Color.benah.bgCanvas.ignoresSafeArea()
+            content
+        }
             .navigationTitle("Your lists")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -48,11 +51,15 @@ struct YourGroupsView: View {
             ErrorStateView(message: error) { reloadToken += 1 }
         } else if let model, !model.isLoading {
             if model.groups.isEmpty {
-                EmptyStateView(icon: .users, title: "No lists yet",
-                               message: "Save the people you often invite together, like Family or Uni friends.",
-                               primary: ("New list", { showNewGroup = true }))
-                    // Fill the screen, so the background is one colour behind the title too.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Near the top (under the title), not floating in the middle, and in a
+                // scroll view so the page behind the title is the same colour.
+                ScrollView {
+                    EmptyStateView(icon: .users, title: "No lists yet",
+                                   message: "Save the people you often invite together, like Family or Uni friends.",
+                                   primary: ("New list", { showNewGroup = true }))
+                        .padding(.top, Space.s8)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list(model)
             }

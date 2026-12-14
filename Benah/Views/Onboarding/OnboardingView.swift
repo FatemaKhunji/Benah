@@ -19,7 +19,8 @@
 //   ┌─────────────────────────────────────────────┐
 //   │  (soft coral / teal / amber clouds drift    │  ← WelcomeAmbientBackground
 //   │   slowly behind everything)                 │
-//   │              [ still Benah B ]              │  ← settles in once, then stays still
+//   │     (Jam'iya)  [ still B ]  (Lammah)        │  ← WelcomeOrbitLogo: the features
+//   │            (Qattah)                         │    circle the B, one lap / 18 s
 //   │                    Benah                    │
 //   │                    بينّه                     │
 //   │       Save, plan and split, together.       │
@@ -28,9 +29,10 @@
 //   └─────────────────────────────────────────────┘
 //
 // Welcome is deliberately calm: the onboarding before it is full of motion, it is
-// where people decide, and returning users see it after every sign-out. So the logo
-// does not loop; only the background drifts. On arrival the logo, the title and the
-// buttons come in once, one after another (≈0.8 s).
+// where people decide, and returning users see it after every sign-out. So the B stays
+// still, the features circle it slowly and the background drifts; there is no sound
+// (the splash already plays Benah's). On arrival the logo, the title and the buttons
+// come in once, one after another (≈0.8 s).
 //
 // Light mode: light canvas; dark mode: brand navy (WelcomePalette).
 // Reduce Motion: no greeting animation, still background, no entrance movement.
@@ -138,14 +140,12 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             Spacer(minLength: Space.s24)
 
-            // A still logo: it settles in once and then stays put, so it doesn't repeat
-            // the feature pages or compete with the buttons.
-            BenahLogo(size: 168)
-                .shadow(color: Color.benah.logoStem.opacity(0.12), radius: 24, y: 12)
-                .scaleEffect(welcomeShown || reduceMotion ? 1 : 0.88)
+            // A still B with Jam'iya, Lammah and Qattah circling it slowly
+            // (WelcomeOrbitLogo). The B settles in first, then the dots come out of it.
+            WelcomeOrbitLogo(shown: welcomeShown)
+                .scaleEffect(welcomeShown || reduceMotion ? 1 : 0.9)
                 .opacity(welcomeShown ? 1 : 0)
                 .animation(entrance(delay: 0.05), value: welcomeShown)
-                .accessibilityHidden(true)
 
             VStack(spacing: Space.s8) {
                 VStack(spacing: 0) {

@@ -37,6 +37,9 @@ struct ProfileView: View {
                     ProfileRow(icon: .users, title: "Your people",
                                subtitle: viewModel?.peopleSummary ?? "People and saved groups")
                 }
+                NavigationLink { PaymentHistoryView() } label: {
+                    ProfileRow(icon: .card, title: "Payment history")
+                }
             }
 
             Section("Settings") {

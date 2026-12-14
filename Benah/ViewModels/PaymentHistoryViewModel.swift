@@ -31,6 +31,15 @@ final class PaymentHistoryViewModel {
         selectedMonth < PaymentHistory.monthStart(of: .now)
     }
 
+    var recentMonths: [Date] {
+        let thisMonth = PaymentHistory.monthStart(of: .now)
+        return (0..<12).map { BenahTime.calendar.date(byAdding: .month, value: -$0, to: thisMonth)! }
+    }
+
+    func selectMonth(_ month: Date) {
+        selectedMonth = PaymentHistory.monthStart(of: month)
+    }
+
     func showPreviousMonth() {
         move(by: -1)
     }

@@ -28,13 +28,19 @@ struct GroupEditorView: View {
     @State private var selected: Set<String> = []
     @State private var isSaving = false
     @State private var errorMessage: String?
+    /// Set once Create / Save worked. The list is then already saved, so it would match
+    /// itself ("You already have a list called Uni") for the moment the sheet is closing.
+    @State private var didSave = false
+    /// No messages while saving or once saved: only while the person is still editing.
+    private var showsChecks: Bool { !isSaving && !didSave }
 
     private var isNew: Bool { editing == nil }
     private var nameError: String? { model?.nameError(name, editing: editing?.id) }
     /// Shown as soon as there's a name to check (too long, or the same as another group).
     /// An empty name shows nothing: the button simply stays off until there is one.
     private var visibleNameError: String? {
-        YourGroupsViewModel.cleanName(name).isEmpty ? nil : nameError
+        guard showsChecks, !YourGroupsViewModel.cleanName(name).isEmpty else { return nil }
+        return nameError
     }
     /// Same people as another list ("Your list Family already has exactly these people.").
     private var membersError: String? { model?.membersError(selected, editing: editing?.id) }
@@ -55,7 +61,7 @@ struct GroupEditorView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s20) {
-                    if isFull {
+                    if showsChecks && isFull {
                         Label("You can have up to \(YourGroupsViewModel.maxLists) lists. Delete one to make a new one.",
                               systemImage: "exclamationmark.triangle")
                             .benahFont(.caption)
@@ -80,7 +86,7 @@ struct GroupEditorView: View {
                             Text("Pick at least one person who's on Benah.")
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
-                        } else if let membersError {
+                        } else if showsChecks, let membersError {
                             Label(membersError, systemImage: "exclamationmark.triangle")
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.danger)
@@ -154,6 +160,7 @@ struct GroupEditorView: View {
                 toasts.show("\(YourGroupsViewModel.cleanName(name)) created", tone: .success, reduceMotion: reduceMotion)
                 onSaved(id)
             }
+            didSave = true
             dismiss()
         } catch {
             errorMessage = "Couldn't save the list. Check your connection and try again."

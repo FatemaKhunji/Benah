@@ -139,6 +139,11 @@ struct HomeView: View {
             } else {
                 SectionHeader("Your Lists", actionTitle: "View all") { showAllGroups = true }
             }
+            // So "Lists" doesn't read like a to-do list.
+            Text("People you invite together")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .padding(.top, -Space.s8)
             // Figma: the "Add" circle first, then one circle per saved group.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {

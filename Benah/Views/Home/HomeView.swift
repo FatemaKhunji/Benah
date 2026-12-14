@@ -22,6 +22,10 @@ import SwiftUI
 
 struct HomeView: View {
     @Binding var selectedTab: AppTab
+    /// Goes up by one each time the Home tab is tapped while Home is open (MainTabView).
+    /// Something opened from Home slides back to Home, like pressing Back; on Home itself
+    /// the page scrolls back to the top.
+    var popToRoot: Int = 0
 
     @Environment(AppSession.self) private var session
     /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
@@ -35,6 +39,7 @@ struct HomeView: View {
     @State private var showNewGroup = false
     @State private var openGroupId: String?
     @State private var showAllGroups = false
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
@@ -68,6 +73,19 @@ struct HomeView: View {
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .scrollPosition($scrollPosition)
+        .onChange(of: popToRoot) {
+            let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
+            if somethingOpen {
+                // Clearing what's open pops it with the normal slide to the right.
+                showNotifications = false
+                openJamiyaId = nil
+                openGroupId = nil
+                showAllGroups = false
+            } else {
+                withAnimation { scrollPosition.scrollTo(edge: .top) }
+            }
+        }
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsView { module in
                 // Tapping a notification opens its module's tab.

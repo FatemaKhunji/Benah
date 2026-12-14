@@ -51,6 +51,8 @@ struct PeoplePicker: View {
     @State private var isLoading = false
     @State private var search = ""
     @State private var savedGroups: [SavedGroup] = []
+    /// A list with more people than places left: the sheet that asks which ones.
+    @State private var listChoice: ListChoice?
     /// A contact not on Benah being invited by text message.
     @State private var smsInvite: SMSInvite?
     /// Invited from this sheet (inviteNow), and the one being sent.
@@ -85,6 +87,14 @@ struct PeoplePicker: View {
     var body: some View {
         contactList
             .task { await loadSavedGroups() }
+            .sheet(item: $listChoice) { choice in
+                ListMemberChooser(choice: choice) { chosen in
+                    withAnimation(.snappy) {
+                        selected.subtract(choice.members)
+                        selected.formUnion(chosen)
+                    }
+                }
+            }
             .task(id: "\(access)-\(reloadToken)") {
                 if access == .allowed || access == .limited { await load() } else { contacts = [] }
             }
@@ -423,7 +433,7 @@ struct PeoplePicker: View {
                     let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
                     let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
                     Button {
-                        withAnimation(.snappy) { toggle(members, allPicked: allPicked) }
+                        tapList(group, members: members, allPicked: allPicked)
                     } label: {
                         HStack(spacing: 6) {
                             BenahIconView(allPicked ? .check : .users, size: 14)
@@ -443,11 +453,20 @@ struct PeoplePicker: View {
         }
     }
 
-    private func toggle(_ members: [String], allPicked: Bool) {
+    /// All ticked → untick them all. They all fit → tick them all. Too many for the places
+    /// left → ask which ones (ListMemberChooser), instead of quietly ticking the first few.
+    private func tapList(_ group: SavedGroup, members: [String], allPicked: Bool) {
+        let others = selected.subtracting(members).count      // ticked people not on this list
+        let room = max(placesLeft - others, 0)
         if allPicked {
-            selected.subtract(members)
+            withAnimation(.snappy) { selected.subtract(members) }
+        } else if members.count <= room {
+            withAnimation(.snappy) { selected.formUnion(members) }
+        } else if room == 0 {
+            listChoice = nil   // nothing fits; the faces row already shows the Jam'iya is full
         } else {
-            for id in members where selected.count < placesLeft { selected.insert(id) }
+            listChoice = ListChoice(listName: group.name, members: members,
+                                    alreadyPicked: selected.intersection(members), room: room)
         }
     }
 

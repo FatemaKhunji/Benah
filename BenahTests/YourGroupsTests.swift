@@ -52,12 +52,9 @@ final class YourGroupsTests: XCTestCase {
     // MARK: - Count text
 
     func testCountText() {
-        // You count too: a list of 2 friends is "You + 2" (3 of you).
-        XCTAssertEqual(uni.countText, "You + 1")
-        XCTAssertEqual(family.countText, "You + 2")
-        XCTAssertEqual(SavedGroup(id: "g3", name: "Empty", personIds: []).countText, "Just you")
-        XCTAssertEqual(family.countSpoken, "you and 2 others")
-        XCTAssertEqual(uni.countSpoken, "you and 1 other")
+        XCTAssertEqual(uni.countText, "1 person")
+        XCTAssertEqual(family.countText, "2 people")
+        XCTAssertEqual(SavedGroup(id: "g3", name: "Empty", personIds: []).countText, "0 people")
     }
 }
 

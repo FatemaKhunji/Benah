@@ -74,6 +74,9 @@ final class YourGroupsViewModel {
         let clean = cleanName(name)
         if clean.isEmpty { return "Give the list a name." }
         if clean.count > maxNameLength { return "Keep it under \(maxNameLength) characters." }
+        // A name has to read like a name: "@@@4389…" or "12345" isn't one.
+        // Any language counts (English or Arabic letters); numbers and emoji are fine beside them.
+        if !clean.contains(where: \.isLetter) { return "Use at least one letter in the name." }
         let taken = existing.contains {
             $0.id != id && $0.name.compare(clean, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
         }

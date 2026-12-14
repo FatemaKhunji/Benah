@@ -90,3 +90,18 @@ final class YourListsTests: XCTestCase {
         XCTAssertNil(YourGroupsViewModel.membersError([], existing: [family]))
     }
 }
+
+final class YourListsNameTests: XCTestCase {
+    func testOnlyNumbersOrSymbolsIsRefused() {
+        XCTAssertEqual(YourGroupsViewModel.nameError("@@@4389035840958", existing: []),
+                       "Use at least one letter in the name.")
+        XCTAssertNotNil(YourGroupsViewModel.nameError("12345", existing: []))
+        XCTAssertNotNil(YourGroupsViewModel.nameError("!!!", existing: []))
+    }
+
+    func testLettersWithNumbersOrEmojiAreFine() {
+        XCTAssertNil(YourGroupsViewModel.nameError("Class 2026", existing: []))
+        XCTAssertNil(YourGroupsViewModel.nameError("Family 🏡", existing: []))
+        XCTAssertNil(YourGroupsViewModel.nameError("العائلة", existing: []))
+    }
+}

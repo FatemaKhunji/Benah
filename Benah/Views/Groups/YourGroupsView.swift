@@ -51,6 +51,8 @@ struct YourGroupsView: View {
                 EmptyStateView(icon: .users, title: "No lists yet",
                                message: "Save the people you often invite together, like Family or Uni friends.",
                                primary: ("New list", { showNewGroup = true }))
+                    // Fill the screen, so the background is one colour behind the title too.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 list(model)
             }
@@ -76,7 +78,7 @@ struct YourGroupsView: View {
                     }
                 }
             } footer: {
-                Text("Pick a list when you start a Jam'iya or a Qattah and everyone on it is ticked for you.")
+                Text("Pick a list when you start a Jam'iya, a Lammah or a Qattah and everyone on it is ticked for you.")
             }
         }
         .listStyle(.insetGrouped)

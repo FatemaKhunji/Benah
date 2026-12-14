@@ -92,7 +92,7 @@ struct SavedGroupFace: View {
         }
         .frame(width: 72)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(group.name), \(group.countText)")
+        .accessibilityLabel("\(group.name), \(group.countSpoken)")
     }
 }
 

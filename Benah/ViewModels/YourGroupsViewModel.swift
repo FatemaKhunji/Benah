@@ -145,7 +145,19 @@ final class YourGroupsViewModel {
 // MARK: - Text for the rows
 
 extension SavedGroup {
-    var countText: String { "\(personIds.count) \(personIds.count == 1 ? "person" : "people")" }
+    /// "You + 2": you are always in what you start, so the count shows you
+    /// next to the people saved on the list. (Invite chips still say "Uni · 2",
+    /// because there the number is the people you are inviting.)
+    var countText: String { personIds.isEmpty ? "Just you" : "You + \(personIds.count)" }
+
+    /// What VoiceOver reads: "you and 2 others".
+    var countSpoken: String {
+        switch personIds.count {
+        case 0: return "just you"
+        case 1: return "you and 1 other"
+        default: return "you and \(personIds.count) others"
+        }
+    }
 
     /// "Ali, Huda and 3 more" (first names, so it fits on one line).
     @MainActor

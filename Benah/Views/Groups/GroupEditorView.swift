@@ -91,6 +91,13 @@ struct GroupEditorView: View {
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.danger)
                         }
+                        if selected.count >= YourGroupsViewModel.maxMembers {
+                            // The picker stops at 30, so say why the next tap does nothing.
+                            Label("That's the most: \(YourGroupsViewModel.maxMembers) people on a list. Remove someone to add another.",
+                                  systemImage: "person.crop.circle.badge.exclamationmark")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
                         PeoplePicker(selected: $selected, placesLeft: YourGroupsViewModel.maxMembers,
                                      showsSavedGroups: false)
                     }

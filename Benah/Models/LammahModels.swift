@@ -59,6 +59,24 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var linkedQattahId: String?
     var createdAt: Date = .now
 
+    // The fields below were added with the planning screens. They are optional so Lammahs
+    // saved before they existed still load. Use the non-optional helpers in LammahPlanning.swift.
+
+    /// The host closed the date vote (or everyone voted). nil = still open.
+    var dateVoteClosed: Bool?
+    /// The parts of the confirmed day that were chosen, e.g. [.maghrib, .isha].
+    var confirmedParts: [DayPart]?
+    /// The host opened the place vote for members. nil = host is still adding places.
+    var venueVoteOpen: Bool?
+    /// People who told the host none of the days work for them.
+    var unavailableIds: [String]?
+    /// userId → "agree" or "disagree" to "Go ahead without …?" (GroupVote).
+    var goAheadAnswers: [String: String]?
+    /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
+    var attendance: [String: Bool]?
+    /// When the Lammah's costs were set up (nil = no costs yet).
+    var costsSetUpAt: Date?
+
     var confirmedVenue: Venue? { venues.first { $0.id == confirmedVenueId } }
 }
 

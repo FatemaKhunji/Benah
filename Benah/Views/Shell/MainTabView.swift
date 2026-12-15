@@ -39,6 +39,10 @@ struct MainTabView: View {
         .onChange(of: router.pendingJamiyaId) { _, id in
             if id != nil { selection = .jamiya }
         }
+        // Same for a Lammah: show the Lammah tab (LammahHomeView opens it).
+        .onChange(of: router.pendingLammahId) { _, id in
+            if id != nil { selection = .lammah }
+        }
     }
 
     // MARK: iPhone

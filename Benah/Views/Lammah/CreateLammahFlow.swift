@@ -17,6 +17,9 @@
 import SwiftUI
 
 struct CreateLammahFlow: View {
+    /// Called with the new Lammah's id so the list can open it.
+    var onCreated: (String) -> Void = { _ in }
+
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
@@ -588,6 +591,7 @@ struct CreateLammahFlow: View {
                         ? "\(lammah.title) created. Share the join code to invite people."
                         : "\(lammah.title) created and \(invitees.count) invitation\(invitees.count == 1 ? "" : "s") sent.",
                         tone: .success, reduceMotion: reduceMotion)
+            onCreated(lammah.id)
             Task { await askForNotificationsAtMeaningfulMoment(session) }
             dismiss()
         } catch {

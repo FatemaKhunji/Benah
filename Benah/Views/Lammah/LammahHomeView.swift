@@ -21,6 +21,8 @@ struct LammahHomeView: View {
     @State private var showCreate = false
     /// The Lammah the host swiped to delete, while the confirmation is showing.
     @State private var lammahToDelete: Lammah?
+    /// The Lammah being opened (from a card, a new Lammah or a notification).
+    @State private var openLammahId: String?
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -80,8 +82,11 @@ struct LammahHomeView: View {
         }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $openLammahId) { id in
+            LammahDetailView(lammahId: id)
+        }
         .fullScreenCover(isPresented: $showCreate) {
-            CreateLammahFlow()
+            CreateLammahFlow { newId in openLammahId = newId }
         }
         .alert("Delete \(lammahToDelete?.title ?? "this Lammah")?",
                isPresented: Binding(get: { lammahToDelete != nil }, set: { if !$0 { lammahToDelete = nil } })) {
@@ -93,6 +98,12 @@ struct LammahHomeView: View {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
         .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
+        // Opened from a notification (device banner or the in-app list).
+        .onChange(of: NotificationRouter.shared.pendingLammahId, initial: true) { _, id in
+            guard let id else { return }
+            openLammahId = id
+            NotificationRouter.shared.pendingLammahId = nil
+        }
     }
 
     // MARK: - Sections
@@ -113,7 +124,10 @@ struct LammahHomeView: View {
 
     /// The host swipes a card left to delete it; everyone else gets the plain card.
     private func swipeableCard(_ lammah: Lammah) -> some View {
-        SwipeActionsRow(actions: swipeActions(for: lammah)) { card(lammah) }
+        SwipeActionsRow(actions: swipeActions(for: lammah)) {
+            Button { openLammahId = lammah.id } label: { card(lammah) }
+                .buttonStyle(.plain)
+        }
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 

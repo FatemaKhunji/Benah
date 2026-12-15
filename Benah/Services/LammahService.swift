@@ -8,11 +8,17 @@ import Foundation
 
 enum LammahError: LocalizedError, Equatable {
     case notFound, notHost
+    /// The Lammah has moved on (or hasn't reached) the step this change belongs to.
+    case wrongStage
+    /// Something the person picked isn't allowed, with the reason to show.
+    case invalid(String)
 
     var errorDescription: String? {
         switch self {
         case .notFound: "This Lammah couldn't be found"
         case .notHost: "Only the host can do this"
+        case .wrongStage: "This Lammah has moved on, so that can't be changed any more"
+        case .invalid(let reason): reason
         }
     }
 }
@@ -33,7 +39,7 @@ struct LammahService {
     let store: DataStore
     let me: AppUser
 
-    private func path(_ id: String) -> String { "\(FirestorePath.lammahs)/\(id)" }
+    func path(_ id: String) -> String { "\(FirestorePath.lammahs)/\(id)" }
 
     // MARK: - L2 · Create
 

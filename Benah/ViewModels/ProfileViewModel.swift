@@ -14,7 +14,6 @@ final class ProfileViewModel {
     private(set) var hostingCount = 0
     /// Groups you're in that someone else created.
     private(set) var participatingCount = 0
-    private(set) var peopleCount = 0
     private(set) var savedGroupCount = 0
     private(set) var isLoading = true
 
@@ -24,13 +23,10 @@ final class ProfileViewModel {
         self.session = session
     }
 
-    /// "People and saved groups", or "None yet" for a new account (Figma: Profile-NewAccount).
-    var peopleSummary: String {
-        switch (peopleCount, savedGroupCount) {
-        case (0, 0): "None yet"
-        case (let people, 0): "\(people) \(people == 1 ? "person" : "people")"
-        case (let people, let groups): "\(people) people · \(groups) saved \(groups == 1 ? "group" : "groups")"
-        }
+    /// "2 groups", or "None yet" for a new account (Figma: Profile-NewAccount).
+    /// The phone's contacts are the list of people (team decision), so only groups are counted.
+    var groupsSummary: String {
+        savedGroupCount == 0 ? "None yet" : "\(savedGroupCount) \(savedGroupCount == 1 ? "list" : "lists")"
     }
 
     func load() async {
@@ -48,9 +44,14 @@ final class ProfileViewModel {
         hostingCount = hostIds.filter { $0 == uid }.count
         participatingCount = hostIds.count - hostingCount
 
-        peopleCount = ((try? await store.list(Person.self, in: FirestorePath.people(of: uid))) ?? []).count
-        savedGroupCount = ((try? await store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: uid))) ?? []).count
+        await loadGroupCount()
         isLoading = false
+    }
+
+    /// Only the "Your groups" count, when coming back from Your groups.
+    func loadGroupCount() async {
+        guard let uid = session.userId else { return }
+        savedGroupCount = ((try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: uid))) ?? []).count
     }
 }
 

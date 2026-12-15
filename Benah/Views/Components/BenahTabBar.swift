@@ -35,6 +35,9 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 struct BenahTabBar: View {
     @Binding var selection: AppTab
+    /// Tapping the tab you're already on (like Instagram or WhatsApp): MainTabView takes
+    /// that tab back to its first screen.
+    var onReselect: (AppTab) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -42,7 +45,7 @@ struct BenahTabBar: View {
             ForEach(AppTab.allCases) { tab in
                 let isActive = tab == selection
                 Button {
-                    selection = tab
+                    if tab == selection { onReselect(tab) } else { selection = tab }
                 } label: {
                     VStack(spacing: 2) {
                         BenahIconView(tab.icon, size: 22)

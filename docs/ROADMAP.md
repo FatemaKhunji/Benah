@@ -13,6 +13,7 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | F6 | App shell & navigation | Done | `Views/Shell/`: tabs (iPhone), NavigationSplitView (iPad), routing by login + role |
 | F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
 | A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
+| H5 | Your lists (saved lists of people) | Done (owner: Sarah) | `Views/Groups/`, `ViewModels/YourGroupsViewModel.swift`; Home "Your Lists", Profile → Your lists, list buttons in the Jam'iya and Qattah people picker |
 | X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` |
 
 ## For the feature owners

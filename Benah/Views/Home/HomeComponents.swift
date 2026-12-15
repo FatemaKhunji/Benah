@@ -71,7 +71,7 @@ struct AddFace: View {
             .frame(width: 56)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Add a group")
+        .accessibilityLabel("Add a list")
     }
 }
 
@@ -85,14 +85,14 @@ struct SavedGroupFace: View {
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
                 .lineLimit(1)
-            Text("\(group.personIds.count) people")
+            Text(group.countText)
                 .font(.custom("Inter-Regular", size: 11, relativeTo: .caption2))
                 .foregroundStyle(Color.benah.textTertiary)
                 .lineLimit(1)
         }
         .frame(width: 72)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(group.name), \(group.personIds.count) people")
+        .accessibilityLabel("\(group.name), \(group.countText)")
     }
 }
 

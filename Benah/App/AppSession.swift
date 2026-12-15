@@ -122,6 +122,10 @@ final class AppSession {
     /// sign-up (they go back to the welcome screen).
     var opensLogInAfterSignOut = false
 
+    /// True right after creating an account (not after logging in): the one time the
+    /// Contacts + Notifications explainer (PermissionsView) is shown.
+    var isNewSignUp = false
+
     func signOut() async {
         opensLogInAfterSignOut = currentUser != nil
         // This device stops getting this account's notifications: forget it first,
@@ -136,6 +140,7 @@ final class AppSession {
             lastError = error.localizedDescription
         }
         currentUser = nil
+        isNewSignUp = false
         markSeenIntro()
         state = .signedOut
     }
@@ -155,6 +160,7 @@ final class AppSession {
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
+            SavedLogin.forgetUnless(phone: currentUser?.phone)
             await markEmailVerifiedIfConfirmed()
         } catch {
             lastError = error.localizedDescription
@@ -180,6 +186,16 @@ final class AppSession {
     /// Logged in (the code was right) but no profile yet: a brand-new user who still has
     /// to say their name. RootView shows the "Nice to meet you" step (task A2).
     var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
+
+    /// Agreed to the Jam'iya terms already (creating or joining), so the terms sheet is skipped.
+    var hasAcceptedTerms: Bool { currentUser?.termsAcceptedAt != nil }
+
+    /// Saves the terms agreement on the profile (Firestore), so it survives a reinstall.
+    func recordTermsAccepted() async {
+        guard var user = currentUser, user.termsAcceptedAt == nil else { return }
+        user.termsAcceptedAt = .now
+        try? await saveProfile(user)
+    }
 
     /// Admins see the separate administrator view (tasks X1–X3).
     var isAdmin: Bool { currentUser?.role == .admin }

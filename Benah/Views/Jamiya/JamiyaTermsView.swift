@@ -43,6 +43,7 @@ struct JamiyaTermsSheet: View {
     let purpose: JamiyaTerms.Purpose
     let onAgree: () -> Void
 
+    @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = 0
@@ -86,6 +87,7 @@ struct JamiyaTermsSheet: View {
                     Button(isLast ? (purpose == .create ? "Agree and create" : "Agree and join") : "Got it, next") {
                         if isLast {
                             dismiss()
+                            Task { await session.recordTermsAccepted() }
                             onAgree()
                         } else if reduceMotion {
                             page += 1

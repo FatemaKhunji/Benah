@@ -136,7 +136,20 @@ final class AppSession {
             lastError = error.localizedDescription
         }
         currentUser = nil
+        markSeenIntro()
         state = .signedOut
+    }
+
+    /// Someone signing out has used Benah before, so they get Welcome, not the
+    /// first-time puzzle. Needed because deleting the app empties its settings
+    /// ("hasJoinedPieces") while iPhone keeps the login in the Keychain: after a
+    /// reinstall you open straight to Home, and Sign out would show the puzzle.
+    /// A value that is already saved is kept, so the Debug button "Show onboarding
+    /// again" (which saves false) still works.
+    private func markSeenIntro(defaults: UserDefaults = .standard) {
+        if defaults.object(forKey: "hasJoinedPieces") == nil {
+            defaults.set(true, forKey: "hasJoinedPieces")
+        }
     }
 
     private func loadProfile(uid: String) async {

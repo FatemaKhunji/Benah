@@ -66,7 +66,7 @@ struct PaymentHistoryView: View {
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     } else {
-                        ForEach(payments) { PaymentRow(record: $0) }
+                        ForEach(payments) { PaymentRow(record: $0, groupName: viewModel.groupNames[$0.groupId]) }
                     }
                 }
             }
@@ -127,14 +127,14 @@ struct PaymentHistoryView: View {
 
 private struct PaymentRow: View {
     let record: PaymentRecord
-
+    let groupName: String?
     var body: some View {
         HStack(spacing: Space.s12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
-                Text(dateText)
+                Text(detailText)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -151,10 +151,14 @@ private struct PaymentRow: View {
     }
 
     private var title: String {
-        if let round = record.round {
-            return "\(record.module.displayName) · Round \(round)"
-        }
-        return record.module.displayName
+        groupName ?? record.module.displayName
+    }
+
+    private var detailText: String {
+        var parts = [record.module.displayName]
+        if let round = record.round { parts.append("Round \(round)") }
+        parts.append(dateText)
+        return parts.joined(separator: " · ")
     }
 
     private var dateText: String {

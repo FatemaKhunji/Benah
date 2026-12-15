@@ -62,6 +62,12 @@ struct PaymentHistoryView: View {
                 }
 
                 Section("Payments") {
+                    PaymentFilterBar(
+                        module: Binding(get: { viewModel.moduleFilter }, set: { viewModel.moduleFilter = $0 }),
+                        status: Binding(get: { viewModel.statusFilter }, set: { viewModel.statusFilter = $0 })
+                    )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                     let payments = monthPayments(viewModel)
                     if payments.isEmpty {
                         Text("No payments in this month.")

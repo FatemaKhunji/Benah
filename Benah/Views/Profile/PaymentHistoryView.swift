@@ -57,6 +57,8 @@ struct PaymentHistoryView: View {
                             .benahFont(.amountL)
                             .foregroundStyle(Color.benah.textPrimary)
                     }
+                    ModuleDonutChart(shares: viewModel.history.shares(inMonthOf: viewModel.selectedMonth),
+                                     total: viewModel.history.total(inMonthOf: viewModel.selectedMonth))
                 }
 
                 Section("Payments") {
@@ -73,6 +75,7 @@ struct PaymentHistoryView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .refreshable { await viewModel.load() }
+            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) }
             .sheet(isPresented: $showMonthPicker) {
                 MonthPickerSheet(selectedMonth: viewModel.selectedMonth) { viewModel.selectMonth($0) }
             }

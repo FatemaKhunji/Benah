@@ -64,3 +64,73 @@ struct ModuleDonutChart: View {
         .accessibilityValue(shares.map { "\($0.module.displayName) \($0.total.formatted())" }.joined(separator: ", "))
     }
 }
+
+// MARK: - Monthly bars
+//
+// MonthlyBarsChart.swift (lives in PaymentHistoryCharts.swift)
+// Purpose: bar chart of what the user paid in each of the last months.
+// The newest month is drawn lighter and labelled "so far" because it isn't finished.
+//
+// 📘 Learning note: a BarMark needs an x (the month name) and a y (the amount).
+// We hide the y-axis numbers because the amounts are in fils and would look confusing.
+
+struct MonthlyBarsChart: View {
+    let months: [MonthTotal]   // oldest first, newest last
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("Last 6 months (BHD)")
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.textSecondary)
+
+            Chart(months) { month in
+                BarMark(
+                    x: .value("Month", label(for: month.monthStart)),
+                    y: .value("Paid", month.total.fils)
+                )
+                .foregroundStyle(
+                    isNewest(month)
+                        ? Color.benah.brandNavy.opacity(0.4)
+                        : Color.benah.brandNavy
+                )
+                .cornerRadius(4)
+                .annotation(position: .top) {
+                    VStack(spacing: 0) {
+                        if isNewest(month) {
+                            Text("so far")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        if month.total > .zero {
+                            Text((Double(month.total.fils) / 1000)
+                                .formatted(.number.precision(.fractionLength(0...3))))
+                                .benahFont(.labelM)
+                                .foregroundStyle(Color.benah.textPrimary)
+                        }
+                    }
+                }
+            }
+            .chartYAxis(.hidden)
+            .chartXAxis { AxisMarks { _ in AxisValueLabel() } }
+            .frame(height: 160)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Payments in the last 6 months")
+            .accessibilityValue(
+                months
+                    .map { "\(label(for: $0.monthStart)) \($0.total.formatted())" }
+                    .joined(separator: ", ")
+            )
+        }
+    }
+
+    private func isNewest(_ month: MonthTotal) -> Bool {
+        month.monthStart == months.last?.monthStart
+    }
+
+    // Short month name ("Dec"). BenahTime.calendar has no locale, so we set one on a copy.
+    private func label(for date: Date) -> String {
+        var calendar = BenahTime.calendar
+        calendar.locale = Locale.current
+        return calendar.shortMonthSymbols[calendar.component(.month, from: date) - 1]
+    }
+}

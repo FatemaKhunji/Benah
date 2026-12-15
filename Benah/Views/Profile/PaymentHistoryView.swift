@@ -79,6 +79,16 @@ struct PaymentHistoryView: View {
             .sheet(isPresented: $showMonthPicker) {
                 MonthPickerSheet(selectedMonth: viewModel.selectedMonth) { viewModel.selectMonth($0) }
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        PaymentReportView(history: viewModel.history)
+                    } label: {
+                        Image(systemName: "chart.bar.xaxis")
+                    }
+                    .accessibilityLabel("6-month report")
+                }
+            }
         }
     }
 

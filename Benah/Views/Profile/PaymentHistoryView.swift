@@ -70,7 +70,9 @@ struct PaymentHistoryView: View {
                     .listRowSeparator(.hidden)
                     let payments = monthPayments(viewModel)
                     if payments.isEmpty {
-                        Text("No payments in this month.")
+                        Text(viewModel.moduleFilter == nil && viewModel.statusFilter == nil
+                             ? "No payments in this month."
+                             : "No payments match these filters.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     } else {

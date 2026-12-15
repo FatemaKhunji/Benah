@@ -93,6 +93,9 @@ final class NameViewModel {
                     return
                 }
             }
+            // For "Log in with Face ID" next time, and the permissions screen this once.
+            SavedLogin.save(phone: phone, password: password)
+            session.isNewSignUp = true
             try await session.saveProfile(user)
             session.analytics.log(.signUp)
         } catch {

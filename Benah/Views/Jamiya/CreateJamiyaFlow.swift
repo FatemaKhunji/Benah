@@ -425,7 +425,8 @@ struct CreateJamiyaFlow: View {
             } else if invitees.count > memberCount - 1 {
                 toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
             } else {
-                showAgreement = true // a new Jam'iya needs the host to agree to the terms first
+                // A new Jam'iya needs the terms agreed, once per account (create or join).
+                if session.hasAcceptedTerms { await save() } else { showAgreement = true }
             }
         } else {
             withAnimation { step = min(step + 1, lastStep) }

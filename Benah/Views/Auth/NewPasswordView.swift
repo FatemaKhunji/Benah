@@ -32,6 +32,7 @@ final class NewPasswordViewModel {
         defer { isSaving = false }
         do {
             try await session.auth.setPassword(password)
+            if let phone = session.auth.currentPhoneNumber { SavedLogin.save(phone: phone, password: password) }
             await session.didSignIn(uid: userId)
             return true
         } catch {

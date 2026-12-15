@@ -33,6 +33,9 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now
+    /// When this person agreed to the Jam'iya terms. Asked once per account, the first
+    /// time they create OR join (not again for the other role, not again on a new phone).
+    var termsAcceptedAt: Date?
 
     var fullName: String { "\(firstName) \(surname)" }
 

@@ -14,6 +14,8 @@ struct QattahHomeView: View {
     @State private var chosenKind: Qattah.Kind?
     /// The setup page being shown (a normal page in this tab, not inside the sheet).
     @State private var newKind: Qattah.Kind?
+    /// Set when a notification is tapped: opens that Qattah straight away.
+    @State private var openQattahId: String?
 
     var body: some View {
         ScrollView {
@@ -55,6 +57,15 @@ struct QattahHomeView: View {
             } else {
                 QattahDetailView(qattahId: qattah.id, title: qattah.title)
             }
+        }
+        // Opened from a notification (device banner or the in-app list).
+        .navigationDestination(item: $openQattahId) { id in
+            QattahDetailView(qattahId: id, title: "Qattah")
+        }
+        .onChange(of: NotificationRouter.shared.pendingQattahId, initial: true) { _, id in
+            guard let id else { return }
+            openQattahId = id
+            NotificationRouter.shared.pendingQattahId = nil
         }
         // Slides up from the bottom; the chosen type then opens as a normal page.
         // Opening the page waits until the sheet is gone, or the push can be lost.

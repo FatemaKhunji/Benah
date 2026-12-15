@@ -10,6 +10,8 @@ import SwiftUI
 
 struct LammahHomeView: View {
     @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var lammahs: [Lammah] = []
     @State private var hasLoaded = false
@@ -17,6 +19,8 @@ struct LammahHomeView: View {
     @State private var loadError: String?
     @State private var reloadToken = 0
     @State private var showCreate = false
+    /// The Lammah the host swiped to delete, while the confirmation is showing.
+    @State private var lammahToDelete: Lammah?
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -79,6 +83,15 @@ struct LammahHomeView: View {
         .fullScreenCover(isPresented: $showCreate) {
             CreateLammahFlow()
         }
+        .alert("Delete \(lammahToDelete?.title ?? "this Lammah")?",
+               isPresented: Binding(get: { lammahToDelete != nil }, set: { if !$0 { lammahToDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let lammah = lammahToDelete { Task { await delete(lammah) } }
+            }
+            Button("Keep it", role: .cancel) { lammahToDelete = nil }
+        } message: {
+            Text("Everyone invited will be told it was cancelled. This can't be undone.")
+        }
         .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
     }
 
@@ -92,10 +105,23 @@ struct LammahHomeView: View {
                     .benahFont(.overline)
                     .foregroundStyle(Color.benah.textSecondary)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(items) { lammah in card(lammah) }
+                ForEach(items) { lammah in swipeableCard(lammah) }
             }
             .padding(.top, Space.s8)
         }
+    }
+
+    /// The host swipes a card left to delete it; everyone else gets the plain card.
+    private func swipeableCard(_ lammah: Lammah) -> some View {
+        SwipeActionsRow(actions: swipeActions(for: lammah)) { card(lammah) }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    private func swipeActions(for lammah: Lammah) -> [SwipeAction] {
+        guard lammah.isHost(myId) else { return [] }
+        return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
+            lammahToDelete = lammah
+        }]
     }
 
     private func card(_ lammah: Lammah) -> some View {
@@ -180,6 +206,18 @@ struct LammahHomeView: View {
     }
 
     // MARK: - Data
+
+    private func delete(_ lammah: Lammah) async {
+        lammahToDelete = nil
+        guard let me = session.currentUser else { return }
+        do {
+            try await LammahService(store: session.store, me: me).delete(lammah.id)
+            toasts.show("\(lammah.title) was deleted. Everyone invited has been told.",
+                        tone: .info, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
 
     private func listen() async {
         guard let myId else { return }

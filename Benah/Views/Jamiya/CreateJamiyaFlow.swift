@@ -101,7 +101,7 @@ struct CreateJamiyaFlow: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     if !isEditing {
-                        StepProgressHeader(step: step, total: 4, label: ["Basics", "Amount", "Start date", "Invite"][step - 1])
+                        StepProgressHeader(step: step, total: 4, label: stepLabel)
                     }
                     switch step {
                     case 1: basics
@@ -124,7 +124,7 @@ struct CreateJamiyaFlow: View {
                         Button { dismiss() } label: { BenahIconView(.close, size: 18) }
                             .accessibilityLabel("Close")
                     } else {
-                        Button { withAnimation { step -= 1 } } label: { BenahIconView(.back, size: 18) }
+                        Button { withAnimation { step = max(step - 1, 1) } } label: { BenahIconView(.back, size: 18) }
                             .accessibilityLabel("Back")
                     }
                 }
@@ -151,6 +151,12 @@ struct CreateJamiyaFlow: View {
             }
         }
         .toastHost()
+    }
+
+    /// The step's name. Safe even if a fast double tap pushes `step` past either end.
+    private var stepLabel: String {
+        let labels = ["Basics", "Amount", "Start date", "Invite"]
+        return labels[min(max(step, 1), labels.count) - 1]
     }
 
     private var nextTitle: String {
@@ -422,7 +428,7 @@ struct CreateJamiyaFlow: View {
                 showAgreement = true // a new Jam'iya needs the host to agree to the terms first
             }
         } else {
-            withAnimation { step += 1 }
+            withAnimation { step = min(step + 1, lastStep) }
         }
     }
 

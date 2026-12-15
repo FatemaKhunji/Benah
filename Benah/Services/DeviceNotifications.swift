@@ -165,25 +165,38 @@ final class LocalNotifier {
 
 // MARK: - Opening the right screen
 
-/// Tapping a device notification (or an in-app one) asks the app to open a Jam'iya.
-/// MainTabView switches to the Jam'iya tab and JamiyaHomeView opens it.
+/// Tapping a device notification (or an in-app one) opens the group it is about.
+/// MainTabView switches to that module's tab; JamiyaHomeView / QattahHomeView open the group.
+/// (A Jam'iya invitation still opens the Jam'iya, where Accept / Decline are shown.
+/// A Qattah needs no accepting: being added is enough, so it opens straight away.)
 @Observable
 @MainActor
 final class NotificationRouter {
     static let shared = NotificationRouter()
     /// The Jam'iya to open; cleared once opened.
     var pendingJamiyaId: String?
+    /// The Qattah to open; cleared once opened.
+    var pendingQattahId: String?
 
     func open(userInfo: [AnyHashable: Any]) {
-        guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty,
-              (userInfo["module"] as? String).map({ $0.isEmpty || $0 == Module.jamiya.rawValue }) ?? true
-        else { return }
-        pendingJamiyaId = groupId
+        guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty else { return }
+        let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
+        // Older device notifications have no module: they were all Jam'iya ones.
+        route(module: module ?? .jamiya, groupId: groupId)
     }
 
     func open(_ notification: AppNotification) {
-        guard notification.module == .jamiya, let groupId = notification.groupId else { return }
-        pendingJamiyaId = groupId
+        guard let module = notification.module, let groupId = notification.groupId, !groupId.isEmpty
+        else { return }
+        route(module: module, groupId: groupId)
+    }
+
+    private func route(module: Module, groupId: String) {
+        switch module {
+        case .jamiya: pendingJamiyaId = groupId
+        case .qattah: pendingQattahId = groupId
+        default: break // Lammah isn't built yet: its tab opens, nothing more.
+        }
     }
 }
 

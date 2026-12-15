@@ -38,9 +38,12 @@ struct MainTabView: View {
             LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
             await DeviceRegistry.register(userId: uid, store: session.store)
         }
-        // A tapped notification: show the Jam'iya tab (JamiyaHomeView opens the group).
+        // A tapped notification: show the group's tab (that tab's home screen opens the group).
         .onChange(of: router.pendingJamiyaId) { _, id in
             if id != nil { selection = .jamiya }
+        }
+        .onChange(of: router.pendingQattahId) { _, id in
+            if id != nil { selection = .qattah }
         }
     }
 

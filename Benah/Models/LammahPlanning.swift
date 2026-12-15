@@ -72,7 +72,8 @@ extension Lammah {
         let lists = memberIds.compactMap { id in
             (availability[id] ?? []).first { BenahTime.startOfDay($0.day) == day }?.parts
         }.filter { !$0.isEmpty }
-        guard var common = lists.first.map { Set($0) } else { return [] }
+        guard let first = lists.first else { return [] }
+        var common = Set(first)
         for list in lists.dropFirst() { common.formIntersection(list) }
         return common.sorted()
     }

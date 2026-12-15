@@ -68,6 +68,20 @@ final class JamiyaImprovementsTests: XCTestCase {
         XCTAssertNil(router.pendingJamiyaId)
     }
 
+    @MainActor
+    func testTappingAQattahNotificationOpensThatQattah() {
+        let router = NotificationRouter.shared
+        router.pendingJamiyaId = nil
+        router.pendingQattahId = nil
+        router.open(userInfo: ["groupId": "q1", "module": "qattah"])
+        XCTAssertEqual(router.pendingQattahId, "q1")
+        XCTAssertNil(router.pendingJamiyaId, "a Qattah never opens the Jam'iya tab")
+        router.pendingQattahId = nil
+        router.open(userInfo: ["groupId": "l1", "module": "lammah"])
+        XCTAssertNil(router.pendingQattahId)
+        XCTAssertNil(router.pendingJamiyaId, "Lammah isn't built yet: only its tab opens")
+    }
+
     // Turn changes
 
     func testDirectTurnChangeOnlyBeforeStartDay() {

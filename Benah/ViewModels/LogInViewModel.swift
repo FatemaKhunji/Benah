@@ -71,9 +71,39 @@ final class LogInViewModel {
             case .email: try await session.logIn(email: email, password: password)
             }
             session.analytics.log(.login, ["method": method == .phone ? "password" : "email"])
+            if method == .phone { SavedLogin.save(phone: phone, password: password) }
             await session.didSignIn(uid: userId)
+            if method == .email, let phone = session.currentUser?.phone {
+                SavedLogin.save(phone: phone, password: password)
+            }
         } catch {
             passwordError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Face ID log in
+
+    /// The number Face ID logs in as, when Face ID is on and a login is saved on this phone.
+    var faceIDPhone: String? {
+        guard SavedLogin.isFaceIDOn, BiometricService.isAvailable else { return nil }
+        return SavedLogin.phone
+    }
+
+    /// Face ID check, then logs in with the number + password saved on this phone.
+    func logInWithFaceID() async {
+        guard let saved = SavedLogin.load(), !isWorking else { return }
+        guard await BiometricService.authenticate(reason: "Log in to Benah.") else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let userId = try await session.logIn(phone: saved.phone, password: saved.password)
+            session.analytics.log(.login, ["method": "faceID"])
+            await session.didSignIn(uid: userId)
+        } catch {
+            // e.g. the password was changed on another phone: type it once more.
+            SavedLogin.clear()
+            phone = PhoneFormat.typing(saved.phone)
+            passwordError = "Enter your password to log in. Face ID will work again after that."
         }
     }
 

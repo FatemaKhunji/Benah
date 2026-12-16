@@ -6,15 +6,15 @@
 //                                   cards, Create account / I already have an account)
 //   signed in, no profile yet    -> "Nice to meet you" (new user who closed the app
 //                                   before giving their name)
-//   signed in, Face ID on, locked-> LockView (A4)
-//   signed in, never asked       -> "Unlock Benah with Face ID?" (once per phone)
+//   signed in, Face ID never asked-> "Log in with Face ID next time?" (once per phone,
+//                                   after a password log in or sign-up)
 //   signed in, admin             -> administrator view (X1 replaces the placeholder)
+//   just signed up               -> Contacts + Notifications explainer (sign-up only)
+//   signed in, member            -> main tabs
 //
 // Session (task A4): the login is remembered between launches (Firebase does this
-// itself), so the log-in screens only appear the first
-// time and after Sign out. With Face ID on, the app locks when it opens and when it
-// comes back after more than a minute in the background.
-//   signed in, member            -> main tabs
+// itself), so opening the app while logged in goes straight to Home, with no Face ID.
+// Face ID is offered on the log-in screen only (after Sign out), see LogInView.
 
 import SwiftUI
 
@@ -27,13 +27,11 @@ struct RootView: View {
     @AppStorage("faceIDAsked") private var faceIDAsked = false
     /// Contacts + notifications explained once after sign-up (PermissionsView).
     @AppStorage("permissionsAsked") private var permissionsAsked = false
-    /// Starts locked; a fresh log in unlocks it (see onChange below).
-    @State private var isLocked = true
-    @State private var backgroundedAt: Date?
-    @Environment(\.scenePhase) private var scenePhase
 
-    /// Lock again after this long in the background.
-    private let relockAfter: TimeInterval = 60
+    /// The account the widget shows, or nil when nobody is signed in.
+    private var widgetUserId: String? {
+        session.state == .signedIn ? session.userId : nil
+    }
 
     var body: some View {
         Group {
@@ -47,18 +45,18 @@ struct RootView: View {
                                  phone: session.auth.currentPhoneNumber ?? "",
                                  session: session)
                     }
-                case .signedIn where faceIDEnabled && isLocked:
-                    LockView { isLocked = false }
-                case .signedIn where !faceIDAsked && BiometricService.isAvailable:
+                case .signedIn where !faceIDAsked && BiometricService.isAvailable && SavedLogin.phone != nil:
                     FaceIDSetupView { enabled in
                         faceIDEnabled = enabled
                         faceIDAsked = true
-                        isLocked = false
                     }
                 case .signedIn where session.isAdmin:
                     AdminPlaceholderView()
-                case .signedIn where !permissionsAsked:
-                    PermissionsView { permissionsAsked = true }
+                case .signedIn where session.isNewSignUp && !permissionsAsked:
+                    PermissionsView {
+                        permissionsAsked = true
+                        session.isNewSignUp = false
+                    }
                 case .signedIn:
                     MainTabView()
                 case .signedOut, .loading:
@@ -68,30 +66,19 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.3), value: session.state)
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
-        .animation(.easeInOut(duration: 0.3), value: isLocked)
         .animation(.easeInOut(duration: 0.3), value: faceIDAsked)
         .animation(.easeInOut(duration: 0.3), value: permissionsAsked)
-        .onChange(of: session.state) { old, new in
-            // Just logged in with a code or password: no need for Face ID as well.
-            if old == .signedOut && new == .signedIn { isLocked = false }
-            if new == .signedOut { isLocked = true }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                backgroundedAt = .now
-            case .active:
-                if let since = backgroundedAt, Date.now.timeIntervalSince(since) > relockAfter {
-                    isLocked = true
-                }
-                backgroundedAt = nil
-            default:
-                break
-            }
-        }
         .task {
             try? await Task.sleep(for: .seconds(1.6))
             splashMinimumElapsed = true
+        }
+        // Keeps the Up next widget current while signed in; empties it after Sign out.
+        .task(id: widgetUserId) {
+            if let widgetUserId {
+                await UpNextSync.run(uid: widgetUserId, store: session.store)
+            } else if session.state == .signedOut {
+                UpNextSync.clear()
+            }
         }
     }
 }

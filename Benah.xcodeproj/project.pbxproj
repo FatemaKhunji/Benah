@@ -10,6 +10,7 @@
 		B3A100000000000000000101 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = B3A100000000000000000301 /* FirebaseAuth */; };
 		B3A100000000000000000102 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = B3A100000000000000000302 /* FirebaseFirestore */; };
 		B3A100000000000000000103 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = B3A100000000000000000303 /* FirebaseAnalytics */; };
+		B3A100000000000000003101 /* BenahWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B3A100000000000000003002 /* BenahWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -27,12 +28,34 @@
 			remoteGlobalIDString = B3A100000000000000000701;
 			remoteInfo = Benah;
 		};
+		B3A100000000000000003001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B3A100000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B3A100000000000000003005;
+			remoteInfo = BenahWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B3A100000000000000003102 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B3A100000000000000003101 /* BenahWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B3A100000000000000000201 /* Benah.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Benah.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B3A100000000000000001002 /* BenahTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BenahTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B3A100000000000000002002 /* BenahUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BenahUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B3A100000000000000003002 /* BenahWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BenahWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -42,6 +65,13 @@
 				Info.plist,
 			);
 			target = B3A100000000000000000701 /* Benah */;
+		};
+		B3A100000000000000003004 /* Exceptions for "BenahWidget" folder in "BenahWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B3A100000000000000003005 /* BenahWidgetExtension */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -62,6 +92,19 @@
 		B3A100000000000000002003 /* BenahUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = BenahUITests;
+			sourceTree = "<group>";
+		};
+		B3A100000000000000003003 /* BenahWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B3A100000000000000003004 /* Exceptions for "BenahWidget" folder in "BenahWidgetExtension" target */,
+			);
+			path = BenahWidget;
+			sourceTree = "<group>";
+		};
+		B3A100000000000000003010 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -91,6 +134,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B3A100000000000000003006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -100,6 +150,8 @@
 				B3A100000000000000000401 /* Benah */,
 				B3A100000000000000001003 /* BenahTests */,
 				B3A100000000000000002003 /* BenahUITests */,
+				B3A100000000000000003003 /* BenahWidget */,
+				B3A100000000000000003010 /* Shared */,
 				B3A100000000000000000602 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -110,6 +162,7 @@
 				B3A100000000000000000201 /* Benah.app */,
 				B3A100000000000000001002 /* BenahTests.xctest */,
 				B3A100000000000000002002 /* BenahUITests.xctest */,
+				B3A100000000000000003002 /* BenahWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -124,13 +177,16 @@
 				B3A100000000000000000801 /* Sources */,
 				B3A100000000000000000501 /* Frameworks */,
 				B3A100000000000000000802 /* Resources */,
+				B3A100000000000000003102 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B3A100000000000000003009 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				B3A100000000000000000401 /* Benah */,
+				B3A100000000000000003010 /* Shared */,
 			);
 			name = Benah;
 			packageProductDependencies = (
@@ -184,6 +240,27 @@
 			productReference = B3A100000000000000002002 /* BenahUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		B3A100000000000000003005 /* BenahWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B3A100000000000000003020 /* Build configuration list for PBXNativeTarget "BenahWidgetExtension" */;
+			buildPhases = (
+				B3A100000000000000003007 /* Sources */,
+				B3A100000000000000003006 /* Frameworks */,
+				B3A100000000000000003008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B3A100000000000000003003 /* BenahWidget */,
+				B3A100000000000000003010 /* Shared */,
+			);
+			name = BenahWidgetExtension;
+			productName = BenahWidgetExtension;
+			productReference = B3A100000000000000003002 /* BenahWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -204,6 +281,9 @@
 					B3A100000000000000002005 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = B3A100000000000000000701;
+					};
+					B3A100000000000000003005 = {
+						CreatedOnToolsVersion = 26.6;
 					};
 				};
 			};
@@ -228,6 +308,7 @@
 				B3A100000000000000000701 /* Benah */,
 				B3A100000000000000001005 /* BenahTests */,
 				B3A100000000000000002005 /* BenahUITests */,
+				B3A100000000000000003005 /* BenahWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -248,6 +329,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B3A100000000000000002007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3A100000000000000003008 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -278,6 +366,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B3A100000000000000003007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -290,6 +385,11 @@
 			isa = PBXTargetDependency;
 			target = B3A100000000000000000701 /* Benah */;
 			targetProxy = B3A100000000000000002001 /* PBXContainerItemProxy */;
+		};
+		B3A100000000000000003009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B3A100000000000000003005 /* BenahWidgetExtension */;
+			targetProxy = B3A100000000000000003001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -422,8 +522,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Benah/Benah.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = L4M86HNFY2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Benah/Info.plist;
@@ -460,6 +562,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Benah/Benah.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -563,6 +666,64 @@
 			};
 			name = Release;
 		};
+		B3A100000000000000003021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BenahWidget/BenahWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = L4M86HNFY2;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BenahWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Benah;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.benah.app.UpNextWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B3A100000000000000003022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BenahWidget/BenahWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = L4M86HNFY2;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BenahWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Benah;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.benah.app.UpNextWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -598,6 +759,15 @@
 			buildConfigurations = (
 				B3A100000000000000002011 /* Debug */,
 				B3A100000000000000002012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B3A100000000000000003020 /* Build configuration list for PBXNativeTarget "BenahWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B3A100000000000000003021 /* Debug */,
+				B3A100000000000000003022 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

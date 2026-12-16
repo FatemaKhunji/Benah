@@ -1,5 +1,5 @@
 // PermissionsView.swift
-// Shown once, right after creating an account (or the first log in on this phone):
+// Shown once, right after creating an account (never after a log in):
 // explains why Benah wants Contacts and Notifications, then shows iOS's own pop-ups.
 // Each one is asked here only, so creating or joining a Jam'iya never stops for a pop-up.
 // The answer can be changed later in iOS Settings.

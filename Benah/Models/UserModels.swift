@@ -30,9 +30,15 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// Notification topics this person turned OFF in Preferences (raw values of `NotificationTopic`).
     /// Optional so profiles saved before this field still load.
     var disabledNotificationTopics: [String]?
+    /// Groups this person muted from the group menu : no phone alerts from them.
+    /// Optional so profiles saved before this field still load.
+    var mutedGroupIds: [String]?
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now
+    /// When this person agreed to the Jam'iya terms. Asked once per account, the first
+    /// time they create OR join (not again for the other role, not again on a new phone).
+    var termsAcceptedAt: Date?
 
     var fullName: String { "\(firstName) \(surname)" }
 
@@ -41,6 +47,10 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     }
     var initials: String { fullName.initials }
     var isLimited: Bool { status == .limited }
+    /// True when this person muted the group with this id.
+    func hasMuted(_ groupId: String) -> Bool {
+        (mutedGroupIds ?? []).contains(groupId)
+    }
 }
 
 /// The notification switches on Profile → Preferences (Figma: LanguageNotifications).

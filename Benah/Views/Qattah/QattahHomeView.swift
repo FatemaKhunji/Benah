@@ -10,6 +10,12 @@ struct QattahHomeView: View {
     @Environment(AppSession.self) private var session
     @State private var viewModel: QattahHomeViewModel?
     @State private var showNewQattah = false
+    /// The type picked in the sheet, opened as a page once the sheet has closed.
+    @State private var chosenKind: Qattah.Kind?
+    /// The setup page being shown (a normal page in this tab, not inside the sheet).
+    @State private var newKind: Qattah.Kind?
+    /// Set when a notification is tapped: opens that Qattah straight away.
+    @State private var openQattahId: String?
 
     var body: some View {
         ScrollView {
@@ -52,9 +58,33 @@ struct QattahHomeView: View {
                 QattahDetailView(qattahId: qattah.id, title: qattah.title)
             }
         }
-        // Slides up from the bottom; the chosen type opens as a page inside it.
-        .sheet(isPresented: $showNewQattah) {
-            NewQattahTypeSheet()
+        // Opened from a notification (device banner or the in-app list).
+        .navigationDestination(item: $openQattahId) { id in
+            QattahDetailView(qattahId: id, title: "Qattah")
+        }
+        .onChange(of: NotificationRouter.shared.pendingQattahId, initial: true) { _, id in
+            guard let id else { return }
+            openQattahId = id
+            NotificationRouter.shared.pendingQattahId = nil
+        }
+        // Slides up from the bottom; the chosen type then opens as a normal page.
+        // Opening the page waits until the sheet is gone, or the push can be lost.
+        .sheet(isPresented: $showNewQattah, onDismiss: {
+            newKind = chosenKind
+            chosenKind = nil
+        }) {
+            NewQattahTypeSheet { chosenKind = $0 }
+        }
+        // The chosen type's setup, as a normal page (Back returns to the Qattah home).
+        .navigationDestination(item: $newKind) { kind in
+            if kind == .itemised {
+                // Receipt scanning is tasks R1–R4.
+                ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
+            } else {
+                // Created: back to the Qattah home, where the new one is listed.
+                QattahSetupView(kind: kind) { newKind = nil }
+                    .hidesBenahTabBar()
+            }
         }
         .trackScreen("Qattah")
         .task(id: session.userId) {

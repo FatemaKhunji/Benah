@@ -9,6 +9,8 @@ struct LogInView: View {
 
     @State private var model: LogInViewModel
     @FocusState private var focus: Field?
+    /// The Face ID prompt opens by itself once, when the screen first appears.
+    @State private var askedFaceID = false
 
     private enum Field { case phone, email }
 
@@ -35,6 +37,11 @@ struct LogInView: View {
                 onNext(.phone(.resetPassword, prefill: model.method == .phone ? model.phoneDigits : nil))
             }
             .padding(.top, Space.s16)
+
+            if let faceIDPhone = model.faceIDPhone {
+                faceIDButton(phone: faceIDPhone)
+                    .padding(.top, Space.s8)
+            }
         }, actions: {
             Button(action: logIn) {
                 if model.isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Log in") }
@@ -48,7 +55,40 @@ struct LogInView: View {
             }
             .buttonStyle(.benah(.tertiary))
         })
-        .onAppear { focus = model.phone.isEmpty ? .phone : nil }
+        .onAppear {
+            if model.faceIDPhone != nil, !askedFaceID {
+                askedFaceID = true
+                Task { await model.logInWithFaceID() }
+            } else {
+                focus = model.phone.isEmpty ? .phone : nil
+            }
+        }
+    }
+
+    private func faceIDButton(phone: String) -> some View {
+        let kind = BiometricService.available
+        return Button {
+            Task { await model.logInWithFaceID() }
+        } label: {
+            HStack(spacing: Space.s12) {
+                Image(systemName: kind.symbol)
+                    .font(.system(size: 28))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Log in with \(kind.name)").benahFont(.labelM)
+                    Text(PhoneFormat.display(phone))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer()
+            }
+            .foregroundStyle(Color.benah.brandNavy)
+            .padding(Space.s16)
+            .frame(maxWidth: .infinity)
+            .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isWorking)
     }
 
     // MARK: - Fields

@@ -93,8 +93,10 @@ struct WaitingRoomView: View {
                     }
                     .accessibilityLabel("More options")
                 } else {
-                    ShareLink(item: shareText) { BenahIconView(.share, size: 18) }
-                        .accessibilityLabel("Share join code")
+                    GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
+                              shareText: shareText,
+                              onLeave: { await leave() },
+                              module: .jamiya)
                 }
             }
         }
@@ -166,7 +168,10 @@ struct WaitingRoomView: View {
             InfoRow(label: "Contributing members", value: "\(jamiya.memberCount)")
             InfoRow(label: "Expected payout per turn", value: jamiya.payout.formatted())
             InfoRow(label: "Frequency", value: "Monthly")
-            Button("Accept invitation") { showAgreement = true }
+            Button("Accept invitation") {
+                // Terms are agreed once per account (create or join).
+                if session.hasAcceptedTerms { Task { await acceptInvitation() } } else { showAgreement = true }
+            }
                 .buttonStyle(.benah(.primary))
                 .disabled(busy)
             Button("Decline") { confirmDecline = true }

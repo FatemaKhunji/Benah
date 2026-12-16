@@ -1,0 +1,165 @@
+// UpNextSync.swift
+// Keeps the "Up next" widget's summary up to date while someone is signed in.
+//
+// 📘 Learning note: how the widget gets its data
+// The widget can't use Firebase itself. Instead the app listens to the user's
+// Jam'iyas, Lammahs and Qattahs (like Home does), works out the next step in each
+// module (UpNextBuilder below), and saves that small summary with UpNextStore
+// (Shared/UpNextSnapshot.swift). Then it asks WidgetKit to redraw. Dates are saved as
+// dates, so the widget can switch from "Pay tomorrow" to "Pay today" at midnight by
+// itself, without the app running.
+
+import Foundation
+import WidgetKit
+
+@MainActor
+enum UpNextSync {
+    /// Runs until the calling task is cancelled (sign out, or the app closes).
+    static func run(uid: String, store: DataStore) async {
+        let state = State(uid: uid)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                do {
+                    for try await items in store.listen(Jamiya.self, in: FirestorePath.jamiyas,
+                                                        whereArray: "memberIds", contains: uid) {
+                        state.jamiyas = items
+                        state.publish()
+                    }
+                } catch {}
+            }
+            // Lammah or Qattah failing (or not set up yet) only leaves its line out.
+            group.addTask { @MainActor in
+                do {
+                    for try await items in store.listen(Lammah.self, in: FirestorePath.lammahs,
+                                                        whereArray: "participantIds", contains: uid) {
+                        state.lammahs = items
+                        state.publish()
+                    }
+                } catch {}
+            }
+            group.addTask { @MainActor in
+                do {
+                    for try await items in store.listen(Qattah.self, in: FirestorePath.qattahs,
+                                                        whereArray: "participantIds", contains: uid) {
+                        state.qattahs = items
+                        state.publish()
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    /// The latest lists from Firestore, and what was saved last.
+    @MainActor
+    private final class State {
+        let uid: String
+        var jamiyas: [Jamiya]?
+        var lammahs: [Lammah]?
+        var qattahs: [Qattah]?
+        var last: UpNextSnapshot? = UpNextStore.load()
+
+        init(uid: String) { self.uid = uid }
+
+        func publish() {
+            // Wait until Jam'iya has answered once; the other two may not be built yet.
+            guard let jamiyas else { return }
+            let snapshot = UpNextBuilder.snapshot(jamiyas: jamiyas, lammahs: lammahs ?? [],
+                                                  qattahs: qattahs ?? [], me: uid)
+            guard snapshot != last else { return }
+            last = snapshot
+            UpNextStore.save(snapshot)
+            WidgetCenter.shared.reloadTimelines(ofKind: UpNextStore.widgetKind)
+        }
+    }
+
+    /// Signed out: the widget goes back to "Open Benah".
+    static func clear() {
+        guard UpNextStore.load() != nil else { return }
+        UpNextStore.clear()
+        WidgetCenter.shared.reloadTimelines(ofKind: UpNextStore.widgetKind)
+    }
+}
+
+/// Picks the next step in each module. Pure data, so it's easy to test.
+enum UpNextBuilder {
+    static func snapshot(jamiyas: [Jamiya], lammahs: [Lammah], qattahs: [Qattah],
+                                     me uid: String, now: Date = .now) -> UpNextSnapshot {
+        let candidates = [
+            jamiyas.compactMap { item(for: $0, me: uid, now: now) },
+            lammahs.compactMap { item(for: $0, me: uid, now: now) },
+            qattahs.compactMap { item(for: $0, me: uid) },
+        ]
+        // The most urgent per module, then the modules themselves by urgency.
+        let items = candidates
+            .compactMap { $0.sorted(by: UpNextItem.moreUrgent).first }
+            .sorted(by: UpNextItem.moreUrgent)
+        return UpNextSnapshot(items: items)
+    }
+
+    static func item(for jamiya: Jamiya, me uid: String, now: Date) -> UpNextItem? {
+        let id = "jamiya-\(jamiya.id)"
+        let round = "round \(jamiya.currentRound) of \(jamiya.memberCount)"
+        switch jamiya.listGroup(for: uid) {
+        case .invitation:
+            return UpNextItem(id: id, module: .jamiya, step: .jamiyaInvitation,
+                              title: jamiya.name, detail: "new invitation")
+        case .waiting:
+            return UpNextItem(id: id, module: .jamiya, step: .jamiyaStarts, title: jamiya.name,
+                              detail: "\(jamiya.memberIds.count - jamiya.invited.count) of \(jamiya.memberCount) joined",
+                              date: jamiya.startDate)
+        case .completed:
+            return nil
+        case .active:
+            if jamiya.hasNotStartedYet(now: now) {
+                return UpNextItem(id: id, module: .jamiya, step: .jamiyaStarts, title: jamiya.name,
+                                  detail: "\(jamiya.memberCount) members", date: jamiya.firstPayoutDate)
+            }
+            if !jamiya.hasPaid(uid) {
+                return UpNextItem(id: id, module: .jamiya, step: .payJamiya, title: jamiya.name,
+                                  detail: round, date: jamiya.dueDayStart(ofRound: jamiya.currentRound))
+            }
+            guard jamiya.currentRound < jamiya.memberCount else { return nil }
+            return UpNextItem(id: id, module: .jamiya, step: .jamiyaNextPayment, title: jamiya.name,
+                              detail: "\(round) paid", date: jamiya.date(ofRound: jamiya.currentRound + 1))
+        }
+    }
+
+    static func item(for lammah: Lammah, me uid: String, now: Date) -> UpNextItem? {
+        let id = "lammah-\(lammah.id)"
+        switch lammah.stage {
+        case .collectingAvailability where lammah.availability[uid] == nil:
+            return UpNextItem(id: id, module: .lammah, step: .lammahAvailability,
+                              title: lammah.title, detail: "pick your free days")
+        case .dateVote where lammah.dateVotes[uid] == nil:
+            return UpNextItem(id: id, module: .lammah, step: .lammahDateVote,
+                              title: lammah.title, detail: "vote on a date")
+        case .venueVote where lammah.venueVotes[uid] == nil:
+            return UpNextItem(id: id, module: .lammah, step: .lammahVenueVote,
+                              title: lammah.title, detail: "vote on a place")
+        case .confirmed:
+            guard let date = lammah.confirmedDate, date >= BenahTime.startOfDay(now) else { return nil }
+            let detail = lammah.confirmedVenue?.name ?? "\(lammah.participantIds.count) going"
+            return UpNextItem(id: id, module: .lammah, step: .lammahOuting,
+                              title: lammah.title, detail: detail, date: date)
+        default:
+            return nil
+        }
+    }
+
+    static func item(for qattah: Qattah, me uid: String) -> UpNextItem? {
+        let id = "qattah-\(qattah.id)"
+        switch qattah.status {
+        case .voting where qattah.votes[uid] == nil:
+            return UpNextItem(id: id, module: .qattah, step: .qattahVote,
+                              title: qattah.title, detail: "vote on the money")
+        case .open:
+            guard let share = qattah.shares[uid], !qattah.hasPaid(uid) else { return nil }
+            let left = share - (qattah.paid[uid] ?? .zero)
+            guard left > .zero else { return nil }
+            return UpNextItem(id: id, module: .qattah, step: .qattahShare,
+                              title: qattah.title, detail: "your share", amountFils: left.fils)
+        default:
+            return nil
+        }
+    }
+}

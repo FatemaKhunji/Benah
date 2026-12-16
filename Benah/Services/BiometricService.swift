@@ -2,9 +2,9 @@
 // Task A4 (Session), owner: Sarah. Face ID / Touch ID to unlock the app.
 //
 // 📘 Learning note: what Face ID does here
-// Logging in (code or password) happens once. After that the app stays logged in, and
-// Face ID is a LOCK in front of it, like banking apps: when Benah opens, you look at
-// the phone to get in. Apple's LocalAuthentication framework does the face check on the
+// Logging in happens once. After that the app stays logged in and opens straight to
+// Home. Face ID is a quicker way to LOG IN after signing out: the log-in screen asks for
+// Face ID, then uses the number + password saved on this phone (SavedLogin below). Apple's LocalAuthentication framework does the face check on the
 // phone; the app only gets "yes" or "no", never the face itself. Free, no account needed.
 //
 // In the Simulator: Features → Face ID → Enrolled, then "Matching Face" or
@@ -13,6 +13,7 @@
 
 import Foundation
 import LocalAuthentication
+import Security
 
 enum BiometricService {
     enum Kind {
@@ -65,5 +66,64 @@ enum BiometricService {
         } catch {
             return false
         }
+    }
+}
+
+/// Face ID log in: after a password log in (or sign-up), the number and password are kept
+/// in this phone's Keychain. The log-in screen gives them back only after a Face ID check,
+/// so Face ID is asked when logging in, never when opening an app that's already logged in.
+/// Kept after Sign out (that's when it's needed); replaced when someone else logs in.
+enum SavedLogin {
+    private static let service = "benah.savedLogin"
+
+    /// Face ID log in is on for this phone (the "Turn on Face ID" answer).
+    static var isFaceIDOn: Bool { UserDefaults.standard.bool(forKey: "faceIDEnabled") }
+
+    /// The saved number (8 digits), if any.
+    static var phone: String? { load()?.phone }
+
+    static func save(phone: String, password: String) {
+        let digits = PhoneFormat.digits(phone)
+        guard !digits.isEmpty, !password.isEmpty else { return }
+        clear()
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: digits,
+            kSecValueData as String: Data(password.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        ]
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    static func load() -> (phone: String, password: String)? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let dict = result as? [String: Any],
+              let phone = dict[kSecAttrAccount as String] as? String,
+              let data = dict[kSecValueData as String] as? Data,
+              let password = String(data: data, encoding: .utf8) else { return nil }
+        return (phone, password)
+    }
+
+    static func clear() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    /// Someone else is now signed in on this phone: forget the other person's login.
+    static func forgetUnless(phone: String?) {
+        guard let saved = self.phone else { return }
+        if saved != PhoneFormat.digits(phone ?? "") { clear() }
     }
 }

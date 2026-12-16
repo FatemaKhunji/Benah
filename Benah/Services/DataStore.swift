@@ -26,7 +26,12 @@ protocol DataStore: AnyObject, Sendable {
     /// field `field` contains `value` (e.g. jamiyas where memberIds contains my id).
     func list<T: Codable & Sendable>(_ type: T.Type, in collection: String,
                                      whereArray field: String?, contains value: String?) async throws -> [T]
-
+    
+    /// Read every document in a collection where the field `field` equals `value`
+    /// (e.g. payments where payerId is my id).
+    func list<T: Codable & Sendable>(_ type: T.Type, in collection: String,
+                                     whereField field: String, equals value: String) async throws -> [T]
+    
     /// Like `list`, but keeps sending a fresh array every time the data changes.
     /// Use it with `for try await items in store.listen(…)` in a `.task { }`.
     func listen<T: Codable & Sendable>(_ type: T.Type, in collection: String,

@@ -34,7 +34,8 @@ struct QattahDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .benahScreenBackground()
-        .navigationTitle(title)
+        // The saved name once loaded (a notification only knows the id).
+        .navigationTitle(viewModel?.qattah?.title ?? title)
         .navigationBarTitleDisplayMode(.inline)
         .trackScreen("Qattah detail")
         .task(id: qattahId) {

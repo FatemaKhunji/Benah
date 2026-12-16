@@ -9,7 +9,7 @@ import SwiftUI
 
 struct QattahSetupView: View {
     let kind: Qattah.Kind
-    /// Called after the Qattah is saved, to close the whole "New Qattah" sheet.
+    /// Called after the Qattah is saved, to go back to the Qattah home.
     var onCreated: () -> Void
 
     @Environment(AppSession.self) private var session

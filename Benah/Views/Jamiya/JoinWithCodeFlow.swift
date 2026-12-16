@@ -228,7 +228,8 @@ struct JoinWithCodeFlow: View {
                 .disabled(isWorking)
             case .preview:
                 Button {
-                    showAgreement = true
+                    // Terms are agreed once per account (create or join).
+                    if session.hasAcceptedTerms { Task { await sendRequest() } } else { showAgreement = true }
                 } label: {
                     if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }
                 }

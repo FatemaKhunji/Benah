@@ -15,6 +15,8 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Set once this phone has asked about notifications (sign-up screen or below).
+    @AppStorage("permissionsAsked") private var permissionsAsked = false
     private var router: NotificationRouter { NotificationRouter.shared }
     @State private var selection: AppTab = .home
     /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
@@ -32,19 +34,31 @@ struct MainTabView: View {
             }
         }
         // Device notifications for this account while the app runs, and this device's
-        // registration (for remote push later). Nothing is asked here.
+        // registration (for remote push later). Asks about notifications only on a new phone.
         .task(id: session.userId) {
             guard let uid = session.userId else { return }
+            LocalNotifier.shared.isMuted = { [session] groupId in
+                session.currentUser?.hasMuted(groupId) ?? false
+            }
             LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
+            // First log in on a new phone (no sign-up here, so the permissions screen never
+            // showed): ask about notifications once, with iOS's own pop-up.
+            if !permissionsAsked {
+                permissionsAsked = true
+                await NotificationPermission.requestIfNeeded()
+            }
             await DeviceRegistry.register(userId: uid, store: session.store)
         }
-        // A tapped notification: show the Jam'iya tab (JamiyaHomeView opens the group).
+        // A tapped notification: show the group's tab (that tab's home screen opens the group).
         .onChange(of: router.pendingJamiyaId) { _, id in
             if id != nil { selection = .jamiya }
         }
         // Same for a Lammah: show the Lammah tab (LammahHomeView opens it).
         .onChange(of: router.pendingLammahId) { _, id in
             if id != nil { selection = .lammah }
+                                              }                                 
+        .onChange(of: router.pendingQattahId) { _, id in
+            if id != nil { selection = .qattah }
         }
     }
 

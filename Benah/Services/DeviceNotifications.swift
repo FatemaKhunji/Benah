@@ -90,6 +90,9 @@ final class LocalNotifier {
     /// Only notifications this recent are shown (older ones stay in the in-app list).
     static let freshness: TimeInterval = 10 * 60
 
+    /// Asks whether the signed-in person muted a group. Set by MainTabView.
+    var isMuted: (String) -> Bool = { _ in false }
+
     /// Starts listening for this account (once; calling again for the same account does nothing).
     func start(userId: String, notifications: NotificationService) {
         guard self.userId != userId || task == nil else { return }
@@ -133,6 +136,7 @@ final class LocalNotifier {
         let unread = items.filter { !$0.isRead }.count
         let seen = Self.seen(for: userId)
         let announce = Self.toAnnounce(items, seen: seen, isFirstSnapshot: isFirstSnapshot)
+            .filter { !isMuted($0.groupId ?? "") }   // no alerts from muted groups
         Self.remember(items.map(\.id), for: userId)
         guard await NotificationPermission.isAllowed() else { return }
         try? await center.setBadgeCount(unread)
@@ -165,8 +169,11 @@ final class LocalNotifier {
 
 // MARK: - Opening the right screen
 
-/// Tapping a device notification (or an in-app one) asks the app to open a Jam'iya.
-/// MainTabView switches to the Jam'iya tab and JamiyaHomeView opens it.
+/// Tapping a device notification (or an in-app one) opens the group it is about.
+/// MainTabView switches to that module's tab; JamiyaHomeView / LammahHomeView / QattahHomeView
+/// open the group.
+/// (A Jam'iya invitation still opens the Jam'iya, where Accept / Decline are shown.
+/// A Qattah needs no accepting: being added is enough, so it opens straight away.)
 @Observable
 @MainActor
 final class NotificationRouter {
@@ -175,23 +182,27 @@ final class NotificationRouter {
     var pendingJamiyaId: String?
     /// The Lammah to open; cleared once opened.
     var pendingLammahId: String?
+    /// The Qattah to open; cleared once opened.
+    var pendingQattahId: String?
 
     func open(userInfo: [AnyHashable: Any]) {
         guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty else { return }
-        let module = userInfo["module"] as? String ?? ""
-        if module == Module.lammah.rawValue {
-            pendingLammahId = groupId
-        } else if module.isEmpty || module == Module.jamiya.rawValue {
-            pendingJamiyaId = groupId
-        }
+        let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
+        // Older device notifications have no module: they were all Jam'iya ones.
+        route(module: module ?? .jamiya, groupId: groupId)
     }
 
     func open(_ notification: AppNotification) {
-        guard let groupId = notification.groupId else { return }
-        switch notification.module {
+        guard let module = notification.module, let groupId = notification.groupId, !groupId.isEmpty
+        else { return }
+        route(module: module, groupId: groupId)
+    }
+
+    private func route(module: Module, groupId: String) {
+        switch module {
         case .jamiya: pendingJamiyaId = groupId
         case .lammah: pendingLammahId = groupId
-        default: break
+        case .qattah: pendingQattahId = groupId
         }
     }
 }

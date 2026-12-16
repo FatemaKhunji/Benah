@@ -1,18 +1,19 @@
 // NewQattahTypeSheet.swift
 // Task Q1 (Ghufran Shehab). Figma: "NewQattah-ChooseType".
-// Slides up from "New Qattah" on the Qattah home screen. Tapping a type opens its
-// setup as a normal page inside the sheet (back arrow returns here). Each option opens QattahSetupView
-// (Q2 equal, Q3 custom, Q4 target, Q5 flexible); the receipt option is R1.
+// Slides up from "New Qattah" on the Qattah home screen. Tapping a type closes the sheet
+// and the Qattah home opens that type's setup as a normal full page (QattahSetupView:
+// Q2 equal, Q3 custom, Q4 target, Q5 flexible; the receipt option is R1).
 
 import SwiftUI
 
 struct NewQattahTypeSheet: View {
+    /// The type tapped. The sheet closes itself; the caller opens the setup page.
+    var onChoose: (Qattah.Kind) -> Void
+
     @Environment(\.dismiss) private var dismiss
-    /// The pages opened inside the sheet (one at most: the chosen type's setup).
-    @State private var path: [Qattah.Kind] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s20) {
                     Text("What do you need?")
@@ -37,15 +38,6 @@ struct NewQattahTypeSheet: View {
                         .accessibilityLabel("Close")
                 }
             }
-            .navigationDestination(for: Qattah.Kind.self) { kind in
-                if kind == .itemised {
-                    // Receipt scanning is tasks Q5–Q8.
-                    ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
-                } else {
-                    // Created: close the whole sheet, back to the Qattah home.
-                    QattahSetupView(kind: kind) { dismiss() }
-                }
-            }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -62,7 +54,10 @@ struct NewQattahTypeSheet: View {
                     if index > 0 {
                         Divider().padding(.leading, 56)
                     }
-                    Button { path.append(kind) } label: {
+                    Button {
+                        onChoose(kind)
+                        dismiss()
+                    } label: {
                         kindRow(kind)
                     }
                     .buttonStyle(.plain)

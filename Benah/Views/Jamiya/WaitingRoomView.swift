@@ -56,9 +56,6 @@ struct WaitingRoomView: View {
                     detailsCard
                     joinCodeCard
                     membersCard
-                    // Swap requests before the start (asked from Choose your turn).
-                    SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
-                    outgoingSwapCard
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -74,10 +71,8 @@ struct WaitingRoomView: View {
                 if isHost {
                     Menu {
                         Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
-                        if myTurn != nil {
-                            Button { showChooseTurn = true } label: {
-                                Label("Change my turn", systemImage: "arrow.left.arrow.right")
-                            }
+                        Button { showChooseTurn = true } label: {
+                            Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                         }
                         // Invite and Share are already on the screen (button + join code card).
                         Divider()
@@ -93,7 +88,7 @@ struct WaitingRoomView: View {
                               shareText: shareText,
                               onLeave: { await leave() },
                               module: .jamiya,
-                              onChangeTurn: myTurn != nil ? { showChooseTurn = true } : nil)
+                              onSchedule: { showChooseTurn = true })
                 }
             }
         }
@@ -102,6 +97,12 @@ struct WaitingRoomView: View {
         }
         .navigationDestination(isPresented: $showChooseTurn) {
             ChooseTurnView(jamiyaId: jamiya.id)
+        }
+        // Opened from a swap notification: go straight to Turns & swaps.
+        .onChange(of: NotificationRouter.shared.pendingTurnsJamiyaId, initial: true) { _, id in
+            guard id == jamiya.id else { return }
+            NotificationRouter.shared.pendingTurnsJamiyaId = nil
+            showChooseTurn = true
         }
         .fullScreenCover(isPresented: $showEdit) {
             CreateJamiyaFlow(editing: jamiya)
@@ -343,42 +344,6 @@ struct WaitingRoomView: View {
         return ("No turn yet", .neutral)
     }
 
-    // MARK: - My swap request
-
-    @ViewBuilder
-    private var outgoingSwapCard: some View {
-        if let request = swaps.first(where: { $0.fromUserId == myId && $0.isStillValid(in: jamiya) }),
-           let to = request.toUserIds.first, let from = request.fromRound, let toRound = request.toRound {
-            HStack(spacing: Space.s12) {
-                BenahIconView(.swap, size: 20)
-                    .foregroundStyle(Color.benah.jamiya)
-                    .frame(width: 40, height: 40)
-                    .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Swap request sent to \(names.firstName(to))")
-                        .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text("Your turn \(from) for their turn \(toRound) · waiting for an answer")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer(minLength: Space.s8)
-                Button("Cancel") { Task { await cancelSwap(request) } }
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.danger)
-                    .accessibilityLabel("Cancel swap request")
-            }
-            .benahCard()
-        }
-    }
-
-    private func cancelSwap(_ request: SwapRequest) async {
-        guard let service else { return }
-        do {
-            try await service.cancel(request, in: jamiya.id)
-            toasts.show("Swap request cancelled. Both turns stay the same.", tone: .info, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
 
     private func listenSwaps() async {
         guard let service else { return }

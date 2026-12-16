@@ -12,27 +12,8 @@
 		B3A100000000000000000103 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = B3A100000000000000000303 /* FirebaseAnalytics */; };
 /* End PBXBuildFile section */
 
-/* Begin PBXContainerItemProxy section */
-		B3A100000000000000001001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = B3A100000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = B3A100000000000000000701;
-			remoteInfo = Benah;
-		};
-		B3A100000000000000002001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = B3A100000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = B3A100000000000000000701;
-			remoteInfo = Benah;
-		};
-/* End PBXContainerItemProxy section */
-
 /* Begin PBXFileReference section */
 		B3A100000000000000000201 /* Benah.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Benah.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B3A100000000000000001002 /* BenahTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BenahTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B3A100000000000000002002 /* BenahUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BenahUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -54,16 +35,6 @@
 			path = Benah;
 			sourceTree = "<group>";
 		};
-		B3A100000000000000001003 /* BenahTests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BenahTests;
-			sourceTree = "<group>";
-		};
-		B3A100000000000000002003 /* BenahUITests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = BenahUITests;
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -77,20 +48,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B3A100000000000000001004 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B3A100000000000000002004 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -98,8 +55,6 @@
 			isa = PBXGroup;
 			children = (
 				B3A100000000000000000401 /* Benah */,
-				B3A100000000000000001003 /* BenahTests */,
-				B3A100000000000000002003 /* BenahUITests */,
 				B3A100000000000000000602 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -108,8 +63,6 @@
 			isa = PBXGroup;
 			children = (
 				B3A100000000000000000201 /* Benah.app */,
-				B3A100000000000000001002 /* BenahTests.xctest */,
-				B3A100000000000000002002 /* BenahUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -142,48 +95,6 @@
 			productReference = B3A100000000000000000201 /* Benah.app */;
 			productType = "com.apple.product-type.application";
 		};
-		B3A100000000000000001005 /* BenahTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = B3A100000000000000001010 /* Build configuration list for PBXNativeTarget "BenahTests" */;
-			buildPhases = (
-				B3A100000000000000001006 /* Sources */,
-				B3A100000000000000001004 /* Frameworks */,
-				B3A100000000000000001007 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				B3A100000000000000001008 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				B3A100000000000000001003 /* BenahTests */,
-			);
-			name = BenahTests;
-			productName = BenahTests;
-			productReference = B3A100000000000000001002 /* BenahTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
-		B3A100000000000000002005 /* BenahUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = B3A100000000000000002010 /* Build configuration list for PBXNativeTarget "BenahUITests" */;
-			buildPhases = (
-				B3A100000000000000002006 /* Sources */,
-				B3A100000000000000002004 /* Frameworks */,
-				B3A100000000000000002007 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				B3A100000000000000002008 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				B3A100000000000000002003 /* BenahUITests */,
-			);
-			name = BenahUITests;
-			productName = BenahUITests;
-			productReference = B3A100000000000000002002 /* BenahUITests.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -192,18 +103,10 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2600;
-				LastUpgradeCheck = 2660;
+				LastUpgradeCheck = 2600;
 				TargetAttributes = {
 					B3A100000000000000000701 = {
 						CreatedOnToolsVersion = 16.0;
-					};
-					B3A100000000000000001005 = {
-						CreatedOnToolsVersion = 26.6;
-						TestTargetID = B3A100000000000000000701;
-					};
-					B3A100000000000000002005 = {
-						CreatedOnToolsVersion = 26.6;
-						TestTargetID = B3A100000000000000000701;
 					};
 				};
 			};
@@ -226,28 +129,12 @@
 			projectRoot = "";
 			targets = (
 				B3A100000000000000000701 /* Benah */,
-				B3A100000000000000001005 /* BenahTests */,
-				B3A100000000000000002005 /* BenahUITests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		B3A100000000000000000802 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B3A100000000000000001007 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B3A100000000000000002007 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -264,34 +151,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B3A100000000000000001006 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B3A100000000000000002006 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		B3A100000000000000001008 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = B3A100000000000000000701 /* Benah */;
-			targetProxy = B3A100000000000000001001 /* PBXContainerItemProxy */;
-		};
-		B3A100000000000000002008 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = B3A100000000000000000701 /* Benah */;
-			targetProxy = B3A100000000000000002001 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		B3A100000000000000000B01 /* Debug */ = {
@@ -299,7 +159,6 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
-				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CLANG_ENABLE_MODULES = YES;
@@ -329,7 +188,6 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = L4M86HNFY2;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -353,7 +211,6 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
@@ -364,7 +221,6 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
-				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
 				CLANG_ENABLE_MODULES = YES;
@@ -394,7 +250,6 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = L4M86HNFY2;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -411,7 +266,6 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
-				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
@@ -424,18 +278,15 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Benah/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Benah;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Benah uses the camera to scan receipts so you can split a bill.";
-				INFOPLIST_KEY_NSContactsUsageDescription = "Benah checks which of your contacts use the app so you can invite them to a group. Your contacts aren't saved or shared.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Benah uses Face ID to unlock the app, so only you can see your money and groups.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_FILE = Benah/Info.plist;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
-				IPHONEOS_DEPLOYMENT_TARGET = 26;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -462,18 +313,15 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Benah/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Benah;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Benah uses the camera to scan receipts so you can split a bill.";
-				INFOPLIST_KEY_NSContactsUsageDescription = "Benah checks which of your contacts use the app so you can invite them to a group. Your contacts aren't saved or shared.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "Benah uses Face ID to unlock the app, so only you can see your money and groups.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_FILE = Benah/Info.plist;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
-				IPHONEOS_DEPLOYMENT_TARGET = 26;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -490,76 +338,6 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
-		B3A100000000000000001011 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.benah.appTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Benah.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Benah";
-			};
-			name = Debug;
-		};
-		B3A100000000000000001012 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.benah.appTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Benah.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Benah";
-			};
-			name = Release;
-		};
-		B3A100000000000000002011 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.benah.appUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = Benah;
-			};
-			name = Debug;
-		};
-		B3A100000000000000002012 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.benah.appUITests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = Benah;
 			};
 			name = Release;
 		};
@@ -580,24 +358,6 @@
 			buildConfigurations = (
 				B3A100000000000000000B03 /* Debug */,
 				B3A100000000000000000B04 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		B3A100000000000000001010 /* Build configuration list for PBXNativeTarget "BenahTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B3A100000000000000001011 /* Debug */,
-				B3A100000000000000001012 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		B3A100000000000000002010 /* Build configuration list for PBXNativeTarget "BenahUITests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B3A100000000000000002011 /* Debug */,
-				B3A100000000000000002012 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

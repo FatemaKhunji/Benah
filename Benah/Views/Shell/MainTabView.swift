@@ -13,38 +13,14 @@
 import SwiftUI
 
 struct MainTabView: View {
-    @Environment(AppSession.self) private var session
     @Environment(\.horizontalSizeClass) private var sizeClass
-    private var router: NotificationRouter { NotificationRouter.shared }
     @State private var selection: AppTab = .home
-    /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
-    @State private var tabBar = TabBarVisibility()
-    /// Bumped when the open tab is tapped again; a new id gives that tab a fresh
-    /// navigation stack, so whatever was opened inside it closes and its first screen shows.
-    @State private var stackIDs: [AppTab: Int] = [:]
 
     var body: some View {
-        Group {
-            if sizeClass == .regular {
-                splitLayout
-            } else {
-                tabLayout
-            }
-        }
-        // Device notifications for this account while the app runs, and this device's
-        // registration (for remote push later). Nothing is asked here.
-        .task(id: session.userId) {
-            guard let uid = session.userId else { return }
-            LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
-            await DeviceRegistry.register(userId: uid, store: session.store)
-        }
-        // A tapped notification: show the Jam'iya tab (JamiyaHomeView opens the group).
-        .onChange(of: router.pendingJamiyaId) { _, id in
-            if id != nil { selection = .jamiya }
-        }
-        // Same for a Lammah: show the Lammah tab (LammahHomeView opens it).
-        .onChange(of: router.pendingLammahId) { _, id in
-            if id != nil { selection = .lammah }
+        if sizeClass == .regular {
+            splitLayout
+        } else {
+            tabLayout
         }
     }
 
@@ -58,24 +34,14 @@ struct MainTabView: View {
                     NavigationStack {
                         screen(for: tab)
                     }
-                    // Home slides back on its own (HomeView's popToRoot); the other tabs
-                    // get a fresh stack.
-                    .id(tab == .home ? 0 : stackIDs[tab, default: 0])
                     .tag(tab)
                     .toolbar(.hidden, for: .tabBar)
                 }
             }
 
-            if !tabBar.isHidden {
-                BenahTabBar(selection: $selection) { tab in
-                    // Tapped the tab you're on: back to its first screen.
-                    stackIDs[tab, default: 0] += 1
-                }
-                    .padding(.bottom, Space.s4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            BenahTabBar(selection: $selection)
+                .padding(.bottom, Space.s4)
         }
-        .environment(tabBar)
         .ignoresSafeArea(.keyboard)
     }
 
@@ -111,11 +77,11 @@ struct MainTabView: View {
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
-        case .home: HomeView(selectedTab: $selection, popToRoot: stackIDs[.home, default: 0])
-        case .jamiya: JamiyaHomeView()
-        case .lammah: LammahHomeView()
-        case .qattah: QattahHomeView()
-        case .profile: ProfileView()
+        case .home: PlaceholderHomeView()
+        case .jamiya: ComingSoonView(title: "Jam'iya", module: .jamiya, note: "Tasks J1–J9")
+        case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
+        case .qattah: ComingSoonView(title: "Qattah", module: .qattah, note: "Tasks Q1–Q6, R1–R4")
+        case .profile: PlaceholderProfileView()
         }
     }
 }
@@ -124,16 +90,12 @@ struct MainTabView: View {
 struct ComingSoonView: View {
     let title: String
     var module: Module? = nil
-    /// Defaults to the module's icon.
-    var icon: BenahIcon? = nil
-    /// Defaults to the module's tagline.
-    var message: String? = nil
     let note: String
 
     var body: some View {
-        EmptyStateView(icon: icon ?? module?.icon ?? .info, module: module,
+        EmptyStateView(icon: module?.icon ?? .info, module: module,
                        title: LocalizedStringKey(title),
-                       message: LocalizedStringKey(message ?? module?.tagline ?? ""))
+                       message: LocalizedStringKey(module?.tagline ?? ""))
             .overlay(alignment: .bottom) {
                 StatusBadge("Coming soon · \(note)", tone: .info).padding(.bottom, 120)
             }
@@ -141,4 +103,127 @@ struct ComingSoonView: View {
             .benahScreenBackground()
             .navigationTitle(title)
     }
+}
+
+/// Temporary Home (task H1 replaces it). Shows live data, so you can see the backend working.
+private struct PlaceholderHomeView: View {
+    @Environment(AppSession.self) private var session
+    @State private var viewModel: PlaceholderHomeViewModel?
+    @State private var showNotificationsInfo = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s20) {
+                header
+                SectionHeader("Your Jam'iyas")
+                if let viewModel {
+                    LoadStateView(viewModel.jamiyas) { jamiyas in
+                        VStack(spacing: Space.s12) {
+                            ForEach(jamiyas) { JamiyaSummaryCard(jamiya: $0) }
+                        }
+                    } empty: {
+                        EmptyStateView(icon: .jamiya, module: .jamiya,
+                                       title: "No Jam'iya yet",
+                                       message: "Start a savings circle with people you trust, or join one with a code from the host.")
+                    } loading: {
+                        VStack(spacing: Space.s12) {
+                            SkeletonBlock(height: 88, cornerRadius: Radius.lg)
+                            SkeletonBlock(height: 88, cornerRadius: Radius.lg)
+                        }
+                    }
+                }
+                StatusBadge("Backend: \(session.backend.rawValue)", tone: .brand)
+                    .padding(.top, Space.s8)
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, 120) // room for the floating tab bar
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .benahScreenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .trackScreen("Home")
+        .alert("The notifications list is task H2", isPresented: $showNotificationsInfo) {}
+        .task(id: session.userId) {
+            let model = PlaceholderHomeViewModel(session: session)
+            viewModel = model
+            await model.start()
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: Space.s12) {
+            AvatarView(initials: session.currentUser?.initials ?? "?", tone: .navy)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Welcome back").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                Text(session.currentUser?.firstName ?? "Welcome").benahFont(.title2)
+            }
+            Spacer()
+            NotificationBell(unreadCount: viewModel?.unreadCount ?? 0) {
+                showNotificationsInfo = true
+            }
+        }
+    }
+}
+
+private struct JamiyaSummaryCard: View {
+    let jamiya: Jamiya
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            HStack {
+                Text(jamiya.name).benahFont(.title3)
+                Spacer()
+                StatusBadge(jamiya.status.rawValue.capitalized,
+                            tone: jamiya.status == .active ? .success : .warning)
+            }
+            Text("\(jamiya.monthlyContribution.formatted()) a month · \(jamiya.memberIds.count)/\(jamiya.memberCount) members")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+        .benahCard()
+    }
+}
+
+/// Temporary Profile (task A5 replaces it).
+private struct PlaceholderProfileView: View {
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: session.currentUser?.initials ?? "?", tone: .navy, size: .large)
+                    VStack(alignment: .leading) {
+                        Text(session.currentUser?.fullName ?? "New user").benahFont(.title3)
+                        Text("+973 \(session.currentUser?.phone ?? "")").benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                }
+            }
+            Section("Developer") {
+                NavigationLink("Design system") { DesignSystemGalleryView() }
+                NavigationLink("Backend check") { BackendCheckView() }
+            }
+            Section {
+                Button("Sign out", role: .destructive) { session.signOut() }
+            }
+        }
+        .navigationTitle("Profile")
+        .trackScreen("Profile")
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) }
+    }
+}
+
+#Preview("iPhone") {
+    MainTabView()
+        .environment(AppSession.preview)
+        .environment(ToastCenter())
+}
+
+#Preview("iPad", traits: .landscapeLeft) {
+    MainTabView()
+        .environment(\.horizontalSizeClass, .regular)
+        .environment(AppSession.preview)
+        .environment(ToastCenter())
 }

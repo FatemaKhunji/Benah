@@ -47,8 +47,8 @@ On github.com → your repo → **Settings** → **Branches** → **Add branch p
 
 ## Part 3: Firebase (free)
 
-The app needs this part: without `GoogleService-Info.plist` it stops at launch.
-There is no sample data; every account and group is real and saved in Firestore.
+You can skip this part at first: without Firebase the app runs on **sample data**
+(Fatima Ahmed, Family Circle, …). Do it when you want real accounts and saved data.
 
 ### 3.1 Create the project
 1. Go to <https://console.firebase.google.com> and sign in with a Google account.

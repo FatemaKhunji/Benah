@@ -1,13 +1,19 @@
 // DataStore.swift
 //
 // 📘 Learning note: what is this file?
-// The screens need to save and load data, but they should NOT care how the
-// database works. So we describe what a data store can do in a `protocol` (a list
-// of required functions), and FirestoreDataStore does it with Firebase Cloud
-// Firestore. Screens only ever talk to `DataStore`.
+// The screens need to save and load data, but they should NOT care whether the
+// data lives in Firebase or in sample data inside the app. So we describe what a
+// data store can do in a `protocol` (a list of required functions), and write two
+// versions of it:
+//
+//   • FirestoreDataStore: the real backend (Firebase Cloud Firestore)
+//   • SampleDataStore: in memory, filled with the Figma sample people and groups
+//
+// The app picks one at launch (see AppEnvironment.swift). Screens only ever talk
+// to `DataStore`, so they work with both.
 //
 // Firestore organises data like folders and files:
-//   collection "users"  →  document "abc123"  →  fields { firstName: "…", … }
+//   collection "users"  →  document "abc123"  →  fields { firstName: "Fatima", … }
 // A *path* is just the address: "users/abc123", "users/abc123/people/p1".
 
 import Foundation
@@ -34,38 +40,6 @@ protocol DataStore: AnyObject, Sendable {
 
     /// A new random id for a document you are about to create.
     func newId() -> String
-
-    /// Creates a new document. Its `createdAt` field (if any) is set by the server's
-    /// clock, so a phone with the wrong time can't put it out of order.
-    func create<T: Codable & Sendable>(_ value: T, at path: String) async throws
-
-    /// Reads the newest copy, lets `change` edit it, and saves it as ONE transaction.
-    /// If someone else saves the same document in between, Firestore runs `change`
-    /// again on their newer copy, so neither change is lost. Throws
-    /// `DataStoreError.notFound` if the document doesn't exist, or whatever `change`
-    /// throws (then nothing is saved). Returns the saved copy.
-    ///
-    /// 📘 Learning note: `change` may run more than once, so it must only edit the
-    /// value it is given (no notifications or other saves inside it).
-    func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
-                                       _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
-
-    /// Writes several documents in ONE batch: all are saved or none is. Each listed
-    /// `serverTimeFields` field (and `createdAt`) gets the server's clock, the same moment
-    /// for every document, so the rules can check one against another.
-    func writeTogether(_ writes: [BatchWrite]) async throws
-}
-
-/// One document of a `writeTogether` batch (replaces the document if it exists).
-struct BatchWrite: @unchecked Sendable {
-    let path: String
-    let value: any Encodable
-    var serverTimeFields: [String] = []
-}
-
-enum DataStoreError: LocalizedError {
-    case notFound
-    var errorDescription: String? { "This item no longer exists." }
 }
 
 extension DataStore {
@@ -89,17 +63,6 @@ enum FirestorePath {
     static func people(of userId: String) -> String { "users/\(userId)/people" }
     static func savedGroups(of userId: String) -> String { "users/\(userId)/savedGroups" }
     static func notifications(of userId: String) -> String { "users/\(userId)/notifications" }
-
-    /// Join code (without the dash) → which group it opens. See JoinCode.
-    static func joinCode(_ code: String) -> String { "joinCodes/\(code)" }
-    /// Phone number (8 local digits) → user id, to match phone contacts without reading every profile.
-    static func phoneIndex(_ digits: String) -> String { "phoneIndex/\(digits)" }
-    static func inviteReminder(_ jamiyaId: String, _ memberId: String) -> String {
-        "jamiyas/\(jamiyaId)/inviteReminders/\(memberId)"
-    }
-    static func device(_ userId: String, _ deviceId: String) -> String { "users/\(userId)/devices/\(deviceId)" }
-    /// Phone number (8 local digits) → the email that number logs in with. See LoginEmailEntry.
-    static func loginEmail(_ digits: String) -> String { "loginEmails/\(digits)" }
 
     static let jamiyas = "jamiyas"
     static func swapRequests(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/swapRequests" }

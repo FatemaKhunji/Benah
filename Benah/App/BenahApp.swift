@@ -3,23 +3,19 @@
 //
 // 📘 Learning note
 // `@main` marks where the app begins. `body` returns the first window (a Scene).
-// We set up Firebase, create the shared objects once, and pass
+// We set up Firebase (or sample data), create the shared objects once, and pass
 // them down to every screen with `.environment(...)`.
 
 import SwiftUI
 
 @main
 struct BenahApp: App {
-    /// Passes push messages and links to Firebase phone login (see AppDelegate.swift).
-    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var session: AppSession
     @State private var toasts = ToastCenter()
-    /// Light / Dark / System from Profile → Preferences.
-    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     init() {
-        AppEnvironment.configure()
-        _session = State(initialValue: AppSession.make())
+        let backend = AppEnvironment.configure()
+        _session = State(initialValue: AppSession.make(for: backend))
     }
 
     var body: some Scene {
@@ -30,17 +26,7 @@ struct BenahApp: App {
                 .toastHost()
                 .environment(session)
                 .environment(toasts)
-                .preferredColorScheme(appearance.colorScheme)
-                .task {
-                    #if DEBUG
-                    await EmulatorSupport.seedDemoIfRequested() // only with -BenahEmulatorDemo
-                    #endif
-                    await session.restore()
-                    #if DEBUG
-                    await EmulatorSupport.sendLiveDemoInviteIfRequested()
-                    #endif
-                }
-                .onOpenURL { url in AppDelegate.handle(url) }
+                .task { await session.restore() }
         }
     }
 }

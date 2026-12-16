@@ -1,5 +1,6 @@
 // AppSession.swift
-// The shared state of the whole app: who is signed in, and their profile.
+// The shared state of the whole app: which backend we use, who is signed in, and
+// their profile.
 //
 // 📘 Learning note: @Observable
 // `@Observable` (iOS 17) makes SwiftUI watch this object. When `currentUser`
@@ -21,6 +22,7 @@ final class AppSession {
         case signedIn
     }
 
+    let backend: Backend
     let store: DataStore
     let auth: AuthService
     let analytics: AnalyticsService
@@ -32,10 +34,12 @@ final class AppSession {
     private(set) var currentUser: AppUser?
     var lastError: String?
 
-    init(store: DataStore,
+    init(backend: Backend,
+         store: DataStore,
          auth: AuthService,
          analytics: AnalyticsService = ConsoleAnalyticsService(),
          imageUploader: ImageUploadService = LocalImageUploadService()) {
+        self.backend = backend
         self.store = store
         self.auth = auth
         self.analytics = analytics
@@ -43,12 +47,19 @@ final class AppSession {
         self.notifications = NotificationService(store: store)
     }
 
-    /// Builds the session the app uses: Firebase for sign-in and data.
-    static func make() -> AppSession {
-        AppSession(store: FirestoreDataStore(),
-                   auth: FirebaseAuthService(),
-                   analytics: FirebaseAnalyticsService(),
-                   imageUploader: makeImageUploader())
+    /// Builds the right session for the chosen backend.
+    static func make(for backend: Backend) -> AppSession {
+        switch backend {
+        case .firebase:
+            AppSession(backend: .firebase,
+                       store: FirestoreDataStore(),
+                       auth: FirebaseAuthService(),
+                       analytics: FirebaseAnalyticsService(),
+                       imageUploader: makeImageUploader())
+        case .sample:
+            AppSession(backend: .sample, store: SampleDataStore(), auth: SampleAuthService(),
+                       imageUploader: makeImageUploader())
+        }
     }
 
     /// Real Cloudinary uploads once Cloudinary.plist is added; until then photos stay on the phone.
@@ -57,6 +68,14 @@ final class AppSession {
             return CloudinaryUploadService()
         }
         return LocalImageUploadService()
+    }
+
+    /// A session with sample data, signed in as Fatima. Use it in #Preview.
+    static var preview: AppSession {
+        let session = AppSession(backend: .sample, store: SampleDataStore(), auth: SampleAuthService())
+        session.currentUser = SampleData.fatima
+        session.state = .signedIn
+        return session
     }
 
     // MARK: - Lifecycle
@@ -71,7 +90,7 @@ final class AppSession {
     }
 
     /// After a successful code check. Loads the profile, or marks the user as new
-    /// (RootView then shows "Nice to meet you", see `needsProfile`).
+    /// (the account feature then shows the registration form).
     func didSignIn(uid: String) async {
         await loadProfile(uid: uid)
     }
@@ -79,83 +98,23 @@ final class AppSession {
     /// Creates or updates the signed-in user's profile document.
     func saveProfile(_ user: AppUser) async throws {
         try await store.set(user, at: FirestorePath.user(user.id))
-        // Lets people who have this number in their contacts invite this user.
-        let digits = PhoneContacts.normalise(user.phone)
-        if digits.count == 8 {
-            try? await store.set(PhoneIndexEntry(id: digits, userId: user.id), at: FirestorePath.phoneIndex(digits))
-        }
         currentUser = user
         state = .signedIn
     }
 
-    // MARK: - Password and email login
-
-    /// Number + password. Tries the email the number logs in with (if the user added one),
-    /// then the hidden address, so it works before and after the email link is opened.
-    func logIn(phone: String, password: String) async throws -> String {
-        let digits = PhoneFormat.digits(phone)
-        if let entry = try? await store.get(LoginEmailEntry.self, at: FirestorePath.loginEmail(digits)),
-           let uid = try? await auth.signIn(email: entry.email, password: password) {
-            return uid
-        }
-        return try await auth.signIn(phone: digits, password: password)
-    }
-
-    func logIn(email: String, password: String) async throws -> String {
-        try await auth.signIn(email: email, password: password)
-    }
-
-    /// Makes `email` the signed-in user's login email: sends the confirmation link and saves
-    /// the number → email lookup. The profile's email is saved by the caller.
-    func setLoginEmail(_ email: String) async throws {
-        guard let uid = auth.currentUserId, let phone = auth.currentPhoneNumber else {
-            throw AuthError.needsFreshCode
-        }
-        let normalised = EmailFormat.normalised(email)
-        try await auth.requestLoginEmail(normalised)
-        try await store.set(LoginEmailEntry(id: phone, userId: uid, email: normalised),
-                            at: FirestorePath.loginEmail(phone))
-    }
-
-    /// Set by Sign out from the app: the account screens open straight on Log in,
-    /// without the "Ahlan!" welcome again. Not set for a new user who hasn't finished
-    /// sign-up (they go back to the welcome screen).
-    var opensLogInAfterSignOut = false
-
-    func signOut() async {
-        opensLogInAfterSignOut = currentUser != nil
-        // This device stops getting this account's notifications: forget it first,
-        // while still signed in (the rules only let the owner delete it).
-        if let uid = userId {
-            LocalNotifier.shared.stop()
-            await DeviceRegistry.unregister(userId: uid, store: store)
-        }
+    func signOut() {
         do {
             try auth.signOut()
         } catch {
             lastError = error.localizedDescription
         }
         currentUser = nil
-        markSeenIntro()
         state = .signedOut
-    }
-
-    /// Someone signing out has used Benah before, so they get Welcome, not the
-    /// first-time puzzle. Needed because deleting the app empties its settings
-    /// ("hasJoinedPieces") while iPhone keeps the login in the Keychain: after a
-    /// reinstall you open straight to Home, and Sign out would show the puzzle.
-    /// A value that is already saved is kept, so the Debug button "Show onboarding
-    /// again" (which saves false) still works.
-    private func markSeenIntro(defaults: UserDefaults = .standard) {
-        if defaults.object(forKey: "hasJoinedPieces") == nil {
-            defaults.set(true, forKey: "hasJoinedPieces")
-        }
     }
 
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
-            await markEmailVerifiedIfConfirmed()
         } catch {
             lastError = error.localizedDescription
             currentUser = nil
@@ -164,22 +123,8 @@ final class AppSession {
         state = .signedIn
     }
 
-    /// Once the user has opened the email link, the profile shows the email as verified.
-    private func markEmailVerifiedIfConfirmed() async {
-        guard var user = currentUser, let email = user.email, !user.isEmailVerified,
-              let verified = await auth.verifiedLoginEmail(),
-              verified.lowercased() == email.lowercased() else { return }
-        user.isEmailVerified = true
-        try? await store.set(user, at: FirestorePath.user(user.id))
-        currentUser = user
-    }
-
     /// The signed-in user id, if any.
     var userId: String? { auth.currentUserId }
-
-    /// Logged in (the code was right) but no profile yet: a brand-new user who still has
-    /// to say their name. RootView shows the "Nice to meet you" step (task A2).
-    var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
 
     /// Admins see the separate administrator view (tasks X1–X3).
     var isAdmin: Bool { currentUser?.role == .admin }

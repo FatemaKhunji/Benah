@@ -86,7 +86,7 @@ struct RadioView: View {
 }
 
 #Preview {
-    struct PreviewHost: View {
+    struct Demo: View {
         @State var on = true
         @State var checked = false
         @State var choice = 0
@@ -103,5 +103,5 @@ struct RadioView: View {
             .padding()
         }
     }
-    return PreviewHost()
+    return Demo()
 }

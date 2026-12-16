@@ -20,9 +20,7 @@ Built with **SwiftUI** (iOS 26+, iPhone and iPad, MVVM) and **Firebase** (free S
 
 | In the design | In the app |
 |---|---|
-| SMS login code | Firebase sends real SMS on the paid Blaze plan. Firebase **test phone numbers** (set in the console) send nothing and use the code chosen there |
-| Password (backup if SMS fails) | Firebase Email/Password sign-in, linked to the phone number (users never see an email). |
-| Face ID | Real (Apple LocalAuthentication, free). Simulator: Features → Face ID → Enrolled |
+| SMS / WhatsApp login code | Firebase **test phone numbers**: no SMS is sent, code `482915` |
 | Apple Pay / BenefitPay / Visa | Payments are **simulated**, but saved in Firestore so the group sees who paid |
 | Receipt scanning | Apple Vision reads the receipt **on the phone**; the photo is not uploaded |
 | Push notifications | **In-app** notifications only (push needs the paid Apple Developer Program) |

@@ -75,7 +75,12 @@ extension LammahService {
     /// Leaves the Lammah: removes me from the people, my days and my votes.
     func declineInvitation(_ lammahId: String) async throws {
         let myId = me.id
-        let lammah = try await change(lammahId) { lammah in
+        // Told first, while I'm still in it (the rules only allow notifications in a group).
+        if let before = try? await store.get(Lammah.self, at: path(lammahId)), before.hostId != myId {
+            await notify([before.hostId], kind: .invitationDeclined,
+                         title: "\(me.fullName) can't join \(before.title)", body: "They left the Lammah.", lammah: before)
+        }
+        _ = try await change(lammahId) { lammah in
             guard lammah.hostId != myId else { throw LammahError.invalid("The host can't leave. Delete the Lammah instead.") }
             lammah.invitedIds.removeAll { $0 == myId }
             lammah.participantIds.removeAll { $0 == myId }
@@ -88,8 +93,6 @@ extension LammahService {
             lammah.unavailableIds?.removeAll { $0 == myId }
             for index in lammah.optionalCosts.indices { lammah.optionalCosts[index].optedIn.removeAll { $0 == myId } }
         }
-        await notify([lammah.hostId], kind: .invitationDeclined,
-                     title: "\(me.fullName) can't join \(lammah.title)", body: "They left the Lammah.", lammah: lammah)
     }
 
     // MARK: - L3 · Share my free days (people first)

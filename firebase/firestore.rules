@@ -268,7 +268,24 @@ service cloud.firestore {
     // ---------- Lammah ----------
     match /lammahs/{lammahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
-      allow create: if signedIn() && notLimited() && request.resource.data.hostId == uid();
+      // Create (L2): the host is me; everyone else in it is only invited (they accept or
+      // decline themselves); nobody has voted yet; the only availability is mine; a
+      // people-first Lammah starts by collecting days, a place-first one with the date vote.
+      allow create: if signedIn() && notLimited()
+        && request.resource.data.hostId == uid()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 40
+        && request.resource.data.participantIds is list
+        && request.resource.data.participantIds.size() <= 51
+        && request.resource.data.participantIds.size() == request.resource.data.invitedIds.size() + 1
+        && request.resource.data.participantIds.toSet()
+             == request.resource.data.invitedIds.toSet().union([uid()].toSet())
+        && !(uid() in request.resource.data.invitedIds)
+        && request.resource.data.availability.keys().hasOnly([uid()])
+        && request.resource.data.dateVotes.size() == 0
+        && request.resource.data.venueVotes.size() == 0
+        && ((request.resource.data.approach == 'dateFirst' && request.resource.data.stage == 'collectingAvailability')
+            || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       allow delete: if signedIn() && resource.data.hostId == uid();
     }

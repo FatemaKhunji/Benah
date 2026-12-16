@@ -245,6 +245,8 @@ struct BenahTextArea: View {
     var isRequired: Bool = false
     var error: String? = nil
     var maxLength: Int? = nil
+    /// Show the "0/40" letter counter under the field. The limit still applies when it's hidden.
+    var showsCounter: Bool = true
     var singleLine: Bool = false
 
     @FocusState private var isFocused: Bool
@@ -273,14 +275,14 @@ struct BenahTextArea: View {
                         .strokeBorder(error != nil ? Color.benah.danger : (isFocused ? Color.benah.brandNavy : Color.benah.borderStrong),
                                       lineWidth: error != nil ? 1.5 : (isFocused ? 2 : 1))
                 }
-            if error != nil || maxLength != nil {
+            if error != nil || (maxLength != nil && showsCounter) {
                 HStack(alignment: .top, spacing: 6) {
                     if let error {
                         BenahIconView(.alert, size: 14)
                         Text(error).benahFont(.caption)
                     }
                     Spacer(minLength: 0)
-                    if let maxLength {
+                    if let maxLength, showsCounter {
                         Text("\(text.count)/\(maxLength)")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textTertiary)

@@ -89,7 +89,7 @@ final class LocalNotifier {
     private var userId: String?
     /// Only notifications this recent are shown (older ones stay in the in-app list).
     static let freshness: TimeInterval = 10 * 60
-    
+
     /// Asks whether the signed-in person muted a group. Set by MainTabView.
     var isMuted: (String) -> Bool = { _ in false }
 
@@ -170,7 +170,8 @@ final class LocalNotifier {
 // MARK: - Opening the right screen
 
 /// Tapping a device notification (or an in-app one) opens the group it is about.
-/// MainTabView switches to that module's tab; JamiyaHomeView / QattahHomeView open the group.
+/// MainTabView switches to that module's tab; JamiyaHomeView / LammahHomeView / QattahHomeView
+/// open the group.
 /// (A Jam'iya invitation still opens the Jam'iya, where Accept / Decline are shown.
 /// A Qattah needs no accepting: being added is enough, so it opens straight away.)
 @Observable
@@ -179,6 +180,8 @@ final class NotificationRouter {
     static let shared = NotificationRouter()
     /// The Jam'iya to open; cleared once opened.
     var pendingJamiyaId: String?
+    /// The Lammah to open; cleared once opened.
+    var pendingLammahId: String?
     /// The Qattah to open; cleared once opened.
     var pendingQattahId: String?
 
@@ -198,8 +201,8 @@ final class NotificationRouter {
     private func route(module: Module, groupId: String) {
         switch module {
         case .jamiya: pendingJamiyaId = groupId
+        case .lammah: pendingLammahId = groupId
         case .qattah: pendingQattahId = groupId
-        default: break // Lammah isn't built yet: its tab opens, nothing more.
         }
     }
 }

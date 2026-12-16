@@ -1,0 +1,254 @@
+// LammahHomeView.swift
+// Figma: LammahHome-BeforeCreating, LammahHome-NewAccountEmpty (all _GhufranShehab_202406259)
+// Task: L1 · Lammah list
+//
+// The Lammah tab, built the same way as the Jam'iya tab (JamiyaHomeView): title with a +
+// to create, then my Lammahs grouped as Invitations, Planning, Upcoming and Completed.
+// "Join with code" lives on Home (one place for every module), not here.
+
+import SwiftUI
+
+struct LammahHomeView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var lammahs: [Lammah] = []
+    @State private var hasLoaded = false
+    /// Set when the list can't be loaded, so a failure never looks like "no Lammahs yet".
+    @State private var loadError: String?
+    @State private var reloadToken = 0
+    @State private var showCreate = false
+    /// The Lammah the host swiped to delete, while the confirmation is showing.
+    @State private var lammahToDelete: Lammah?
+    /// The Lammah being opened (from a card, a new Lammah or a notification).
+    @State private var openLammahId: String?
+
+    private var myId: String? { session.currentUser?.id }
+    private var names: MemberNames { MemberNames.shared }
+
+    private var invitations: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .invitation } }
+    private var planning: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .planning } }
+    private var upcoming: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .upcoming } }
+    private var completed: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .completed } }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text("Plan Lammahs together")
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.lammah)
+                    HStack(alignment: .center) {
+                        Text("Lammah")
+                            .benahFont(.title1)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { showCreate = true } label: {
+                            BenahIconView(.plus, size: 18)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .frame(width: 36, height: 36)
+                                .background(Color.benah.brandNavyTint, in: Circle())
+                                .frame(width: 44, height: 44) // bigger tap area
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(session.currentUser?.isLimited == true)
+                        .accessibilityLabel("Create a Lammah")
+                    }
+                }
+                .padding(.top, Space.s16)
+
+                if let loadError {
+                    ErrorStateView(message: loadError) {
+                        self.loadError = nil
+                        hasLoaded = false
+                        reloadToken += 1
+                    }
+                    .padding(.top, Space.s32)
+                } else if hasLoaded && lammahs.isEmpty {
+                    emptyState
+                } else if !hasLoaded {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
+                }
+
+                section("Invitations", invitations)
+                section("Planning", planning)
+                section("Upcoming", upcoming)
+                section("Completed", completed)
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.bottom, 110) // room for the floating tab bar
+        }
+        .benahScreenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $openLammahId) { id in
+            LammahDetailView(lammahId: id)
+        }
+        .fullScreenCover(isPresented: $showCreate) {
+            CreateLammahFlow { newId in openLammahId = newId }
+        }
+        .alert("Delete \(lammahToDelete?.title ?? "this Lammah")?",
+               isPresented: Binding(get: { lammahToDelete != nil }, set: { if !$0 { lammahToDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let lammah = lammahToDelete { Task { await delete(lammah) } }
+            }
+            Button("Keep it", role: .cancel) { lammahToDelete = nil }
+        } message: {
+            Text("Everyone invited will be told it was cancelled. This can't be undone.")
+        }
+        .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
+        // Opened from a notification (device banner or the in-app list).
+        .onChange(of: NotificationRouter.shared.pendingLammahId, initial: true) { _, id in
+            guard let id else { return }
+            openLammahId = id
+            NotificationRouter.shared.pendingLammahId = nil
+        }
+    }
+
+    // MARK: - Sections
+
+    @ViewBuilder
+    private func section(_ title: String, _ items: [Lammah]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                Text(title)
+                    .benahFont(.overline)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(items) { lammah in swipeableCard(lammah) }
+            }
+            .padding(.top, Space.s8)
+        }
+    }
+
+    /// The host swipes a card left to delete it; everyone else gets the plain card.
+    private func swipeableCard(_ lammah: Lammah) -> some View {
+        SwipeActionsRow(actions: swipeActions(for: lammah)) {
+            Button { openLammahId = lammah.id } label: { card(lammah) }
+                .buttonStyle(.plain)
+        }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    private func swipeActions(for lammah: Lammah) -> [SwipeAction] {
+        guard lammah.isHost(myId) else { return [] }
+        return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
+            lammahToDelete = lammah
+        }]
+    }
+
+    private func card(_ lammah: Lammah) -> some View {
+        let isHost = lammah.isHost(myId)
+        let isInvitation = lammah.listGroup(for: myId) == .invitation
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(alignment: .top, spacing: Space.s12) {
+                LammahIconTile(icon: lammah.stage == .completed ? .check : .calendar)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lammah.title)
+                        .benahFont(.title3)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(subtitle(lammah, isHost: isHost))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                StatusBadge(isHost ? "Host" : "Participant", tone: isHost ? .brand : .neutral)
+            }
+
+            HStack {
+                StatusBadge(isInvitation ? "Invitation" : lammah.stageText,
+                            tone: isInvitation ? .info : lammah.stageTone)
+                Spacer(minLength: Space.s8)
+                Text(detailText(lammah, isInvitation: isInvitation))
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.trailing)
+            }
+        }
+        .benahCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "You organise · 8 people" or "From Huda Kamal · 8 people".
+    private func subtitle(_ lammah: Lammah, isHost: Bool) -> String {
+        let people = "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people")"
+        let who = isHost ? "You organise" : "From \(names.name(lammah.hostId))"
+        if lammah.stage == .confirmed || lammah.stage == .completed, let date = lammah.confirmedDate {
+            return "\(who) · \(date.lammahShortDay)\(lammah.confirmedVenue.map { " · \($0.name)" } ?? "")"
+        }
+        return "\(who) · \(people)"
+    }
+
+    private func detailText(_ lammah: Lammah, isInvitation: Bool) -> String {
+        let range = lammah.dateRangeText.map { ", \($0)" } ?? ""
+        if isInvitation {
+            return lammah.approach == .dateFirst ? "Pick your days\(range)" : "Vote on a date\(range)"
+        }
+        switch lammah.stage {
+        case .collectingAvailability:
+            return "\(lammah.availability.count) of \(lammah.memberCount) shared their days"
+        case .dateVote:
+            return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted"
+        case .venueVote:
+            return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted"
+        case .confirmed:
+            return "\(lammah.memberCount) going"
+        case .completed:
+            return "\(lammah.memberCount) attended"
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: Space.s12) {
+            LammahIconTile(size: 72)
+            Text("No Lammahs yet")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+            Text("Plan a get-together, find a date that suits everyone and share the costs fairly. Got a code from a host? Use Join with a code on Home.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+            Button("Plan a Lammah") { showCreate = true }
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.brandNavy)
+                .disabled(session.currentUser?.isLimited == true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Space.s32)
+        .padding(.horizontal, Space.s16)
+    }
+
+    // MARK: - Data
+
+    private func delete(_ lammah: Lammah) async {
+        lammahToDelete = nil
+        guard let me = session.currentUser else { return }
+        do {
+            try await LammahService(store: session.store, me: me).delete(lammah.id)
+            toasts.show("\(lammah.title) was deleted. Everyone invited has been told.",
+                        tone: .info, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func listen() async {
+        guard let myId else { return }
+        do {
+            for try await items in session.store.listen(Lammah.self, in: FirestorePath.lammahs,
+                                                       whereArray: "participantIds", contains: myId) {
+                lammahs = items.sorted { $0.createdAt > $1.createdAt }
+                loadError = nil
+                hasLoaded = true
+                await names.load(items.map(\.hostId), from: session.store)
+            }
+        } catch {
+            if !Task.isCancelled {
+                loadError = "Your Lammahs couldn't be loaded. Check your connection and try again."
+                print("⚠️ Lammah list: \(error)")
+            }
+            hasLoaded = true
+        }
+    }
+}

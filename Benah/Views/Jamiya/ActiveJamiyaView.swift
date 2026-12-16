@@ -75,6 +75,11 @@ struct ActiveJamiyaView: View {
         .navigationDestination(isPresented: $showSchedule) {
             ScheduleSwapsView(jamiyaId: jamiya.id)
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya)
+            }
+        }
         .confirmationDialog("Pay \(jamiya.monthlyContribution.formatted())", isPresented: $choosePayment,
                             titleVisibility: .visible) {
             Button("Apple Pay") { Task { await pay(.applePay) } }

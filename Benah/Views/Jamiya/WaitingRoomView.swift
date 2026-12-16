@@ -93,8 +93,10 @@ struct WaitingRoomView: View {
                     }
                     .accessibilityLabel("More options")
                 } else {
-                    ShareLink(item: shareText) { BenahIconView(.share, size: 18) }
-                        .accessibilityLabel("Share join code")
+                    GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
+                              shareText: shareText,
+                              onLeave: { await leave() },
+                              module: .jamiya)
                 }
             }
         }

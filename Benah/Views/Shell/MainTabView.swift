@@ -37,6 +37,9 @@ struct MainTabView: View {
         // registration (for remote push later). Asks about notifications only on a new phone.
         .task(id: session.userId) {
             guard let uid = session.userId else { return }
+            LocalNotifier.shared.isMuted = { [session] groupId in
+                session.currentUser?.hasMuted(groupId) ?? false
+            }
             LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
             // First log in on a new phone (no sign-up here, so the permissions screen never
             // showed): ask about notifications once, with iOS's own pop-up.

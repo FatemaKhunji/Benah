@@ -1,6 +1,6 @@
 // Toast.swift
 // The Figma "Toast" component: a dark pill message that slides in from the top
-// ("Link copied", "Reminder sent to Ahmed and Noor", …).
+// ("Link copied", "Reminder sent", …).
 //
 // 📘 Learning note
 // Any screen can show a toast without knowing how toasts work:
@@ -110,7 +110,7 @@ extension View {
 
 #Preview {
     VStack(spacing: 12) {
-        ToastView(message: .init(text: "Reminder sent to Ahmed and Noor", tone: .success))
+        ToastView(message: .init(text: "Reminder sent", tone: .success))
         ToastView(message: .init(text: "Link copied", tone: .info))
         ToastView(message: .init(text: "Payment failed. Try again", tone: .danger))
     }

@@ -18,7 +18,7 @@ enum BenahIcon: String, CaseIterable {
     case shield, info, pin, down, receipt, flag, user, more, minus, vote, logout, home
     case card, swap, share, gift, target, sliders, message, link, eye, refresh, send, ban
     case bank, sun, bell, child, trophy, scan, camera, search, wifi, flash, image
-    case arrowUp, arrowDown, copy
+    case arrowUp, arrowDown, copy, trash
 
     /// SF Symbol name for the icon (nil for the custom ones).
     var systemName: String? {
@@ -73,6 +73,7 @@ enum BenahIcon: String, CaseIterable {
         case .arrowUp: return "arrow.up"
         case .arrowDown: return "arrow.down"
         case .copy: return "doc.on.doc"
+        case .trash: return "trash"
         }
     }
 }

@@ -1,0 +1,499 @@
+// LammahSupport.swift
+// Small helpers and shared pieces for the Lammah screens:
+//   • how a Lammah is grouped on the Lammah tab, and its text for cards
+//   • how a day's times are written ("Maghrib – Isha · 6:00 – 11:00 pm")
+//   • LammahCalendar: the month grid used to pick days (Figma Create-PickDates,
+//     AvailabilityCalendar, PlaceFirst-VenueSlots)
+//   • DayTimesSheet: pick the parts of one day (Figma TimeRangeForADay)
+//   • DayTimesList: the list of picked days under the calendar, each with an edit button
+//
+// Every day is worked out in Bahrain time (BenahTime), like the Jam'iya screens.
+
+import SwiftUI
+
+// MARK: - Grouping on the Lammah tab
+
+enum LammahListGroup { case invitation, planning, upcoming, completed }
+
+extension Lammah {
+    func isHost(_ userId: String?) -> Bool { userId == hostId }
+
+    func listGroup(for uid: String?) -> LammahListGroup {
+        if let uid, invitedIds.contains(uid) { return .invitation }
+        switch stage {
+        case .collectingAvailability, .dateVote, .venueVote: return .planning
+        case .confirmed: return .upcoming
+        case .completed: return .completed
+        }
+    }
+
+    /// People who have accepted (the host included).
+    var memberCount: Int { participantIds.count - invitedIds.count }
+
+    /// "13 – 19 Dec" from the first to the last candidate day, or nil when there are none.
+    var dateRangeText: String? {
+        guard let first = candidateDates.min(), let last = candidateDates.max() else { return nil }
+        let day = Date.FormatStyle.dateTime.day().inBahrain
+        let dayMonth = Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain
+        if BenahTime.calendar.isDate(first, inSameDayAs: last) { return first.formatted(dayMonth) }
+        let sameMonth = BenahTime.calendar.isDate(first, equalTo: last, toGranularity: .month)
+        return "\(first.formatted(sameMonth ? day : dayMonth)) – \(last.formatted(dayMonth))"
+    }
+
+    /// Badge on the card, e.g. "Picking days".
+    var stageText: String {
+        switch stage {
+        case .collectingAvailability: "Picking days"
+        case .dateVote: "Date vote"
+        case .venueVote: "Choosing place"
+        case .confirmed: "Confirmed"
+        case .completed: "Completed"
+        }
+    }
+
+    var stageTone: BadgeTone {
+        switch stage {
+        case .collectingAvailability, .dateVote, .venueVote: .lammah
+        case .confirmed, .completed: .success
+        }
+    }
+}
+
+// MARK: - Writing times
+
+extension DayPart {
+    /// "6:00 pm" style, for the start or end hour.
+    static func clock(_ hour: Int) -> String {
+        let h = hour % 12 == 0 ? 12 : hour % 12
+        return "\(h):00"
+    }
+
+    static func suffix(_ hour: Int) -> String { hour < 12 || hour == 24 ? "am" : "pm" }
+
+    /// "6:00 – 11:00 pm", or "8:00 am – 3:00 pm" when it crosses noon.
+    static func range(from start: Int, to end: Int) -> String {
+        suffix(start) == suffix(end)
+            ? "\(clock(start)) – \(clock(end)) \(suffix(end))"
+            : "\(clock(start)) \(suffix(start)) – \(clock(end)) \(suffix(end))"
+    }
+
+    /// "Maghrib 6 – 8 pm"
+    var hint: String {
+        let s = startHour % 12 == 0 ? 12 : startHour % 12
+        let e = endHour % 12 == 0 ? 12 : endHour % 12
+        return DayPart.suffix(startHour) == DayPart.suffix(endHour)
+            ? "\(name) \(s) – \(e) \(DayPart.suffix(endHour))"
+            : "\(name) \(s) \(DayPart.suffix(startHour)) – \(e) \(DayPart.suffix(endHour))"
+    }
+}
+
+extension Array where Element == DayPart {
+    /// The parts in order, grouped into runs that follow on (Maghrib + Isha = one run).
+    private var runs: [[DayPart]] {
+        var result: [[DayPart]] = []
+        for part in Set(self).sorted() {
+            if let last = result.last?.last, last.endHour == part.startHour {
+                result[result.count - 1].append(part)
+            } else {
+                result.append([part])
+            }
+        }
+        return result
+    }
+
+    /// "Maghrib – Isha · 6:00 – 11:00 pm", "All day · 8:00 am – 11:00 pm".
+    var summary: String {
+        guard !isEmpty else { return "No times picked" }
+        if Set(self) == Set(DayPart.allCases) {
+            return "All day · \(DayPart.range(from: DayPart.morning.startHour, to: DayPart.isha.endHour))"
+        }
+        let names = runs.map { run in
+            run.count == 1 ? run[0].name : "\(run[0].name) – \(run[run.count - 1].name)"
+        }
+        let times = runs.map { DayPart.range(from: $0[0].startHour, to: $0[$0.count - 1].endHour) }
+        return "\(names.joined(separator: ", ")) · \(times.joined(separator: ", "))"
+    }
+
+    /// Short label inside a calendar day: "6–11pm", "All day", "2 times".
+    var shortLabel: String {
+        if Set(self) == Set(DayPart.allCases) { return "All day" }
+        guard runs.count == 1, let first = runs.first?.first, let last = runs.first?.last else {
+            return "\(runs.count) times"
+        }
+        let s = first.startHour % 12 == 0 ? 12 : first.startHour % 12
+        let e = last.endHour % 12 == 0 ? 12 : last.endHour % 12
+        return DayPart.suffix(first.startHour) == DayPart.suffix(last.endHour)
+            ? "\(s)–\(e)\(DayPart.suffix(last.endHour))"
+            : "\(s)\(DayPart.suffix(first.startHour))–\(e)\(DayPart.suffix(last.endHour))"
+    }
+}
+
+extension Date {
+    /// "Fri 11 Dec"
+    var lammahShortDay: String {
+        formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain)
+    }
+
+    /// "Friday 11 December"
+    var lammahLongDay: String {
+        formatted(Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide).inBahrain)
+    }
+}
+
+// MARK: - Icon tile
+
+struct LammahIconTile: View {
+    var icon: BenahIcon = .lammah
+    var size: CGFloat = 44
+
+    var body: some View {
+        BenahIconView(icon, size: size * 0.5)
+            .foregroundStyle(Color.benah.lammah)
+            .frame(width: size, height: size)
+            .background(Color.benah.lammahTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - Calendar
+
+/// A month of days to tap. The screen decides which days can be tapped, which are picked
+/// and what happens on a tap, so the same grid works for every Lammah calendar.
+struct LammahCalendar: View {
+    /// Any day in the month being shown.
+    @Binding var month: Date
+    /// Show the "All" column of checkboxes that pick a whole week.
+    var showsWeekBoxes: Bool = false
+    let isEnabled: (Date) -> Bool
+    let isSelected: (Date) -> Bool
+    /// Small text under the number, e.g. "6–11pm".
+    var detail: (Date) -> String? = { _ in nil }
+    let onTap: (Date) -> Void
+    /// Called with every tappable day of the week and whether it should now be picked.
+    var onToggleWeek: ([Date], Bool) -> Void = { _, _ in }
+    var selectedLegend: String = "Selected"
+    var availableLegend: String = "Available"
+
+    private var calendar: Calendar { BenahTime.calendar }
+
+    private var firstOfMonth: Date {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month
+    }
+
+    private var firstOfThisMonth: Date {
+        calendar.date(from: calendar.dateComponents([.year, .month], from: BenahTime.today)) ?? BenahTime.today
+    }
+
+    private var canGoBack: Bool { firstOfMonth > firstOfThisMonth }
+    private var canGoForward: Bool {
+        guard let limit = calendar.date(byAdding: .month, value: LammahRules.monthsAhead, to: firstOfThisMonth) else { return false }
+        return firstOfMonth < limit
+    }
+
+    /// Weeks of the month, Sunday first; nil fills the spaces before the 1st and after the last day.
+    private var weeks: [[Date?]] {
+        guard let range = calendar.range(of: .day, in: .month, for: firstOfMonth) else { return [] }
+        let leading = calendar.component(.weekday, from: firstOfMonth) - 1 // Sunday = 1
+        var cells: [Date?] = Array(repeating: nil, count: leading)
+        for day in range {
+            cells.append(calendar.date(byAdding: .day, value: day - 1, to: firstOfMonth))
+        }
+        while cells.count % 7 != 0 { cells.append(nil) }
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+    }
+
+    private let weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            header
+            HStack(spacing: 4) {
+                if showsWeekBoxes {
+                    Text("All").frame(width: 32)
+                }
+                ForEach(0..<7, id: \.self) { index in
+                    Text(weekdayLetters[index]).frame(maxWidth: .infinity)
+                }
+            }
+            .benahFont(.caption)
+            .foregroundStyle(Color.benah.textSecondary)
+            .accessibilityHidden(true)
+
+            VStack(spacing: 6) {
+                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                    HStack(spacing: 4) {
+                        if showsWeekBoxes { weekBox(week) }
+                        ForEach(0..<7, id: \.self) { index in
+                            if let day = week[index] { cell(day) } else { Color.clear.frame(maxWidth: .infinity, minHeight: 44) }
+                        }
+                    }
+                }
+            }
+            legend
+        }
+        .padding(Space.s16)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    private var header: some View {
+        HStack {
+            Text(firstOfMonth.formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain))
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+            Spacer()
+            monthButton(.back, enabled: canGoBack, label: "Previous month", by: -1)
+            monthButton(.chevron, enabled: canGoForward, label: "Next month", by: 1)
+        }
+    }
+
+    private func monthButton(_ icon: BenahIcon, enabled: Bool, label: String, by step: Int) -> some View {
+        Button {
+            if let next = calendar.date(byAdding: .month, value: step, to: firstOfMonth) { month = next }
+        } label: {
+            BenahIconView(icon, size: 14)
+                .foregroundStyle(enabled ? Color.benah.textPrimary : Color.benah.textTertiary)
+                .frame(width: 36, height: 36)
+                .background(Color.benah.bgSunken, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    private func weekBox(_ week: [Date?]) -> some View {
+        let days = week.compactMap { $0 }.filter(isEnabled)
+        let allPicked = !days.isEmpty && days.allSatisfy(isSelected)
+        return CheckboxView(isChecked: Binding(get: { allPicked }, set: { onToggleWeek(days, $0) }))
+            .frame(width: 32, height: 44)
+            .disabled(days.isEmpty)
+            .opacity(days.isEmpty ? 0.4 : 1)
+            .accessibilityLabel("Whole week")
+    }
+
+    private func cell(_ day: Date) -> some View {
+        let enabled = isEnabled(day)
+        let selected = isSelected(day)
+        let small = detail(day)
+        return Button { onTap(day) } label: {
+            VStack(spacing: 0) {
+                Text("\(calendar.component(.day, from: day))")
+                    .benahFont(.bodyMStrong)
+                if let small {
+                    Text(small)
+                        .font(.system(size: 9, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+            .foregroundStyle(selected ? Color.benah.textOnBrand
+                             : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.lammahSolid)
+                } else if enabled {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.bgSunken)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(day.lammahLongDay + (small.map { ", \($0)" } ?? ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var legend: some View {
+        HStack(spacing: Space.s16) {
+            legendItem(Color.benah.lammahSolid, selectedLegend)
+            legendItem(Color.benah.bgSunken, availableLegend)
+            if showsWeekBoxes { legendItem(Color.benah.brandNavySolid, "Whole week") }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func legendItem(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 12, height: 12)
+            Text(text).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+        }
+    }
+}
+
+// MARK: - Times for one day
+
+/// Bottom sheet: all day, or the parts of the day that work (Figma TimeRangeForADay).
+struct DayTimesSheet: View {
+    let day: Date
+    let initial: [DayPart]
+    let onSave: ([DayPart]) -> Void
+    let onRemove: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var parts: Set<DayPart> = []
+
+    private var allDay: Binding<Bool> {
+        Binding(get: { parts == Set(DayPart.allCases) },
+                set: { parts = $0 ? Set(DayPart.allCases) : [] })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            HStack {
+                Text(day.lammahLongDay)
+                    .benahFont(.title2)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { dismiss() } label: {
+                    BenahIconView(.close, size: 16)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(Color.benah.bgSunken, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+
+            Toggle(isOn: allDay) {
+                Text("All day").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+            }
+            .toggleStyle(.benah)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Selected times").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                Text(parts.isEmpty ? "Pick at least one time" : selectedText)
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Space.s12)
+            .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .accessibilityElement(children: .combine)
+
+            ChipFlow(spacing: Space.s8) {
+                ForEach(DayPart.allCases, id: \.self) { part in
+                    BenahChip(part.name, isSelected: parts.contains(part)) {
+                        if parts.contains(part) {
+                            parts.remove(part)
+                        } else {
+                            parts.insert(part)
+                        }
+                        return
+                    }
+                }
+            }
+
+            Text(DayPart.allCases.map(\.hint).joined(separator: " · "))
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+
+            HStack(spacing: Space.s12) {
+                Button("Remove day") {
+                    onRemove()
+                    dismiss()
+                }
+                .buttonStyle(.benah(.destructive))
+                Button("Save") {
+                    onSave(Array(parts).sorted())
+                    dismiss()
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(parts.isEmpty)
+            }
+        }
+        .padding(Space.s20)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .onAppear { parts = Set(initial) }
+    }
+
+    /// "Maghrib + Isha · 6:00 – 11:00 pm"
+    private var selectedText: String {
+        let sorted = Array(parts).sorted()
+        if parts == Set(DayPart.allCases) { return sorted.summary }
+        let times = sorted.summary.components(separatedBy: " · ").last ?? ""
+        return "\(sorted.map(\.name).joined(separator: " + ")) · \(times)"
+    }
+}
+
+/// Lays chips out in rows, moving to the next row when one is full.
+struct ChipFlow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+// MARK: - List of picked days
+
+/// "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm  ✎" rows in a card.
+struct DayTimesList: View {
+    let items: [DayTimes]
+    /// People first shows "All day" alone; place first also shows the hours.
+    var showsAllDayHours: Bool = false
+    let onEdit: (DayTimes) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.day) { index, item in
+                HStack(spacing: Space.s12) {
+                    LammahIconTile(icon: .clock, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.day.lammahShortDay)
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Text(item.isAllDay && !showsAllDayHours ? "All day" : item.parts.summary)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Spacer(minLength: Space.s8)
+                    Button { onEdit(item) } label: {
+                        BenahIconView(.edit, size: 16)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .frame(width: 40, height: 40)
+                            .background(Color.benah.bgSunken, in: Circle())
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Change times for \(item.day.lammahLongDay)")
+                }
+                .padding(.vertical, Space.s12)
+                .overlay(alignment: .bottom) { if index < items.count - 1 { Divider() } }
+            }
+        }
+        .padding(.horizontal, Space.s16)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+}

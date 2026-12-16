@@ -9,7 +9,7 @@
 import SwiftUI
 
 /// Shapes from Figma "Logo / Benah mark", in its 300 × 300 drawing box.
-private enum LogoGeometry {
+enum LogoGeometry {
     static let box: CGFloat = 300
 
     static func coralPane() -> Path {
@@ -34,6 +34,25 @@ private enum LogoGeometry {
 
     static func stem() -> Path {
         Path(roundedRect: CGRect(x: 63, y: 42, width: 45, height: 216), cornerRadius: 12)
+    }
+}
+
+/// One piece of the mark as a SwiftUI shape, so the pieces can be animated
+/// separately (the splash builds the B from its stem and two panes).
+struct BenahLogoPart: Shape {
+    enum Part { case coral, teal, stem }
+    let part: Part
+
+    func path(in rect: CGRect) -> Path {
+        let path: Path = switch part {
+        case .coral: LogoGeometry.coralPane()
+        case .teal: LogoGeometry.tealPane()
+        case .stem: LogoGeometry.stem()
+        }
+        let scale = min(rect.width, rect.height) / LogoGeometry.box
+        return path
+            .applying(CGAffineTransform(scaleX: scale, y: scale))
+            .offsetBy(dx: rect.minX, dy: rect.minY)
     }
 }
 

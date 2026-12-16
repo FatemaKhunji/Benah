@@ -1,0 +1,210 @@
+// ProfileViewModel.swift
+// Data for the Profile tab (Figma: Profile, Profile-NewAccount) and its two
+// settings screens: Personal details (EditProfile) and Preferences (LanguageNotifications).
+
+import Foundation
+import Observation
+
+// MARK: - Profile
+
+@Observable
+@MainActor
+final class ProfileViewModel {
+    /// Groups you created (Jam'iya + Lammah + Qattah).
+    private(set) var hostingCount = 0
+    /// Groups you're in that someone else created.
+    private(set) var participatingCount = 0
+    private(set) var savedGroupCount = 0
+    private(set) var isLoading = true
+
+    private let session: AppSession
+
+    init(session: AppSession) {
+        self.session = session
+    }
+
+    /// "2 groups", or "None yet" for a new account (Figma: Profile-NewAccount).
+    /// The phone's contacts are the list of people (team decision), so only groups are counted.
+    var groupsSummary: String {
+        savedGroupCount == 0 ? "None yet" : "\(savedGroupCount) \(savedGroupCount == 1 ? "list" : "lists")"
+    }
+
+    func load() async {
+        guard let uid = session.userId else { return }
+        let store = session.store
+
+        // `try?` = if one list fails (e.g. offline), count it as empty instead of failing the screen.
+        let jamiyas = (try? await store.list(Jamiya.self, in: FirestorePath.jamiyas,
+                                             whereArray: "memberIds", contains: uid)) ?? []
+        let lammahs = (try? await store.list(Lammah.self, in: FirestorePath.lammahs,
+                                             whereArray: "participantIds", contains: uid)) ?? []
+        let qattahs = (try? await store.list(Qattah.self, in: FirestorePath.qattahs,
+                                             whereArray: "participantIds", contains: uid)) ?? []
+        let hostIds = jamiyas.map(\.hostId) + lammahs.map(\.hostId) + qattahs.map(\.hostId)
+        hostingCount = hostIds.filter { $0 == uid }.count
+        participatingCount = hostIds.count - hostingCount
+
+        await loadGroupCount()
+        isLoading = false
+    }
+
+    /// Only the "Your groups" count, when coming back from Your groups.
+    func loadGroupCount() async {
+        guard let uid = session.userId else { return }
+        savedGroupCount = ((try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: uid))) ?? []).count
+    }
+}
+
+// MARK: - Personal details
+
+@Observable
+@MainActor
+final class PersonalDetailsViewModel {
+    var firstName: String
+    var surname: String
+    var email: String
+    private(set) var isSaving = false
+    private(set) var errorMessage: String?
+    /// Turns on after the first Save tap, so errors don't show while typing the first time.
+    private(set) var showErrors = false
+
+    let phone: String
+    private let original: AppUser
+    private let session: AppSession
+
+    init(session: AppSession) {
+        self.session = session
+        let user = session.currentUser ?? AppUser(id: "", firstName: "", surname: "", phone: "")
+        original = user
+        firstName = user.firstName
+        surname = user.surname
+        email = user.email ?? ""
+        phone = user.phone
+    }
+
+    var firstNameError: String? {
+        showErrors && trimmed(firstName).isEmpty ? "Enter your first name" : nil
+    }
+
+    var surnameError: String? {
+        showErrors && trimmed(surname).isEmpty ? "Enter your surname" : nil
+    }
+
+    var emailError: String? {
+        guard showErrors else { return nil }
+        let value = trimmed(email)
+        if value.isEmpty {
+            // The email logs in once added, so it can be changed but not removed.
+            return original.email == nil ? nil : "Your email is used to log in. You can change it, but not remove it."
+        }
+        return EmailFormat.isValid(value) ? nil : "Enter an email like name@example.com"
+    }
+
+    /// Under the email field.
+    var emailHelper: String? {
+        if emailChanged && !trimmed(email).isEmpty {
+            return "We'll send a link. Once you open it, you can log in with this email."
+        }
+        if original.email != nil && !emailChanged {
+            return original.isEmailVerified ? "You can log in with this email" : "Open the link we sent to log in with this email"
+        }
+        return "Add it to log in with your email too"
+    }
+
+    var emailChanged: Bool { trimmed(email).lowercased() != (original.email ?? "").lowercased() }
+
+    var hasChanges: Bool {
+        trimmed(firstName) != original.firstName || trimmed(surname) != original.surname || emailChanged
+    }
+
+    /// Phone shown as "+973 3XXX XXXX".
+    var formattedPhone: String {
+        phone.count == 8 ? "+973 \(phone.prefix(4)) \(phone.suffix(4))" : "+973 \(phone)"
+    }
+
+    /// Returns true when saved (the screen then closes).
+    func save() async -> Bool {
+        showErrors = true
+        guard firstNameError == nil, surnameError == nil, emailError == nil else { return false }
+        guard hasChanges else { return true }
+
+        var user = original
+        user.firstName = trimmed(firstName)
+        user.surname = trimmed(surname)
+        let newEmail = trimmed(email)
+        if emailChanged {
+            user.email = EmailFormat.normalised(newEmail)
+            // A new email must be confirmed again: the link Benah sends (Figma: VerifyNewEmail).
+            user.isEmailVerified = false
+        }
+
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            if emailChanged {
+                try await session.setLoginEmail(newEmail)
+            }
+            try await session.saveProfile(user)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+// MARK: - Preferences
+
+@Observable
+@MainActor
+final class PreferencesViewModel {
+    private(set) var errorMessage: String?
+    private let session: AppSession
+
+    init(session: AppSession) {
+        self.session = session
+    }
+
+    var language: AppUser.Language { session.currentUser?.language ?? .english }
+
+    func isOn(_ topic: NotificationTopic) -> Bool {
+        session.currentUser?.wantsNotifications(about: topic) ?? true
+    }
+
+    func setLanguage(_ language: AppUser.Language) async {
+        await update { $0.language = language }
+    }
+
+    func set(_ topic: NotificationTopic, on: Bool) async {
+        await update { user in
+            var off = Set(user.disabledNotificationTopics ?? [])
+            if on { off.remove(topic.rawValue) } else { off.insert(topic.rawValue) }
+            user.disabledNotificationTopics = off.sorted()
+        }
+    }
+
+    /// Changes the profile and saves it straight away (settings have no Save button, like iOS Settings).
+    private func update(_ change: (inout AppUser) -> Void) async {
+        guard var user = session.currentUser else { return }
+        change(&user)
+        do {
+            try await session.saveProfile(user)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+extension AppUser {
+    /// "English · Light · 5 alerts on" (the Preferences row on the Profile tab).
+    func preferencesSummary(appearance: AppAppearance) -> String {
+        let alertsOn = NotificationTopic.allCases.filter { wantsNotifications(about: $0) }.count
+        let languageName = language == .arabic ? "العربية" : "English"
+        return "\(languageName) · \(appearance.title) · \(alertsOn) alerts on"
+    }
+}

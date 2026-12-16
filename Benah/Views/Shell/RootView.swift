@@ -1,61 +1,98 @@
 // RootView.swift
 // Chooses the first screen from the login state and the user's role (task F6).
 //
-//   loading              → launch logo
-//   signed out           → temporary start screen (A1 Splash/Onboarding and A2 Log in replace it)
-//   signed in, admin     → administrator view (X1 replaces the placeholder)
-//   signed in, member    → main tabs
+//   loading (and at least 1.6 s) -> SplashView (task A1)
+//   signed out                   -> AuthFlowView: Onboarding (logo waves hello, feature
+//                                   cards, Create account / I already have an account)
+//   signed in, no profile yet    -> "Nice to meet you" (new user who closed the app
+//                                   before giving their name)
+//   signed in, Face ID on, locked-> LockView (A4)
+//   signed in, never asked       -> "Unlock Benah with Face ID?" (once per phone)
+//   signed in, admin             -> administrator view (X1 replaces the placeholder)
+//
+// Session (task A4): the login is remembered between launches (Firebase does this
+// itself), so the log-in screens only appear the first
+// time and after Sign out. With Face ID on, the app locks when it opens and when it
+// comes back after more than a minute in the background.
+//   signed in, member            -> main tabs
 
 import SwiftUI
 
 struct RootView: View {
     @Environment(AppSession.self) private var session
+    /// Keeps the splash up long enough to be seen, even when sign-in restores instantly.
+    @State private var splashMinimumElapsed = false
+    /// Face ID settings (Profile & settings, task A5, can switch these too).
+    @AppStorage("faceIDEnabled") private var faceIDEnabled = false
+    @AppStorage("faceIDAsked") private var faceIDAsked = false
+    /// Contacts + notifications explained once after sign-up (PermissionsView).
+    @AppStorage("permissionsAsked") private var permissionsAsked = false
+    /// Starts locked; a fresh log in unlocks it (see onChange below).
+    @State private var isLocked = true
+    @State private var backgroundedAt: Date?
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Lock again after this long in the background.
+    private let relockAfter: TimeInterval = 60
 
     var body: some View {
         Group {
-            switch session.state {
-            case .loading:
-                // Same look as the system launch screen, so there's no flash.
-                BenahLogo(size: 120)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .benahScreenBackground()
-            case .signedIn where session.isAdmin:
-                AdminPlaceholderView()
-            case .signedIn:
-                MainTabView()
-            case .signedOut:
-                SignedOutPlaceholderView()
+            if session.state == .loading || !splashMinimumElapsed {
+                SplashView()
+            } else {
+                switch session.state {
+                case .signedIn where session.needsProfile:
+                    NavigationStack {
+                        NameView(userId: session.userId ?? "",
+                                 phone: session.auth.currentPhoneNumber ?? "",
+                                 session: session)
+                    }
+                case .signedIn where faceIDEnabled && isLocked:
+                    LockView { isLocked = false }
+                case .signedIn where !faceIDAsked && BiometricService.isAvailable:
+                    FaceIDSetupView { enabled in
+                        faceIDEnabled = enabled
+                        faceIDAsked = true
+                        isLocked = false
+                    }
+                case .signedIn where session.isAdmin:
+                    AdminPlaceholderView()
+                case .signedIn where !permissionsAsked:
+                    PermissionsView { permissionsAsked = true }
+                case .signedIn:
+                    MainTabView()
+                case .signedOut, .loading:
+                    AuthFlowView()
+                }
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: session.state)
-    }
-}
-
-/// Temporary until A1 (Splash & onboarding) and A2 (Log in) are built.
-private struct SignedOutPlaceholderView: View {
-    @State private var showGallery = false
-    @State private var showBackendCheck = false
-
-    var body: some View {
-        VStack(spacing: Space.s24) {
-            Spacer()
-            BenahLogoLockup()
-            Text("Sign-in screens are tasks A1–A3.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-            Spacer()
-            Button("Open design system") { showGallery = true }
-                .buttonStyle(.benah(.primary))
-            Button("Backend check") { showBackendCheck = true }
-                .buttonStyle(.benah(.secondary))
+        .animation(.easeInOut(duration: 0.3), value: session.state)
+        .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
+        .animation(.easeInOut(duration: 0.3), value: isLocked)
+        .animation(.easeInOut(duration: 0.3), value: faceIDAsked)
+        .animation(.easeInOut(duration: 0.3), value: permissionsAsked)
+        .onChange(of: session.state) { old, new in
+            // Just logged in with a code or password: no need for Face ID as well.
+            if old == .signedOut && new == .signedIn { isLocked = false }
+            if new == .signedOut { isLocked = true }
         }
-        .padding(Space.s20)
-        .frame(maxWidth: 480)
-        .frame(maxWidth: .infinity)
-        .benahScreenBackground()
-        .sheet(isPresented: $showGallery) { NavigationStack { DesignSystemGalleryView() } }
-        .sheet(isPresented: $showBackendCheck) { NavigationStack { BackendCheckView() } }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                backgroundedAt = .now
+            case .active:
+                if let since = backgroundedAt, Date.now.timeIntervalSince(since) > relockAfter {
+                    isLocked = true
+                }
+                backgroundedAt = nil
+            default:
+                break
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(1.6))
+            splashMinimumElapsed = true
+        }
     }
 }
 
@@ -68,16 +105,10 @@ private struct AdminPlaceholderView: View {
             EmptyStateView(icon: .shield,
                            title: "Administrator",
                            message: "You're signed in as staff. The admin overview, reports and account tools are tasks X1–X4.",
-                           primary: ("Sign out", { session.signOut() }))
+                           primary: ("Sign out", { Task { await session.signOut() } }))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .benahScreenBackground()
                 .navigationTitle("Admin")
         }
     }
-}
-
-#Preview {
-    RootView()
-        .environment(AppSession.preview)
-        .environment(ToastCenter())
 }

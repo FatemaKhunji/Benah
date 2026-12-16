@@ -1,0 +1,176 @@
+// JamiyaSchedule.swift
+// When each Jam'iya round happens and when its payment is due, in Bahrain time.
+//
+// 📘 Learning note: the rules
+// • Round 1 is on the start date (00:00 Bahrain). Round n is n−1 months later,
+//   counted from the START date every time, never from the previous round. So a
+//   Jam'iya that starts on 31 January pays on 28/29 February, then 31 March again
+//   (counting month by month from the previous round would get stuck on the 28th).
+// • A round's contribution is due by the END of its day: 23:59:59 Bahrain. Nobody is
+//   late while that day is still running.
+// • All maths uses BenahTime.calendar, so a phone in another time zone gets the same
+//   dates and deadlines.
+
+import Foundation
+
+extension Jamiya {
+    /// Date of the first payout: the start date once set, otherwise an estimate (a month from today).
+    var firstPayoutDate: Date {
+        if let startDate { return startDate }
+        return BenahTime.calendar.date(byAdding: .month, value: 1, to: BenahTime.today) ?? BenahTime.today
+    }
+
+    /// 00:00 Bahrain on the day of the given round (its payout and payment day).
+    func date(ofRound round: Int) -> Date {
+        let first = BenahTime.startOfDay(firstPayoutDate)
+        return BenahTime.calendar.date(byAdding: .month, value: max(round, 1) - 1, to: first) ?? first
+    }
+
+    /// The day a round's contribution is due starts here (the same day as its payout).
+    func dueDayStart(ofRound round: Int) -> Date { date(ofRound: round) }
+
+    /// Contributions are due by the END of the round's day (23:59:59 Bahrain).
+    func dueDate(ofRound round: Int) -> Date {
+        let start = dueDayStart(ofRound: round)
+        let nextDay = BenahTime.calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return nextDay.addingTimeInterval(-1)
+    }
+
+    /// 00:00 Bahrain on the day before the round's due day: "due tomorrow" notices start here.
+    func reminderStart(ofRound round: Int) -> Date {
+        BenahTime.calendar.date(byAdding: .day, value: -1, to: dueDayStart(ofRound: round))
+            ?? dueDayStart(ofRound: round).addingTimeInterval(-86_400)
+    }
+
+    /// Payout date of the last round.
+    var lastPayoutDate: Date { date(ofRound: memberCount) }
+
+    /// Day of the month payments fall on (from the start date), e.g. 31.
+    var paymentDayOfMonth: Int { BenahTime.calendar.component(.day, from: firstPayoutDate) }
+
+    /// True before the scheduled start date.
+    func hasNotStartedYet(now: Date = .now) -> Bool { status == .active && firstPayoutDate > now }
+
+    /// Waiting, everyone's in, and the start date has come: time to start automatically.
+    func isDueToStart(now: Date = .now) -> Bool {
+        status == .waiting && everyoneJoined && (startDate.map { $0 <= now } ?? false)
+    }
+
+    /// Unpaid after this round's due date.
+    func isLate(_ userId: String, now: Date = .now) -> Bool {
+        status == .active && !hasPaid(userId) && now > dueDate(ofRound: currentRound)
+    }
+
+    /// Whole Bahrain days until the first payout (0 or less = today or past).
+    func daysUntilStart(now: Date = .now) -> Int { BenahTime.days(from: now, to: firstPayoutDate) }
+
+    /// "Starts today" / "Starts tomorrow" / "Starts in 10 days"
+    func startsInText(now: Date = .now) -> String {
+        let days = daysUntilStart(now: now)
+        switch days {
+        case ...0: return "Starts today"
+        case 1: return "Starts tomorrow"
+        default: return "Starts in \(days) days"
+        }
+    }
+
+    /// Which automatic notice is due now for the current round, if any.
+    enum NoticeDue: Equatable { case none, dueTomorrow, dueToday, missed }
+
+    func noticeDue(now: Date = .now) -> NoticeDue {
+        guard status == .active else { return .none }
+        let round = currentRound
+        if now > dueDate(ofRound: round) { return .missed }
+        if now >= dueDayStart(ofRound: round) { return .dueToday }
+        if now >= reminderStart(ofRound: round) { return .dueTomorrow }
+        return .none
+    }
+
+    // The same, at the current moment (what the screens use).
+    var hasNotStartedYet: Bool { hasNotStartedYet(now: .now) }
+    var isDueToStart: Bool { isDueToStart(now: .now) }
+    var startsInText: String { startsInText(now: .now) }
+
+    // Small helpers shared by the Jam'iya rules (pure data, no dates).
+    var invited: [String] { invitedIds ?? [] }
+    /// Every place is taken by someone who has joined (no pending invitations).
+    var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
+    func hasPaid(_ userId: String) -> Bool { paidThisRound[userId] == true }
+}
+
+// MARK: - Start date default
+
+extension Jamiya {
+    /// The day the Create Jam'iya calendar opens on: today in Bahrain (00:00), never a month
+    /// ahead. Today is allowed; earlier days are disabled.
+    static func defaultStartDate(now: Date = .now) -> Date { BenahTime.startOfDay(now) }
+}
+
+// MARK: - Which list a Jam'iya belongs in
+
+/// Where a Jam'iya appears for one person. Home and the Jam'iya tab both use this, so an
+/// invitation that hasn't been accepted is never counted as "in progress".
+enum JamiyaListGroup: Equatable, Sendable {
+    case invitation, waiting, active, completed
+}
+
+extension Jamiya {
+    func listGroup(for uid: String?) -> JamiyaListGroup {
+        if let uid, invited.contains(uid) { return .invitation }
+        switch status {
+        case .waiting: return .waiting
+        case .active: return .active
+        case .completed: return .completed
+        }
+    }
+}
+
+// MARK: - Changing turns and swap requests
+
+extension Jamiya {
+    /// A member who already has a turn can move to a free one only while the Jam'iya is
+    /// waiting and its start day (Bahrain calendar) hasn't come yet. From the start day on,
+    /// even if it's still waiting for people, turns change only by swapping.
+    func allowsDirectTurnChange(now: Date = .now) -> Bool {
+        guard status == .waiting else { return false }
+        // Not everyone has joined yet: it can't start, so turns stay open even on the start day.
+        guard joinedIds.count >= memberCount, let startDate else { return true }
+        return BenahTime.startOfDay(now) < BenahTime.startOfDay(startDate)
+    }
+}
+
+extension SwapRequest {
+    /// Still pending and both members still hold the turns it was made for, and those
+    /// turns can still be swapped (not paid out, not completed).
+    func isStillValid(in jamiya: Jamiya) -> Bool {
+        guard status == .pending else { return false }
+        guard let fromRound, jamiya.turns[fromUserId] == fromRound else { return false }
+        guard jamiya.status != .completed, jamiya.status == .waiting || fromRound > jamiya.currentRound else { return false }
+        if kind == .direct {
+            guard let to = toUserIds.first, let toRound, jamiya.turns[to] == toRound else { return false }
+            return jamiya.status == .waiting || toRound > jamiya.currentRound
+        }
+        return true
+    }
+}
+
+/// Invitation reminders: one per member per Jam'iya every 30 minutes (the rules enforce it
+/// with the server's clock; this only shows the right message first).
+enum ReminderCooldown {
+    static let interval: TimeInterval = 30 * 60
+
+    /// Seconds left before another reminder is allowed, or nil if it can be sent now.
+    static func remaining(lastSentAt: Date?, now: Date = .now) -> TimeInterval? {
+        guard let lastSentAt else { return nil }
+        let left = lastSentAt.addingTimeInterval(interval).timeIntervalSince(now)
+        return left > 0 ? left : nil
+    }
+
+    /// "You reminded Ahmed 12 minutes ago. You can remind again in 18 minutes."
+    static func message(name: String, lastSentAt: Date, now: Date = .now) -> String {
+        let ago = max(0, Int(now.timeIntervalSince(lastSentAt) / 60))
+        let left = max(1, Int(ceil((remaining(lastSentAt: lastSentAt, now: now) ?? 0) / 60)))
+        let agoText = ago < 1 ? "just now" : "\(ago) minute\(ago == 1 ? "" : "s") ago"
+        return "You reminded \(name) \(agoText). You can remind again in \(left) minute\(left == 1 ? "" : "s")."
+    }
+}

@@ -102,19 +102,19 @@ struct BenahTextField: View {
 }
 
 #Preview {
-    struct Demo: View {
+    struct PreviewHost: View {
         @State var name = ""
-        @State var phone = "3612 3456"
+        @State var phone = ""
         var body: some View {
             VStack(spacing: 20) {
-                BenahTextField(label: "First name", text: $name, placeholder: "Fatima", isRequired: true)
+                BenahTextField(label: "First name", text: $name, placeholder: "Your first name", isRequired: true)
                 BenahTextField(label: "Mobile number", text: $phone, prefix: "+973", helper: "We'll send a 6-digit code")
                 BenahTextField(label: "Surname", text: .constant(""), isRequired: true, error: "Enter your surname")
-                BenahTextField(label: "Email", text: .constant("fatima@example.com")).disabled(true)
+                BenahTextField(label: "Email", text: .constant("name@example.com")).disabled(true)
             }
             .padding()
             .background(Color.benah.bgCanvas)
         }
     }
-    return Demo()
+    return PreviewHost()
 }

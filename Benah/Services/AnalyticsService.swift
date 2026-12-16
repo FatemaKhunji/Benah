@@ -43,7 +43,7 @@ final class FirebaseAnalyticsService: AnalyticsService, @unchecked Sendable {
     }
 }
 
-/// Used with sample data and in previews: just prints, so you can see it in Xcode's console.
+/// The default when no analytics service is passed in: just prints, so you can see it in Xcode's console.
 final class ConsoleAnalyticsService: AnalyticsService, @unchecked Sendable {
     func log(_ event: AnalyticsEvent, _ parameters: [String: String]) {
         #if DEBUG

@@ -255,7 +255,7 @@ private struct JamiyaCircleArt: View {
                 ForEach(0..<4, id: \.self) { i in
                     let angle = Double(i) * .pi / 2 - .pi / 2
                     Circle()
-                        .fill(i == 0 ? Color.benah.jamiya : Color.benah.brandSaffron)
+                        .fill(i == 0 ? Color.benah.jamiya : Color.benah.jamiyaTint)
                         .overlay {
                             BenahIconView(.user, size: dot * 0.5)
                                 .foregroundStyle(i == 0 ? Color.white : Color.benah.jamiya)

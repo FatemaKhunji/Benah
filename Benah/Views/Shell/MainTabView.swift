@@ -42,6 +42,10 @@ struct MainTabView: View {
         .onChange(of: router.pendingJamiyaId) { _, id in
             if id != nil { selection = .jamiya }
         }
+        // Same for a Lammah: show the Lammah tab (LammahHomeView opens it).
+        .onChange(of: router.pendingLammahId) { _, id in
+            if id != nil { selection = .lammah }
+        }
     }
 
     // MARK: iPhone
@@ -109,7 +113,7 @@ struct MainTabView: View {
         switch tab {
         case .home: HomeView(selectedTab: $selection, popToRoot: stackIDs[.home, default: 0])
         case .jamiya: JamiyaHomeView()
-        case .lammah: ComingSoonView(title: "Lammah", module: .lammah, note: "Tasks L1–L8")
+        case .lammah: LammahHomeView()
         case .qattah: QattahHomeView()
         case .profile: ProfileView()
         }

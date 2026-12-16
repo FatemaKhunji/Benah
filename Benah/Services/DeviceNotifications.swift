@@ -173,17 +173,26 @@ final class NotificationRouter {
     static let shared = NotificationRouter()
     /// The Jam'iya to open; cleared once opened.
     var pendingJamiyaId: String?
+    /// The Lammah to open; cleared once opened.
+    var pendingLammahId: String?
 
     func open(userInfo: [AnyHashable: Any]) {
-        guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty,
-              (userInfo["module"] as? String).map({ $0.isEmpty || $0 == Module.jamiya.rawValue }) ?? true
-        else { return }
-        pendingJamiyaId = groupId
+        guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty else { return }
+        let module = userInfo["module"] as? String ?? ""
+        if module == Module.lammah.rawValue {
+            pendingLammahId = groupId
+        } else if module.isEmpty || module == Module.jamiya.rawValue {
+            pendingJamiyaId = groupId
+        }
     }
 
     func open(_ notification: AppNotification) {
-        guard notification.module == .jamiya, let groupId = notification.groupId else { return }
-        pendingJamiyaId = groupId
+        guard let groupId = notification.groupId else { return }
+        switch notification.module {
+        case .jamiya: pendingJamiyaId = groupId
+        case .lammah: pendingLammahId = groupId
+        default: break
+        }
     }
 }
 

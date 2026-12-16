@@ -33,6 +33,15 @@ struct MainTabView: View {
                 tabLayout
             }
         }
+        // "You're offline" at the top of every screen while there's no connection.
+        .overlay(alignment: .top) {
+            if !Connectivity.shared.isOnline {
+                OfflineBar()
+                    .padding(.top, Space.s4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: Connectivity.shared.isOnline)
         // Device notifications for this account while the app runs, and this device's
         // registration (for remote push later). Asks about notifications only on a new phone.
         .task(id: session.userId) {

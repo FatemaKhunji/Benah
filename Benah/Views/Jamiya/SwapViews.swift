@@ -201,6 +201,7 @@ struct ScheduleSwapsView: View {
                 Button("Request a swap") { showRequestSheet = true }
                     .buttonStyle(.benah(.primary))
                     .disabled(pending != nil || !canRequest)
+                    .needsConnection()
                 if pending != nil {
                     Text("You can request another swap after this one is answered or cancelled.")
                         .benahFont(.caption)
@@ -669,6 +670,7 @@ struct IncomingSwapView: View {
             BottomActionBar {
                 Button("Accept swap") { Task { await answer(accept: true) } }
                     .buttonStyle(.benah(.primary))
+                    .needsConnection()
                 Button("Decline") { confirmDecline = true }
                     .buttonStyle(.benah(.secondary))
             }

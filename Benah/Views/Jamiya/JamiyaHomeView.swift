@@ -69,7 +69,7 @@ struct JamiyaHomeView: View {
                 } else if hasLoaded && waiting.isEmpty && active.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
+                    listSkeleton
                 }
 
                 // Invitations are answered from Home (and notifications), not listed here.
@@ -166,6 +166,18 @@ struct JamiyaHomeView: View {
         case .completed:
             return "All \(jamiya.memberCount) payouts made"
         }
+    }
+
+    /// Grey placeholder cards while the list loads (instead of a spinner).
+    private var listSkeleton: some View {
+        VStack(spacing: Space.s12) {
+            ForEach(0..<3, id: \.self) { _ in
+                SkeletonBlock(height: 110, cornerRadius: Radius.lg)
+            }
+        }
+        .padding(.top, Space.s8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 
     /// A picture of the circle, a headline, one line, and the two ways to start.

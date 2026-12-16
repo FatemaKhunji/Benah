@@ -161,6 +161,7 @@ struct ActiveJamiyaView: View {
             Button("Pay \(jamiya.monthlyContribution.formatted())") { choosePayment = true }
                 .buttonStyle(.benah(.primary))
                 .disabled(busy)
+                .needsConnection()
             Text("Due \(shortDay(jamiya.dueDate(ofRound: round)))")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)

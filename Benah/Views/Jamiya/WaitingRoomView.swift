@@ -165,6 +165,7 @@ struct WaitingRoomView: View {
             }
                 .buttonStyle(.benah(.primary))
                 .disabled(busy)
+                .needsConnection()
             Button("Decline") { confirmDecline = true }
                 .buttonStyle(.benah(.tertiary))
                 .disabled(busy)

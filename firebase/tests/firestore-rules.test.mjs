@@ -61,6 +61,10 @@ await t('Bob picks turn 1, which Alice already has', 'deny', () => updateDoc(doc
 await t('Bob picks the free turn 2', 'allow', () => updateDoc(doc(B, 'jamiyas/j3'), { 'turns.bob': 2 }));
 await t('Alice (host) moves herself onto Bob\'s turn 2', 'deny', () => updateDoc(doc(A, 'jamiyas/j3'), { 'turns.alice': 2 }));
 await t('Alice (host) moves herself to the free turn 3', 'allow', () => updateDoc(doc(A, 'jamiyas/j3'), { 'turns.alice': 3 }));
+// Before the start the host can lower the places; a turn above the new size is cleared
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/j4'), { ...jam, memberIds: ['alice', 'bob'], memberCount: 5, turns: { alice: 4, bob: 2 } }));
+await t('Alice (host) lowers places to 3 and clears her turn 4', 'allow', () => updateDoc(doc(A, 'jamiyas/j4'), { memberCount: 3, 'turns.alice': deleteField() }));
+await t('Bob (not host) lowers the places', 'deny', () => updateDoc(doc(B, 'jamiyas/j4'), { memberCount: 4 }));
 // Active round
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/j2'), { ...jam, memberIds: ['alice', 'bob', 'carol'], turns: { alice: 1 }, startDate: past }));
 await t('Bob starts it on the start date when full', 'allow', () => updateDoc(doc(B, 'jamiyas/j2'), { status: 'active', currentRound: 1, 'turns.bob': 2, 'turns.carol': 3 }));
@@ -73,7 +77,8 @@ await t('Bob takes Alice\'s turn without swapping', 'deny', () => updateDoc(doc(
 await t('Bob reads Alice\'s profile (names in groups)', 'allow', () => getDoc(doc(B, 'users/alice')));
 await t('Bob lists every user profile', 'deny', () => getDocs(collection(B, 'users')));
 await t('Bob reads Alice\'s private people list', 'deny', () => getDocs(collection(B, 'users/alice/people')));
-await t('Bob sends Alice a notification', 'allow', () => setDoc(doc(B, 'users/alice/notifications/n1'), { title: 'Joined', isRead: false }));
+await t('Bob sends Alice a notification (they share a Jam\'iya)', 'allow', () => setDoc(doc(B, 'users/alice/notifications/n1'), { title: 'Joined', isRead: false, module: 'jamiya', groupId: 'j2' }));
+await t('Bob sends Alice a notification with no shared group', 'deny', () => setDoc(doc(B, 'users/alice/notifications/n0'), { title: 'Hi', isRead: false }));
 await t('Bob edits Alice\'s notification', 'deny', () => updateDoc(doc(B, 'users/alice/notifications/n1'), { title: 'Edited' }));
 await t('Alice records her payment', 'allow', () => setDoc(doc(A, 'payments/p1'), { payerId: 'alice', amount: 50000, groupId: 'j1' }));
 await t('Alice lists her own payments', 'allow', () => getDocs(query(collection(A, 'payments'), where('payerId', '==', 'alice'))));

@@ -32,7 +32,7 @@ enum JamiyaError: LocalizedError, Equatable {
         case .requestClosed: "This request has already been answered or cancelled"
         case .pendingRequest: "You already have a swap request waiting"
         case .alreadyStarted: "This can't be changed after the Jam'iya starts"
-        case .tooFewPlaces(let minimum): "It needs at least \(minimum) members (people already in it or with a turn)"
+        case .tooFewPlaces(let minimum): "It needs at least \(minimum) members (everyone already in it)"
         case .notInvited: "This person has already answered the invitation"
         case .turnChangeClosed: "Turns can't be changed directly any more. Ask another member to swap"
         case .chooseTurnFirst: "Choose a turn first, then you can ask to swap"
@@ -258,10 +258,14 @@ struct JamiyaService {
                        memberCount: Int, monthly: Money, startDate: Date) async throws {
         let myId = me.id
         let changedTerms = Captured(false)
+        let lostTurns = Captured<[String: Int]>([:])
         let jamiya = try await change(jamiyaId) { jamiya in
             guard jamiya.hostId == myId else { throw JamiyaError.notHost }
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
             guard memberCount >= jamiya.minimumMemberCount else { throw JamiyaError.tooFewPlaces(jamiya.minimumMemberCount) }
+            // Fewer places: turns that no longer exist are cleared, so those members pick again.
+            lostTurns.value = jamiya.turns.filter { $0.value > memberCount }
+            for uid in lostTurns.value.keys { jamiya.turns[uid] = nil }
             changedTerms.value = jamiya.monthlyContribution != monthly || jamiya.memberCount != memberCount
                 || jamiya.startDate != startDate
             jamiya.startDate = startDate
@@ -273,6 +277,12 @@ struct JamiyaService {
         if changedTerms.value {
             await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) was updated",
                          body: "Now \(monthly.formatted()) a month · \(memberCount) members · starts \(startDate.benahDay).",
+                         jamiya: jamiya)
+        }
+        let others = lostTurns.value.filter { $0.key != myId }
+        for (uid, turn) in others {
+            await notify([uid], kind: .general, title: "Pick a new turn in \(jamiya.name)",
+                         body: "It now has \(memberCount) members, so turn \(turn) is gone. Choose a new turn.",
                          jamiya: jamiya)
         }
     }

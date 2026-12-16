@@ -262,8 +262,7 @@ struct WaitingRoomView: View {
             ForEach(jamiya.memberIds, id: \.self) { uid in
                 SwipeActionsRow(actions: swipeActions(for: uid)) {
                     MemberRow(name: names.name(uid), detail: memberDetail(uid),
-                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone,
-                              onRemind: canRemind(uid) ? { Task { await remindInvitee(uid) } } : nil)
+                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone)
                         .padding(.vertical, 2)
                         .contentShape(Rectangle())
                         // My own row: tap to change my turn (until the Jam'iya starts).
@@ -300,10 +299,17 @@ struct WaitingRoomView: View {
     /// Host only: anyone but the host can be removed.
     private func swipeActions(for uid: String) -> [SwipeAction] {
         guard isHost, uid != myId else { return [] }
-        // Remind is the bell on the row, so the swipe only removes.
-        return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
+        // Like Messages: the bell sits where Messages puts Mute, the red trash next to it.
+        var actions: [SwipeAction] = []
+        if canRemind(uid) {
+            actions.append(SwipeAction(title: "Remind \(names.name(uid))", icon: .bell, tint: Color.benah.jamiya) {
+                Task { await remindInvitee(uid) }
+            })
+        }
+        actions.append(SwipeAction(title: "Remove \(names.name(uid))", icon: .trash, tint: Color.benah.danger) {
             memberToRemove = uid
-        }]
+        })
+        return actions
     }
 
     /// Only the host, only for someone invited who hasn't answered (gone once they accept,

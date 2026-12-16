@@ -145,13 +145,13 @@ final class HomeViewModel {
     /// The small grey line under each module tile: a count, or "Start new" when there is none.
     func tileSubtitle(for module: Module) -> String {
         switch module {
+        // One word for all three tiles.
         case .jamiya:
-            runningJamiyas.isEmpty ? "Start new" : "\(runningJamiyas.count) in progress"
+            runningJamiyas.isEmpty ? "Start new" : "\(runningJamiyas.count) active"
         case .lammah:
-            runningLammahs.isEmpty ? "Start new"
-                : "\(runningLammahs.filter { $0.stage != .confirmed }.count) planning"
+            runningLammahs.isEmpty ? "Start new" : "\(runningLammahs.count) active"
         case .qattah:
-            openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) open"
+            openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) active"
         }
     }
 
@@ -181,6 +181,8 @@ struct HomeActivity: Identifiable, Hashable {
     let createdAt: Date
     /// Set for an invitation: tapping it opens this Jam'iya to accept or decline.
     var jamiyaId: String? = nil
+    /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
+    var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
     /// A Jam'iya invitation I haven't answered yet.
     init(invitation jamiya: Jamiya, hostName: String) {

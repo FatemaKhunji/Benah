@@ -17,6 +17,7 @@ struct JamiyaHomeView: View {
     @State private var loadError: String?
     @State private var reloadToken = 0
     @State private var showCreate = false
+    @State private var showJoinWithCode = false
     @State private var openJamiyaId: String?
 
     private var myId: String? { session.currentUser?.id }
@@ -41,7 +42,11 @@ struct JamiyaHomeView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Button { showCreate = true } label: {
+                        Menu {
+                            Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
+                                .disabled(session.currentUser?.isLimited == true)
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "number") }
+                        } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
                                 .frame(width: 36, height: 36)
@@ -49,8 +54,7 @@ struct JamiyaHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
-                        .disabled(session.currentUser?.isLimited == true)
-                        .accessibilityLabel("Create a Jam'iya")
+                        .accessibilityLabel("Create or join a Jam'iya")
                     }
                 }
                 .padding(.top, Space.s16)
@@ -62,13 +66,13 @@ struct JamiyaHomeView: View {
                         reloadToken += 1
                     }
                     .padding(.top, Space.s32)
-                } else if hasLoaded && jamiyas.isEmpty {
+                } else if hasLoaded && waiting.isEmpty && active.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
                 }
 
-                section("Invitations", invitations)
+                // Invitations are answered from Home (and notifications), not listed here.
                 section("Waiting to start", waiting)
                 section("In progress", active)
                 section("Completed", completed)
@@ -81,6 +85,7 @@ struct JamiyaHomeView: View {
         .navigationDestination(item: $openJamiyaId) { id in
             JamiyaDetailView(jamiyaId: id)
         }
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
@@ -132,14 +137,9 @@ struct JamiyaHomeView: View {
                 StatusBadge(isHost ? "Host" : "Participant", tone: isHost ? .brand : .neutral)
             }
 
-            HStack {
-                StatusBadge(statusText(jamiya), tone: statusTone(jamiya))
-                Spacer(minLength: Space.s8)
-                Text(detailText(jamiya))
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .multilineTextAlignment(.trailing)
-            }
+            Text(detailText(jamiya))
+                .benahFont(.captionStrong)
+                .foregroundStyle(jamiya.status == .active && jamiya.isLate(myId ?? "") ? Color.benah.danger : Color.benah.textSecondary)
 
             if jamiya.status == .waiting {
                 ProgressView(value: Double(jamiya.joinedIds.count), total: Double(max(jamiya.memberCount, 1)))
@@ -152,39 +152,23 @@ struct JamiyaHomeView: View {
         .accessibilityHint("Opens \(jamiya.name)")
     }
 
-    private func statusText(_ jamiya: Jamiya) -> String {
-        if let myId, jamiya.invited.contains(myId) { return "Invitation" }
-        switch jamiya.status {
-        case .waiting: return "Waiting to start"
-        case .active:
-            return jamiya.hasNotStartedYet ? jamiya.startsInText : "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
-        case .completed: return "Completed"
-        }
-    }
-
-    private func statusTone(_ jamiya: Jamiya) -> BadgeTone {
-        if let myId, jamiya.invited.contains(myId) { return .info }
-        switch jamiya.status {
-        case .waiting, .active: return .jamiya
-        case .completed: return .success
-        }
-    }
-
     private func detailText(_ jamiya: Jamiya) -> String {
         if let myId, jamiya.invited.contains(myId) { return "" }
         switch jamiya.status {
         case .waiting:
             return "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
         case .active:
-            if let myId, jamiya.isLate(myId) { return "Your payment is late" }
-            if let myId, let turn = jamiya.turns[myId] { return "Your turn: #\(turn) · \(jamiya.shortMonth(ofRound: turn))" }
-            return "\(jamiya.paidCount) of \(jamiya.memberCount) paid"
+            // The round lived in the removed status badge, so it leads this line now.
+            let round = jamiya.hasNotStartedYet ? jamiya.startsInText : "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
+            if let myId, jamiya.isLate(myId) { return "\(round) · Your payment is late" }
+            if let myId, let turn = jamiya.turns[myId] { return "\(round) · Your turn #\(turn), \(jamiya.shortMonth(ofRound: turn))" }
+            return "\(round) · \(jamiya.paidCount) of \(jamiya.memberCount) paid"
         case .completed:
             return "All \(jamiya.memberCount) payouts made"
         }
     }
 
-    /// Picked option A1: a picture of the circle, a headline and one line. Create is the + above.
+    /// A picture of the circle, a headline, one line, and the two ways to start.
     private var emptyState: some View {
         VStack(spacing: Space.s16) {
             JamiyaCircleArt()
@@ -197,10 +181,21 @@ struct JamiyaHomeView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
-            Text("Tap + to create one, or use Join with a code on Home.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textTertiary)
-                .multilineTextAlignment(.center)
+            if !invitations.isEmpty {
+                Text(invitations.count == 1 ? "You have an invitation. See Home to answer it."
+                                            : "You have \(invitations.count) invitations. See Home to answer them.")
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.jamiya)
+                    .multilineTextAlignment(.center)
+            }
+            VStack(spacing: Space.s8) {
+                Button("Create a Jam'iya") { showCreate = true }
+                    .buttonStyle(.benah(.primary))
+                    .disabled(session.currentUser?.isLimited == true)
+                Button("Join with a code") { showJoinWithCode = true }
+                    .buttonStyle(.benah(.secondary))
+            }
+            .padding(.top, Space.s8)
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: 460)

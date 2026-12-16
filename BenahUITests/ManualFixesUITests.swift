@@ -69,9 +69,10 @@ final class ManualFixesUITests: XCTestCase {
         return app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", " + text)).firstMatch
     }
 
-    /// The number on the Jam'iya tile ("3 in progress"); 0 for "Start new".
+    /// The number on the Jam'iya tile ("3 active"); 0 for "Start new".
     private func inProgressCount() -> Int {
-        let tile = label(containing: " in progress")
+        let tile = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Jam'iya", " active")).firstMatch
         guard tile.waitForExistence(timeout: 5) else { return 0 }
         let words = tile.label.components(separatedBy: CharacterSet.decimalDigits.inverted)
         return words.compactMap { Int($0) }.first ?? 0
@@ -86,6 +87,10 @@ final class ManualFixesUITests: XCTestCase {
     /// Jam'iya tab → + → name → amount → the start date step.
     private func goToStartDateStep(name: String) {
         openJamiyaTab()
+        // The + is a menu now: Create a Jam'iya · Join with a code.
+        let plus = button("Create or join a Jam'iya")
+        XCTAssertTrue(plus.waitForExistence(timeout: 10))
+        plus.tap()
         let create = button("Create a Jam'iya")
         XCTAssertTrue(create.waitForExistence(timeout: 10))
         create.tap()

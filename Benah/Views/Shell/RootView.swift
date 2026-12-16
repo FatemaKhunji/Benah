@@ -28,6 +28,11 @@ struct RootView: View {
     /// Contacts + notifications explained once after sign-up (PermissionsView).
     @AppStorage("permissionsAsked") private var permissionsAsked = false
 
+    /// The account the widget shows, or nil when nobody is signed in.
+    private var widgetUserId: String? {
+        session.state == .signedIn ? session.userId : nil
+    }
+
     var body: some View {
         Group {
             if session.state == .loading || !splashMinimumElapsed {
@@ -66,6 +71,14 @@ struct RootView: View {
         .task {
             try? await Task.sleep(for: .seconds(1.6))
             splashMinimumElapsed = true
+        }
+        // Keeps the Up next widget current while signed in; empties it after Sign out.
+        .task(id: widgetUserId) {
+            if let widgetUserId {
+                await UpNextSync.run(uid: widgetUserId, store: session.store)
+            } else if session.state == .signedOut {
+                UpNextSync.clear()
+            }
         }
     }
 }

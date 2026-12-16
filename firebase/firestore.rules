@@ -41,6 +41,24 @@ service cloud.firestore {
     }
     function unchanged(field) { return !(field in changed()); }
 
+    // Notifications only between people in the same group: the notification names its group
+    // (module + groupId), and both the sender and the person receiving it must be its host
+    // or in it (Jam'iya memberIds includes invited people; Lammah/Qattah participantIds).
+    // Stops anyone signed in from sending fake messages to strangers.
+    function inGroup(group, person) {
+      return person == group.hostId
+        || person in group.get('memberIds', [])
+        || person in group.get('participantIds', []);
+    }
+    function bothIn(group, recipient) { return inGroup(group, uid()) && inGroup(group, recipient); }
+    function sharesGroupWith(recipient) {
+      let n = request.resource.data;
+      return n.get('groupId', null) is string && (
+           (n.get('module', '') == 'jamiya' && bothIn(get(/databases/$(database)/documents/jamiyas/$(n.groupId)).data, recipient))
+        || (n.get('module', '') == 'lammah' && bothIn(get(/databases/$(database)/documents/lammahs/$(n.groupId)).data, recipient))
+        || (n.get('module', '') == 'qattah' && bothIn(get(/databases/$(database)/documents/qattahs/$(n.groupId)).data, recipient)));
+    }
+
     // ---------- users ----------
     match /users/{userId} {
       // One profile at a time (member names in groups). Never the whole collection.
@@ -64,6 +82,7 @@ service cloud.firestore {
         // saved together with its reminder stamp (30-minute limit, see inviteReminders).
         allow create: if signedIn() && request.resource.data.isRead == false
           && request.resource.data.get('fromUserId', uid()) == uid()
+          && (sharesGroupWith(userId) || isAdmin())
           && (request.resource.data.get('kind', '') != 'invitationReminder'
               || reminderStampedNow(request.resource.data.groupId, userId));
       }

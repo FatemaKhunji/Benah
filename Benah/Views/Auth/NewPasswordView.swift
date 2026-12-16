@@ -25,7 +25,7 @@ final class NewPasswordViewModel {
     /// Returns true on success, so the view can show "Password changed".
     func saveTapped() async -> Bool {
         guard PasswordRules.isValid(password) else {
-            error = "Your password needs at least 8 characters, with a letter and a number."
+            error = "Your password needs at least 8 characters, with a capital letter and a number."
             return false
         }
         isSaving = true

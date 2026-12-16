@@ -8,18 +8,18 @@ import SwiftUI
 enum JamiyaTerms {
     enum Purpose { case create, join }
 
-    static func keyPoints(for purpose: Purpose) -> [(icon: BenahIcon, text: String)] {
+    static func keyPoints(for purpose: Purpose) -> [(icon: BenahIcon, title: String, text: String)] {
         switch purpose {
         case .create:
-            [(.users, "You manage it and invite only people you trust."),
-             (.calendar, "Everyone pays on time every month until the last payout."),
-             (.bank, "Benah isn't a bank and doesn't guarantee payments."),
-             (.lock, "Once it starts, it runs until everyone is paid.")]
+            [(.users, "You're the host", "You manage it and invite only people you trust."),
+             (.calendar, "Everyone pays monthly", "Everyone pays on time every month until the last payout."),
+             (.bank, "Benah isn't a bank", "Benah helps you organise the Jam'iya, but it doesn't hold money or guarantee that members pay."),
+             (.lock, "It runs to the end", "Once it starts, it runs until everyone is paid.")]
         case .join:
-            [(.calendar, "You'll pay on time every month until the last payout."),
-             (.users, "Another member may not pay; you accept that risk."),
-             (.bank, "Benah isn't a bank and doesn't guarantee payments."),
-             (.lock, "You can leave before it starts, not after.")]
+            [(.calendar, "You pay every month", "You'll pay on time every month until the last payout."),
+             (.users, "Members can miss payments", "Another member may not pay; you accept that risk."),
+             (.bank, "Benah isn't a bank", "Benah helps you organise the Jam'iya, but it doesn't hold money or guarantee that members pay."),
+             (.lock, "Leaving", "You can leave before it starts, not after.")]
         }
     }
 
@@ -37,81 +37,121 @@ enum JamiyaTerms {
     ]
 }
 
-/// Bottom sheet: key points → folded full terms → "Agree and create / join".
+/// Option C3: one key point per card, swiped or stepped through with "Next";
+/// the last card's button is "Agree and create / join". Full terms open on their own page.
 struct JamiyaTermsSheet: View {
     let purpose: JamiyaTerms.Purpose
     let onAgree: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var showAll = false
-    @State private var openSection: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page = 0
+    @State private var showFullTerms = false
 
-    private var visibleSections: [(offset: Int, element: (title: String, text: String))] {
-        Array(JamiyaTerms.sections.enumerated()).prefix(showAll ? JamiyaTerms.sections.count : 3).map { $0 }
-    }
+    private var points: [(icon: BenahIcon, title: String, text: String)] { JamiyaTerms.keyPoints(for: purpose) }
+    private var isLast: Bool { page == points.count - 1 }
 
     var body: some View {
-        ScrollView {
+        NavigationStack {
             VStack(alignment: .leading, spacing: Space.s16) {
                 Text(purpose == .create ? "Before you create it" : "Before you join")
                     .benahFont(.title2)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.top, Space.s8)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.top, Space.s16)
 
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    ForEach(Array(JamiyaTerms.keyPoints(for: purpose).enumerated()), id: \.offset) { _, point in
-                        HStack(alignment: .top, spacing: Space.s12) {
-                            BenahIconView(point.icon, size: 18)
-                                .foregroundStyle(Color.benah.jamiya)
-                                .frame(width: 34, height: 34)
-                                .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            Text(point.text)
-                                .benahFont(.bodyM)
-                                .foregroundStyle(Color.benah.textPrimary)
-                                .padding(.top, 6)
-                        }
-                        .accessibilityElement(children: .combine)
+                TabView(selection: $page) {
+                    ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                        card(point, index: index)
+                            .padding(.horizontal, Space.s20)
+                            .tag(index)
                     }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
 
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Full terms")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .padding(.bottom, Space.s4)
-                    ForEach(visibleSections, id: \.offset) { index, section in
-                        sectionRow(index: index, title: section.title, text: section.text)
-                    }
-                    if !showAll {
-                        Button("Show all \(JamiyaTerms.sections.count) sections") {
-                            withAnimation(.snappy) { showAll = true }
-                        }
-                        .benahFont(.labelM)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .padding(.top, Space.s12)
+                HStack(spacing: 6) {
+                    ForEach(0..<points.count, id: \.self) { index in
+                        Capsule()
+                            .fill(index == page ? Color.benah.jamiya : Color.benah.borderStrong)
+                            .frame(width: index == page ? 20 : 8, height: 8)
                     }
                 }
-                .padding(.top, Space.s8)
-                .overlay(alignment: .top) { Divider() }
+                .frame(maxWidth: .infinity)
+                .animation(.snappy, value: page)
+                .accessibilityHidden(true)
+            }
+            .safeAreaInset(edge: .bottom) {
+                BottomActionBar {
+                    Button(isLast ? (purpose == .create ? "Agree and create" : "Agree and join") : "Got it, next") {
+                        if isLast {
+                            dismiss()
+                            onAgree()
+                        } else if reduceMotion {
+                            page += 1
+                        } else {
+                            withAnimation(.snappy) { page += 1 }
+                        }
+                    }
+                    .buttonStyle(.benah(.primary))
+                    Button("Read the full terms") { showFullTerms = true }
+                        .buttonStyle(.benah(.tertiary))
+                }
+            }
+            .benahScreenBackground()
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { BenahIconView(.close, size: 18) }
+                        .accessibilityLabel("Cancel")
+                }
+            }
+            .navigationDestination(isPresented: $showFullTerms) { JamiyaFullTermsView() }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func card(_ point: (icon: BenahIcon, title: String, text: String), index: Int) -> some View {
+        VStack(spacing: Space.s16) {
+            BenahIconView(point.icon, size: 34)
+                .foregroundStyle(Color.benah.jamiya)
+                .frame(width: 80, height: 80)
+                .background(Color.benah.jamiyaTint, in: Circle())
+            Text("\(index + 1) of \(points.count)")
+                .benahFont(.captionStrong)
+                .foregroundStyle(Color.benah.jamiya)
+            Text(point.title)
+                .benahFont(.title2)
+                .foregroundStyle(Color.benah.textPrimary)
+            Text(point.text)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(Space.s24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// All the terms, each section folded.
+struct JamiyaFullTermsView: View {
+    @State private var openSection: Int?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(JamiyaTerms.sections.enumerated()), id: \.offset) { index, section in
+                    sectionRow(index: index, title: section.title, text: section.text)
+                }
             }
             .padding(.horizontal, Space.s20)
             .padding(.vertical, Space.s16)
         }
-        .safeAreaInset(edge: .bottom) {
-            BottomActionBar {
-                Button(purpose == .create ? "Agree and create" : "Agree and join") {
-                    dismiss()
-                    onAgree()
-                }
-                .buttonStyle(.benah(.primary))
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.benah(.tertiary))
-            }
-        }
         .benahScreenBackground()
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .navigationTitle("Full terms")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func sectionRow(index: Int, title: String, text: String) -> some View {

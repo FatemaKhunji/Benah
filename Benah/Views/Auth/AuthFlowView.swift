@@ -16,12 +16,9 @@ struct AuthFlowView: View {
         }
         .tint(Color.benah.brandNavy)
         .onAppear {
-            // Just signed out: show Log in right away (back arrow still leads to the welcome screen).
-            guard session.opensLogInAfterSignOut else { return }
+            // Signing out opens the Welcome screen (Sign up / I already have an account),
+            // the same one a returning user sees, so the flag isn't needed here.
             session.opensLogInAfterSignOut = false
-            var noAnimation = Transaction()
-            noAnimation.disablesAnimations = true
-            withTransaction(noAnimation) { path = [.logIn(prefill: nil)] }
         }
     }
 

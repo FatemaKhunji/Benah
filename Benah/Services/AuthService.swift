@@ -90,8 +90,9 @@ enum PasswordRules {
 
     static func hasLength(_ p: String) -> Bool { p.count >= minimumLength }
     static func hasLetter(_ p: String) -> Bool { p.contains(where: \.isLetter) }
+    static func hasUppercase(_ p: String) -> Bool { p.contains(where: \.isUppercase) }
     static func hasNumber(_ p: String) -> Bool { p.contains(where: \.isNumber) }
-    static func isValid(_ p: String) -> Bool { hasLength(p) && hasLetter(p) && hasNumber(p) }
+    static func isValid(_ p: String) -> Bool { hasLength(p) && hasUppercase(p) && hasNumber(p) }
 }
 
 // MARK: - Firebase

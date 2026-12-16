@@ -244,10 +244,9 @@ enum DeviceRegistry {
     }
 }
 
-/// After an action where notifications clearly help: ask once, then record the answer
-/// on this device's document.
+/// After creating, joining or accepting: records this device's notification answer.
+/// The iOS pop-up itself is shown once after sign-up (PermissionsView), never mid-flow.
 @MainActor
 func askForNotificationsAtMeaningfulMoment(_ session: AppSession) async {
-    _ = await NotificationPermission.requestIfNeeded()
     if let uid = session.userId { await DeviceRegistry.register(userId: uid, store: session.store) }
 }

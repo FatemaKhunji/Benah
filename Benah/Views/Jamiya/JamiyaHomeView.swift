@@ -171,7 +171,7 @@ struct JamiyaHomeView: View {
     }
 
     private func detailText(_ jamiya: Jamiya) -> String {
-        if let myId, jamiya.invited.contains(myId) { return "Tap to accept or decline" }
+        if let myId, jamiya.invited.contains(myId) { return "" }
         switch jamiya.status {
         case .waiting:
             return "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
@@ -184,23 +184,26 @@ struct JamiyaHomeView: View {
         }
     }
 
+    /// Picked option A1: a picture of the circle, a headline and one line. Create is the + above.
     private var emptyState: some View {
-        VStack(spacing: Space.s12) {
-            JamiyaIconTile(size: 72)
-            Text("No Jam'iya yet")
-                .benahFont(.title3)
+        VStack(spacing: Space.s16) {
+            JamiyaCircleArt()
+                .frame(width: 160, height: 160)
+                .accessibilityHidden(true)
+            Text("Start your first Jam'iya")
+                .benahFont(.title2)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text("Start a savings circle with people you trust. Got a code from a host? Use Join with a code on Home.")
+            Text("Save together with people you trust. Each month, one of you takes the full pot.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
-            Button("Create a Jam'iya") { showCreate = true }
-                .benahFont(.labelM)
-                .foregroundStyle(Color.benah.brandNavy)
-                .disabled(session.currentUser?.isLimited == true)
+            Text("Tap + to create one, or use Join with a code on Home.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textTertiary)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s32)
+        .frame(minHeight: 460)
         .padding(.horizontal, Space.s16)
     }
 
@@ -226,6 +229,35 @@ struct JamiyaHomeView: View {
                 print("⚠️ Jam'iya list: \(error)")
             }
             hasLoaded = true
+        }
+    }
+}
+
+/// Four people around a dashed circle: the empty Jam'iya picture.
+private struct JamiyaCircleArt: View {
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let r = size * 0.30
+            let dot = size * 0.17
+            ZStack {
+                Circle().fill(Color.benah.jamiyaTint)
+                Circle()
+                    .strokeBorder(Color.benah.jamiya, style: StrokeStyle(lineWidth: 2, dash: [6, 6]))
+                    .frame(width: r * 2, height: r * 2)
+                ForEach(0..<4, id: \.self) { i in
+                    let angle = Double(i) * .pi / 2 - .pi / 2
+                    Circle()
+                        .fill(i == 0 ? Color.benah.jamiya : Color.benah.brandSaffron)
+                        .overlay {
+                            BenahIconView(.user, size: dot * 0.5)
+                                .foregroundStyle(i == 0 ? Color.white : Color.benah.jamiya)
+                        }
+                        .frame(width: dot, height: dot)
+                        .offset(x: cos(angle) * r, y: sin(angle) * r)
+                }
+            }
+            .frame(width: size, height: size)
         }
     }
 }

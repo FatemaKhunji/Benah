@@ -22,6 +22,10 @@ import SwiftUI
 
 struct HomeView: View {
     @Binding var selectedTab: AppTab
+    /// Goes up by one each time the Home tab is tapped while Home is open (MainTabView).
+    /// Something opened from Home slides back to Home, like pressing Back; on Home itself
+    /// the page scrolls back to the top.
+    var popToRoot: Int = 0
 
     @Environment(AppSession.self) private var session
     /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
@@ -31,6 +35,11 @@ struct HomeView: View {
     @State private var showJoinWithCode = false
     /// An invitation tapped on Home: opens that Jam'iya to accept or decline.
     @State private var openJamiyaId: String?
+    /// Your Groups (task H5): "Add" opens the new-group sheet, a group circle opens that group.
+    @State private var showNewGroup = false
+    @State private var openGroupId: String?
+    @State private var showAllGroups = false
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
@@ -58,10 +67,25 @@ struct HomeView: View {
             .padding(.top, Space.s4)
             .padding(.bottom, 120) // room for the floating tab bar
             .frame(maxWidth: 700)  // stays readable on iPad
-            .frame(maxWidth: .infinity)
+            // Pin the content to the screen width so it can never be dragged sideways.
+            .containerRelativeFrame(.horizontal)
         }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .scrollPosition($scrollPosition)
+        .onChange(of: popToRoot) {
+            let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
+            if somethingOpen {
+                // Clearing what's open pops it with the normal slide to the right.
+                showNotifications = false
+                openJamiyaId = nil
+                openGroupId = nil
+                showAllGroups = false
+            } else {
+                withAnimation { scrollPosition.scrollTo(edge: .top) }
+            }
+        }
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsView { module in
                 // Tapping a notification opens its module's tab.
@@ -70,6 +94,9 @@ struct HomeView: View {
             }
         }
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
+        .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+        .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
+        .sheet(isPresented: $showNewGroup) { GroupEditorView() }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
@@ -124,20 +151,32 @@ struct HomeView: View {
 
     private func groupsSection(_ viewModel: HomeViewModel) -> some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            SectionHeader("Your Groups")
+            // "View all" opens the full list (the same screen as Profile → Your groups).
+            if viewModel.savedGroups.isEmpty {
+                SectionHeader("Your Lists")
+            } else {
+                SectionHeader("Your Lists", actionTitle: "View all") { showAllGroups = true }
+            }
+            // So "Lists" doesn't read like a to-do list.
+            Text("People you invite together")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .padding(.top, -Space.s8)
             // Figma: the "Add" circle first, then one circle per saved group.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
-                    AddFace {
-                        // Creating a saved group needs the people picker (A7) and
-                        // Saved groups (H5); connect it here when they are merged.
-                    }
+                    AddFace { showNewGroup = true }
                     ForEach(viewModel.savedGroups) { group in
-                        SavedGroupFace(group: group)
+                        Button { openGroupId = group.id } label: {
+                            SavedGroupFace(group: group)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the list")
                     }
                 }
             }
             .scrollClipDisabled() // faces run to the screen edge, like Figma
+            .scrollBounceBehavior(.basedOnSize) // no wobble when the faces fit
         }
     }
 

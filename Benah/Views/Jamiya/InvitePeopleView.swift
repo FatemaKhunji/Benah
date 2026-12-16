@@ -16,6 +16,7 @@ import SwiftUI
 import UIKit
 import Contacts
 import ContactsUI
+import MessageUI
 
 // MARK: - Picker (shared)
 
@@ -30,6 +31,12 @@ struct PeoplePicker: View {
     var shareText: String? = nil
     /// Show "You" first in the row of picked faces (when creating).
     var showsMe: Bool = false
+    /// Show the person's saved groups (Your groups, task H5) as chips: one tap ticks
+    /// everyone in the group. Off inside the group editor itself.
+    var showsSavedGroups: Bool = true
+    /// Set in the waiting room: each Benah row gets its own Invite button that sends at once
+    /// (no ticking, no Send button). Returns true when the invitation went out.
+    var inviteNow: ((String) async -> Bool)? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(\.openURL) private var openURL
@@ -43,6 +50,14 @@ struct PeoplePicker: View {
     @State private var usersByPhone: [String: AppUser] = [:]
     @State private var isLoading = false
     @State private var search = ""
+    @State private var savedGroups: [SavedGroup] = []
+    /// A list with more people than places left: the sheet that asks which ones.
+    @State private var listChoice: ListChoice?
+    /// A contact not on Benah being invited by text message.
+    @State private var smsInvite: SMSInvite?
+    /// Invited from this sheet (inviteNow), and the one being sent.
+    @State private var invitedHere: Set<String> = []
+    @State private var sendingTo: String?
 
     private var myId: String? { session.currentUser?.id }
 
@@ -71,6 +86,15 @@ struct PeoplePicker: View {
 
     var body: some View {
         contactList
+            .task { await loadSavedGroups() }
+            .sheet(item: $listChoice) { choice in
+                ListMemberChooser(choice: choice) { chosen in
+                    withAnimation(.snappy) {
+                        selected.subtract(choice.members)
+                        selected.formUnion(chosen)
+                    }
+                }
+            }
             .task(id: "\(access)-\(reloadToken)") {
                 if access == .allowed || access == .limited { await load() } else { contacts = [] }
             }
@@ -84,6 +108,15 @@ struct PeoplePicker: View {
             }
             // Native iOS picker to share more contacts (limited access).
             .contactAccessPicker(isPresented: $showAccessPicker) { _ in refreshAccess(reload: true) }
+            .sheet(item: $smsInvite) { invite in
+                if MFMessageComposeViewController.canSendText() {
+                    MessageComposer(recipient: invite.phone, body: invite.body) { smsInvite = nil }
+                        .ignoresSafeArea()
+                } else {
+                    // No Messages (e.g. the Simulator): the share sheet instead.
+                    ActivityShareSheet(text: invite.body).presentationDetents([.medium, .large])
+                }
+            }
     }
 
     private func refreshAccess(reload: Bool) {
@@ -140,6 +173,7 @@ struct PeoplePicker: View {
     private var contactList: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             if showsMe || !selected.isEmpty { pickedFaces }
+            if showsSavedGroups && inviteNow == nil && !savedGroups.isEmpty { groupChips }
             searchBar
             accessNote
             if isLoading {
@@ -222,8 +256,11 @@ struct PeoplePicker: View {
                 }
                 ForEach(Array(selected).sorted(), id: \.self) { uid in
                     let user = usersByPhone.values.first { $0.id == uid }
+                    // Someone added from a saved group may not be in this phone's contacts.
+                    let fullName = user?.fullName ?? MemberNames.shared.name(uid)
                     Button { withAnimation(.snappy) { _ = selected.remove(uid) } } label: {
-                        face(initials: user?.fullName.initials ?? "?", name: user?.firstName ?? "Member", isMe: false)
+                        face(initials: fullName.initials,
+                             name: user?.firstName ?? MemberNames.shared.firstName(uid), isMe: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(user?.firstName ?? "member")")
@@ -293,7 +330,43 @@ struct PeoplePicker: View {
 
     @ViewBuilder
     private func row(_ contact: PhoneContact) -> some View {
-        if let user = user(for: contact) {
+        if let user = user(for: contact), let inviteNow {
+            let isIn = alreadyIn.contains(user.id) || invitedHere.contains(user.id)
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: contact.name.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(contact.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text(invitedHere.contains(user.id) ? "Invited" : alreadyIn.contains(user.id) ? "Already in this Jam'iya" : contact.phone)
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer()
+                if invitedHere.contains(user.id) {
+                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.success)
+                } else if !isIn {
+                    Button {
+                        Task {
+                            sendingTo = user.id
+                            if await inviteNow(user.id) { invitedHere.insert(user.id) }
+                            sendingTo = nil
+                        }
+                    } label: {
+                        Group {
+                            if sendingTo == user.id { ProgressView() } else { Text("Invite") }
+                        }
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, 6)
+                        .background(Color.benah.brandNavyTint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sendingTo != nil || placesLeft - invitedHere.count <= 0)
+                    .accessibilityLabel("Invite \(contact.name)")
+                }
+            }
+            .padding(.vertical, 6)
+            .opacity(alreadyIn.contains(user.id) ? 0.55 : 1)
+        } else if let user = user(for: contact) {
             let isIn = alreadyIn.contains(user.id)
             let isChecked = selected.contains(user.id)
             Button {
@@ -332,15 +405,74 @@ struct PeoplePicker: View {
                         .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
                 Spacer()
-                if let shareText {
-                    ShareLink(item: shareText) {
-                        Text("Invite").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
-                    }
-                    .accessibilityLabel("Invite \(contact.name) with the join code")
+                Button {
+                    smsInvite = SMSInvite(phone: contact.phone, body: inviteText)
+                } label: {
+                    Text("Invite")
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s12)
+                        .padding(.vertical, 6)
+                        .background(Color.benah.brandNavyTint, in: Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(shareText == nil ? "Invite \(contact.name) to Benah"
+                                                     : "Invite \(contact.name) with the join code")
             }
             .padding(.vertical, 6)
         }
+    }
+
+    // MARK: Saved groups (Your groups, task H5)
+
+    /// "Family · 5", "Uni friends · 3": tap to tick everyone in the group (as many as fit).
+    private var groupChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s8) {
+                ForEach(savedGroups) { group in
+                    let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
+                    let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
+                    Button {
+                        tapList(group, members: members, allPicked: allPicked)
+                    } label: {
+                        HStack(spacing: 6) {
+                            BenahIconView(allPicked ? .check : .users, size: 14)
+                            Text("\(group.name) · \(members.count)").benahFont(.labelM)
+                        }
+                        .foregroundStyle(allPicked ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                        .padding(.horizontal, Space.s12)
+                        .frame(height: 36)
+                        .background(allPicked ? Color.benah.brandNavy : Color.benah.brandNavyTint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(members.isEmpty)
+                    .accessibilityLabel("\(group.name), \(members.count) people")
+                    .accessibilityHint(allPicked ? "Untick everyone on this list" : "Tick everyone on this list")
+                }
+            }
+        }
+    }
+
+    /// All ticked → untick them all. They all fit → tick them all. Too many for the places
+    /// left → ask which ones (ListMemberChooser), instead of quietly ticking the first few.
+    private func tapList(_ group: SavedGroup, members: [String], allPicked: Bool) {
+        let others = selected.subtracting(members).count      // ticked people not on this list
+        let room = max(placesLeft - others, 0)
+        if allPicked {
+            withAnimation(.snappy) { selected.subtract(members) }
+        } else if members.count <= room {
+            withAnimation(.snappy) { selected.formUnion(members) }
+        } else if room == 0 {
+            listChoice = nil   // nothing fits; the faces row already shows the Jam'iya is full
+        } else {
+            listChoice = ListChoice(listName: group.name, members: members,
+                                    alreadyPicked: selected.intersection(members), room: room)
+        }
+    }
+
+    /// With a join code once the Jam'iya exists; before that, an invite to get the app.
+    private var inviteText: String {
+        shareText ?? "I'm starting a Jam'iya on Benah and want you in it. Download Benah and I'll send you the join code."
     }
 
     // MARK: Data
@@ -354,6 +486,15 @@ struct PeoplePicker: View {
         usersByPhone = await PhoneContacts.benahUsers(withNumbers: phoneContacts.map(\.phone),
                                                       in: session.store)
         contacts = phoneContacts
+    }
+
+    /// Your groups load even when contacts are off: their members are already Benah users.
+    private func loadSavedGroups() async {
+        if showsSavedGroups, let myId {
+            let groups = (try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: myId))) ?? []
+            savedGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            await MemberNames.shared.load(Array(Set(groups.flatMap(\.personIds))), from: session.store)
+        }
     }
 }
 
@@ -369,6 +510,8 @@ struct InvitePeopleView: View {
 
     @State private var selected: Set<String> = []
     @State private var isSending = false
+    /// Invitations sent from this sheet (for the "x of y" count).
+    @State private var sentCount = 0
 
     private var placesLeft: Int { jamiya.openPlaces }
     private var shareText: String {
@@ -385,12 +528,12 @@ struct InvitePeopleView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Text("\(jamiya.memberIds.count + selected.count) of \(jamiya.memberCount)")
+                        Text("\(jamiya.memberIds.count + sentCount) of \(jamiya.memberCount)")
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     PeoplePicker(selected: $selected, alreadyIn: jamiya.memberIds, placesLeft: placesLeft,
-                                 shareText: shareText)
+                                 shareText: shareText, inviteNow: { await inviteOne($0) })
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)
@@ -408,13 +551,7 @@ struct InvitePeopleView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 BottomActionBar {
-                    Button {
-                        Task { await send() }
-                    } label: {
-                        if isSending { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send invitations") }
-                    }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(selected.isEmpty || selected.count > placesLeft || isSending)
+                    // Each row's Invite sends straight away, so no "Send invitations" here.
                     ShareLink(item: shareText) {
                         Text("Share code")
                     }
@@ -423,6 +560,21 @@ struct InvitePeopleView: View {
             }
         }
         .toastHost()
+    }
+
+    /// One person, from their row's Invite button.
+    private func inviteOne(_ userId: String) async -> Bool {
+        guard let me = session.currentUser else { return false }
+        do {
+            try await JamiyaService(store: session.store, me: me).invite([userId], to: jamiya.id)
+            sentCount += 1
+            toasts.show("Invitation sent",
+                        tone: .success, reduceMotion: reduceMotion)
+            return true
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+            return false
+        }
     }
 
     private func send() async {
@@ -438,4 +590,49 @@ struct InvitePeopleView: View {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }
+}
+
+// MARK: - Text message invite
+
+struct SMSInvite: Identifiable {
+    let id = UUID()
+    let phone: String
+    let body: String
+}
+
+/// The system Messages composer, filled in with one recipient and the invite text.
+struct MessageComposer: UIViewControllerRepresentable {
+    let recipient: String
+    let body: String
+    let onFinish: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
+
+    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
+        let controller = MFMessageComposeViewController()
+        controller.recipients = [recipient]
+        controller.body = body
+        controller.messageComposeDelegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) {}
+
+    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
+        let onFinish: () -> Void
+        init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+        func messageComposeViewController(_ controller: MFMessageComposeViewController,
+                                          didFinishWith result: MessageComposeResult) {
+            onFinish()
+        }
+    }
+}
+
+/// The system share sheet for a piece of text.
+struct ActivityShareSheet: UIViewControllerRepresentable {
+    let text: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

@@ -30,11 +30,18 @@ struct Money: Codable, Hashable, Comparable, Sendable {
         return (0..<parts).map { Money(fils: base + ($0 < remainder ? 1 : 0)) }
     }
 
-    /// "BHD 10.000" in English, "10.000 د.ب" in Arabic (as in the Figma RTL screens).
+    /// "BHD 10.000" (or "BHD 3,027.000") in English, "10.000 د.ب" in Arabic (as in the Figma RTL screens).
     func formatted(arabic: Bool = false) -> String {
         let sign = fils < 0 ? "-" : ""
         let value = abs(fils)
-        let number = "\(value / 1000).\(String(format: "%03ld", value % 1000))"
+        // Thousands grouped: "BHD 3,027.000".
+        var whole = String(value / 1000)
+        var grouped = ""
+        while whole.count > 3 {
+            grouped = "," + whole.suffix(3) + grouped
+            whole = String(whole.dropLast(3))
+        }
+        let number = "\(whole)\(grouped).\(String(format: "%03ld", value % 1000))"
         return arabic ? "\(sign)\(number) د.ب" : "\(sign)BHD \(number)"
     }
 

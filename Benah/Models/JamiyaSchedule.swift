@@ -133,7 +133,8 @@ extension Jamiya {
     /// even if it's still waiting for people, turns change only by swapping.
     func allowsDirectTurnChange(now: Date = .now) -> Bool {
         guard status == .waiting else { return false }
-        guard let startDate else { return true }
+        // Not everyone has joined yet: it can't start, so turns stay open even on the start day.
+        guard joinedIds.count >= memberCount, let startDate else { return true }
         return BenahTime.startOfDay(now) < BenahTime.startOfDay(startDate)
     }
 }

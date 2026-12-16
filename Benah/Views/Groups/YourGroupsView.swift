@@ -1,0 +1,122 @@
+// YourGroupsView.swift
+// Task H5 · Your groups (Sarah Aljannusani).
+// Profile → Your groups: every saved group, A–Z. Tap one to see its people.
+//
+//   ┌ Your groups                               [+]
+//   │ (FA) Family          5 people · Ali, Huda and 3 more   ›
+//   │ (UF) Uni friends     3 people · Sara, Noor and Maryam  ›
+//   └ "Pick a group when you start a Jam'iya and everyone in it is invited."
+//
+// The phone's contacts are still where people come from (team decision, Dec 2026):
+// a group just remembers who you usually invite together.
+
+import SwiftUI
+
+struct YourGroupsView: View {
+    @Environment(AppSession.self) private var session
+    @State private var model: YourGroupsViewModel?
+    @State private var showNewGroup = false
+    @State private var openGroupId: String?
+    @State private var reloadToken = 0
+
+    var body: some View {
+        ZStack {
+            // One background for the whole page, title area included.
+            Color.benah.bgCanvas.ignoresSafeArea()
+            content
+        }
+            .navigationTitle("Your lists")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNewGroup = true } label: { BenahIconView(.plus, size: 18) }
+                        .accessibilityLabel("New list")
+                }
+            }
+            .sheet(isPresented: $showNewGroup) {
+                GroupEditorView { id in openGroupId = id }
+            }
+            .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+            .trackScreen("Your lists")
+            .task(id: "\(session.userId ?? "")#\(reloadToken)") {
+                let new = YourGroupsViewModel(session: session)
+                model = new
+                await new.start()
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let model, let error = model.errorMessage {
+            ErrorStateView(message: error) { reloadToken += 1 }
+        } else if let model, !model.isLoading {
+            if model.groups.isEmpty {
+                // Near the top (under the title), not floating in the middle, and in a
+                // scroll view so the page behind the title is the same colour.
+                ScrollView {
+                    EmptyStateView(icon: .users, title: "No lists yet",
+                                   message: "Save the people you often invite together, like Family or Uni friends.",
+                                   primary: ("New list", { showNewGroup = true }))
+                        .padding(.top, Space.s8)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                list(model)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func list(_ model: YourGroupsViewModel) -> some View {
+        List {
+            Section {
+                ForEach(model.groups) { group in
+                    Button { openGroupId = group.id } label: {
+                        GroupRow(group: group)
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            Task { try? await model.delete(group.id) }
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                    }
+                }
+            } footer: {
+                Text("Pick a list when you start a Jam'iya, a Lammah or a Qattah and everyone on it is ticked for you.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
+    }
+}
+
+/// One group: initials, name, how many people and their first names.
+struct GroupRow: View {
+    let group: SavedGroup
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            AvatarView(initials: group.name.initials.uppercased())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.name)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text("\(group.countText) · \(group.membersText)")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Space.s8)
+            BenahIconView(.chevron, size: 12)
+                .foregroundStyle(Color.benah.textTertiary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens the list")
+    }
+}

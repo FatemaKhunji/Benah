@@ -19,6 +19,9 @@ struct MainTabView: View {
     @State private var selection: AppTab = .home
     /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
     @State private var tabBar = TabBarVisibility()
+    /// Bumped when the open tab is tapped again; a new id gives that tab a fresh
+    /// navigation stack, so whatever was opened inside it closes and its first screen shows.
+    @State private var stackIDs: [AppTab: Int] = [:]
 
     var body: some View {
         Group {
@@ -55,13 +58,19 @@ struct MainTabView: View {
                     NavigationStack {
                         screen(for: tab)
                     }
+                    // Home slides back on its own (HomeView's popToRoot); the other tabs
+                    // get a fresh stack.
+                    .id(tab == .home ? 0 : stackIDs[tab, default: 0])
                     .tag(tab)
                     .toolbar(.hidden, for: .tabBar)
                 }
             }
 
             if !tabBar.isHidden {
-                BenahTabBar(selection: $selection)
+                BenahTabBar(selection: $selection) { tab in
+                    // Tapped the tab you're on: back to its first screen.
+                    stackIDs[tab, default: 0] += 1
+                }
                     .padding(.bottom, Space.s4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -102,7 +111,7 @@ struct MainTabView: View {
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
-        case .home: HomeView(selectedTab: $selection)
+        case .home: HomeView(selectedTab: $selection, popToRoot: stackIDs[.home, default: 0])
         case .jamiya: JamiyaHomeView()
         case .lammah: LammahHomeView()
         case .qattah: QattahHomeView()

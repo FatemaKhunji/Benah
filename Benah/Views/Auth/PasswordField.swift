@@ -49,7 +49,7 @@ struct PasswordField: View {
             if showsRules {
                 VStack(alignment: .leading, spacing: 4) {
                     rule("At least \(PasswordRules.minimumLength) characters", met: PasswordRules.hasLength(text))
-                    rule("A letter", met: PasswordRules.hasLetter(text))
+                    rule("A capital letter", met: PasswordRules.hasUppercase(text))
                     rule("A number", met: PasswordRules.hasNumber(text))
                 }
                 .padding(.top, 2)

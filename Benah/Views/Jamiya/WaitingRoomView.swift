@@ -23,6 +23,8 @@ struct WaitingRoomView: View {
     @State private var confirmDecline = false
     @State private var busy = false
     @State private var showEdit = false
+    @State private var showChooseTurn = false
+    @State private var showDateEdit = false
     @State private var memberToRemove: String?
     @State private var showAgreement = false
     @State private var confirmDelete = false
@@ -76,10 +78,12 @@ struct WaitingRoomView: View {
                 if isHost {
                     Menu {
                         Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
-                        if jamiya.openPlaces > 0 {
-                            Button { showInvite = true } label: { Label("Invite people", systemImage: "person.badge.plus") }
+                        if myTurn != nil {
+                            Button { showChooseTurn = true } label: {
+                                Label("Change my turn", systemImage: "arrow.left.arrow.right")
+                            }
                         }
-                        ShareLink(item: shareText) { Label("Share join code", systemImage: "square.and.arrow.up") }
+                        // Invite and Share are already on the screen (button + join code card).
                         Divider()
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Jam'iya", systemImage: "trash")
@@ -97,8 +101,18 @@ struct WaitingRoomView: View {
         .sheet(isPresented: $showInvite) {
             InvitePeopleView(jamiya: jamiya)
         }
+        .navigationDestination(isPresented: $showChooseTurn) {
+            ChooseTurnView(jamiyaId: jamiya.id)
+        }
         .fullScreenCover(isPresented: $showEdit) {
             CreateJamiyaFlow(editing: jamiya)
+        }
+        .fullScreenCover(isPresented: $showDateEdit) {
+            CreateJamiyaFlow(editing: jamiya, startStep: 3)
+        }
+        // Host: a phone notification on the start day if places are still open.
+        .task(id: "\(jamiya.startDate?.timeIntervalSince1970 ?? 0)-\(jamiya.joinedIds.count)-\(jamiya.memberCount)") {
+            if isHost { await JamiyaReminders.scheduleStartCheck(for: jamiya) }
         }
         .alert("Remove \(memberToRemove.map { names.name($0) } ?? "this member")?",
                isPresented: Binding(get: { memberToRemove != nil }, set: { if !$0 { memberToRemove = nil } })) {
@@ -254,6 +268,10 @@ struct WaitingRoomView: View {
                               badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone,
                               onRemind: canRemind(uid) ? { Task { await remindInvitee(uid) } } : nil)
                         .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                        // My own row: tap to change my turn (until the Jam'iya starts).
+                        .onTapGesture { if uid == myId && myTurn != nil { showChooseTurn = true } }
+                        .accessibilityHint(uid == myId && myTurn != nil ? "Change your turn" : "")
                 }
             }
             if isHost && jamiya.memberIds.count > 1 {
@@ -333,7 +351,7 @@ struct WaitingRoomView: View {
     private func memberDetail(_ uid: String) -> String {
         if uid == myId { return isHost ? "You · Host" : "You" }
         if uid == jamiya.hostId { return "Host" }
-        if jamiya.invited.contains(uid) { return "Invited · not accepted yet" }
+        if jamiya.invited.contains(uid) { return "" } // the "Invited" badge says it
         return "Joined"
     }
 
@@ -434,12 +452,20 @@ struct WaitingRoomView: View {
                        message: jamiya.freeTurns.isEmpty ? nil
                            : "Anyone without a turn by then gets a free one at random.",
                        tone: .success)
-        } else if jamiya.startDate.map({ $0 < BenahTime.today }) ?? false {
-            NoticeCard(icon: .alert, title: "The start date has passed",
-                       message: isHost
-                           ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Invite people, lower the number of members, or change the date."
-                           : "Waiting for \(missing) more member\(missing == 1 ? "" : "s"). \(hostName) will update the date.",
-                       tone: .warning)
+        } else if let start = jamiya.startDate, BenahTime.startOfDay(start) <= BenahTime.startOfDay(.now) {
+            let isToday = BenahTime.startOfDay(start) == BenahTime.startOfDay(.now)
+            VStack(alignment: .leading, spacing: Space.s8) {
+                NoticeCard(icon: .alert,
+                           title: isToday ? "It can't start today" : "The start date has passed",
+                           message: isHost
+                               ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Pick a new start date, invite people, or lower the number of members."
+                               : "Waiting for \(missing) more member\(missing == 1 ? "" : "s"). \(hostName) will pick a new date.",
+                           tone: .warning)
+                if isHost {
+                    Button("Pick a new start date") { showDateEdit = true }
+                        .buttonStyle(.benah(.secondary))
+                }
+            }
         }
     }
 

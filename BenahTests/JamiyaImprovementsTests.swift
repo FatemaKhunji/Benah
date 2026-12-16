@@ -72,7 +72,8 @@ final class JamiyaImprovementsTests: XCTestCase {
 
     func testDirectTurnChangeOnlyBeforeStartDay() {
         XCTAssertTrue(jamiya(start: nextMonth, turns: ["a": 1]).allowsDirectTurnChange())
-        XCTAssertFalse(jamiya(start: BenahTime.today, turns: ["a": 1]).allowsDirectTurnChange(), "start day (Bahrain)")
+        XCTAssertFalse(jamiya(start: BenahTime.today, turns: ["a": 1, "b": 2, "c": 3]).allowsDirectTurnChange(), "start day (Bahrain), full")
+        XCTAssertTrue(jamiya(start: BenahTime.today, turns: ["a": 1]).allowsDirectTurnChange(), "start day but places still open")
         XCTAssertFalse(jamiya(status: .active, start: nextMonth, turns: ["a": 1], round: 1).allowsDirectTurnChange())
     }
 

@@ -2,7 +2,7 @@
 // Task A2 (Register), owner: Sarah. The last steps for new users, after their number is
 // verified by code. One question per screen (professional and calm):
 //   step 1  "What's your name?"   first name + surname (both required), email (optional)
-//   step 2  "Create a password"   8+ characters, a letter and a number
+//   step 2  "Create a password"   8+ characters, a capital letter and a number
 // An email is optional. If given, Benah sends a link to it; once opened, the user can also
 // log in with that email and their password. It can be added later in Personal details.
 

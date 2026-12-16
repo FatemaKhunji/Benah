@@ -1,30 +1,41 @@
 // OnboardingView.swift
 // Tasks A1 + A2 (Onboarding + Welcome), owner: Sarah.
 //
-// The first screen for anyone who is NOT logged in (new users, re-installs, after
-// Sign out). Logged-in users go Splash → Home and never see it.
+// The first screen for anyone who is NOT logged in. Three ways into the app:
 //
-//   0. Join the pieces (FIRST TIME ON THIS PHONE ONLY): the coral and teal panes float
-//      apart; drag one to the B and it snaps into place (amber glow + haptic). A ghost
-//      finger shows how, the pieces join by themselves after 5 s, and Skip is always
-//      there, so nobody gets stuck. VoiceOver / Reduce Motion: joins by itself.
-//   1. Greeting (≈2 s): the logo waves hello: its coral pane lifts off the stem like an
-//      arm, waves twice and settles back into the B. "Ahlan! أهلاً".
-//   2. The mark glides up into the header and the onboarding appears:
+//   New user (first time on this phone)
+//     Splash → 1. Join the pieces → 2. the logo waves "Ahlan!" →
+//     3. the three feature pages (Jam'iya, Lammah, Qattah) → 4. Welcome → sign up → Home
+//   Returning user, signed out
+//     Splash → 4. Welcome → log in → Home
+//   Returning user, still signed in
+//     Splash → Home (RootView never shows this screen)
 //
-//   ┌──────────── Benah mark · Benah ─────────────┐
-//   │          [ stacked feature cards ]          │  ← front card changes every 3.5 s;
-//   │                                             │    cards move up the stack; swipe
-//   │  Save together in a Jam'iya                 │    up/down or tap the dots to browse
-//   │  Join a trusted circle, pay in…             │
-//   │  ● ○ ○                                      │
-//   │  [ Create account ]                         │
-//   │    I already have an account                │
+//   1. Join the pieces: drag the coral and teal panes onto the B (JoinThePiecesView).
+//   2. Greeting (≈2 s): the coral pane lifts off the stem like an arm and waves.
+//   3. Feature pages: Next → Next → Get started, Skip on top (OnboardingPagesView).
+//   4. Welcome:
+//
+//   ┌─────────────────────────────────────────────┐
+//   │  (soft coral / teal / amber clouds drift    │  ← WelcomeAmbientBackground
+//   │   slowly behind everything)                 │
+//   │     (Jam'iya)  [ still B ]  (Lammah)        │  ← WelcomeOrbitLogo: the features
+//   │            (Qattah)                         │    circle the B, one lap / 18 s
+//   │                    Benah                    │
+//   │                    بينّه                     │
+//   │       Save, plan and split, together.       │
+//   │  [ Sign up ]                                │  → mobile number (+973) → code
+//   │    I already have an account                │  → log in
 //   └─────────────────────────────────────────────┘
 //
+// Welcome is deliberately calm: the onboarding before it is full of motion, it is
+// where people decide, and returning users see it after every sign-out. So the B stays
+// still, the features circle it slowly and the background drifts; there is no sound
+// (the splash already plays Benah's). On arrival the logo, the title and the buttons
+// come in once, one after another (≈0.8 s).
+//
 // Light mode: light canvas; dark mode: brand navy (WelcomePalette).
-// Accessibility: the explanation is one adjustable element (swipe up/down).
-// Reduce Motion: no greeting animation, no automatic changes, cross-fades only.
+// Reduce Motion: no greeting animation, still background, no entrance movement.
 
 import SwiftUI
 
@@ -33,29 +44,25 @@ struct OnboardingView: View {
     let onLogIn: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var markSpace
 
-    private enum Phase { case join, greeting, content }
+    private enum Phase { case join, greeting, pages, welcome }
     @State private var phase: Phase
     @State private var showGreetingText = false
     @State private var waveCount = 0
+    /// Welcome's one-time entrance: false until the screen appears.
+    @State private var welcomeShown = false
 
-    /// First time on this phone? Then the "Join the pieces" moment plays once.
+    /// First time on this phone? Then the puzzle, the wave and the feature pages play once.
     @AppStorage("hasJoinedPieces") private var hasJoinedPieces = false
-    @State private var current = 0
-    @State private var userIsBrowsing = false
-
-    private let features = OnboardingFeature.all
-    private let autoAdvanceEvery: Duration = .seconds(3.5)
 
     init(onCreateAccount: @escaping () -> Void, onLogIn: @escaping () -> Void) {
         self.onCreateAccount = onCreateAccount
         self.onLogIn = onLogIn
         let joinedBefore = UserDefaults.standard.bool(forKey: "hasJoinedPieces")
-        _phase = State(initialValue: joinedBefore ? .greeting : .join)
+        // Returning users skip straight to the welcome screen.
+        _phase = State(initialValue: joinedBefore ? .welcome : .join)
     }
 
-    private var showContent: Bool { phase == .content }
     var body: some View {
         ZStack {
             WelcomePalette.background.ignoresSafeArea()
@@ -66,23 +73,27 @@ struct OnboardingView: View {
             case .greeting:
                 greeting
                     .transition(.opacity)
-            case .content:
-                content
+            case .pages:
+                OnboardingPagesView(onFinish: finishPages)
                     .transition(.opacity)
+            case .welcome:
+                ZStack {
+                    WelcomeAmbientBackground()
+                    welcome
+                }
+                .transition(.opacity)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
         .sensoryFeedback(.impact(weight: .light), trigger: waveCount)
         .task(id: phase == .greeting) { if phase == .greeting { await playGreeting() } }
-        .task(id: showContent && !userIsBrowsing) { await autoAdvance() }
     }
 
-    // MARK: - 1. Greeting
+    // MARK: - 2. Greeting
 
     private var greeting: some View {
         VStack(spacing: Space.s20) {
             LivelyBenahMark(waveTrigger: waveCount)
-                .matchedGeometryEffect(id: "mark", in: markSpace)
                 .frame(width: 160, height: 160)
 
             VStack(spacing: 2) {
@@ -102,14 +113,14 @@ struct OnboardingView: View {
         guard phase == .greeting else { return }
         guard !reduceMotion else {
             try? await Task.sleep(for: .seconds(0.8))
-            phase = .content
+            phase = .pages
             return
         }
         try? await Task.sleep(for: .seconds(0.2))
-        withAnimation(.easeOut(duration: 0.4)) { showGreetingText = true }        // "Ahlan!" fades in
-        waveCount += 1                                                    // the logo waves + tap
+        withAnimation(.easeOut(duration: 0.4)) { showGreetingText = true }   // "Ahlan!" fades in
+        waveCount += 1                                                      // the logo waves + tap
         try? await Task.sleep(for: .seconds(2.0))
-        withAnimation(.spring(duration: 0.7, bounce: 0.2)) { phase = .content }
+        withAnimation(.easeInOut(duration: 0.45)) { phase = .pages }
     }
 
     /// The pieces were joined (or skipped): remember it, then wave hello.
@@ -118,205 +129,75 @@ struct OnboardingView: View {
         withAnimation(.easeInOut(duration: 0.3)) { phase = .greeting }
     }
 
-    // MARK: - 2. Onboarding
+    /// Get started (or Skip) on the feature pages: on to the welcome screen.
+    private func finishPages() {
+        withAnimation(.easeInOut(duration: 0.45)) { phase = .welcome }
+    }
 
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-                .frame(maxWidth: .infinity)
-                .padding(.top, Space.s8)
+    // MARK: - 4. Welcome
 
-            Spacer(minLength: Space.s16)
+    private var welcome: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: Space.s24)
 
-            cardStack
-                .frame(height: 250)
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .gesture(swipe)
+            // A still B with Jam'iya, Lammah and Qattah circling it slowly
+            // (WelcomeOrbitLogo). The B settles in first, then the dots come out of it.
+            WelcomeOrbitLogo(shown: welcomeShown)
+                .scaleEffect(welcomeShown || reduceMotion ? 1 : 0.9)
+                .opacity(welcomeShown ? 1 : 0)
+                .animation(entrance(delay: 0.05), value: welcomeShown)
+
+            VStack(spacing: Space.s8) {
+                VStack(spacing: 0) {
+                    Text("Benah")
+                        .benahFont(.displayLarge)
+                    Text("بينّه")
+                        .benahFont(.arTitle)
+                }
+                .foregroundStyle(WelcomePalette.title)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Text("Save, plan and split, together.")
+                    .benahFont(.bodyL)
+                    .foregroundStyle(WelcomePalette.body)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top, Space.s32)
+            .padding(.horizontal, Space.s24)
+            .offset(y: welcomeShown || reduceMotion ? 0 : 14)
+            .opacity(welcomeShown ? 1 : 0)
+            .animation(entrance(delay: 0.2), value: welcomeShown)
 
             Spacer(minLength: Space.s24)
 
-            explanation
-                .frame(minHeight: 150, alignment: .top)
-
-            dots
-                .padding(.top, Space.s16)
-
             VStack(spacing: Space.s4) {
-                WelcomePrimaryButton(title: "Create account", action: onCreateAccount)
+                WelcomePrimaryButton(title: "Sign up", action: onCreateAccount)
                 WelcomeTextButton(title: "I already have an account", action: onLogIn)
             }
-            .padding(.top, Space.s24)
+            .offset(y: welcomeShown || reduceMotion ? 0 : 24)
+            .opacity(welcomeShown ? 1 : 0)
+            .animation(entrance(delay: 0.35), value: welcomeShown)
         }
         .padding(.horizontal, Space.s24)
         .padding(.bottom, Space.s8)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
+        .onAppear(perform: showWelcome)
     }
 
-    private var header: some View {
-        HStack(spacing: Space.s8) {
-            LivelyBenahMark()
-                .matchedGeometryEffect(id: "mark", in: markSpace)
-                .frame(width: 32, height: 32)
-            Text("Benah")
-                .benahFont(.title3)
-                .foregroundStyle(WelcomePalette.accent)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Benah")
-        .accessibilityAddTraits(.isHeader)
+    /// Logo, then title, then buttons, one after another (≈0.8 s in total): each part
+    /// has its own `.animation(entrance(delay:))`, so one change plays them in turn.
+    private func showWelcome() {
+        welcomeShown = true
     }
 
-    private var cardStack: some View {
-        ZStack {
-            ForEach(features.indices, id: \.self) { index in
-                let depth = (index - current + features.count) % features.count   // 0 = front
-                FeatureCard(feature: features[index])
-                    .scaleEffect(1 - CGFloat(depth) * 0.08)
-                    .offset(y: CGFloat(depth) * -30)
-                    .opacity(1 - Double(depth) * 0.3)
-                    .zIndex(Double(features.count - depth))
-            }
-        }
-        .offset(y: 30)
-        .accessibilityHidden(true)
-    }
-
-    private var explanation: some View {
-        let feature = features[current]
-        return ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: Space.s8) {
-                Text(feature.title)
-                    .benahFont(.title1)
-                    .foregroundStyle(WelcomePalette.title)
-                Text(feature.message)
-                    .benahFont(.bodyL)
-                    .foregroundStyle(WelcomePalette.body)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentTransition(.opacity)          // words change in place: no overlapping text
-            .animation(.easeInOut(duration: 0.3), value: current)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(feature.title). \(feature.message)")
-        .accessibilityValue("Feature \(current + 1) of \(features.count)")
-        .accessibilityHint("Swipe up or down to hear another feature.")
-        .accessibilityAdjustableAction { direction in
-            userIsBrowsing = true
-            switch direction {
-            case .increment: show(current + 1)
-            case .decrement: show(current - 1)
-            @unknown default: break
-            }
-        }
-    }
-
-    private var dots: some View {
-        HStack(spacing: Space.s8) {
-            ForEach(features.indices, id: \.self) { index in
-                Button { userIsBrowsing = true; show(index) } label: {
-                    Capsule()
-                        .fill(WelcomePalette.accent.opacity(index == current ? 1 : 0.3))
-                        .frame(width: index == current ? 24 : 8, height: 8)
-                        .frame(height: 24)              // bigger tap area
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHidden(true)              // the text above is the adjustable element
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: current)
-    }
-
-    // MARK: - Behaviour
-
-    /// Swipe up = next feature, swipe down = previous.
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 20)
-            .onEnded { value in
-                if value.translation.height < -30 { userIsBrowsing = true; show(current + 1) }
-                if value.translation.height > 30 { userIsBrowsing = true; show(current - 1) }
-            }
-    }
-
-    private func show(_ index: Int) {
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.55, bounce: 0.2)) {
-            current = (index + features.count) % features.count
-        }
-    }
-
-    /// Next feature every few seconds, until the user takes over (or with Reduce Motion).
-    private func autoAdvance() async {
-        guard showContent, !reduceMotion, !userIsBrowsing else { return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: autoAdvanceEvery)
-            if Task.isCancelled { return }
-            show(current + 1)
-        }
+    /// The entrance spring for one part of Welcome. Reduce Motion: a quick fade, no delay.
+    private func entrance(delay: Double) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.7, bounce: 0.25).delay(delay)
     }
 }
 
-// MARK: - Content
-
-/// One feature: the card and its explanation (Figma onboarding copy; Lammah and Qattah
-/// reworded as agreed with the team).
-struct OnboardingFeature {
-    let module: Module
-    let title: String
-    let message: String
-    let cardDetail: String
-    let cardValue: String
-
-    static let all = [
-        OnboardingFeature(module: .jamiya,
-                          title: "Save together in a Jam'iya",
-                          message: "Join a trusted circle, pay in each month and choose when you'd like your payout.",
-                          cardDetail: "Your turn: March", cardValue: "BD 1,200"),
-        OnboardingFeature(module: .lammah,
-                          title: "Plan a Lammah with ease",
-                          message: "Find a date that works for everyone, vote on the place and share the costs fairly.",
-                          cardDetail: "Friday · 8 going", cardValue: "Majlis"),
-        OnboardingFeature(module: .qattah,
-                          title: "Split bills with Qattah",
-                          message: "No more awkward money talk. Scan a receipt, pick what you had and collect in a few taps.",
-                          cardDetail: "Dinner split 4 ways", cardValue: "BD 18.500"),
-    ]
+#Preview("Light") { OnboardingView(onCreateAccount: {}, onLogIn: {}).environment(ToastCenter()) }
+#Preview("Dark") {
+    OnboardingView(onCreateAccount: {}, onLogIn: {}).environment(ToastCenter()).preferredColorScheme(.dark)
 }
-
-/// A "wallet card" for one feature: icon + name on top, detail and a big value below.
-private struct FeatureCard: View {
-    let feature: OnboardingFeature
-
-    private var fill: Color {
-        switch feature.module {
-        case .jamiya: Color.benah.jamiyaSolid
-        case .lammah: Color.benah.lammahSolid
-        case .qattah: Color.benah.qattahSolid
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.s8) {
-                BenahIconView(feature.module.icon, size: 18)
-                Text(feature.module.displayName).benahFont(.title3)
-            }
-            Spacer()
-            Text(feature.cardDetail)
-                .benahFont(.bodyM)
-                .opacity(0.85)
-            Text(feature.cardValue)
-                .benahFont(.amountL)
-        }
-        .foregroundStyle(.white)
-        .padding(Space.s20)
-        .frame(width: 290, height: 170, alignment: .leading)
-        .background(fill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 10)
-    }
-}
-
-#Preview("Light") { OnboardingView(onCreateAccount: {}, onLogIn: {}) }
-#Preview("Dark") { OnboardingView(onCreateAccount: {}, onLogIn: {}).preferredColorScheme(.dark) }

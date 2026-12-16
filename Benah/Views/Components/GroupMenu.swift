@@ -13,6 +13,8 @@ struct GroupMenu: View {
     var onLeave: (() async -> Void)? = nil
     /// Which module the group is in, saved with a report.
     var module: Module? = nil
+    /// Jam'iya waiting room: opens Change my turn. nil = no item.
+    var onChangeTurn: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -37,6 +39,11 @@ struct GroupMenu: View {
             if let shareText {
                 ShareLink(item: shareText) {
                     Label("Share invite", systemImage: "square.and.arrow.up")
+                }
+            }
+            if let onChangeTurn {
+                Button(action: onChangeTurn) {
+                    Label("Change my turn", systemImage: "arrow.left.arrow.right")
                 }
             }
             Button {

@@ -128,11 +128,18 @@ private struct UpNextMediumView: View {
                     .foregroundStyle(.secondary)
             }
             if let items = entry.snapshot?.items, !items.isEmpty {
+                // Two rows fit the medium widget with room to spare; three pushed the header
+                // out of the top edge.
                 VStack(spacing: 0) {
-                    ForEach(Array(items.prefix(3).enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(items.prefix(2).enumerated()), id: \.element.id) { index, item in
                         if index > 0 { Divider() }
                         MediumRow(item: item, now: entry.date)
                     }
+                }
+                if items.count > 2 {
+                    Text("+\(items.count - 2) more")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             } else {
@@ -405,7 +412,7 @@ enum UpNextFormat {
 // MARK: - Colours (the app's module colours, light and dark)
 
 enum UpNextColors {
-    static let background = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let background = Color(light: 0xFFFFFF, dark: 0x121417) // the app's charcoal
     static let navy = Color(light: 0x263D60, dark: 0x409CFF)
     static let urgent = Color(light: 0xB23F2A, dark: 0xFF6961)
 

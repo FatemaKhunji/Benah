@@ -151,19 +151,9 @@ struct ChooseTurnView: View {
                 .benahFont(.title2)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: Space.s8) {
-                Text("Now").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
-                InfoRow(label: "You", value: payoutText(mine, in: jamiya))
-                InfoRow(label: ownerName, value: payoutText(turn, in: jamiya))
-                Divider().overlay(Color.benah.borderDefault)
-                Text("If \(ownerName) accepts").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
-                InfoRow(label: "You", value: payoutText(turn, in: jamiya))
-                InfoRow(label: ownerName, value: payoutText(mine, in: jamiya))
-            }
-            .benahCard()
-            Text("Payment days and amounts stay the same for everyone. Until \(ownerName) answers, both turns stay as they are.")
+            Text("You'd get turn \(turn) (\(jamiya.shortMonth(ofRound: turn))) and \(ownerName) gets turn \(mine) (\(jamiya.shortMonth(ofRound: mine))). Nothing changes until \(ownerName) accepts.")
                 .fixedSize(horizontal: false, vertical: true)
-                .benahFont(.caption)
+                .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             Button {
                 Task { await requestSwap(turn) }
@@ -176,13 +166,10 @@ struct ChooseTurnView: View {
                 .buttonStyle(.benah(.tertiary))
         }
         .padding(Space.s20)
-        .presentationDetents([.medium, .large])
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.height(300)])
+        .presentationDragIndicator(.visible)
         .benahScreenBackground()
-    }
-
-    /// "Turn 3 · payout Sun, 10 Jan"
-    private func payoutText(_ turn: Int, in jamiya: Jamiya) -> String {
-        "Turn \(turn) · payout \(jamiya.date(ofRound: turn).benahShortDay)"
     }
 
     private func requestSwap(_ turn: Int) async {
@@ -262,7 +249,7 @@ struct ChooseTurnView: View {
     /// so I can move to another one before the Jam'iya starts.
     private func takenByName(_ turn: Int, in jamiya: Jamiya) -> String? {
         guard let owner = jamiya.recipient(ofRound: turn), owner != myId else { return nil }
-        return names.name(owner)
+        return names.firstName(owner)
     }
 }
 
@@ -297,11 +284,12 @@ private struct TurnRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Turn \(turn) · \(month)")
                             .benahFont(.bodyMStrong)
+                            .lineLimit(1)
                             .foregroundStyle(isTaken ? Color.benah.textSecondary : Color.benah.textPrimary)
                         if let takenBy {
                             HStack(spacing: Space.s4) {
                                 BenahIconView(.lock, size: 13)
-                                Text("Taken · \(takenBy)").benahFont(.caption)
+                                Text("Taken · \(takenBy)").benahFont(.caption).lineLimit(1)
                             }
                             .foregroundStyle(Color.benah.textSecondary)
                         } else {

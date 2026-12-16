@@ -32,6 +32,9 @@ struct JamiyaDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .benahScreenBackground()
+        // Solid bar so cards don't scroll under the back and ⋯ buttons.
+        .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
         .task { await listen() }

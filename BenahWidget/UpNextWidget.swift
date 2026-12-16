@@ -411,7 +411,7 @@ enum UpNextColors {
 
     static func color(_ module: UpNextModule) -> Color {
         switch module {
-        case .jamiya: Color(light: 0x9A5B07, dark: 0xFF9F0A)
+        case .jamiya: Color(light: 0x7A3DAE, dark: 0xBF5AF2)
         case .lammah: Color(light: 0xB23F2A, dark: 0xFF6961)
         case .qattah: Color(light: 0x0F6E68, dark: 0x40C8E0)
         }
@@ -419,7 +419,7 @@ enum UpNextColors {
 
     static func tint(_ module: UpNextModule) -> Color {
         switch module {
-        case .jamiya: Color(light: 0xFBF0DC, dark: 0x49361A)
+        case .jamiya: Color(light: 0xF3E9FA, dark: 0x3A2547)
         case .lammah: Color(light: 0xFCE9E4, dark: 0x492B2B)
         case .qattah: Color(light: 0xDDF1EF, dark: 0x233E45)
         }

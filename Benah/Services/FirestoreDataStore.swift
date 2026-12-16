@@ -44,6 +44,12 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         let snapshot = try await query(collection, field, value).getDocuments()
         return snapshot.documents.compactMap { decodeOrLog(type, from: $0) }
     }
+    
+    func list<T: Codable & Sendable>(_ type: T.Type, in collection: String,
+                                     whereField field: String, equals value: String) async throws -> [T] {
+        let snapshot = try await db.collection(collection).whereField(field, isEqualTo: value).getDocuments()
+        return snapshot.documents.compactMap { decodeOrLog(type, from: $0) }
+    }
 
     func listen<T: Codable & Sendable>(_ type: T.Type, in collection: String,
                                        whereArray field: String?, contains value: String?) -> AsyncThrowingStream<[T], Error> {

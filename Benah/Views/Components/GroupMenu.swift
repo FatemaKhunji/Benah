@@ -13,9 +13,7 @@ struct GroupMenu: View {
     var onLeave: (() async -> Void)? = nil
     /// Which module the group is in, saved with a report.
     var module: Module? = nil
-    /// Jam'iya waiting room: opens Change my turn. nil = no item.
-    var onChangeTurn: (() -> Void)? = nil
-    /// Running Jam'iya: opens the payout schedule and swaps. nil = no item.
+    /// Jam'iya: opens Turns & swaps (payout schedule, pick a turn, swaps). nil = no item.
     var onSchedule: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
@@ -45,12 +43,7 @@ struct GroupMenu: View {
             }
             if let onSchedule {
                 Button(action: onSchedule) {
-                    Label("Payout schedule & swaps", systemImage: "calendar")
-                }
-            }
-            if let onChangeTurn {
-                Button(action: onChangeTurn) {
-                    Label("Change my turn", systemImage: "arrow.left.arrow.right")
+                    Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                 }
             }
             Button {

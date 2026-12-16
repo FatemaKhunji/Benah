@@ -56,18 +56,23 @@ struct ActiveJamiyaView: View {
                                title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))",
                                message: "The first contribution and payout are on that day.", tone: .info)
                 }
-                SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
                 roundCard
                 if !iHavePaid { payButton }
                 paymentsCard
-                // The payout schedule and swaps live in the ⋯ menu.
+                // Turns and swap requests live only in ⋯ → Turns & swaps.
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
         }
         .navigationDestination(isPresented: $showSchedule) {
-            ScheduleSwapsView(jamiyaId: jamiya.id)
+            ChooseTurnView(jamiyaId: jamiya.id)
+        }
+        // Opened from a swap notification: go straight to Turns & swaps.
+        .onChange(of: NotificationRouter.shared.pendingTurnsJamiyaId, initial: true) { _, id in
+            guard id == jamiya.id else { return }
+            NotificationRouter.shared.pendingTurnsJamiyaId = nil
+            showSchedule = true
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

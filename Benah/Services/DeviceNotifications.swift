@@ -184,10 +184,21 @@ final class NotificationRouter {
     var pendingLammahId: String?
     /// The Qattah to open; cleared once opened.
     var pendingQattahId: String?
+    /// A swap notification: once that Jam'iya is open, go straight to Turns & swaps.
+    var pendingTurnsJamiyaId: String?
+
+    static func isSwap(_ kind: AppNotification.Kind?) -> Bool {
+        switch kind {
+        case .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled: true
+        default: false
+        }
+    }
 
     func open(userInfo: [AnyHashable: Any]) {
         guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty else { return }
         let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
+        let kind = (userInfo["kind"] as? String).flatMap(AppNotification.Kind.init(rawValue:))
+        if Self.isSwap(kind) { pendingTurnsJamiyaId = groupId }
         // Older device notifications have no module: they were all Jam'iya ones.
         route(module: module ?? .jamiya, groupId: groupId)
     }
@@ -195,6 +206,7 @@ final class NotificationRouter {
     func open(_ notification: AppNotification) {
         guard let module = notification.module, let groupId = notification.groupId, !groupId.isEmpty
         else { return }
+        if module == .jamiya && Self.isSwap(notification.kind) { pendingTurnsJamiyaId = groupId }
         route(module: module, groupId: groupId)
     }
 

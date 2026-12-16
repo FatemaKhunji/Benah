@@ -95,14 +95,14 @@ final class JamiyaImprovementsUITests: XCTestCase {
         let change = button("Change my turn")
         XCTAssertTrue(change.waitForExistence(timeout: 5), "Change my turn is in the menu")
 
-        // Ask Sara (turn 1) to swap: confirmation with both turns and payout dates.
+        // Ask Sara (turn 1) to swap: a short confirmation of both turns.
         change.tap()
         let request = button("Request swap for turn 1")
         XCTAssertTrue(request.waitForExistence(timeout: 10), "occupied turn offers Request swap")
         shot("Choose turn with Request swap")
         request.tap()
         XCTAssertTrue(app.staticTexts["Ask Sara to swap?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(label(containing: "payout").exists, "payout dates shown before confirming")
+        XCTAssertTrue(label(containing: "Nothing changes until Sara accepts").exists, "both turns explained before confirming")
         shot("Swap request confirmation")
         button("Send swap request").tap()
         let asked = allowNotificationsIfAsked()
@@ -129,7 +129,7 @@ final class JamiyaImprovementsUITests: XCTestCase {
         button("Accept swap").tap()
         sleep(2)
         if app.navigationBars.buttons.firstMatch.exists, !change.exists { app.navigationBars.buttons.firstMatch.tap() }
-        XCTAssertTrue(label(containing: "Your turn: Round 2").waitForExistence(timeout: 10), "turns exchanged")
+        XCTAssertTrue(label(containing: "Turn 2").waitForExistence(timeout: 10), "turns exchanged")
         XCTAssertFalse(incoming.exists, "request resolved")
         shot("After accepting the swap")
     }

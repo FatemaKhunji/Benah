@@ -15,6 +15,8 @@ struct GroupMenu: View {
     var module: Module? = nil
     /// Jam'iya waiting room: opens Change my turn. nil = no item.
     var onChangeTurn: (() -> Void)? = nil
+    /// Running Jam'iya: opens the payout schedule and swaps. nil = no item.
+    var onSchedule: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -39,6 +41,11 @@ struct GroupMenu: View {
             if let shareText {
                 ShareLink(item: shareText) {
                     Label("Share invite", systemImage: "square.and.arrow.up")
+                }
+            }
+            if let onSchedule {
+                Button(action: onSchedule) {
+                    Label("Payout schedule & swaps", systemImage: "calendar")
                 }
             }
             if let onChangeTurn {

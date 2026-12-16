@@ -59,9 +59,6 @@ struct WaitingRoomView: View {
                     // Swap requests before the start (asked from Choose your turn).
                     SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
                     outgoingSwapCard
-                    if !isHost {
-                        turnCard
-                    }
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -69,7 +66,8 @@ struct WaitingRoomView: View {
             .padding(.bottom, Space.s24)
         }
         .safeAreaInset(edge: .bottom) {
-            if isHost && hostHasAction { hostBar }
+            // Anyone without a turn yet: one clear button to pick it.
+            if !isInvited && myTurn == nil { chooseTurnBar }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -272,19 +270,10 @@ struct WaitingRoomView: View {
                         .accessibilityHint(uid == myId && myTurn != nil ? "Change your turn" : "")
                 }
             }
-            if isHost && jamiya.memberIds.count > 1 {
-                Text(jamiya.invited.isEmpty ? "Swipe left on a member to remove them."
-                                            : "Tap the bell to remind someone · swipe left to remove.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textTertiary)
-            }
-            if jamiya.openPlaces > 0 {
-                if isHost {
-                    Button { showInvite = true } label: { addPeopleRow }
-                        .buttonStyle(.plain)
-                } else {
-                    addPeopleRow
-                }
+            // Host only: members can't invite, and "2 of 8 joined" already shows the open places.
+            if isHost && jamiya.openPlaces > 0 {
+                Button { showInvite = true } label: { addPeopleRow }
+                    .buttonStyle(.plain)
             }
         }
         .benahCard()
@@ -297,7 +286,7 @@ struct WaitingRoomView: View {
                 .frame(width: 40, height: 40)
                 .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(isHost ? "Add people" : "Open places")
+                Text("Add people")
                     .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                 Text("\(jamiya.openPlaces) open place\(jamiya.openPlaces == 1 ? "" : "s")")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
@@ -397,31 +386,6 @@ struct WaitingRoomView: View {
         } catch {}
     }
 
-    // MARK: - Member: turn & leave
-
-    private var turnCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Turns chosen: \(jamiya.chosenTurnCount) of \(jamiya.memberCount)")
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.jamiya)
-            if let myTurn {
-                Text("Your turn: \(jamiya.roundText(myTurn)). You can change it until the Jam'iya starts.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            } else if !jamiya.freeTurns.isEmpty {
-                Text("Turns \(jamiya.freeTurns.map(String.init).joined(separator: ", ")) are still free.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            }
-            // Changing a chosen turn lives in the ⋯ menu.
-            if myTurn == nil {
-                NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
-                    .buttonStyle(.benah(.primary))
-            }
-        }
-        .padding(Space.s16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-    }
-
     // MARK: - Start notice (it starts by itself on the start date)
 
     @ViewBuilder
@@ -450,13 +414,9 @@ struct WaitingRoomView: View {
         }
     }
 
-    // MARK: - Host bottom bar
+    // MARK: - Bottom bar (only to choose a turn; changing it is in the ⋯ menu)
 
-    // Inviting is the "Add people" row, so the bar only shows to choose a turn.
-    private var hostHasAction: Bool { myTurn == nil }
-
-    @ViewBuilder
-    private var hostBar: some View {
+    private var chooseTurnBar: some View {
         BottomActionBar {
             NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
                 .buttonStyle(.benah(.primary))

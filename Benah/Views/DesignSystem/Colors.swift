@@ -52,9 +52,9 @@ struct BenahColors {
     let brandSaffronTint    = Color(lightHex: 0xFDF3E1, darkHex: 0x49411A)
 
     // MARK: Modules (each feature has its own colour)
-    let jamiya       = Color(lightHex: 0x9A5B07, darkHex: 0xFF9F0A)
-    let jamiyaTint   = Color(lightHex: 0xFBF0DC, darkHex: 0x49361A)
-    let jamiyaSolid  = Color(lightHex: 0x9A5B07, darkHex: 0xA36606)
+    let jamiya       = Color(lightHex: 0x7A3DAE, darkHex: 0xBF5AF2)
+    let jamiyaTint   = Color(lightHex: 0xF3E9FA, darkHex: 0x3A2547)
+    let jamiyaSolid  = Color(lightHex: 0x7A3DAE, darkHex: 0x8E3DBD)
     let lammah       = Color(lightHex: 0xB23F2A, darkHex: 0xFF6961)
     let lammahTint   = Color(lightHex: 0xFCE9E4, darkHex: 0x492B2B)
     let lammahSolid  = Color(lightHex: 0xB23F2A, darkHex: 0xC2504A)

@@ -88,9 +88,12 @@ final class JamiyaImprovementsUITests: XCTestCase {
     func test2_RequestSwapFromChooseTurnThenAcceptIncomingRequest() throws {
         launchToHome()
         openJamiya("Weekend Circle")
-        let change = button("Change my turn")
-        XCTAssertTrue(change.waitForExistence(timeout: 10))
+        let more = button("Group options")
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
         shot("Waiting room with incoming swap request")
+        more.tap()
+        let change = button("Change my turn")
+        XCTAssertTrue(change.waitForExistence(timeout: 5), "Change my turn is in the menu")
 
         // Ask Sara (turn 1) to swap: confirmation with both turns and payout dates.
         change.tap()

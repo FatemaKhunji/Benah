@@ -19,7 +19,6 @@ struct WaitingRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showInvite = false
-    @State private var confirmLeave = false
     @State private var confirmDecline = false
     @State private var busy = false
     @State private var showEdit = false
@@ -62,7 +61,6 @@ struct WaitingRoomView: View {
                     outgoingSwapCard
                     if !isHost {
                         turnCard
-                        leaveCard
                     }
                 }
             }
@@ -96,7 +94,8 @@ struct WaitingRoomView: View {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
                               shareText: shareText,
                               onLeave: { await leave() },
-                              module: .jamiya)
+                              module: .jamiya,
+                              onChangeTurn: myTurn != nil ? { showChooseTurn = true } : nil)
                 }
             }
         }
@@ -124,12 +123,6 @@ struct WaitingRoomView: View {
             Button("Cancel", role: .cancel) { memberToRemove = nil }
         } message: {
             Text("Their place and turn become free again. They'll be notified.")
-        }
-        .alert("Leave \(jamiya.name)?", isPresented: $confirmLeave) {
-            Button("Leave", role: .destructive) { Task { await leave() } }
-            Button("Stay", role: .cancel) {}
-        } message: {
-            Text("\(hostName) will be notified. Any turn you chose becomes free again.")
         }
         .sheet(isPresented: $showAgreement) {
             JamiyaTermsSheet(purpose: .join) { Task { await acceptInvitation() } }
@@ -314,19 +307,13 @@ struct WaitingRoomView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Host only: invited people can be reminded; anyone but the host can be removed.
+    /// Host only: anyone but the host can be removed.
     private func swipeActions(for uid: String) -> [SwipeAction] {
         guard isHost, uid != myId else { return [] }
-        var actions: [SwipeAction] = []
-        if jamiya.invited.contains(uid) {
-            actions.append(SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
-                Task { await remindInvitee(uid) }
-            })
-        }
-        actions.append(SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
+        // Remind is the bell on the row, so the swipe only removes.
+        return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
             memberToRemove = uid
-        })
-        return actions
+        }]
     }
 
     /// Only the host, only for someone invited who hasn't answered (gone once they accept,
@@ -424,26 +411,15 @@ struct WaitingRoomView: View {
                 Text("Turns \(jamiya.freeTurns.map(String.init).joined(separator: ", ")) are still free.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
-            NavigationLink(myTurn == nil ? "Choose your turn" : "Change my turn") {
-                ChooseTurnView(jamiyaId: jamiya.id)
+            // Changing a chosen turn lives in the ⋯ menu.
+            if myTurn == nil {
+                NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
+                    .buttonStyle(.benah(.primary))
             }
-            .buttonStyle(.benah(myTurn == nil ? .primary : .secondary))
         }
         .padding(Space.s16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-    }
-
-    private var leaveCard: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text("Changed your mind?").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-            Text("You can leave any time before the Jam'iya starts.")
-                .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            Button("Leave \(jamiya.name)") { confirmLeave = true }
-                .buttonStyle(.benah(.destructive))
-                .disabled(busy)
-        }
-        .padding(.top, Space.s8)
     }
 
     // MARK: - Start notice (it starts by itself on the start date)
@@ -476,18 +452,14 @@ struct WaitingRoomView: View {
 
     // MARK: - Host bottom bar
 
-    private var hostHasAction: Bool { myTurn == nil || jamiya.openPlaces > 0 }
+    // Inviting is the "Add people" row, so the bar only shows to choose a turn.
+    private var hostHasAction: Bool { myTurn == nil }
 
     @ViewBuilder
     private var hostBar: some View {
         BottomActionBar {
-            if myTurn == nil {
-                NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
-                    .buttonStyle(.benah(.primary))
-            } else {
-                Button("Invite people") { showInvite = true }
-                    .buttonStyle(.benah(.primary))
-            }
+            NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
+                .buttonStyle(.benah(.primary))
         }
     }
 

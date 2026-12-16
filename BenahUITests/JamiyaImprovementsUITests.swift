@@ -66,10 +66,15 @@ final class JamiyaImprovementsUITests: XCTestCase {
         XCTAssertFalse(springboard.buttons["Allow"].waitForExistence(timeout: 3),
                        "no notification permission prompt at launch")
         openJamiya("Office Circle")
+        // Like Messages: swipe the invited member's row left to reveal the round bell.
+        let huda = app.staticTexts["Huda Ali"]
+        XCTAssertTrue(huda.waitForExistence(timeout: 10), "invited member listed")
+        huda.swipeLeft()
         let bell = button("Remind Huda Ali")
-        XCTAssertTrue(bell.waitForExistence(timeout: 10), "bell beside the invited member")
+        XCTAssertTrue(bell.waitForExistence(timeout: 5), "bell revealed by the swipe")
+        XCTAssertTrue(button("Remove Huda Ali").exists, "red trash beside the bell")
         XCTAssertFalse(button("Remind Fatima Demo").exists, "no bell for the host")
-        shot("Members with reminder bells")
+        shot("Swipe shows bell and trash")
 
         bell.tap()
         let sentOrSoon = NSPredicate(format: "label CONTAINS 'Reminder sent to Huda' OR label CONTAINS 'You reminded Huda'")
@@ -77,6 +82,7 @@ final class JamiyaImprovementsUITests: XCTestCase {
         shot("Reminder sent toast")
 
         sleep(4) // let the toast go
+        huda.swipeLeft()
         bell.tap()
         XCTAssertTrue(label(containing: "You reminded Huda").waitForExistence(timeout: 10), "30-minute limit message")
         XCTAssertTrue(label(containing: "You can remind again in").exists)

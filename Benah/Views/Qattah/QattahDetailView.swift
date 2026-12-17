@@ -64,6 +64,15 @@ private struct QattahDetailContent: View {
 
     var body: some View {
         List {
+            // Closed: said first, before anything else.
+            if qattah.status == .closed {
+                Section {
+                    Label("This Qattah is closed. Payment records stay available.", systemImage: "lock.fill")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            }
+
             summarySection
 
             peopleSection
@@ -74,14 +83,6 @@ private struct QattahDetailContent: View {
 
             if viewModel.isHost {
                 hostActionSection
-            }
-
-            if qattah.status == .closed {
-                Section {
-                    Label("This Qattah is closed. Payment records stay available.", systemImage: "lock")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -115,7 +116,8 @@ private struct QattahDetailContent: View {
                 amount: kind == .share ? viewModel.myAmountDue : nil,
                 amountNote: qattah.kind == .target && viewModel.leftToTarget > .zero
                     ? "\(viewModel.leftToTarget.formatted()) still needed. Give any amount you like."
-                    : "Give any amount you like."
+                    : "Give any amount you like.",
+                stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil
             ) { amount, method in
                 try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: method)
             }
@@ -155,11 +157,15 @@ private struct QattahDetailContent: View {
                     amountLine(big: qattah.collected, caption: "paid of \(qattah.total.formatted())")
                     ProgressView(value: fraction(qattah.collected, of: qattah.total))
                         .tint(Color.benah.qattah)
+                        .accessibilityLabel("Paid so far")
+                        .accessibilityValue("\(qattah.collected.formatted()) of \(qattah.total.formatted())")
                 case .target:
                     let goal = qattah.target ?? .zero
                     amountLine(big: qattah.collected, caption: "collected of \(goal.formatted())")
                     ProgressView(value: fraction(qattah.collected, of: goal))
                         .tint(Color.benah.qattah)
+                        .accessibilityLabel("Collected so far")
+                        .accessibilityValue("\(qattah.collected.formatted()) of \(goal.formatted())")
                     Text(viewModel.leftToTarget > .zero
                          ? "\(viewModel.leftToTarget.formatted()) to go"
                          : "Target reached")
@@ -273,9 +279,18 @@ private struct QattahDetailContent: View {
     /// Collections are voluntary, so only the host sees how much each person gave (change note 3).
     private var showsAmounts: Bool { isSplit || viewModel.isHost }
 
+    /// Splits: who still has to pay comes first (the host keeps the top), then the rest
+    /// in their original order.
+    private var orderedPeople: [String] {
+        guard isSplit else { return qattah.participantIds }
+        let unpaid = qattah.participantIds.filter { $0 != qattah.hostId && !qattah.hasPaid($0) }
+        let rest = qattah.participantIds.filter { !unpaid.contains($0) && $0 != qattah.hostId }
+        return [qattah.hostId] + unpaid + rest
+    }
+
     private var peopleSection: some View {
         Section {
-            ForEach(qattah.participantIds, id: \.self) { id in
+            ForEach(orderedPeople, id: \.self) { id in
                 personRow(id)
                     .swipeActions {
                         if viewModel.isHost && viewModel.isOpen && viewModel.unpaidIds.contains(id) {

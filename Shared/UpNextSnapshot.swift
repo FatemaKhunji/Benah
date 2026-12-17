@@ -60,6 +60,14 @@ struct UpNextItem: Codable, Equatable, Identifiable, Sendable {
     var detail: String
     var date: Date? = nil
     var amountFils: Int? = nil
+    /// How far the group is, e.g. 2 of 8 joined (the round Lock Screen widget's ring).
+    /// Optional, so a summary saved by an older version of the app still loads.
+    var progress: Progress? = nil
+
+    struct Progress: Codable, Equatable, Sendable {
+        var done: Int
+        var total: Int
+    }
 
     /// Most urgent first: things to do before things coming up, then by date (no date last).
     static func moreUrgent(_ a: UpNextItem, _ b: UpNextItem) -> Bool {

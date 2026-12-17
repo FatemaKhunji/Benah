@@ -99,14 +99,17 @@ enum UpNextBuilder {
     static func item(for jamiya: Jamiya, me uid: String, now: Date) -> UpNextItem? {
         let id = "jamiya-\(jamiya.id)"
         let round = "round \(jamiya.currentRound) of \(jamiya.memberCount)"
+        let joined = jamiya.memberIds.count - jamiya.invited.count
+        let paid = UpNextItem.Progress(done: jamiya.memberIds.filter(jamiya.hasPaid).count,
+                                       total: jamiya.memberCount)
         switch jamiya.listGroup(for: uid) {
         case .invitation:
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaInvitation,
                               title: jamiya.name, detail: "new invitation")
         case .waiting:
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaStarts, title: jamiya.name,
-                              detail: "\(jamiya.memberIds.count - jamiya.invited.count) of \(jamiya.memberCount) joined",
-                              date: jamiya.startDate)
+                              detail: "\(joined) of \(jamiya.memberCount) joined", date: jamiya.startDate,
+                              progress: .init(done: joined, total: jamiya.memberCount))
         case .completed:
             return nil
         case .active:
@@ -116,11 +119,13 @@ enum UpNextBuilder {
             }
             if !jamiya.hasPaid(uid) {
                 return UpNextItem(id: id, module: .jamiya, step: .payJamiya, title: jamiya.name,
-                                  detail: round, date: jamiya.dueDayStart(ofRound: jamiya.currentRound))
+                                  detail: round, date: jamiya.dueDayStart(ofRound: jamiya.currentRound),
+                                  progress: paid)
             }
             guard jamiya.currentRound < jamiya.memberCount else { return nil }
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaNextPayment, title: jamiya.name,
-                              detail: "\(round) paid", date: jamiya.date(ofRound: jamiya.currentRound + 1))
+                              detail: "\(round) paid", date: jamiya.date(ofRound: jamiya.currentRound + 1),
+                              progress: paid)
         }
     }
 
@@ -129,13 +134,16 @@ enum UpNextBuilder {
         switch lammah.stage {
         case .collectingAvailability where lammah.availability[uid] == nil:
             return UpNextItem(id: id, module: .lammah, step: .lammahAvailability,
-                              title: lammah.title, detail: "pick your free days")
+                              title: lammah.title, detail: "pick your free days",
+                              progress: answered(lammah, lammah.availability.keys))
         case .dateVote where lammah.dateVotes[uid] == nil:
             return UpNextItem(id: id, module: .lammah, step: .lammahDateVote,
-                              title: lammah.title, detail: "vote on a date")
+                              title: lammah.title, detail: "vote on a date",
+                              progress: answered(lammah, lammah.dateVotes.keys))
         case .venueVote where lammah.venueVotes[uid] == nil:
             return UpNextItem(id: id, module: .lammah, step: .lammahVenueVote,
-                              title: lammah.title, detail: "vote on a place")
+                              title: lammah.title, detail: "vote on a place",
+                              progress: answered(lammah, lammah.venueVotes.keys))
         case .confirmed:
             guard let date = lammah.confirmedDate, date >= BenahTime.startOfDay(now) else { return nil }
             let detail = lammah.confirmedVenue?.name ?? "\(lammah.participantIds.count) going"
@@ -146,18 +154,29 @@ enum UpNextBuilder {
         }
     }
 
+    /// How many of the people who can answer have answered.
+    private static func answered<Keys: Collection>(_ lammah: Lammah, _ userIds: Keys) -> UpNextItem.Progress
+    where Keys.Element == String {
+        let members = lammah.votingMemberIds
+        return .init(done: members.filter { userIds.contains($0) }.count, total: members.count)
+    }
+
     static func item(for qattah: Qattah, me uid: String) -> UpNextItem? {
         let id = "qattah-\(qattah.id)"
         switch qattah.status {
         case .voting where qattah.votes[uid] == nil:
             return UpNextItem(id: id, module: .qattah, step: .qattahVote,
-                              title: qattah.title, detail: "vote on the money")
+                              title: qattah.title, detail: "vote on the money",
+                              progress: .init(done: qattah.participantIds.filter { qattah.votes[$0] != nil }.count,
+                                              total: qattah.participantIds.count))
         case .open:
             guard let share = qattah.shares[uid], !qattah.hasPaid(uid) else { return nil }
             let left = share - (qattah.paid[uid] ?? .zero)
             guard left > .zero else { return nil }
             return UpNextItem(id: id, module: .qattah, step: .qattahShare,
-                              title: qattah.title, detail: "your share", amountFils: left.fils)
+                              title: qattah.title, detail: "your share", amountFils: left.fils,
+                              progress: .init(done: qattah.shares.keys.filter(qattah.hasPaid).count,
+                                              total: qattah.shares.count))
         default:
             return nil
         }

@@ -2,13 +2,37 @@
 // "Up next": the next step in each module (Jam'iya, Lammah, Qattah), colour-coded.
 //   • Small:  only the most urgent item, big.
 //   • Medium: one line per module (up to three).
-//   • Lock Screen inline + rectangular: the most urgent item, never an amount
-//     (the same rule as Benah's notifications).
+//   • Lock Screen (inline, rectangular, circular): the most urgent item, never an
+//     amount (the same rule as Benah's notifications).
+// Edit Widget → Module picks one module; "Most urgent" (the default) picks for you.
 // The data comes from the app (Shared/UpNextSnapshot.swift). Lammah and Qattah lines
 // only appear when there's something to show, so nothing breaks before they're built.
 
+import AppIntents
 import SwiftUI
 import WidgetKit
+
+// MARK: - Module picker (long-press the widget → Edit Widget)
+
+enum UpNextModuleChoice: String, AppEnum {
+    case mostUrgent, jamiya, lammah, qattah
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Module"
+    static let caseDisplayRepresentations: [UpNextModuleChoice: DisplayRepresentation] = [
+        .mostUrgent: "Most urgent", .jamiya: "Jam'iya", .lammah: "Lammah", .qattah: "Qattah",
+    ]
+
+    /// nil = any module.
+    var module: UpNextModule? { UpNextModule(rawValue: rawValue) }
+}
+
+struct UpNextConfiguration: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Up next"
+    static let description = IntentDescription("Choose which module the widget shows.")
+
+    @Parameter(title: "Module", default: .mostUrgent)
+    var module: UpNextModuleChoice
+}
 
 // MARK: - Timeline
 
@@ -16,20 +40,38 @@ struct UpNextEntry: TimelineEntry {
     let date: Date
     /// nil = signed out, or the app hasn't saved anything yet.
     let snapshot: UpNextSnapshot?
+    /// The module picked in Edit Widget; nil = most urgent.
+    var module: UpNextModule? = nil
+
+    /// What this widget may show, most urgent first. Never falls back to another module.
+    var items: [UpNextItem] {
+        (snapshot?.items ?? []).filter { module == nil || $0.module == module }
+    }
+
+    /// Said when `items` is empty.
+    var emptyTitle: String {
+        guard snapshot != nil else { return "Open Benah" }
+        return switch module {
+        case nil: "All caught up"
+        case .jamiya: "No Jam'iya steps"
+        case .lammah: "No Lammah plans"
+        case .qattah: "No Qattah steps"
+        }
+    }
 }
 
-struct UpNextProvider: TimelineProvider {
+struct UpNextProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> UpNextEntry {
         UpNextEntry(date: .now, snapshot: .sample)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (UpNextEntry) -> Void) {
+    func snapshot(for configuration: UpNextConfiguration, in context: Context) async -> UpNextEntry {
         // The widget gallery shows sample data; a placed widget shows the real thing.
         let snapshot = context.isPreview ? (UpNextStore.load() ?? .sample) : UpNextStore.load()
-        completion(UpNextEntry(date: .now, snapshot: snapshot))
+        return UpNextEntry(date: .now, snapshot: snapshot, module: configuration.module.module)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<UpNextEntry>) -> Void) {
+    func timeline(for configuration: UpNextConfiguration, in context: Context) async -> Timeline<UpNextEntry> {
         let snapshot = UpNextStore.load()
         // Redraw at each Bahrain midnight, so "Pay tomorrow" becomes "Pay today" by itself.
         var dates = [Date.now]
@@ -38,8 +80,8 @@ struct UpNextProvider: TimelineProvider {
             midnight = UpNextFormat.calendar.date(byAdding: .day, value: 1, to: midnight) ?? midnight.addingTimeInterval(86_400)
             dates.append(midnight)
         }
-        let entries = dates.map { UpNextEntry(date: $0, snapshot: snapshot) }
-        completion(Timeline(entries: entries, policy: .atEnd))
+        let entries = dates.map { UpNextEntry(date: $0, snapshot: snapshot, module: configuration.module.module) }
+        return Timeline(entries: entries, policy: .atEnd)
     }
 }
 
@@ -47,13 +89,15 @@ struct UpNextProvider: TimelineProvider {
 
 struct UpNextWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: UpNextStore.widgetKind, provider: UpNextProvider()) { entry in
+        // Same kind as before, so widgets already placed keep working (as "Most urgent").
+        AppIntentConfiguration(kind: UpNextStore.widgetKind, intent: UpNextConfiguration.self,
+                               provider: UpNextProvider()) { entry in
             UpNextWidgetView(entry: entry)
                 .containerBackground(for: .widget) { UpNextColors.background }
         }
         .configurationDisplayName("Up next")
         .description("Your next step in Jam'iya, Lammah and Qattah.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular])
     }
 }
 
@@ -66,6 +110,7 @@ struct UpNextWidgetView: View {
         case .systemMedium: UpNextMediumView(entry: entry)
         case .accessoryInline: UpNextInlineView(entry: entry)
         case .accessoryRectangular: UpNextRectangularView(entry: entry)
+        case .accessoryCircular: UpNextCircularView(entry: entry)
         default: UpNextSmallView(entry: entry)
         }
     }
@@ -83,12 +128,12 @@ private struct UpNextSmallView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(UpNextColors.navy)
                 Spacer(minLength: 4)
-                if let item = entry.snapshot?.items.first {
+                if let item = entry.items.first {
                     ModuleChip(module: item.module)
                 }
             }
             Spacer(minLength: 0)
-            if let item = entry.snapshot?.items.first {
+            if let item = entry.items.first {
                 let line = UpNextFormat.line(for: item, now: entry.date)
                 Text(item.title)
                     .font(.footnote)
@@ -106,7 +151,7 @@ private struct UpNextSmallView: View {
                         .lineLimit(1)
                 }
             } else {
-                EmptyMessage(snapshot: entry.snapshot)
+                EmptyMessage(entry: entry)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -127,7 +172,8 @@ private struct UpNextMediumView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if let items = entry.snapshot?.items, !items.isEmpty {
+            let items = entry.items
+            if !items.isEmpty {
                 // Two rows fit the medium widget with room to spare; three pushed the header
                 // out of the top edge.
                 VStack(spacing: 0) {
@@ -144,7 +190,7 @@ private struct UpNextMediumView: View {
                 Spacer(minLength: 0)
             } else {
                 Spacer(minLength: 0)
-                EmptyMessage(snapshot: entry.snapshot)
+                EmptyMessage(entry: entry)
                 Spacer(minLength: 0)
             }
         }
@@ -183,47 +229,156 @@ private struct MediumRow: View {
 }
 
 // MARK: - Lock Screen
+// iOS draws these in one tint, so they use weight and opacity, not module colours.
 
+/// One line above the clock: "Office circle · Pay today".
 private struct UpNextInlineView: View {
     let entry: UpNextEntry
 
     var body: some View {
-        if let item = entry.snapshot?.items.first {
+        if let item = entry.items.first {
             let line = UpNextFormat.line(for: item, now: entry.date, lockScreen: true)
-            Text("\(item.title): \(line.trailing)")
+            // A long group name gives way, so the step itself is never cut off.
+            ViewThatFits {
+                Label("\(item.title) · \(line.trailing)", systemImage: UpNextFormat.icon(item.module))
+                Label("\(UpNextFormat.name(item.module)) · \(line.trailing)", systemImage: UpNextFormat.icon(item.module))
+                Label(line.trailing, systemImage: UpNextFormat.icon(item.module))
+            }
+        } else if entry.snapshot == nil {
+            Label("Open Benah", systemImage: "person.2.fill")
         } else {
-            Text(entry.snapshot == nil ? "Benah" : "Benah: all caught up")
+            Label(entry.emptyTitle, systemImage: entry.module.map(UpNextFormat.icon) ?? "checkmark.circle")
         }
     }
 }
 
+/// Module, group name, and what's next.
 private struct UpNextRectangularView: View {
     let entry: UpNextEntry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            if let item = entry.snapshot?.items.first {
-                let line = UpNextFormat.line(for: item, now: entry.date, lockScreen: true)
-                Text("Up next · \(UpNextFormat.name(item.module))")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(item.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                Text(line.lockLine)
+            if let item = entry.items.first {
+                header(item.module)
+                ViewThatFits(in: .horizontal) {
+                    Text(item.title).font(.headline)
+                    Text(item.title).font(.subheadline.weight(.semibold))
+                }
+                .lineLimit(1)
+                .widgetAccentable()
+                status(for: item)
                     .font(.subheadline)
                     .lineLimit(1)
             } else {
-                Text("Up next").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                Text(entry.snapshot == nil ? "Open Benah" : "All caught up").font(.headline)
+                header(entry.module)
+                Text(entry.emptyTitle)
+                    .font(.headline)
+                    .widgetAccentable()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetAccentable()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func header(_ module: UpNextModule?) -> some View {
+        HStack(spacing: 4) {
+            UpNextIcon(module: module, size: 13)
+            Text(module.map(UpNextFormat.name) ?? "Benah")
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    /// "Starts today · 2 of 8 joined", or just "Starts today" when that's too long.
+    private func status(for item: UpNextItem) -> some View {
+        let line = UpNextFormat.line(for: item, now: entry.date, lockScreen: true)
+        return ViewThatFits(in: .horizontal) {
+            if item.step == .jamiyaStarts {
+                Text("\(line.lockLine) · \(item.detail)")
+                Text("\(line.lockLine) · \(item.detail)").font(.caption)
+            }
+            Text(line.lockLine)
+        }
+    }
+}
+
+/// The module's icon, inside a ring with how many joined, paid or voted.
+/// No ring when there's nothing to count.
+private struct UpNextCircularView: View {
+    let entry: UpNextEntry
+
+    var body: some View {
+        if let item = entry.items.first {
+            let line = UpNextFormat.line(for: item, now: entry.date, lockScreen: true)
+            if let progress = item.progress, progress.total > 0 {
+                let label = UpNextFormat.countLabel(item.step)
+                Gauge(value: Double(min(progress.done, progress.total)), in: 0...Double(progress.total)) {
+                    Text(label)
+                } currentValueLabel: {
+                    VStack(spacing: -1) {
+                        UpNextIcon(module: item.module, size: 15)
+                        Text("\(progress.done)/\(progress.total)")
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                        Text(label)
+                            .font(.system(size: 9, weight: .medium))
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                }
+                .gaugeStyle(.accessoryCircularCapacity)
+                .widgetAccentable()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(UpNextFormat.name(item.module)), \(item.title), \(line.lockLine), \(progress.done) of \(progress.total) \(label)")
+            } else {
+                badge(item.module, UpNextFormat.badgeText(item),
+                      spoken: "\(UpNextFormat.name(item.module)), \(item.title), \(line.lockLine)")
+            }
+        } else if entry.snapshot == nil {
+            badge(nil, "Open", spoken: "Open Benah")
+        } else {
+            badge(entry.module, entry.module == nil ? "Done" : "None", spoken: entry.emptyTitle)
+        }
+    }
+
+    private func badge(_ module: UpNextModule?, _ text: String, spoken: String) -> some View {
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 1) {
+                UpNextIcon(module: module, size: 24)
+                    .widgetAccentable()
+                Text(text)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 }
 
 // MARK: - Small pieces
+
+/// The module's icon, the same drawing as the app's tab bar (Shared/ModuleIconShapes.swift).
+private struct UpNextIcon: View {
+    /// nil = Benah itself.
+    let module: UpNextModule?
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            switch module {
+            case .jamiya: JamiyaIconShape()
+            case .lammah: LammahIconShape()
+            case .qattah: QattahIconShape()
+            case nil: Image(systemName: "person.2.fill").resizable().scaledToFit()
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
 
 private struct ModuleChip: View {
     let module: UpNextModule
@@ -240,15 +395,15 @@ private struct ModuleChip: View {
 }
 
 private struct EmptyMessage: View {
-    let snapshot: UpNextSnapshot?
+    let entry: UpNextEntry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(snapshot == nil ? "Open Benah" : "All caught up")
+            Text(entry.emptyTitle)
                 .font(.headline)
                 .foregroundStyle(UpNextColors.navy)
-            Text(snapshot == nil ? "Sign in to see your next steps here."
-                                 : "Nothing to do in your groups right now.")
+            Text(entry.snapshot == nil ? "Sign in to see your next steps here."
+                                       : "Nothing to do right now.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -291,6 +446,38 @@ enum UpNextFormat {
         case .jamiya: "Jam'iya"
         case .lammah: "Lammah"
         case .qattah: "Qattah"
+        }
+    }
+
+    /// The line by the clock can only show SF Symbols; the other sizes draw UpNextIcon.
+    static func icon(_ module: UpNextModule) -> String {
+        switch module {
+        case .jamiya: "arrow.triangle.2.circlepath"
+        case .lammah: "person.3.fill"
+        case .qattah: "chart.pie"
+        }
+    }
+
+    /// The word under the circle's count, e.g. "2/8 joined".
+    static func countLabel(_ step: UpNextItem.Step) -> String {
+        switch step {
+        case .jamiyaStarts, .jamiyaInvitation: "joined"
+        case .payJamiya, .jamiyaNextPayment, .qattahShare: "paid"
+        case .lammahAvailability: "replied"
+        case .lammahDateVote, .lammahVenueVote, .qattahVote: "voted"
+        case .lammahOuting: "going"
+        }
+    }
+
+    /// The word under the circle's icon when there's no count.
+    static func badgeText(_ item: UpNextItem) -> String {
+        switch item.step {
+        case .jamiyaInvitation: "Invite"
+        case .jamiyaStarts, .lammahOuting, .jamiyaNextPayment:
+            item.date.map { format($0, "d MMM") } ?? "Soon"
+        case .payJamiya, .qattahShare: "Pay"
+        case .lammahAvailability: "Pick"
+        case .lammahDateVote, .lammahVenueVote, .qattahVote: "Vote"
         }
     }
 
@@ -347,7 +534,7 @@ enum UpNextFormat {
             }
             if daysLeft == 0 {
                 return UpNextLine(headline: "Pay today", sub: "by 11:59 pm", trailing: "Pay today",
-                                  lockLine: "Pay by 11:59 pm", urgent: true)
+                                  lockLine: "Pay today by 11:59 pm", urgent: true)
             }
             if daysLeft == 1 {
                 return UpNextLine(headline: "Pay tomorrow", sub: "by 11:59 pm tomorrow",
@@ -452,11 +639,14 @@ extension UpNextSnapshot {
         let sunday = UpNextFormat.calendar.date(byAdding: .day, value: 4, to: today)
         return UpNextSnapshot(items: [
             UpNextItem(id: "sample-jamiya", module: .jamiya, step: .payJamiya,
-                       title: "Office circle", detail: "round 3 of 5", date: today),
+                       title: "Office circle", detail: "round 3 of 5", date: today,
+                       progress: .init(done: 3, total: 5)),
             UpNextItem(id: "sample-lammah", module: .lammah, step: .lammahDateVote,
-                       title: "Pool Day", detail: "vote on a date", date: sunday),
+                       title: "Pool Day", detail: "vote on a date", date: sunday,
+                       progress: .init(done: 4, total: 6)),
             UpNextItem(id: "sample-qattah", module: .qattah, step: .qattahShare,
-                       title: "Dinner at Saffron", detail: "your share", amountFils: 6000),
+                       title: "Dinner at Saffron", detail: "your share", amountFils: 6000,
+                       progress: .init(done: 1, total: 4)),
         ])
     }
 }
@@ -473,10 +663,49 @@ extension UpNextSnapshot {
     UpNextEntry(date: .now, snapshot: .sample)
     UpNextEntry(date: .now, snapshot: UpNextSnapshot(items: []))
     UpNextEntry(date: .now, snapshot: nil)
+    UpNextEntry(date: .now, snapshot: .sample, module: .qattah)
+    UpNextEntry(date: .now, snapshot: UpNextSnapshot(items: []), module: .lammah)
 }
 
-#Preview("Lock Screen", as: .accessoryRectangular) {
+// Lock Screen previews: pay today, starting today, a long name, all caught up, signed
+// out; then with a module picked: Lammah, Qattah, an outing, and a module with nothing.
+private extension UpNextEntry {
+    static var lockScreenSamples: [UpNextEntry] {
+        let today = UpNextFormat.startOfDay(.now)
+        let starting = UpNextItem(id: "starts", module: .jamiya, step: .jamiyaStarts, title: "Fatoom's",
+                                  detail: "2 of 8 joined", date: today, progress: .init(done: 2, total: 8))
+        var long = starting
+        long.title = "Family savings circle 2027"
+        let outing = UpNextItem(id: "outing", module: .lammah, step: .lammahOuting, title: "Pool Day",
+                                detail: "6 going", date: today.addingTimeInterval(3 * 86_400 + 20 * 3600))
+        return [
+            UpNextEntry(date: .now, snapshot: .sample),
+            UpNextEntry(date: .now, snapshot: .init(items: [starting])),
+            UpNextEntry(date: .now, snapshot: .init(items: [long])),
+            UpNextEntry(date: .now, snapshot: .init(items: [])),
+            UpNextEntry(date: .now, snapshot: nil),
+            UpNextEntry(date: .now, snapshot: .sample, module: .lammah),
+            UpNextEntry(date: .now, snapshot: .sample, module: .qattah),
+            UpNextEntry(date: .now, snapshot: .init(items: [starting, outing]), module: .lammah),
+            UpNextEntry(date: .now, snapshot: .init(items: [starting]), module: .lammah),
+        ]
+    }
+}
+
+#Preview("Lock Screen inline", as: .accessoryInline) {
     UpNextWidget()
 } timeline: {
-    UpNextEntry(date: .now, snapshot: .sample)
+    for entry in UpNextEntry.lockScreenSamples { entry }
+}
+
+#Preview("Lock Screen rectangular", as: .accessoryRectangular) {
+    UpNextWidget()
+} timeline: {
+    for entry in UpNextEntry.lockScreenSamples { entry }
+}
+
+#Preview("Lock Screen circular", as: .accessoryCircular) {
+    UpNextWidget()
+} timeline: {
+    for entry in UpNextEntry.lockScreenSamples { entry }
 }

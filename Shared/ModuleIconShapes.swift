@@ -4,6 +4,7 @@
 // These three icons are custom to Benah, so they are not in SF Symbols.
 // Each shape is drawn in a 22 x 22 box and scaled to whatever frame you give it.
 // You normally don't edit this file by hand.
+// In the Shared folder because the Up next widget draws the same icons as the app.
 
 import SwiftUI
 

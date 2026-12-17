@@ -9,6 +9,11 @@
 
 import SwiftUI
 
+/// The pretend bank said no (the "Simulate a declined payment" switch). Nothing is saved.
+private struct SimulatedDecline: LocalizedError {
+    var errorDescription: String? { "Your bank declined this payment (simulated). You have not been charged." }
+}
+
 struct SimulatedPaySheet: View {
     let title: String
     /// Who receives it, e.g. "Huda · Eid gift".
@@ -17,6 +22,8 @@ struct SimulatedPaySheet: View {
     let amount: Money?
     /// Shown under the amount field when the payer types it.
     var amountNote: String? = nil
+    /// Target collections: what's still missing, to warn when someone gives more than that.
+    var stillNeeded: Money? = nil
     /// Does the saving. Throw to show the "didn't go through" screen.
     let onPay: @MainActor (Money, PaymentRecord.Method) async throws -> Void
 
@@ -28,9 +35,24 @@ struct SimulatedPaySheet: View {
     @State private var amountText = ""
     /// The amount at the moment Pay was tapped (the caller's amount can change once it's saved).
     @State private var paidAmount: Money = .zero
+    /// Test builds only: make the pretend bank say no, to show the failure screen.
+    @State private var simulateDecline = false
+
+    /// The most one payment can be (typed amounts), so a slip like 9999999 can't go through.
+    static let maximum = Money(dinars: 10_000)
 
     private var chosenAmount: Money? { amount ?? Money(text: amountText) }
-    private var canPay: Bool { (chosenAmount ?? .zero) > .zero }
+    private var isOverMaximum: Bool { amount == nil && (chosenAmount ?? .zero) > Self.maximum }
+    private var canPay: Bool { (chosenAmount ?? .zero) > .zero && !isOverMaximum }
+
+    /// The note under a typed amount: too much, more than needed, or the caller's note.
+    private var typedAmountNote: String? {
+        if isOverMaximum { return "The most you can pay at once is \(Self.maximum.formatted())." }
+        if let stillNeeded, stillNeeded > .zero, let typed = chosenAmount, typed > stillNeeded {
+            return "That's more than the \(stillNeeded.formatted()) still needed. You can still give it."
+        }
+        return amountNote
+    }
 
     var body: some View {
         NavigationStack {
@@ -77,7 +99,9 @@ struct SimulatedPaySheet: View {
                 }
                 LabeledContent("To", value: paidTo)
             } footer: {
-                if amount == nil, let amountNote { Text(amountNote) }
+                if amount == nil, let note = typedAmountNote {
+                    Text(note).foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
+                }
             }
 
             Section("Pay with") {
@@ -94,6 +118,11 @@ struct SimulatedPaySheet: View {
                 Label("Simulated payment. No real money moves.", systemImage: "info.circle")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
+                #if DEBUG
+                // Test builds only (not in the App Store build): demo the "didn't go through" screen.
+                Toggle("Simulate a declined payment", isOn: $simulateDecline)
+                    .benahFont(.caption)
+                #endif
             }
         }
         .scrollContentBackground(.hidden)
@@ -154,6 +183,10 @@ struct SimulatedPaySheet: View {
         step = .paying
         Task {
             do {
+                if simulateDecline {
+                    try await Task.sleep(for: .milliseconds(1200))
+                    throw SimulatedDecline()
+                }
                 try await onPay(pay, method)
                 step = .done
             } catch {

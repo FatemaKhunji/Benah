@@ -208,6 +208,26 @@ await t('Carol pays after it was closed', 'deny', () => payQ(C, 'carol', 'q1', '
 await t('Alice deletes a Qattah nobody else paid into', 'allow', () => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'qattahs/q7'))));
 await t('Alice records a payment of nothing', 'deny', () => setDoc(doc(A, 'payments/p0'), { payerId: 'alice', amount: 0, groupId: 'j1' }));
 
+// Qattah: cash receipts by the host, hourly reminders, close
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/c1'), { ...qat, paid: { alice: 10000, bob: 10000 } }));
+const cash = (payer, by, qid, amount) => ({ payerId: payer, amount, method: 'cash', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: by });
+await t('Alice (host) saves Bob\'s cash receipt after marking him paid', 'allow', () => setDoc(doc(A, 'payments/k1'), cash('bob', 'alice', 'c1', 10000)));
+await t('Alice saves a cash receipt for Carol, who isn\'t marked paid', 'deny', () => setDoc(doc(A, 'payments/k2'), cash('carol', 'alice', 'c1', 10000)));
+await t('Bob (not host) saves a cash receipt for himself', 'deny', () => setDoc(doc(B, 'payments/k3'), cash('bob', 'bob', 'c1', 10000)));
+await t('Carol saves a cash receipt signed as Alice', 'deny', () => setDoc(doc(C, 'payments/k4'), cash('bob', 'alice', 'c1', 10000)));
+await t('Bob saves a Qattah receipt in Alice\'s name', 'deny', () => setDoc(doc(B, 'payments/k5'), receipt('alice', 'c1', 10000)));
+const remindQ = (ctx, qid, member, stamp) => {
+  const b = writeBatch(ctx);
+  if (stamp) b.set(doc(ctx, `qattahs/${qid}`), { lastRemindedAt: serverTimestamp() }, { merge: true });
+  b.set(doc(ctx, `users/${member}/notifications/qr-${Math.random()}`), { title: 'Reminder', isRead: false, kind: 'reminder', module: 'qattah', groupId: qid, fromUserId: 'alice', createdAt: serverTimestamp() });
+  return b.commit();
+};
+await t('Alice reminds Carol without the hourly stamp', 'deny', () => remindQ(A, 'c1', 'carol', false));
+await t('Alice reminds Carol with the stamp', 'allow', () => remindQ(A, 'c1', 'carol', true));
+await t('Alice reminds Carol again within the hour', 'deny', () => remindQ(A, 'c1', 'carol', true));
+await t('Bob sets the reminder stamp', 'deny', () => setDoc(doc(B, 'qattahs/c1'), { lastRemindedAt: serverTimestamp() }, { merge: true }));
+await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

@@ -103,8 +103,8 @@ final class QattahHomeViewModel {
         case .equal, .custom:
             return !qattah.hasPaid(uid)
         case .itemised:
-            // Hasn't picked any items yet.
-            return !qattah.items.contains { $0.claimedBy.contains(uid) }
+            // Still ticking: hasn't ticked anything yet. Finalised: hasn't paid their share.
+            return qattah.isPicking ? (qattah.claims[uid] ?? []).isEmpty : !qattah.hasPaid(uid)
         case .target, .flexible:
             // Contributions are voluntary, so not giving is never "overdue".
             return false
@@ -127,8 +127,11 @@ final class QattahHomeViewModel {
         case .equal, .custom:
             return qattah.hasPaid(uid) ? .paid : .unpaid
         case .itemised:
-            if qattah.hasPaid(uid) { return .paid }
-            return needsAction(qattah, uid: uid) && qattah.status == .open ? .actionNeeded : .unpaid
+            if qattah.isPicking {
+                // Still ticking: nothing to pay yet. No badge once I've ticked my items.
+                return needsAction(qattah, uid: uid) && qattah.status == .open ? .actionNeeded : nil
+            }
+            return qattah.hasPaid(uid) ? .paid : .unpaid
         case .target, .flexible:
             return (qattah.paid[uid] ?? .zero) > .zero ? .paid : .notYet
         }
@@ -160,8 +163,14 @@ final class QattahHomeViewModel {
             return isHost ? "Flexible · \(qattah.collected.formatted()) collected"
                           : "Flexible · hosted by \(hostName)"
         case .itemised:
+            if qattah.isPicking {
+                let ticked = qattah.items.count - qattah.unpickedItems.count
+                if isHost { return "Receipt · \(ticked) of \(qattah.items.count) items ticked" }
+                return (qattah.claims[uid] ?? []).isEmpty ? "From \(hostName) · tick your items"
+                                                          : "From \(hostName) · waiting for the host"
+            }
             return isHost ? "Receipt · \(progress)"
-                          : "From \(hostName) · choose your items"
+                          : "From \(hostName) · your share \(myShare.formatted())"
         }
     }
 

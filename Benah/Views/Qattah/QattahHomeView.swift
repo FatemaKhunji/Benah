@@ -51,12 +51,7 @@ struct QattahHomeView: View {
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: Qattah.self) { qattah in
-            if qattah.kind == .itemised {
-                // Receipt bills are tasks R1–R4 (Fatima Ahmed).
-                ComingSoonView(title: qattah.title, module: .qattah, note: qattah.kind.taskNote)
-            } else {
-                QattahDetailView(qattahId: qattah.id, title: qattah.title)
-            }
+            QattahDetailView(qattahId: qattah.id, title: qattah.title)
         }
         // Opened from a notification (device banner or the in-app list).
         .navigationDestination(item: $openQattahId) { id in
@@ -77,14 +72,9 @@ struct QattahHomeView: View {
         }
         // The chosen type's setup, as a normal page (Back returns to the Qattah home).
         .navigationDestination(item: $newKind) { kind in
-            if kind == .itemised {
-                // Receipt scanning is tasks R1–R4.
-                ComingSoonView(title: kind.title, module: .qattah, note: kind.taskNote)
-            } else {
-                // Created: back to the Qattah home, where the new one is listed.
-                QattahSetupView(kind: kind) { newKind = nil }
-                    .hidesBenahTabBar()
-            }
+            // Created: back to the Qattah home, where the new one is listed.
+            QattahSetupView(kind: kind) { newKind = nil }
+                .hidesBenahTabBar()
         }
         .trackScreen("Qattah")
         .task(id: session.userId) {

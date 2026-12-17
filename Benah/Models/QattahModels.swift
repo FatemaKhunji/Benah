@@ -5,7 +5,8 @@
 //   • custom:    organiser types each person's amount (must add up to the total)
 //   • target:    collect towards a goal amount, e.g. a gift
 //   • flexible:  people give what they want; host decides or the group votes on use
-//   • itemised:  scan a receipt, everyone picks their items
+//   • itemised:  scan a receipt, everyone ticks the items they had, the host finalises
+//                (shares worked out from the ticks) and then everyone pays like a custom split
 //
 // Firestore path:
 //   qattahs/{qattahId} → Qattah
@@ -39,6 +40,12 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var paid: [String: Money] = [:]
     /// Receipt lines for itemised bills.
     var items: [ReceiptItem] = []
+    /// Itemised: VAT, service charge… from the receipt, shared in proportion to each
+    /// person's items.
+    var extras: Money = .zero
+    /// Itemised: userId → ids of the items that person ticked. Each person changes only
+    /// their own entry (the rules check it).
+    var claims: [String: [String]] = [:]
     /// Options + votes for flexible collections.
     var voteOptions: [String] = []
     var votes: [String: Int] = [:]
@@ -71,13 +78,66 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var isBalanced: Bool { shares.values.reduce(.zero, +) == total }
 }
 
+/// One line of a scanned receipt. Who had it is kept in `Qattah.claims`.
 struct ReceiptItem: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var name: String
     var unitPrice: Money
     var quantity: Int = 1
-    /// People who had this item; the price is shared between them.
-    var claimedBy: [String] = []
 
     var lineTotal: Money { unitPrice * quantity }
+}
+
+// MARK: - Receipt bills (itemised)
+
+extension Qattah {
+    /// Itemised and not finalised yet: people are still ticking their items.
+    var isPicking: Bool { kind == .itemised && shares.isEmpty }
+
+    /// The people who ticked this item (in the Qattah's order).
+    func pickers(of itemId: String) -> [String] {
+        participantIds.filter { claims[$0, default: []].contains(itemId) }
+    }
+
+    var itemsTotal: Money { items.reduce(.zero) { $0 + $1.lineTotal } }
+
+    /// Items nobody ticked.
+    var unpickedItems: [ReceiptItem] { items.filter { pickers(of: $0.id).isEmpty } }
+
+    /// What each person owes for the receipt:
+    ///  1. each item is split equally between the people who ticked it (nobody ticked it:
+    ///     everyone shares it, unless `includeUnpicked` is false, e.g. for an estimate);
+    ///  2. `extras` (VAT, service) is shared in proportion to each person's items.
+    /// Every participant gets an entry (0 if they had nothing), and the amounts add up
+    /// exactly to the items plus extras: leftover fils go to the largest remainders.
+    func itemisedShares(includeUnpicked: Bool = true) -> [String: Money] {
+        var fils: [String: Int] = Dictionary(uniqueKeysWithValues: participantIds.map { ($0, 0) })
+        for item in items {
+            var people = pickers(of: item.id)
+            if people.isEmpty {
+                guard includeUnpicked else { continue }
+                people = participantIds
+            }
+            for (person, part) in zip(people, item.lineTotal.split(into: people.count)) {
+                fils[person, default: 0] += part.fils
+            }
+        }
+        let base = fils.values.reduce(0, +)
+        if extras.fils > 0, base > 0 {
+            var given = 0
+            var remainders: [(person: String, rest: Int)] = []
+            for person in participantIds {
+                let exact = extras.fils * (fils[person] ?? 0)
+                fils[person, default: 0] += exact / base
+                given += exact / base
+                remainders.append((person, exact % base))
+            }
+            var left = extras.fils - given
+            for entry in remainders.sorted(by: { $0.rest > $1.rest }) where left > 0 {
+                fils[entry.person, default: 0] += 1
+                left -= 1
+            }
+        }
+        return fils.mapValues { Money(fils: $0) }
+    }
 }

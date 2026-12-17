@@ -20,6 +20,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     /// Keeps the splash up long enough to be seen, even when sign-in restores instantly.
     @State private var splashMinimumElapsed = false
     /// Face ID settings (Profile & settings, task A5, can switch these too).
@@ -79,6 +80,10 @@ struct RootView: View {
             } else if session.state == .signedOut {
                 UpNextSync.clear()
             }
+        }
+        // Today's Dynamic Island countdown can only start while the app is on screen.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { UpNextSync.appBecameActive() }
         }
     }
 }

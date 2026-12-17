@@ -69,6 +69,11 @@ struct UpNextItem: Codable, Equatable, Identifiable, Sendable {
         var total: Int
     }
 
+    /// By date, with no date last. The id keeps ties in the same order every time.
+    static func sooner(_ a: UpNextItem, _ b: UpNextItem) -> Bool {
+        (a.date ?? .distantFuture, a.id) < (b.date ?? .distantFuture, b.id)
+    }
+
     /// Most urgent first: things to do before things coming up, then by date (no date last).
     static func moreUrgent(_ a: UpNextItem, _ b: UpNextItem) -> Bool {
         if a.step.needsAction != b.step.needsAction { return a.step.needsAction }
@@ -76,9 +81,13 @@ struct UpNextItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// Everything the widget shows, at most one item per module, most urgent first.
+/// Everything the widget shows. `items`: at most one per module, most urgent first.
 struct UpNextSnapshot: Codable, Equatable, Sendable {
     var items: [UpNextItem]
+    /// The large "This week" widget: everything coming up, not just one per module.
+    /// Holds a few days more than a week, so the list stays right if the app isn't opened.
+    /// Optional, so a summary saved by an older version of the app still loads.
+    var week: [UpNextItem]? = nil
 }
 
 /// Saves and loads the snapshot in the shared Keychain item.

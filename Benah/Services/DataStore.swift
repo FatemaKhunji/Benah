@@ -55,6 +55,12 @@ protocol DataStore: AnyObject, Sendable {
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
 
+    /// Like `update`, and in the SAME transaction also creates the document `extra`
+    /// (its `createdAt` gets the server's clock). Both are saved or neither is, e.g. a
+    /// Qattah payment and its receipt: the person can't end up "paid" without one.
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite,
+                                       _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
+
     /// Writes several documents in ONE batch: all are saved or none is. Each listed
     /// `serverTimeFields` field (and `createdAt`) gets the server's clock, the same moment
     /// for every document, so the rules can check one against another.

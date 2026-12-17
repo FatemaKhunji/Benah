@@ -43,6 +43,9 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var voteOptions: [String] = []
     var votes: [String: Int] = [:]
     var linkedLammahId: String?
+    /// The receipt (payments/{id}) saved with the latest payment. The rules use it to check
+    /// that a member's `paid` only goes up together with a receipt for exactly that amount.
+    var lastPaymentId: String?
     var createdAt: Date = .now
 
     var collected: Money { paid.values.reduce(.zero, +) }

@@ -10,8 +10,11 @@ import WidgetKit
 struct BenahLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BenahActivityAttributes.self) { context in
+            // Always dark, like the Dynamic Island. In light mode iOS can draw the card with
+            // white text on a background tint that is still white, so nothing can be read.
             LiveActivityCard(context: context)
-                .activityBackgroundTint(UpNextColors.background)
+                .environment(\.colorScheme, .dark)
+                .activityBackgroundTint(UpNextColors.charcoal)
         } dynamicIsland: { context in
             let attributes = context.attributes
             let color = UpNextColors.color(attributes.module)

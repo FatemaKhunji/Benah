@@ -740,6 +740,7 @@ enum UpNextFormat {
 
 enum UpNextColors {
     static let background = Color(light: 0xFFFFFF, dark: 0x121417) // the app's charcoal
+    static let charcoal = Color(light: 0x121417, dark: 0x121417) // the same in light mode
     static let navy = Color(light: 0x263D60, dark: 0x409CFF)
     static let urgent = Color(light: 0xB23F2A, dark: 0xFF6961)
 

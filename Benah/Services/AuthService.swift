@@ -53,6 +53,10 @@ protocol AuthService: AnyObject, Sendable {
     func verifiedLoginEmail() async -> String?
     /// Creates or changes the password of the signed-in user (after a code check).
     func setPassword(_ password: String) async throws
+    /// Emails a "reset your password" link. Used by "Forgot your password?" when logging in
+    /// with email (staff, and members who added an email). Firebase sends nothing if no
+    /// account uses the address, and never says which, so nobody can test addresses.
+    func sendPasswordReset(toEmail email: String) async throws
 
     func signOut() throws
 }
@@ -194,6 +198,15 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
                                                               password: password)
                 _ = try await user.link(with: credential)
             }
+        } catch {
+            throw Self.map(error)
+        }
+    }
+
+    func sendPasswordReset(toEmail email: String) async throws {
+        guard EmailFormat.isValid(email) else { throw AuthError.invalidEmail }
+        do {
+            try await Auth.auth().sendPasswordReset(withEmail: EmailFormat.normalised(email))
         } catch {
             throw Self.map(error)
         }

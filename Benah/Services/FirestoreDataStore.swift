@@ -85,6 +85,21 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         db.collection("_").document().documentID
     }
 
+    func count(in collection: String, whereField field: String?, equals value: String?) async throws -> Int {
+        var query: Query = db.collection(collection)
+        if let field, let value { query = query.whereField(field, isEqualTo: value) }
+        let snapshot = try await query.count.getAggregation(source: .server)
+        return snapshot.count.intValue
+    }
+
+    func count(in collection: String, dateField: String, from: Date, to: Date) async throws -> Int {
+        let query = db.collection(collection)
+            .whereField(dateField, isGreaterThanOrEqualTo: Timestamp(date: from))
+            .whereField(dateField, isLessThan: Timestamp(date: to))
+        let snapshot = try await query.count.getAggregation(source: .server)
+        return snapshot.count.intValue
+    }
+
     func create<T: Codable & Sendable>(_ value: T, at path: String) async throws {
         var data = try Firestore.Encoder().encode(value)
         if data["createdAt"] != nil { data["createdAt"] = FieldValue.serverTimestamp() }

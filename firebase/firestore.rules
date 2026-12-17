@@ -61,9 +61,10 @@ service cloud.firestore {
 
     // ---------- users ----------
     match /users/{userId} {
-      // One profile at a time (member names in groups). Never the whole collection.
+      // One profile at a time (member names in groups). Only staff can list or count
+      // the whole collection (admin Overview and Accounts, tasks X1 and X3).
       allow get: if signedIn();
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isMe(userId)
         && request.resource.data.role == 'member'
         && request.resource.data.status == 'active';

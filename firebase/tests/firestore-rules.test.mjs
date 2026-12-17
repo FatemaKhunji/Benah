@@ -257,6 +257,15 @@ await t('Alice changes the shares after finalising', 'deny', () => updateDoc(doc
 await t('Bob pays his share of the receipt', 'allow', () => payQ(B, 'bob', 'rc1', 'rr2', 4950, 4950));
 await t('Carol pays more than her receipt share', 'deny', () => payQ(C, 'carol', 'rc1', 'rr3', 3000, 3000));
 
+// Admin (tasks X1–X3): staff are added by hand as admins/{uid}
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'admins/dave'), {}));
+await t('Dave (admin) lists every profile', 'allow', () => getDocs(collection(D, 'users')));
+await t('Bob (member) lists every profile', 'deny', () => getDocs(collection(B, 'users')));
+await t('Dave (admin) lists every Jamiya', 'allow', () => getDocs(collection(D, 'jamiyas')));
+await t('Dave (admin) lists every report', 'allow', () => getDocs(collection(D, 'reports')));
+await t('Bob (member) lists every report', 'deny', () => getDocs(collection(B, 'reports')));
+await t('Bob makes himself staff', 'deny', () => setDoc(doc(B, 'admins/bob'), {}));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

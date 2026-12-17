@@ -108,6 +108,11 @@ final class AppSession {
         try await auth.signIn(email: email, password: password)
     }
 
+    /// "Forgot your password?" with email: Firebase emails a reset link (task X1, Sarah).
+    func sendPasswordReset(email: String) async throws {
+        try await auth.sendPasswordReset(toEmail: email)
+    }
+
     /// Makes `email` the signed-in user's login email: sends the confirmation link and saves
     /// the number → email lookup. The profile's email is saved by the caller.
     func setLoginEmail(_ email: String) async throws {

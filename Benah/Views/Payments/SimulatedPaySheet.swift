@@ -24,15 +24,20 @@ struct SimulatedPaySheet: View {
     var amountNote: String? = nil
     /// Target collections: what's still missing, to warn when someone gives more than that.
     var stillNeeded: Money? = nil
-    /// Does the saving. Throw to show the "didn't go through" screen.
-    let onPay: @MainActor (Money, PaymentRecord.Method) async throws -> Void
+    /// Does the saving and returns the receipt (shown on the done screen). Throw to show
+    /// the "didn't go through" screen.
+    let onPay: @MainActor (Money, PaymentRecord.Method) async throws -> PaymentRecord?
 
     @Environment(\.dismiss) private var dismiss
 
     private enum Step: Equatable { case review, paying, done, failed(String) }
     @State private var step: Step = .review
-    @State private var method: PaymentRecord.Method = .applePay
+    /// The last method used is chosen again next time (on this phone).
+    @AppStorage("simulatedPay.lastMethod") private var method: PaymentRecord.Method = .applePay
     @State private var amountText = ""
+    @FocusState private var amountFocused: Bool
+    /// The receipt of the payment that went through.
+    @State private var receipt: PaymentRecord?
     /// The amount at the moment Pay was tapped (the caller's amount can change once it's saved).
     @State private var paidAmount: Money = .zero
     /// Test builds only: make the pretend bank say no, to show the failure screen.
@@ -62,6 +67,7 @@ struct SimulatedPaySheet: View {
                 case .paying: status(icon: nil, title: "Paying…", message: "Please wait a moment.")
                 case .done: status(icon: .check, title: "Payment sent",
                                    message: "\(paidAmount.formatted()) to \(paidTo).")
+                    .overlay(alignment: .bottom) { receiptCard.padding(.bottom, 120) }
                 case .failed(let message): status(icon: .info, title: "Payment didn't go through",
                                                   message: message)
                 }
@@ -77,6 +83,14 @@ struct SimulatedPaySheet: View {
             .safeAreaInset(edge: .bottom) { bottomButton }
         }
         .interactiveDismissDisabled(step == .paying)
+        // A small tap on the wrist/phone when it goes through or fails.
+        .sensoryFeedback(trigger: step) { _, new in
+            switch new {
+            case .done: .success
+            case .failed: .error
+            default: nil
+            }
+        }
         .presentationDetents([.large])
     }
 
@@ -84,20 +98,34 @@ struct SimulatedPaySheet: View {
 
     private var review: some View {
         Form {
+            // The amount, big, like a wallet's pay screen.
             Section {
-                if let amount {
-                    LabeledContent("Amount", value: amount.formatted())
-                } else {
-                    HStack {
-                        Text("BHD")
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textSecondary)
-                        TextField("0.000", text: $amountText)
-                            .keyboardType(.decimalPad)
-                            .accessibilityLabel("Amount")
+                VStack(spacing: Space.s8) {
+                    if let amount {
+                        Text(amount.formatted())
+                            .benahFont(.amountL)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                            Text("BHD")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textSecondary)
+                            TextField("0.000", text: $amountText)
+                                .benahFont(.amountL)
+                                .keyboardType(.decimalPad)
+                                .focused($amountFocused)
+                                .fixedSize()
+                                .accessibilityLabel("Amount")
+                        }
+                        quickAmounts
                     }
+                    Text("to \(paidTo)")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.center)
                 }
-                LabeledContent("To", value: paidTo)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Space.s8)
             } footer: {
                 if amount == nil, let note = typedAmountNote {
                     Text(note).foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
@@ -105,13 +133,27 @@ struct SimulatedPaySheet: View {
             }
 
             Section("Pay with") {
-                Picker("Pay with", selection: $method) {
-                    Text("Apple Pay").tag(PaymentRecord.Method.applePay)
-                    Text("BenefitPay").tag(PaymentRecord.Method.benefitPay)
-                    Text("Card").tag(PaymentRecord.Method.card)
+                ForEach([PaymentRecord.Method.applePay, .benefitPay, .card], id: \.self) { option in
+                    Button { method = option } label: {
+                        HStack(spacing: Space.s12) {
+                            Image(systemName: option.symbol)
+                                .frame(width: 28)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .accessibilityHidden(true)
+                            Text(option.title)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Spacer()
+                            if method == option {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.benah.brandNavy)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(method == option ? .isSelected : [])
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
             }
 
             Section {
@@ -126,6 +168,30 @@ struct SimulatedPaySheet: View {
             }
         }
         .scrollContentBackground(.hidden)
+        // A typed amount: the cursor is ready in the box.
+        .onAppear { if amount == nil { amountFocused = true } }
+    }
+
+    /// One tap fills the amount: BHD 5, BHD 10, or what's still needed for a target.
+    private var quickAmounts: some View {
+        HStack(spacing: Space.s8) {
+            quickButton("BHD 5", Money(dinars: 5))
+            quickButton("BHD 10", Money(dinars: 10))
+            if let stillNeeded, stillNeeded > .zero {
+                quickButton("What's left", stillNeeded)
+            }
+        }
+    }
+
+    private func quickButton(_ title: String, _ value: Money) -> some View {
+        Button(title) { amountText = value.plainText }
+            .benahFont(.labelM)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, 6)
+            .background(Color.benah.bgSurface, in: Capsule())
+            .overlay(Capsule().stroke(Color.benah.brandNavy.opacity(0.25)))
+            .foregroundStyle(Color.benah.brandNavy)
+            .buttonStyle(.plain)
     }
 
     // MARK: Paying / done / failed
@@ -135,6 +201,7 @@ struct SimulatedPaySheet: View {
             if let icon {
                 BenahIconView(icon, size: 44)
                     .foregroundStyle(step == .done ? Color.benah.success : Color.benah.danger)
+                    .symbolEffect(.bounce, value: step)
                     .accessibilityHidden(true)
             } else {
                 ProgressView().controlSize(.large)
@@ -150,6 +217,24 @@ struct SimulatedPaySheet: View {
         .padding(Space.s24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Method, time and reference of the payment that went through.
+    @ViewBuilder
+    private var receiptCard: some View {
+        if let receipt {
+            VStack(spacing: Space.s8) {
+                LabeledContent("Paid with", value: receipt.method.title)
+                LabeledContent("Time", value: receipt.createdAt.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Reference", value: String(receipt.id.prefix(8)).uppercased())
+            }
+            .benahFont(.caption)
+            .foregroundStyle(Color.benah.textSecondary)
+            .padding(Space.s16)
+            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, Space.s24)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     // MARK: Button
@@ -187,11 +272,35 @@ struct SimulatedPaySheet: View {
                     try await Task.sleep(for: .milliseconds(1200))
                     throw SimulatedDecline()
                 }
-                try await onPay(pay, method)
+                receipt = try await onPay(pay, method)
                 step = .done
             } catch {
                 step = .failed(error.localizedDescription)
             }
+        }
+    }
+}
+
+// MARK: - How each method is shown
+
+extension PaymentRecord.Method {
+    // By raw value, so a method added later (e.g. cash) still shows something sensible.
+    var title: String {
+        switch rawValue {
+        case "applePay": "Apple Pay"
+        case "benefitPay": "BenefitPay"
+        case "card": "Card"
+        case "cash": "Cash"
+        default: rawValue
+        }
+    }
+
+    var symbol: String {
+        switch rawValue {
+        case "applePay": "apple.logo"
+        case "benefitPay": "b.circle"
+        case "card": "creditcard"
+        default: "banknote"
         }
     }
 }

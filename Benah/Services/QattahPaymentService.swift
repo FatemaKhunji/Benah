@@ -6,11 +6,11 @@
 // Steps of `pay(...)`:
 //   1. check the Qattah is still open and the amount is allowed
 //   2. wait a moment (pretend the bank is working)
-//   3. add the amount to `paid[me]` on the Qattah, in a transaction, so two people
-//      paying at the same moment are both kept (this step can still refuse: closed, or
-//      already paid, so it runs BEFORE the receipt is saved)
-//   4. save payments/{id} (the receipt; the rules allow creating it, never changing it)
-//   5. tell the host
+//   3. in ONE transaction: add the amount to `paid[me]` on the Qattah AND save the
+//      receipt payments/{id}. Two people paying at the same moment are both kept, and
+//      the person is never "paid" without a receipt (or the other way round). The rules
+//      check the receipt is for exactly the amount `paid[me]` went up by.
+//   4. tell the host
 
 import Foundation
 
@@ -52,18 +52,18 @@ struct QattahPaymentService {
         // 2. Pretend the bank is working.
         try await Task.sleep(for: processingTime)
 
-        // 3. Only my own entry changes, checked again on the newest copy.
-        let qattah = try await store.update(Qattah.self, at: path(qattahId)) { qattah in
-            try Self.check(amount, by: myId, in: qattah)
-            qattah.paid[myId] = (qattah.paid[myId] ?? .zero) + amount
-        }
-
-        // 4. The receipt, saved only once the Qattah has accepted the payment.
+        // 3. Only my own entry changes, checked again on the newest copy, saved together
+        //    with the receipt.
         let record = PaymentRecord(id: store.newId(), payerId: myId, amount: amount, method: method,
                                    module: .qattah, groupId: qattahId, status: .succeeded)
-        try await store.create(record, at: "\(FirestorePath.payments)/\(record.id)")
+        let receipt = BatchWrite(path: "\(FirestorePath.payments)/\(record.id)", value: record)
+        let qattah = try await store.update(Qattah.self, at: path(qattahId), alsoCreating: receipt) { qattah in
+            try Self.check(amount, by: myId, in: qattah)
+            qattah.paid[myId] = (qattah.paid[myId] ?? .zero) + amount
+            qattah.lastPaymentId = record.id
+        }
 
-        // 5. A notification that fails must not turn a finished payment into an error.
+        // 4. A notification that fails must not turn a finished payment into an error.
         if qattah.hostId != myId {
             try? await session.notifications.send(
                 to: [qattah.hostId], kind: .paymentReceived, module: .qattah,

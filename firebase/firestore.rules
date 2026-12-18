@@ -310,11 +310,76 @@ service cloud.firestore {
     }
 
     // ---------- Qattah ----------
+    // Amounts are whole fils. Payments are simulated, but the records must stay honest:
+    // a member's `paid` only goes up together with a receipt (payments/{id}) saved in the
+    // same transaction, for exactly that amount. Only the host closes it or marks cash.
+    function qattahKinds() { return ['equal', 'custom', 'target', 'flexible', 'itemised']; }
+    function qattahStatuses() { return ['open', 'closed', 'voting', 'finalised']; }
+    function paidBefore(person) { return resource.data.get('paid', {}).get(person, 0); }
+    function paidAfter(person) { return request.resource.data.get('paid', {}).get(person, 0); }
+
+    // A new Qattah: hosted and joined by the creator, open, only the host's own share paid.
+    // (The rules can't add up a map, so "shares add up to the total" stays an app check.)
+    function qattahIsNew() {
+      let q = request.resource.data;
+      return q.hostId == uid()
+        && q.participantIds is list && uid() in q.participantIds && q.participantIds.size() <= 50
+        && q.kind in qattahKinds() && q.status == 'open'
+        && q.title is string && q.title.size() > 0
+        && q.get('total', 0) is int && q.get('total', 0) >= 0
+        && q.get('shares', {}).keys().hasOnly(q.participantIds)
+        && q.get('paid', {}).keys().hasOnly([uid()])
+        && q.get('paid', {}).get(uid(), 0) <= q.get('shares', {}).get(uid(), 0)
+        && !('lastPaymentId' in q);
+    }
+
+    // Set at creation, never changed afterwards (by anyone).
+    function qattahFixedKept() {
+      return !changed().hasAny(['hostId', 'kind', 'total', 'target', 'shares', 'participantIds',
+                                'linkedLammahId', 'createdAt']);
+    }
+
+    // The host: close it, mark a cash payment (and undo it), while it is open. A closed
+    // Qattah keeps its records: no reopening, no changes to `paid`.
+    function hostManages() {
+      return uid() == resource.data.hostId
+        && qattahFixedKept()
+        && request.resource.data.status in qattahStatuses()
+        && request.resource.data.get('paid', {}).keys().hasOnly(resource.data.participantIds)
+        && (resource.data.status == 'open' || (unchanged('status') && unchanged('paid')));
+    }
+
+    // A member pays: only their own `paid` goes up (never above their share), and the
+    // receipt named in `lastPaymentId` is saved in the same transaction for that amount.
+    function memberPays(qattahId) {
+      let receiptId = request.resource.data.get('lastPaymentId', '');
+      return resource.data.status == 'open'
+        && changed().hasOnly(['paid', 'lastPaymentId'])
+        && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys().hasOnly([uid()])
+        && paidAfter(uid()) > paidBefore(uid())
+        && (!(uid() in resource.data.get('shares', {})) || paidAfter(uid()) <= resource.data.shares[uid()])
+        && receiptId is string && receiptId.size() > 0
+        && receiptMatches(receiptId, qattahId);
+    }
+    function receiptMatches(receiptId, qattahId) {
+      let path = /databases/$(database)/documents/payments/$(receiptId);
+      return existsAfter(path)
+        && getAfter(path).data.payerId == uid()
+        && getAfter(path).data.get('module', '') == 'qattah'
+        && getAfter(path).data.groupId == qattahId
+        && getAfter(path).data.amount == paidAfter(uid()) - paidBefore(uid());
+    }
+    // Itemised bills and votes (not built yet) will need their own member rule here, e.g.
+    // a member changing only `votes.<their id>` or their own claims on `items`.
+
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
-      allow create: if signedIn() && notLimited() && request.resource.data.hostId == uid();
-      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == uid();
+      allow create: if signedIn() && notLimited() && qattahIsNew();
+      allow update: if signedIn() && ((uid() in resource.data.participantIds
+                                        && (hostManages() || memberPays(qattahId))) || isAdmin());
+      // Only while nobody but the host has paid: the payment history must stay.
+      allow delete: if signedIn() && resource.data.hostId == uid()
+        && resource.data.get('paid', {}).keys().hasOnly([uid()]);
     }
 
     // ---------- Join requests (Lammah / Qattah) ----------
@@ -328,8 +393,22 @@ service cloud.firestore {
     match /payments/{paymentId} {
       // Your own payments; a list query must filter on payerId == me.
       allow read: if signedIn() && (resource.data.payerId == uid() || isAdmin());
-      allow create: if signedIn() && request.resource.data.payerId == uid();
+      // Your own payment, for a real amount. A Qattah receipt is saved in the same
+      // transaction as the Qattah's `paid[you]` going up by exactly this amount, into a
+      // Qattah you're in that is still open (see memberPays).
+      allow create: if signedIn() && request.resource.data.payerId == uid()
+        && request.resource.data.amount is int && request.resource.data.amount > 0
+        && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId));
       allow update, delete: if false;
+    }
+    function isQattahReceipt(paymentId) {
+      let q = /databases/$(database)/documents/qattahs/$(request.resource.data.groupId);
+      return exists(q)
+        && get(q).data.status == 'open'
+        && uid() in get(q).data.participantIds
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.get('paid', {}).get(uid(), 0)
+             == get(q).data.get('paid', {}).get(uid(), 0) + request.resource.data.amount;
     }
 
     // ---------- Reports ----------

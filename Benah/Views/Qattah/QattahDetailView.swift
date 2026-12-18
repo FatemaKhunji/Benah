@@ -115,7 +115,8 @@ private struct QattahDetailContent: View {
                 amount: kind == .share ? viewModel.myAmountDue : nil,
                 amountNote: qattah.kind == .target && viewModel.leftToTarget > .zero
                     ? "\(viewModel.leftToTarget.formatted()) still needed. Give any amount you like."
-                    : "Give any amount you like."
+                    : "Give any amount you like.",
+                stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil
             ) { amount, method in
                 try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: method)
             }
@@ -338,7 +339,13 @@ private struct QattahDetailContent: View {
                         if let text = await viewModel.remindUnpaid() { toasts.show(text) }
                     }
                 }
-                .disabled(viewModel.unpaidIds.isEmpty || !viewModel.isOpen)
+                .disabled(viewModel.unpaidIds.isEmpty || !viewModel.isOpen || viewModel.nextReminder != nil)
+                // Once an hour at most, so members aren't flooded.
+                if let next = viewModel.nextReminder, viewModel.isOpen, !viewModel.unpaidIds.isEmpty {
+                    Text("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
             }
             if !isSplit && viewModel.isOpen {
                 Button("Contribute") { paying = .contribution }

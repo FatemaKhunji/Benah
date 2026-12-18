@@ -67,6 +67,20 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         }
     }
 
+    func listen<T: Codable & Sendable>(_ type: T.Type, at path: String) -> AsyncThrowingStream<T?, Error> {
+        AsyncThrowingStream { continuation in
+            let registration = db.document(path).addSnapshotListener { [weak self] snapshot, error in
+                if let error {
+                    continuation.finish(throwing: error)
+                    return
+                }
+                guard let self, let snapshot else { return }
+                continuation.yield(snapshot.exists ? self.decodeOrLog(type, from: snapshot) : nil)
+            }
+            continuation.onTermination = { _ in registration.remove() }
+        }
+    }
+
     func newId() -> String {
         db.collection("_").document().documentID
     }
@@ -84,7 +98,7 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
             for field in write.serverTimeFields + ["createdAt"] where data[field] != nil {
                 data[field] = FieldValue.serverTimestamp()
             }
-            batch.setData(data, forDocument: db.document(write.path))
+            batch.setData(data, forDocument: db.document(write.path), merge: write.merge)
         }
         try await batch.commit()
     }

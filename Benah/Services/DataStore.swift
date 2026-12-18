@@ -37,6 +37,9 @@ protocol DataStore: AnyObject, Sendable {
     func listen<T: Codable & Sendable>(_ type: T.Type, in collection: String,
                                        whereArray field: String?, contains value: String?) -> AsyncThrowingStream<[T], Error>
 
+    /// One document, live: sends nil while it doesn't exist (or after it is deleted).
+    func listen<T: Codable & Sendable>(_ type: T.Type, at path: String) -> AsyncThrowingStream<T?, Error>
+
     /// A new random id for a document you are about to create.
     func newId() -> String
 
@@ -72,6 +75,8 @@ struct BatchWrite: @unchecked Sendable {
     let path: String
     let value: any Encodable
     var serverTimeFields: [String] = []
+    /// true: only the fields in `value` are written; the rest of the document stays.
+    var merge = false
 }
 
 enum DataStoreError: LocalizedError {

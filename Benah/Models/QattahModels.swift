@@ -46,6 +46,8 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     /// The receipt (payments/{id}) saved with the latest payment. The rules use it to check
     /// that a member's `paid` only goes up together with a receipt for exactly that amount.
     var lastPaymentId: String?
+    /// When the host last reminded unpaid members (once an hour at most; the rules check it).
+    var lastRemindedAt: Date?
     var createdAt: Date = .now
 
     var collected: Money { paid.values.reduce(.zero, +) }
@@ -53,6 +55,16 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     func hasPaid(_ userId: String) -> Bool {
         guard let share = shares[userId] else { return (paid[userId] ?? .zero) > .zero }
         return (paid[userId] ?? .zero) >= share
+    }
+
+    /// How long the host waits between two reminders.
+    static let reminderGap: TimeInterval = 60 * 60
+
+    /// When the host may remind again; nil = now.
+    func nextReminder(now: Date = .now) -> Date? {
+        guard let last = lastRemindedAt else { return nil }
+        let next = last.addingTimeInterval(Self.reminderGap)
+        return next > now ? next : nil
     }
 
     /// For custom splits: do the shares add up to the total?

@@ -228,6 +228,13 @@ await t('Alice reminds Carol again within the hour', 'deny', () => remindQ(A, 'c
 await t('Bob sets the reminder stamp', 'deny', () => setDoc(doc(B, 'qattahs/c1'), { lastRemindedAt: serverTimestamp() }, { merge: true }));
 await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
 
+// Removing a finished Qattah from your own list
+await t('Bob removes the closed Qattah from his list', 'allow', () => updateDoc(doc(B, 'qattahs/c1'), { hiddenFor: arrayUnion('bob') }));
+await t('Bob removes it from Carol\'s list', 'deny', () => updateDoc(doc(B, 'qattahs/c1'), { hiddenFor: arrayUnion('carol') }));
+await t('Carol clears everyone's hidden list', 'deny', () => updateDoc(doc(C, 'qattahs/c1'), { hiddenFor: [] }));
+await t('Carol hides it while renaming it', 'deny', () => updateDoc(doc(C, 'qattahs/c1'), { hiddenFor: arrayUnion('carol'), title: 'X' }));
+await t('Alice (host) removes the closed Qattah from her list', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { hiddenFor: arrayUnion('alice') }));
+
 // Qattah receipts: everyone ticks their own items, the host finalises once
 const rec = { ...qat, kind: 'itemised', total: 7150, shares: {}, paid: {}, extras: 650, claims: {},
   items: [{ id: 'i1', name: 'Shawarma', unitPrice: 3000, quantity: 1 }, { id: 'i2', name: 'Juice', unitPrice: 3500, quantity: 1 }] };

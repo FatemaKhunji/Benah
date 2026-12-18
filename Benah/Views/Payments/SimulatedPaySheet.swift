@@ -201,7 +201,7 @@ struct SimulatedPaySheet: View {
             if let icon {
                 BenahIconView(icon, size: 44)
                     .foregroundStyle(step == .done ? Color.benah.success : Color.benah.danger)
-                    .symbolEffect(.bounce, value: step)
+                    .modifier(PopIn())
                     .accessibilityHidden(true)
             } else {
                 ProgressView().controlSize(.large)
@@ -302,5 +302,20 @@ extension PaymentRecord.Method {
         case "card": "creditcard"
         default: "banknote"
         }
+    }
+}
+
+/// The done/failed icon pops in with a little bounce when it appears. (A symbol effect
+/// can't do this: the icon is new on screen, so there's no change for it to react to.)
+private struct PopIn: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown || reduceMotion ? 1 : 0.3)
+            .onAppear {
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.45)) { shown = true }
+            }
     }
 }

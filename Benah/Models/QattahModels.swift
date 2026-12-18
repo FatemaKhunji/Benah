@@ -55,6 +55,9 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var lastPaymentId: String?
     /// When the host last reminded unpaid members (once an hour at most; the rules check it).
     var lastRemindedAt: Date?
+    /// People who removed this (finished) Qattah from their own list. It stays for
+    /// everyone else, and its payments stay in their history.
+    var hiddenFor: [String] = []
     var createdAt: Date = .now
 
     var collected: Money { paid.values.reduce(.zero, +) }
@@ -73,6 +76,24 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
         let next = last.addingTimeInterval(Self.reminderGap)
         return next > now ? next : nil
     }
+
+    /// Everyone has paid what they owe (target: the goal is reached). Flexible
+    /// collections are never "settled": the host closes them.
+    var isSettled: Bool {
+        switch kind {
+        case .equal, .custom, .itemised:
+            let owing = shares.filter { $0.value > .zero }
+            return !owing.isEmpty && owing.keys.allSatisfy(hasPaid)
+        case .target:
+            guard let target, target > .zero else { return false }
+            return collected >= target
+        case .flexible:
+            return false
+        }
+    }
+
+    /// Closed, finalised, or everyone has paid (the host's app then closes it).
+    var isFinished: Bool { status == .closed || status == .finalised || isSettled }
 
     /// For custom splits: do the shares add up to the total?
     var isBalanced: Bool { shares.values.reduce(.zero, +) == total }
@@ -118,6 +139,7 @@ extension Qattah {
         linkedLammahId = try c.decodeIfPresent(String.self, forKey: .linkedLammahId)
         lastPaymentId = try c.decodeIfPresent(String.self, forKey: .lastPaymentId)
         lastRemindedAt = try c.decodeIfPresent(Date.self, forKey: .lastRemindedAt)
+        hiddenFor = try c.decodeIfPresent([String].self, forKey: .hiddenFor) ?? []
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
     }
 }

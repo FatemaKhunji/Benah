@@ -80,7 +80,10 @@ final class HomeViewModel {
         do {
             let stream = session.store.listen(Qattah.self, in: FirestorePath.qattahs,
                                               whereArray: "participantIds", contains: uid)
-            for try await items in stream { qattahs = items }
+            for try await items in stream {
+                qattahs = items
+                QattahAutoClose.check(items, me: uid, session: session)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -139,7 +142,7 @@ final class HomeViewModel {
     }
     private var runningLammahs: [Lammah] { (lammahs ?? []).filter { $0.stage != .completed } }
     private var openQattahs: [Qattah] {
-        (qattahs ?? []).filter { $0.status == .open || $0.status == .voting }
+        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
     }
 
     /// The small grey line under each module tile: a count, or "Start new" when there is none.

@@ -401,6 +401,15 @@ service cloud.firestore {
         && request.resource.data.claims.get(uid(), []) is list
         && request.resource.data.claims.get(uid(), []).size() <= 200;
     }
+    // Anyone in it can remove it from their own list: only their own id is added to
+    // `hiddenFor` (nothing else changes, nobody else's entry is touched).
+    function memberHides() {
+      let before = resource.data.get('hiddenFor', []);
+      let after = request.resource.data.get('hiddenFor', []);
+      return changed().hasOnly(['hiddenFor'])
+        && after is list && after.hasAll(before)
+        && after.toSet().difference(before.toSet()) == [uid()].toSet();
+    }
     // Votes (flexible collections, not built yet) will need their own member rule here,
     // e.g. a member changing only `votes.<their id>`.
 
@@ -408,7 +417,7 @@ service cloud.firestore {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       allow create: if signedIn() && notLimited() && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
-                                        && (hostManages() || memberPays(qattahId) || memberPicks())) || isAdmin());
+                                        && (hostManages() || memberPays(qattahId) || memberPicks() || memberHides())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       allow delete: if signedIn() && resource.data.hostId == uid()
         && resource.data.get('paid', {}).keys().hasOnly([uid()]);

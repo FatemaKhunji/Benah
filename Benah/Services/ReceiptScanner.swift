@@ -17,11 +17,11 @@ enum ReceiptScanner {
 
     /// The text rows of every page, top to bottom.
     static func rows(in images: [UIImage]) async throws -> [String] {
-        var rows: [String] = []
+        var all: [String] = []
         for image in images {
-            rows += try await rows(in: image)
+            all += try await Self.rows(in: image)
         }
-        return rows
+        return all
     }
 
     private static func rows(in image: UIImage) async throws -> [String] {

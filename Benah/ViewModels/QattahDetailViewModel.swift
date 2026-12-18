@@ -35,9 +35,10 @@ final class QattahDetailViewModel {
 
     var isOpen: Bool { qattah?.status == .open }
 
-    /// Members who still owe money (equal / custom), host not included.
+    /// Members who still owe money (equal / custom / a finalised receipt), host not included.
     var unpaidIds: [String] {
-        guard let qattah, qattah.kind == .equal || qattah.kind == .custom else { return [] }
+        guard let qattah, qattah.kind == .equal || qattah.kind == .custom
+                || (qattah.kind == .itemised && !qattah.isPicking) else { return [] }
         return qattah.participantIds.filter { $0 != qattah.hostId && !qattah.hasPaid($0) }
     }
 
@@ -233,6 +234,57 @@ final class QattahDetailViewModel {
             title: "\(qattah.title) was closed",
             body: "Payments and contributions are no longer accepted.",
             groupId: qattah.id, from: uid)
+    }
+
+    // MARK: - Receipt (R3–R4)
+
+    /// The items the signed-in person ticked.
+    var myPicks: Set<String> { Set(qattah?.claims[uid] ?? []) }
+
+    /// What the signed-in person's ticks come to so far (their part of VAT/service included,
+    /// items nobody ticked left out).
+    var myEstimate: Money { qattah?.itemisedShares(includeUnpicked: false)[uid] ?? .zero }
+
+    /// Tick or untick an item I had. Only my own list changes (the rules check it).
+    func togglePick(_ itemId: String) async {
+        guard qattah?.isPicking == true else { return }
+        let me = uid
+        await perform {
+            try await self.change { qattah in
+                guard qattah.isPicking else { throw ReceiptError.finalised }
+                var mine = qattah.claims[me] ?? []
+                if let index = mine.firstIndex(of: itemId) { mine.remove(at: index) } else { mine.append(itemId) }
+                qattah.claims[me] = mine
+            }
+        }
+    }
+
+    /// Host: everyone has ticked; work out the shares and ask for payment. Items nobody
+    /// ticked are shared by everyone. The host's own share counts as paid (they paid the
+    /// bill). After this it works like a custom split.
+    func finalise() async {
+        guard let qattah, isHost, qattah.isPicking else { return }
+        await perform {
+            let saved = try await self.session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattah.id)") { qattah in
+                guard qattah.isPicking else { throw ReceiptError.finalised }
+                let shares = qattah.itemisedShares()
+                qattah.shares = shares
+                qattah.paid[qattah.hostId] = shares[qattah.hostId] ?? .zero
+            }
+            for id in saved.participantIds where id != saved.hostId {
+                let share = saved.shares[id] ?? .zero
+                guard share > .zero else { continue }
+                try? await self.session.notifications.send(
+                    to: [id], kind: .paymentDue, module: .qattah,
+                    title: "Your share of \(saved.title) is ready",
+                    body: "\(share.formatted()) for the items you had.", groupId: saved.id, from: self.uid)
+            }
+        }
+    }
+
+    private enum ReceiptError: LocalizedError {
+        case finalised
+        var errorDescription: String? { "The host has already finalised this receipt." }
     }
 
     // MARK: - Helpers

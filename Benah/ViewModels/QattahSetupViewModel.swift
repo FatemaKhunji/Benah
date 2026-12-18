@@ -4,6 +4,7 @@
 //   • Q3 custom split:         an amount per person that must add up to the total
 //   • Q4 target collection:    collect towards a goal
 //   • Q5 flexible collection:  no target, people give what they want
+//   • R1–R4 scanned receipt:   scan, fix the lines, send; everyone ticks their items
 //
 // The host is always included. Members are picked with the shared PeoplePicker (the
 // phone's contacts that are on Benah), the same one Jam'iya uses.
@@ -24,6 +25,20 @@ final class QattahSetupViewModel {
     /// Custom split only: userId → amount typed for that person.
     var customTexts: [String: String] = [:]
 
+    /// Receipt only: one line being edited (name and price as typed).
+    struct DraftItem: Identifiable, Hashable {
+        let id: String
+        var name: String
+        var priceText: String
+        var price: Money? { Money(text: priceText) }
+    }
+    /// Receipt only: the lines read from the photo (or typed), editable.
+    var items: [DraftItem] = []
+    /// Receipt only: VAT, service… as typed.
+    var extrasText = ""
+    /// Receipt only: the TOTAL printed on the receipt, to compare with the lines.
+    private(set) var scannedTotal: Money?
+
     /// userId → full name of the people picked (read one profile at a time: the rules
     /// don't allow listing every user).
     private(set) var names: [String: String] = [:]
@@ -41,7 +56,7 @@ final class QattahSetupViewModel {
 
     var hostId: String { session.userId ?? "" }
 
-    var needsAmount: Bool { kind != .flexible }
+    var needsAmount: Bool { kind != .flexible && kind != .itemised }
 
     var amountLabel: String { kind == .target ? "Target amount" : "Bill total" }
 
@@ -88,11 +103,54 @@ final class QattahSetupViewModel {
         }
     }
 
+    // MARK: - Receipt
+
+    var extras: Money { Money(text: extrasText) ?? .zero }
+
+    /// The lines plus extras: what the Qattah will collect.
+    var receiptTotal: Money { items.compactMap(\.price).reduce(.zero, +) + extras }
+
+    /// The receipt says a different total than the lines add up to (a line was misread).
+    var totalMismatch: Money? {
+        guard let scannedTotal, scannedTotal != receiptTotal else { return nil }
+        return scannedTotal
+    }
+
+    /// Fills the lines from the text read on the photo (replaces what was there).
+    func applyScan(rows: [String]) {
+        let parsed = ReceiptParser.parse(rows)
+        items = parsed.items.map {
+            DraftItem(id: session.store.newId(), name: $0.name, priceText: $0.price.plainText)
+        }
+        extrasText = parsed.extras > .zero ? parsed.extras.plainText : ""
+        scannedTotal = parsed.total
+    }
+
+    func addItem() {
+        items.append(DraftItem(id: session.store.newId(), name: "", priceText: ""))
+    }
+
+    func removeItems(at offsets: IndexSet) {
+        items.remove(atOffsets: offsets)
+    }
+
     /// Why "Create" is disabled, in words. nil when everything is ready.
     var validationMessage: String? {
         if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give it a name." }
+        if kind == .itemised {
+            if items.isEmpty { return "Scan the receipt or add the items." }
+            if items.contains(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
+                return "Give every item a name."
+            }
+            if items.contains(where: { ($0.price ?? .zero) <= .zero }) {
+                return "Check the prices: use numbers like 1.500."
+            }
+            if !extrasText.isEmpty && Money(text: extrasText) == nil { return "Check the VAT and service amount." }
+            if receiptTotal > Qattah.maximum { return Self.tooBig }
+        }
         if needsAmount {
             guard let amount, amount > .zero else { return "Enter the \(amountLabel.lowercased())." }
+            if amount > Qattah.maximum { return Self.tooBig }
         }
         if selectedIds.isEmpty { return "Choose at least one person." }
         if kind == .custom {
@@ -102,6 +160,14 @@ final class QattahSetupViewModel {
         }
         return nil
     }
+
+    /// Shown in red above the button when the amount is over the limit.
+    var overLimitMessage: String? {
+        let total = kind == .itemised ? receiptTotal : (amount ?? .zero)
+        return total > Qattah.maximum ? Self.tooBig : nil
+    }
+
+    private static let tooBig = "The most a Qattah can be is \(Qattah.maximum.formatted())."
 
     var canCreate: Bool { validationMessage == nil && !isSaving }
 
@@ -162,7 +228,15 @@ final class QattahSetupViewModel {
             qattah.shares = customShares
         case .target:
             qattah.target = amount
-        case .flexible, .itemised:
+        case .itemised:
+            // No shares yet: everyone ticks their items, then the host finalises.
+            qattah.items = items.map {
+                ReceiptItem(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces),
+                            unitPrice: $0.price ?? .zero)
+            }
+            qattah.extras = extras
+            qattah.total = receiptTotal
+        case .flexible:
             break
         }
         // The host's own share counts as paid: they paid the bill.
@@ -176,6 +250,7 @@ final class QattahSetupViewModel {
             let body: String = switch kind {
             case .equal, .custom: "Your share is ready to pay."
             case .target: "Help reach \((amount ?? .zero).formatted())."
+            case .itemised: "Tick the items you had."
             default: "Give any amount you like."
             }
             try? await session.notifications.send(

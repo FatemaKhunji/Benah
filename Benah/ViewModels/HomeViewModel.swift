@@ -80,7 +80,10 @@ final class HomeViewModel {
         do {
             let stream = session.store.listen(Qattah.self, in: FirestorePath.qattahs,
                                               whereArray: "participantIds", contains: uid)
-            for try await items in stream { qattahs = items }
+            for try await items in stream {
+                qattahs = items
+                QattahAutoClose.check(items, me: uid, session: session)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -139,7 +142,7 @@ final class HomeViewModel {
     }
     private var runningLammahs: [Lammah] { (lammahs ?? []).filter { $0.stage != .completed } }
     private var openQattahs: [Qattah] {
-        (qattahs ?? []).filter { $0.status == .open || $0.status == .voting }
+        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
     }
 
     /// The small grey line under each module tile: a count, or "Start new" when there is none.
@@ -253,9 +256,15 @@ struct HomeActivity: Identifiable, Hashable {
         createdAt = qattah.createdAt
         let paidCount = qattah.participantIds.filter { qattah.hasPaid($0) }.count
         let goal = qattah.target ?? qattah.total
-        subtitle = "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
+        subtitle = qattah.isPicking
+            ? "\(qattah.total.formatted()) receipt · tick your items"
+            : "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
         if qattah.status == .voting {
             badge = "Voting"
+            badgeTone = .qattah
+        } else if qattah.isPicking {
+            // Receipt bill: people are still ticking their items, nobody owes anything yet.
+            badge = "Tick items"
             badgeTone = .qattah
         } else if let share = qattah.shares[uid], !qattah.hasPaid(uid) {
             badge = "You owe \(share.formatted())"

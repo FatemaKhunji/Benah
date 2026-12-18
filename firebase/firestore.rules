@@ -331,17 +331,28 @@ service cloud.firestore {
         && q.participantIds is list && uid() in q.participantIds && q.participantIds.size() <= 50
         && q.kind in qattahKinds() && q.status == 'open'
         && q.title is string && q.title.size() > 0
-        && q.get('total', 0) is int && q.get('total', 0) >= 0
+        && q.get('total', 0) is int && q.get('total', 0) >= 0 && q.get('total', 0) <= 10000000
+        && (q.get('target', null) == null || (q.target is int && q.target <= 10000000))
         && q.get('shares', {}).keys().hasOnly(q.participantIds)
         && q.get('paid', {}).keys().hasOnly([uid()])
         && q.get('paid', {}).get(uid(), 0) <= q.get('shares', {}).get(uid(), 0)
+        && q.get('claims', {}).keys().hasOnly([uid()])
+        && q.get('items', []).size() <= 200
+        && q.get('extras', 0) is int && q.get('extras', 0) >= 0
         && !('lastPaymentId' in q);
     }
 
-    // Set at creation, never changed afterwards (by anyone).
+    // A receipt (itemised) whose items are still being ticked: no shares yet.
+    function isPicking() {
+      return resource.data.kind == 'itemised' && resource.data.get('shares', {}).size() == 0;
+    }
+
+    // Set at creation, never changed afterwards (by anyone). A receipt still being ticked
+    // is the exception: the host finalises it once, setting the shares.
     function qattahFixedKept() {
-      return !changed().hasAny(['hostId', 'kind', 'total', 'target', 'shares', 'participantIds',
-                                'linkedLammahId', 'createdAt']);
+      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'linkedLammahId', 'createdAt'])
+        && (isPicking() || !changed().hasAny(['total', 'shares', 'items', 'extras']))
+        && request.resource.data.get('shares', {}).keys().hasOnly(resource.data.participantIds);
     }
 
     // The host: close it, mark a cash payment (and undo it), while it is open. A closed
@@ -367,7 +378,7 @@ service cloud.firestore {
     // receipt named in `lastPaymentId` is saved in the same transaction for that amount.
     function memberPays(qattahId) {
       let receiptId = request.resource.data.get('lastPaymentId', '');
-      return resource.data.status == 'open'
+      return resource.data.status == 'open' && !isPicking()
         && changed().hasOnly(['paid', 'lastPaymentId'])
         && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys().hasOnly([uid()])
         && paidAfter(uid()) > paidBefore(uid())
@@ -383,14 +394,31 @@ service cloud.firestore {
         && getAfter(path).data.groupId == qattahId
         && getAfter(path).data.amount == paidAfter(uid()) - paidBefore(uid());
     }
-    // Itemised bills and votes (not built yet) will need their own member rule here, e.g.
-    // a member changing only `votes.<their id>` or their own claims on `items`.
+    // A receipt being ticked: a member changes only their own list of ticked items.
+    function memberPicks() {
+      return resource.data.status == 'open' && isPicking()
+        && changed().hasOnly(['claims'])
+        && request.resource.data.get('claims', {}).diff(resource.data.get('claims', {})).affectedKeys().hasOnly([uid()])
+        && request.resource.data.claims.get(uid(), []) is list
+        && request.resource.data.claims.get(uid(), []).size() <= 200;
+    }
+    // Anyone in it can remove it from their own list: only their own id is added to
+    // `hiddenFor` (nothing else changes, nobody else's entry is touched).
+    function memberHides() {
+      let before = resource.data.get('hiddenFor', []);
+      let after = request.resource.data.get('hiddenFor', []);
+      return changed().hasOnly(['hiddenFor'])
+        && after is list && after.hasAll(before)
+        && after.toSet().difference(before.toSet()) == [uid()].toSet();
+    }
+    // Votes (flexible collections, not built yet) will need their own member rule here,
+    // e.g. a member changing only `votes.<their id>`.
 
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       allow create: if signedIn() && notLimited() && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
-                                        && (hostManages() || memberPays(qattahId))) || isAdmin());
+                                        && (hostManages() || memberPays(qattahId) || memberPicks() || memberHides())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       allow delete: if signedIn() && resource.data.hostId == uid()
         && resource.data.get('paid', {}).keys().hasOnly([uid()]);
@@ -413,6 +441,7 @@ service cloud.firestore {
       // A cash receipt is saved by the Qattah host for a member they marked as paid.
       allow create: if signedIn()
         && request.resource.data.amount is int && request.resource.data.amount > 0
+        && request.resource.data.amount <= 10000000 // BHD 10,000 at most (Qattah.maximum)
         && ((request.resource.data.payerId == uid()
              && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
             || isCashReceipt());

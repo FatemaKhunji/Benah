@@ -20,6 +20,8 @@ struct QattahHomeView: View {
     @State private var openQattahId: String?
     /// The finished Qattah swiped away, while the confirmation is showing.
     @State private var qattahToRemove: Qattah?
+    /// The account the list belongs to.
+    @State private var viewModelUserId: String?
 
     var body: some View {
         ScrollView {
@@ -89,10 +91,14 @@ struct QattahHomeView: View {
             Text("It goes from your list only. Everyone else still sees it, and its payments stay in your history.")
         }
         .trackScreen("Qattah")
+        // Keeps the same list when you come back to the tab (no loading again);
+        // a new one only for a different account.
         .task(id: session.userId) {
-            let model = QattahHomeViewModel(session: session)
-            viewModel = model
-            await model.start()
+            if viewModel == nil || viewModelUserId != session.userId {
+                viewModel = QattahHomeViewModel(session: session)
+                viewModelUserId = session.userId
+            }
+            await viewModel?.start()
         }
     }
 

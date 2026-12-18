@@ -50,7 +50,7 @@ final class QattahHomeViewModel {
 
     private let session: AppSession
     /// userId → full name, so rows can say "From Maryam Ali".
-    private var names: [String: String] = [:]
+    private var names: MemberNames { MemberNames.shared }
 
     init(session: AppSession) {
         self.session = session
@@ -67,9 +67,14 @@ final class QattahHomeViewModel {
                                               whereArray: "participantIds", contains: uid)
             for try await qattahs in stream {
                 QattahAutoClose.check(qattahs, me: uid, session: session)
-                await loadNames(for: qattahs)
-                let sections = makeSections(from: qattahs, uid: uid)
-                state = sections.isEmpty ? .empty : .loaded(sections)
+                // Show the list straight away; host names fill in once loaded (like the
+                // Lammah and Jam'iya tabs), instead of waiting for every name first.
+                show(qattahs, uid: uid)
+                let missing = Set(qattahs.map(\.hostId)).filter { names.names[$0] == nil }
+                if !missing.isEmpty {
+                    await names.load(Array(missing), from: session.store)
+                    show(qattahs, uid: uid)
+                }
             }
         } catch {
             state = .failed(error.localizedDescription)
@@ -158,7 +163,7 @@ final class QattahHomeViewModel {
 
     /// Who and what kind: "You organise · Equal split" or "From Maryam Ali · Receipt".
     private func subtitle(for qattah: Qattah, uid: String) -> String {
-        let who = qattah.hostId == uid ? "You organise" : "From \(names[qattah.hostId] ?? "the host")"
+        let who = qattah.hostId == uid ? "You organise" : "From \(names.names[qattah.hostId] ?? "the host")"
         return "\(who) · \(Self.kindLabel(qattah))"
     }
 
@@ -208,13 +213,8 @@ final class QattahHomeViewModel {
         money.formatted().replacingOccurrences(of: "BHD ", with: "")
     }
 
-    /// Fetches the names of hosts we haven't looked up yet.
-    private func loadNames(for qattahs: [Qattah]) async {
-        let missing = Set(qattahs.map(\.hostId)).subtracting(names.keys)
-        for id in missing {
-            if let user = try? await session.store.get(AppUser.self, at: FirestorePath.user(id)) {
-                names[id] = user.fullName
-            }
-        }
+    private func show(_ qattahs: [Qattah], uid: String) {
+        let sections = makeSections(from: qattahs, uid: uid)
+        state = sections.isEmpty ? .empty : .loaded(sections)
     }
 }

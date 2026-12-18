@@ -20,6 +20,8 @@ struct QattahHomeView: View {
     @State private var openQattahId: String?
     /// The finished Qattah swiped away, while the confirmation is showing.
     @State private var qattahToRemove: Qattah?
+    /// The card tapped.
+    @State private var openQattah: Qattah?
     /// The account the list belongs to.
     @State private var viewModelUserId: String?
 
@@ -55,7 +57,7 @@ struct QattahHomeView: View {
         }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(for: Qattah.self) { qattah in
+        .navigationDestination(item: $openQattah) { qattah in
             QattahDetailView(qattahId: qattah.id, title: qattah.title)
         }
         // Opened from a notification (device banner or the in-app list).
@@ -159,11 +161,21 @@ struct QattahHomeView: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(rows) { row in
+                    // A plain button (like the Lammah tab): a NavigationLink here takes
+                    // the sideways drag, so the swipe never opened.
                     SwipeActionsRow(actions: swipeActions(for: row)) {
-                        NavigationLink(value: row.qattah) { QattahCard(row: row) }
+                        Button { openQattah = row.qattah } label: { QattahCard(row: row) }
                             .buttonStyle(.plain)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                    // Press and hold works too.
+                    .contextMenu {
+                        if row.isFinished {
+                            Button("Remove from my list", systemImage: "trash", role: .destructive) {
+                                qattahToRemove = row.qattah
+                            }
+                        }
+                    }
                 }
             }
             .padding(.top, Space.s8)

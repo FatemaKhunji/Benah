@@ -35,11 +35,10 @@ struct QattahHomeView: View {
                 if let viewModel {
                     LoadStateView(viewModel.state) { sections in
                         VStack(alignment: .leading, spacing: Space.s16) {
-                            if isSelecting { selectionBar }
                             section("Needs your action", rows: sections.needsAction)
                             section("You organise", rows: sections.organise)
                             section("You take part in", rows: sections.takePart)
-                            section("Completed", rows: sections.completed)
+                            section("Completed", rows: sections.completed, selectable: true)
                         }
                     } empty: {
                         EmptyStateView(icon: .qattah, module: .qattah,
@@ -89,7 +88,7 @@ struct QattahHomeView: View {
         }
         .alert(removeTitle,
                isPresented: Binding(get: { !toRemove.isEmpty }, set: { if !$0 { toRemove = [] } })) {
-            Button("Remove", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 let items = toRemove
                 Task { await remove(items) }
             }
@@ -127,13 +126,8 @@ struct QattahHomeView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if isSelecting {
-                    Button("Done") { stopSelecting() }
-                        .benahFont(.labelM)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(height: 44)
                 // Hidden while the empty screen shows its big "Start a Qattah" button.
-                } else if showsPlus {
+                if showsPlus {
                     Button { showNewQattah = true } label: {
                         BenahIconView(.plus, size: 18)
                             .foregroundStyle(Color.benah.brandNavy)
@@ -152,28 +146,34 @@ struct QattahHomeView: View {
         .padding(.top, Space.s16)
     }
 
-    /// While selecting: how many are picked, and the Remove button.
-    private var selectionBar: some View {
-        HStack {
-            Text(selectedIds.isEmpty ? "Tap the ones to remove" : "\(selectedIds.count) selected")
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.textPrimary)
-            Spacer()
-            Button(role: .destructive) {
+    /// While selecting, on the "Completed" line: how many, delete, and X to stop.
+    private var selectionControls: some View {
+        HStack(spacing: Space.s12) {
+            Text("\(selectedIds.count) selected")
+                .benahFont(.captionStrong)
+                .foregroundStyle(Color.benah.textSecondary)
+            Button {
                 toRemove = finishedQattahs.filter { selectedIds.contains($0.id) }
             } label: {
-                Label("Remove", systemImage: "trash")
-                    .benahFont(.labelM)
+                BenahIconView(.trash, size: 18)
+                    .foregroundStyle(selectedIds.isEmpty ? Color.benah.textTertiary : Color.benah.danger)
+                    .frame(width: 36, height: 36)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.benah.danger)
+            .buttonStyle(.plain)
             .disabled(selectedIds.isEmpty)
+            .accessibilityLabel("Delete selected")
+            Button { stopSelecting() } label: {
+                BenahIconView(.close, size: 16)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop selecting")
         }
-        .benahCard(padding: Space.s12)
     }
 
     private var removeTitle: String {
-        toRemove.count == 1 ? "Remove \(toRemove[0].title)?" : "Remove \(toRemove.count) Qattahs?"
+        toRemove.count == 1 ? "Delete \(toRemove[0].title)?" : "Delete \(toRemove.count) Qattahs?"
     }
 
     /// The finished Qattahs on screen (the only ones that can be removed).
@@ -219,17 +219,22 @@ struct QattahHomeView: View {
 
     /// A titled list of cards, like the Lammah and Jam'iya tabs. Hidden when empty.
     @ViewBuilder
-    private func section(_ title: LocalizedStringKey, rows: [QattahRow]) -> some View {
+    private func section(_ title: LocalizedStringKey, rows: [QattahRow], selectable: Bool = false) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.overline)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text(title)
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if selectable && isSelecting { selectionControls }
+                }
+                .frame(minHeight: 36)
                 ForEach(rows) { row in
                     // Tap opens it; swipe left removes it; press and hold picks several.
                     // (Plain gestures, like the Lammah tab: a NavigationLink took the drag.)
-                    SwipeActionsRow(actions: isSelecting ? [] : swipeActions(for: row)) {
+                    SwipeActionsRow(actions: isSelecting ? [] : swipeActions(for: row), style: .square) {
                         QattahCard(row: row, selection: selectionState(of: row))
                             .onTapGesture { tap(row) }
                             .onLongPressGesture(minimumDuration: 0.4) { longPress(row) }
@@ -246,7 +251,7 @@ struct QattahHomeView: View {
     /// Finished Qattahs can be swiped away (host and members alike).
     private func swipeActions(for row: QattahRow) -> [SwipeAction] {
         guard row.isFinished else { return [] }
-        return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
+        return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
             toRemove = [row.qattah]
         }]
     }

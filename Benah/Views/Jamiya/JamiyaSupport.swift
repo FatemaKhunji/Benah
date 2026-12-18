@@ -475,10 +475,14 @@ struct SwipeAction: Identifiable {
     let action: () -> Void
 }
 
-/// Swipe a row left to reveal round buttons (like Messages). With no actions it's a plain row.
+/// Swipe a row left to reveal round buttons (like Messages), or full-height square ones
+/// (`.square`, like a list's swipe actions). With no actions it's a plain row.
 /// VoiceOver users get the same actions from the rotor.
 struct SwipeActionsRow<Content: View>: View {
+    enum Style { case circle, square }
+
     let actions: [SwipeAction]
+    var style: Style = .circle
     let content: Content
 
     @State private var offset: CGFloat = 0
@@ -486,18 +490,57 @@ struct SwipeActionsRow<Content: View>: View {
     private let circle: CGFloat = 44
     private let gap: CGFloat = Space.s12
 
-    init(actions: [SwipeAction], @ViewBuilder content: () -> Content) {
+    private let squareWidth: CGFloat = 80
+
+    init(actions: [SwipeAction], style: Style = .circle, @ViewBuilder content: () -> Content) {
         self.actions = actions
+        self.style = style
         self.content = content()
     }
 
-    private var openWidth: CGFloat { (circle + gap) * CGFloat(actions.count) + gap }
+    private var openWidth: CGFloat {
+        style == .square ? squareWidth * CGFloat(actions.count)
+                         : (circle + gap) * CGFloat(actions.count) + gap
+    }
     /// 0 when closed, 1 when fully open: the circles grow in as the row slides.
     private var reveal: CGFloat { min(1, max(0, -offset / openWidth)) }
 
     var body: some View {
         if actions.isEmpty {
             content
+        } else if style == .square {
+            slidingContent
+                .frame(maxWidth: .infinity)
+                // Behind the row and exactly as tall as it: the square buttons.
+                .background(alignment: .trailing) {
+                    HStack(spacing: 0) {
+                        ForEach(actions) { item in
+                            Button {
+                                close()
+                                item.action()
+                            } label: {
+                                VStack(spacing: Space.s4) {
+                                    BenahIconView(item.icon, size: 20)
+                                    Text(item.title).benahFont(.labelM)
+                                }
+                                .foregroundStyle(Color.white)
+                                .frame(width: squareWidth)
+                                .frame(maxHeight: .infinity)
+                                .background(item.tint)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.title)
+                        }
+                    }
+                    .opacity(offset < 0 ? 1 : 0)
+                    .allowsHitTesting(offset < 0)
+                }
+                .clipped()
+                .accessibilityActions {
+                    ForEach(actions) { item in
+                        Button(item.title, action: item.action)
+                    }
+                }
         } else {
             ZStack(alignment: .trailing) {
                 HStack(spacing: gap) {
@@ -544,6 +587,26 @@ struct SwipeActionsRow<Content: View>: View {
                 }
             }
         }
+    }
+
+    /// The row itself, sliding left with the finger (square style).
+    private var slidingContent: some View {
+        content
+            .background(Color.benah.bgSurface)
+            .offset(x: offset)
+            .gesture(
+                DragGesture(minimumDistance: 15)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        offset = min(0, max(-openWidth - 30, startOffset + value.translation.width))
+                    }
+                    .onEnded { value in
+                        let shouldOpen = startOffset + value.translation.width < -openWidth / 2
+                        withAnimation(.snappy) { offset = shouldOpen ? -openWidth : 0 }
+                        startOffset = offset
+                    }
+            )
+            .onTapGesture { if offset != 0 { close() } }
     }
 
     private func close() {

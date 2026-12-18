@@ -306,7 +306,12 @@ struct QattahSetupForm: View {
 
     private var createBar: some View {
         VStack(spacing: Space.s8) {
-            if let message = hint {
+            if let limit = viewModel.overLimitMessage {
+                Text(limit)
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.danger)
+                    .multilineTextAlignment(.center)
+            } else if let message = hint {
                 Text(message)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)

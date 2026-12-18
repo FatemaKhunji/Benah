@@ -146,9 +146,11 @@ final class QattahSetupViewModel {
                 return "Check the prices: use numbers like 1.500."
             }
             if !extrasText.isEmpty && Money(text: extrasText) == nil { return "Check the VAT and service amount." }
+            if receiptTotal > Qattah.maximum { return Self.tooBig }
         }
         if needsAmount {
             guard let amount, amount > .zero else { return "Enter the \(amountLabel.lowercased())." }
+            if amount > Qattah.maximum { return Self.tooBig }
         }
         if selectedIds.isEmpty { return "Choose at least one person." }
         if kind == .custom {
@@ -158,6 +160,14 @@ final class QattahSetupViewModel {
         }
         return nil
     }
+
+    /// Shown in red above the button when the amount is over the limit.
+    var overLimitMessage: String? {
+        let total = kind == .itemised ? receiptTotal : (amount ?? .zero)
+        return total > Qattah.maximum ? Self.tooBig : nil
+    }
+
+    private static let tooBig = "The most a Qattah can be is \(Qattah.maximum.formatted())."
 
     var canCreate: Bool { validationMessage == nil && !isSaving }
 

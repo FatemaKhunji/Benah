@@ -43,11 +43,12 @@ struct SimulatedPaySheet: View {
     /// Test builds only: make the pretend bank say no, to show the failure screen.
     @State private var simulateDecline = false
 
-    /// The most one payment can be (typed amounts), so a slip like 9999999 can't go through.
-    static let maximum = Money(dinars: 10_000)
+    /// The most one payment can be, typed or set by the host, so a slip like 9999999
+    /// can't go through.
+    static let maximum = Qattah.maximum
 
     private var chosenAmount: Money? { amount ?? Money(text: amountText) }
-    private var isOverMaximum: Bool { amount == nil && (chosenAmount ?? .zero) > Self.maximum }
+    private var isOverMaximum: Bool { (chosenAmount ?? .zero) > Self.maximum }
     private var canPay: Bool { (chosenAmount ?? .zero) > .zero && !isOverMaximum }
 
     /// The note under a typed amount: too much, more than needed, or the caller's note.
@@ -127,7 +128,7 @@ struct SimulatedPaySheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Space.s8)
             } footer: {
-                if amount == nil, let note = typedAmountNote {
+                if amount == nil || isOverMaximum, let note = typedAmountNote {
                     Text(note).foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
                 }
             }

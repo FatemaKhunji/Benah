@@ -67,6 +67,10 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
         return (paid[userId] ?? .zero) >= share
     }
 
+    /// The most a Qattah can collect, and the most one payment can be. Stops a slip like
+    /// 9999999 (the rules check it too).
+    static let maximum = Money(dinars: 10_000)
+
     /// How long the host waits between two reminders.
     static let reminderGap: TimeInterval = 60 * 60
 

@@ -50,21 +50,30 @@ enum ReceiptParser {
             let (label, price) = parts
             let lower = label.lowercased()
 
-            if subtotalWords.contains(where: { lower.contains($0) }) { continue }
-            if totalWords.contains(where: { lower.contains($0) }) {
+            if hasWord(subtotalWords, in: lower) { continue }
+            if hasWord(totalWords, in: lower) {
                 // "Total incl. VAT" is still the total. The biggest total wins (some
                 // receipts print a total before and after a discount).
                 result.total = max(result.total ?? .zero, price)
                 continue
             }
-            if extraWords.contains(where: { lower.contains($0) }) {
+            if hasWord(extraWords, in: lower) {
                 result.extras = result.extras + price
                 continue
             }
-            if skipWords.contains(where: { lower.contains($0) }) { continue }
+            if hasWord(skipWords, in: lower) { continue }
             result.items.append(.init(name: cleanName(label), price: price))
         }
         return result
+    }
+
+    /// True when one of the words is in the label as a whole word, so "Cardamom tea" is
+    /// not taken for "card", nor "Ramadan box" for "mada".
+    private static func hasWord(_ words: [String], in label: String) -> Bool {
+        words.contains { word in
+            let pattern = "(?<!\\p{L})" + NSRegularExpression.escapedPattern(for: word) + "(?!\\p{L})"
+            return label.range(of: pattern, options: .regularExpression) != nil
+        }
     }
 
     /// "2 x Juice  1.000" → ("2 x Juice", BHD 1.000). nil when the row has no price at the end.

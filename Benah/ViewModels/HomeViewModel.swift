@@ -253,9 +253,15 @@ struct HomeActivity: Identifiable, Hashable {
         createdAt = qattah.createdAt
         let paidCount = qattah.participantIds.filter { qattah.hasPaid($0) }.count
         let goal = qattah.target ?? qattah.total
-        subtitle = "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
+        subtitle = qattah.isPicking
+            ? "\(qattah.total.formatted()) receipt · tick your items"
+            : "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
         if qattah.status == .voting {
             badge = "Voting"
+            badgeTone = .qattah
+        } else if qattah.isPicking {
+            // Receipt bill: people are still ticking their items, nobody owes anything yet.
+            badge = "Tick items"
             badgeTone = .qattah
         } else if let share = qattah.shares[uid], !qattah.hasPaid(uid) {
             badge = "You owe \(share.formatted())"

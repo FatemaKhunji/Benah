@@ -85,7 +85,52 @@ struct ReceiptItem: Codable, Identifiable, Hashable, Sendable {
     var unitPrice: Money
     var quantity: Int = 1
 
+    /// Legacy, unused (kept so older app builds can still read new receipts).
+    var claimedBy: [String] = []
+
     var lineTotal: Money { unitPrice * quantity }
+}
+
+// MARK: - Reading older documents
+
+extension Qattah {
+    /// Older Qattahs in Firestore don't have the newer fields (extras, claims…).
+    /// The default decoder would fail on a missing key and the Qattah would vanish,
+    /// so every field with a default value falls back to it.
+    /// (Written in an extension so the memberwise init stays.)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        hostId = try c.decode(String.self, forKey: .hostId)
+        participantIds = try c.decode([String].self, forKey: .participantIds)
+        status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .open
+        total = try c.decodeIfPresent(Money.self, forKey: .total) ?? .zero
+        target = try c.decodeIfPresent(Money.self, forKey: .target)
+        shares = try c.decodeIfPresent([String: Money].self, forKey: .shares) ?? [:]
+        paid = try c.decodeIfPresent([String: Money].self, forKey: .paid) ?? [:]
+        items = try c.decodeIfPresent([ReceiptItem].self, forKey: .items) ?? []
+        extras = try c.decodeIfPresent(Money.self, forKey: .extras) ?? .zero
+        claims = try c.decodeIfPresent([String: [String]].self, forKey: .claims) ?? [:]
+        voteOptions = try c.decodeIfPresent([String].self, forKey: .voteOptions) ?? []
+        votes = try c.decodeIfPresent([String: Int].self, forKey: .votes) ?? [:]
+        linkedLammahId = try c.decodeIfPresent(String.self, forKey: .linkedLammahId)
+        lastPaymentId = try c.decodeIfPresent(String.self, forKey: .lastPaymentId)
+        lastRemindedAt = try c.decodeIfPresent(Date.self, forKey: .lastRemindedAt)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
+    }
+}
+
+extension ReceiptItem {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        unitPrice = try c.decode(Money.self, forKey: .unitPrice)
+        quantity = try c.decodeIfPresent(Int.self, forKey: .quantity) ?? 1
+        claimedBy = try c.decodeIfPresent([String].self, forKey: .claimedBy) ?? []
+    }
 }
 
 // MARK: - Receipt bills (itemised)

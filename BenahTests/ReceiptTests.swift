@@ -7,6 +7,35 @@ import XCTest
 
 final class ReceiptTests: XCTestCase {
 
+    // MARK: Reading older Qattahs
+
+    /// Qattahs saved before receipt bills existed have no "extras" or "claims".
+    /// They must still load (and not vanish from the list).
+    func testOldQattahWithoutNewFieldsStillDecodes() throws {
+        let json = """
+        {"id":"q1","title":"Dinner","kind":"equal","hostId":"a","participantIds":["a","b"],
+         "status":"open","total":4000,"shares":{"a":2000,"b":2000},"paid":{"a":2000},
+         "items":[{"id":"1","name":"Grill","unitPrice":3000}]}
+        """
+        let qattah = try JSONDecoder().decode(Qattah.self, from: Data(json.utf8))
+        XCTAssertEqual(qattah.extras, .zero)
+        XCTAssertEqual(qattah.claims, [:])
+        XCTAssertEqual(qattah.items.first?.quantity, 1)
+        XCTAssertEqual(qattah.shares["b"], Money(fils: 2000))
+        XCTAssertNil(qattah.lastRemindedAt)
+    }
+
+    func testLabelWordsMatchWholeWordsOnly() {
+        let parsed = ReceiptParser.parse([
+            "Cardamom tea   0.300",
+            "Cashew nuts    1.200",
+            "Ramadan box    5.000",
+            "Strip loin     6.500",
+            "Card           13.000",
+        ])
+        XCTAssertEqual(parsed.items.map(\.name), ["Cardamom tea", "Cashew nuts", "Ramadan box", "Strip loin"])
+    }
+
     // MARK: Reading the receipt text
 
     func testItemsVatAndTotalAreFound() {

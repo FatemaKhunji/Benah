@@ -18,8 +18,11 @@ struct QattahHomeView: View {
     @State private var newKind: Qattah.Kind?
     /// Set when a notification is tapped: opens that Qattah straight away.
     @State private var openQattahId: String?
-    /// The finished Qattah swiped away, while the confirmation is showing.
-    @State private var qattahToRemove: Qattah?
+    /// The finished Qattahs about to be removed, while the confirmation is showing.
+    @State private var toRemove: [Qattah] = []
+    /// Press and hold a finished card: pick several to remove at once.
+    @State private var isSelecting = false
+    @State private var selectedIds: Set<String> = []
     /// The card tapped.
     @State private var openQattah: Qattah?
     /// The account the list belongs to.
@@ -32,6 +35,7 @@ struct QattahHomeView: View {
                 if let viewModel {
                     LoadStateView(viewModel.state) { sections in
                         VStack(alignment: .leading, spacing: Space.s16) {
+                            if isSelecting { selectionBar }
                             section("Needs your action", rows: sections.needsAction)
                             section("You organise", rows: sections.organise)
                             section("You take part in", rows: sections.takePart)
@@ -83,14 +87,15 @@ struct QattahHomeView: View {
             QattahSetupView(kind: kind) { newKind = nil }
                 .hidesBenahTabBar()
         }
-        .alert("Remove \(qattahToRemove?.title ?? "this Qattah")?",
-               isPresented: Binding(get: { qattahToRemove != nil }, set: { if !$0 { qattahToRemove = nil } })) {
+        .alert(removeTitle,
+               isPresented: Binding(get: { !toRemove.isEmpty }, set: { if !$0 { toRemove = [] } })) {
             Button("Remove", role: .destructive) {
-                if let qattah = qattahToRemove { Task { await remove(qattah) } }
+                let items = toRemove
+                Task { await remove(items) }
             }
-            Button("Keep it", role: .cancel) { qattahToRemove = nil }
+            Button("Keep", role: .cancel) { toRemove = [] }
         } message: {
-            Text("It goes from your list only. Everyone else still sees it, and its payments stay in your history.")
+            Text("They go from your list only. Everyone else still sees them, and the payments stay in your history.")
         }
         .trackScreen("Qattah")
         // Keeps the same list when you come back to the tab (no loading again);
@@ -122,8 +127,13 @@ struct QattahHomeView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                if isSelecting {
+                    Button("Done") { stopSelecting() }
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(height: 44)
                 // Hidden while the empty screen shows its big "Start a Qattah" button.
-                if showsPlus {
+                } else if showsPlus {
                     Button { showNewQattah = true } label: {
                         BenahIconView(.plus, size: 18)
                             .foregroundStyle(Color.benah.brandNavy)
@@ -142,10 +152,66 @@ struct QattahHomeView: View {
         .padding(.top, Space.s16)
     }
 
-    private func remove(_ qattah: Qattah) async {
-        qattahToRemove = nil
+    /// While selecting: how many are picked, and the Remove button.
+    private var selectionBar: some View {
+        HStack {
+            Text(selectedIds.isEmpty ? "Tap the ones to remove" : "\(selectedIds.count) selected")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+            Spacer()
+            Button(role: .destructive) {
+                toRemove = finishedQattahs.filter { selectedIds.contains($0.id) }
+            } label: {
+                Label("Remove", systemImage: "trash")
+                    .benahFont(.labelM)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.benah.danger)
+            .disabled(selectedIds.isEmpty)
+        }
+        .benahCard(padding: Space.s12)
+    }
+
+    private var removeTitle: String {
+        toRemove.count == 1 ? "Remove \(toRemove[0].title)?" : "Remove \(toRemove.count) Qattahs?"
+    }
+
+    /// The finished Qattahs on screen (the only ones that can be removed).
+    private var finishedQattahs: [Qattah] {
+        guard case .loaded(let sections) = viewModel?.state else { return [] }
+        return sections.completed.map(\.qattah)
+    }
+
+    private func tap(_ row: QattahRow) {
+        if isSelecting {
+            guard row.isFinished else { return }
+            if selectedIds.contains(row.id) { selectedIds.remove(row.id) } else { selectedIds.insert(row.id) }
+        } else {
+            openQattah = row.qattah
+        }
+    }
+
+    /// Press and hold a finished card: start picking, with this one already ticked.
+    private func longPress(_ row: QattahRow) {
+        guard row.isFinished, !isSelecting else { return }
+        withAnimation(.snappy) {
+            isSelecting = true
+            selectedIds = [row.id]
+        }
+    }
+
+    private func stopSelecting() {
+        withAnimation(.snappy) {
+            isSelecting = false
+            selectedIds = []
+        }
+    }
+
+    private func remove(_ items: [Qattah]) async {
+        toRemove = []
+        stopSelecting()
         do {
-            try await viewModel?.hide(qattah)
+            for qattah in items { try await viewModel?.hide(qattah) }
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
@@ -161,21 +227,16 @@ struct QattahHomeView: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(rows) { row in
-                    // A plain button (like the Lammah tab): a NavigationLink here takes
-                    // the sideways drag, so the swipe never opened.
-                    SwipeActionsRow(actions: swipeActions(for: row)) {
-                        Button { openQattah = row.qattah } label: { QattahCard(row: row) }
-                            .buttonStyle(.plain)
+                    // Tap opens it; swipe left removes it; press and hold picks several.
+                    // (Plain gestures, like the Lammah tab: a NavigationLink took the drag.)
+                    SwipeActionsRow(actions: isSelecting ? [] : swipeActions(for: row)) {
+                        QattahCard(row: row, selection: selectionState(of: row))
+                            .onTapGesture { tap(row) }
+                            .onLongPressGesture(minimumDuration: 0.4) { longPress(row) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction(named: "Select to remove") { longPress(row) }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-                    // Press and hold works too.
-                    .contextMenu {
-                        if row.isFinished {
-                            Button("Remove from my list", systemImage: "trash", role: .destructive) {
-                                qattahToRemove = row.qattah
-                            }
-                        }
-                    }
                 }
             }
             .padding(.top, Space.s8)
@@ -186,20 +247,35 @@ struct QattahHomeView: View {
     private func swipeActions(for row: QattahRow) -> [SwipeAction] {
         guard row.isFinished else { return [] }
         return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
-            qattahToRemove = row.qattah
+            toRemove = [row.qattah]
         }]
+    }
+
+    /// nil = not selecting (or this card can't be removed).
+    private func selectionState(of row: QattahRow) -> Bool? {
+        guard isSelecting, row.isFinished else { return nil }
+        return selectedIds.contains(row.id)
     }
 }
 
 /// One Qattah card: icon, title, who/what, badge, the money line and (host) a progress bar.
 struct QattahCard: View {
     let row: QattahRow
+    /// While picking several to remove: ticked or not. nil = no circle.
+    var selection: Bool? = nil
 
     private var isLinked: Bool { row.qattah.linkedLammahId != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
+                if let selection {
+                    Image(systemName: selection ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 24))
+                        .foregroundStyle(selection ? Color.benah.danger : Color.benah.textTertiary)
+                        .frame(height: 44)
+                        .accessibilityLabel(selection ? "Selected" : "Not selected")
+                }
                 BenahIconView(isLinked ? .link : row.qattah.kind.icon, size: 22)
                     .foregroundStyle(isLinked ? Color.benah.lammah : Color.benah.qattah)
                     .frame(width: 44, height: 44)
@@ -232,7 +308,7 @@ struct QattahCard: View {
             }
         }
         .benahCard()
-        .opacity(row.isFinished ? 0.55 : 1)
+        .opacity(row.isFinished && selection != true ? 0.55 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

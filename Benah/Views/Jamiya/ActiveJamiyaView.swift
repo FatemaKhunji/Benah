@@ -75,6 +75,13 @@ struct ActiveJamiyaView: View {
             showSchedule = true
         }
         .toolbar {
+            let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: iHavePaid)
+            if !calendarChoices.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AddToCalendarButton(choices: calendarChoices)
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
                           onSchedule: { showSchedule = true })
@@ -170,10 +177,6 @@ struct ActiveJamiyaView: View {
             Text("Due \(shortDay(jamiya.dueDate(ofRound: round)))")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
-            AddToCalendarButton(draft: .jamiyaPayment(
-                groupName: jamiya.name,
-                amount: jamiya.monthlyContribution,
-                dueDay: jamiya.dueDayStart(ofRound: round)))
         }
     }
 

@@ -20,22 +20,24 @@ final class CalendarService {
 
     private let store = EKEventStore()
 
-    func add(_ draft: CalendarEventDraft) async -> Outcome {
+    func add(_ drafts: [CalendarEventDraft]) async -> Outcome {
         do {
             guard try await store.requestWriteOnlyAccessToEvents() else { return .denied }
             guard let calendar = store.defaultCalendarForNewEvents else { return .failed }
 
-            let event = EKEvent(eventStore: store)
-            event.title = draft.title
-            event.notes = draft.notes
-            event.isAllDay = draft.isAllDay
-            event.startDate = draft.start
-            event.endDate = draft.end
-            event.calendar = calendar
-            for offset in draft.reminderOffsets {
-                event.addAlarm(EKAlarm(relativeOffset: offset))
+            for draft in drafts {
+                let event = EKEvent(eventStore: store)
+                event.title = draft.title
+                event.notes = draft.notes
+                event.isAllDay = draft.isAllDay
+                event.startDate = draft.start
+                event.endDate = draft.end
+                event.calendar = calendar
+                for offset in draft.reminderOffsets {
+                    event.addAlarm(EKAlarm(relativeOffset: offset))
+                }
+                try store.save(event, span: .thisEvent)
             }
-            try store.save(event, span: .thisEvent)
             return .added
         } catch {
             return .failed

@@ -88,7 +88,6 @@ struct LammahPlanView: View {
                         }
                     }
                 }
-                AddToCalendarButton(draft: .lammahGathering(title: lammah.title, day: day, parts: lammah.confirmedParts))
             }
             if let venue = lammah.confirmedVenue {
                 Divider()

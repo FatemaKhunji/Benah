@@ -42,9 +42,11 @@ struct LammahParticipantsView: View {
                 .padding(.horizontal, Space.s16)
                 .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
 
-                Text("\(lammah.memberCount) joined · \(lammah.invitedIds.count) waiting to accept")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
+                if lammah.isHost(myId) {
+                    Text("\(lammah.memberCount) joined · \(lammah.invitedIds.count) waiting to accept")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, Space.s32)
@@ -69,14 +71,15 @@ struct LammahParticipantsView: View {
                     .foregroundStyle(Color.benah.textSecondary)
             }
             Spacer(minLength: Space.s8)
-            StatusBadge(status.text, tone: status.tone)
+            // Who has answered is for the host only.
+            if lammah.isHost(myId) { StatusBadge(status.text, tone: status.tone) }
         }
         .accessibilityElement(children: .combine)
     }
 
     private func subtitle(for id: String) -> String {
         if id == lammah.hostId { return "Organiser" }
-        if lammah.invitedIds.contains(id) { return "Invited · waiting to accept" }
+        if lammah.invitedIds.contains(id) { return "Invited" }
         return "Member"
     }
 

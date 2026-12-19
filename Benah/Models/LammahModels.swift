@@ -70,12 +70,17 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var venueVoteOpen: Bool?
     /// People who told the host none of the days work for them.
     var unavailableIds: [String]?
+    /// Members who must look at their days again because the host added more days.
+    var staleAvailabilityIds: [String]?
     /// userId → "agree" or "disagree" to "Go ahead without …?" (GroupVote).
     var goAheadAnswers: [String: String]?
     /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).
     var costsSetUpAt: Date?
+    /// When the host confirmed everything (everyone had answered). From then on attendance is
+    /// fixed and each person sees their share. nil = not fully confirmed yet.
+    var finalisedAt: Date?
 
     var confirmedVenue: Venue? { venues.first { $0.id == confirmedVenueId } }
 }

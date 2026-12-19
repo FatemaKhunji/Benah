@@ -147,12 +147,16 @@ final class HomeViewModel {
         (lammahs ?? []).filter { $0.listGroup(for: session.userId) == .invitation }
             .sorted { $0.createdAt > $1.createdAt }
     }
+
     var invitationCount: Int { jamiyaInvitations.count + lammahInvitations.count }
 
     /// Lammahs I'm in (not just invited to) that haven't finished.
+    /// A Lammah only counts as finished once its date and time have passed.
+    // CHANGED: keeps the Lammah rule (!isOver) and dev's rule (no invitations).
     private var runningLammahs: [Lammah] {
-        (lammahs ?? []).filter { $0.stage != .completed && $0.listGroup(for: session.userId) != .invitation }
+        (lammahs ?? []).filter { !$0.isOver && $0.listGroup(for: session.userId) != .invitation }
     }
+
     private var openQattahs: [Qattah] {
         (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
     }
@@ -169,8 +173,6 @@ final class HomeViewModel {
             openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) active"
         }
     }
-
-
 
     /// Every running group, newest first, turned into a row.
     private var allActivities: [HomeActivity] {
@@ -194,7 +196,8 @@ final class HomeViewModel {
     var completed: [HomeActivity] {
         guard let uid = session.userId else { return [] }
         let rows = (jamiyas ?? []).filter { $0.listGroup(for: uid) == .completed }.map { HomeActivity(jamiya: $0, me: uid) }
-            + (lammahs ?? []).filter { $0.stage == .completed && $0.listGroup(for: uid) != .invitation }
+            // CHANGED: a Lammah is completed once its date and time have passed.
+            + (lammahs ?? []).filter { $0.isOver && $0.listGroup(for: uid) != .invitation }
                 .map { HomeActivity(lammah: $0, me: uid) }
             + (qattahs ?? []).filter { $0.status == .closed || $0.status == .finalised }
                 .map { HomeActivity(qattah: $0, me: uid) }

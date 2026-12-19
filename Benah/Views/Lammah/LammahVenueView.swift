@@ -5,8 +5,10 @@
 //
 // The "choose the place" step of a people-first Lammah (stage .venueVote). It sits inside
 // LammahDetailView's navigation stack and is given the latest copy of the Lammah each time.
-//   Before the vote opens:  the host adds places (or confirms the only one); members suggest places.
-//   Vote open:              everyone picks one place; the host confirms the winner.
+//   Before the vote opens:  the host adds places (or confirms the only one). Members wait: only
+//                           the host sees the add-a-place page.
+//   Vote open:              everyone picks one place. Once everyone has voted the host can confirm
+//                           one. If places are tied the host is told, and can pick one or add a place.
 
 import SwiftUI
 
@@ -43,11 +45,10 @@ struct LammahVenueView: View {
         .benahScreenBackground()
         .safeAreaInset(edge: .bottom) { bottomBar }
         .sheet(isPresented: $showAdd) {
-            LammahAddPlaceSheet(isSuggestion: !isHost) { venue in
+            LammahAddPlaceSheet(isSuggestion: false) { venue in
                 guard let me = session.currentUser else { return }
                 try await LammahService(store: session.store, me: me).addVenue(lammah.id, venue)
-                toasts.show(isHost ? "\(venue.name) added." : "Thanks, the host will see \(venue.name).",
-                            tone: .success, reduceMotion: reduceMotion)
+                toasts.show("\(venue.name) added.", tone: .success, reduceMotion: reduceMotion)
             }
         }
         .alert("Confirm \(venueToConfirm?.name ?? "this place")?",
@@ -90,23 +91,33 @@ struct LammahVenueView: View {
 
     private var headerText: String {
         if lammah.isVenueVoteOpen {
-            return isHost ? "Everyone is voting. Confirm a place when you're ready."
+            return isHost ? "Vote for the place you'd like. You can confirm one once everyone has voted."
                           : "Pick the place you'd like. The host confirms the winner."
         }
-        return isHost ? "Add the places you're considering, then open the vote. Members can suggest places too."
-                      : "The host is adding places. You can suggest one too."
+        return isHost ? "Add the places you're considering, then open the vote."
+                      : "The host is choosing the places. You'll vote on them next."
     }
 
     // MARK: - Before the vote opens
 
     private var placesSection: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            if lammah.venues.isEmpty {
+            if !isHost {
+                // Members don't see the host adding places: they wait for the vote.
+                VStack(spacing: Space.s12) {
+                    LammahIconTile(icon: .pin, size: 64)
+                    Text("The host is choosing the place").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                    Text("You'll get a notification when it's time to vote.")
+                        .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Space.s32)
+            } else if lammah.venues.isEmpty {
                 VStack(spacing: Space.s12) {
                     LammahIconTile(icon: .pin, size: 64)
                     Text("No places yet").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    Text(isHost ? "Add the first place to get started."
-                                : "Suggest one and the host can add it to the vote.")
+                    Text("Add the first place to get started.")
                         .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
                         .multilineTextAlignment(.center)
                 }
@@ -116,14 +127,9 @@ struct LammahVenueView: View {
                 ForEach(lammah.venues) { venue in placeCard(venue) }
             }
 
-            Button { showAdd = true } label: {
-                HStack(spacing: Space.s8) {
-                    BenahIconView(.plus, size: 16)
-                    Text(isHost ? "Add a place" : "Suggest a place")
-                }
+            if isHost {
+                addPlaceButton
             }
-            .buttonStyle(.benah(.secondary))
-            .disabled(isWorking || lammah.venues.count >= 8 || session.currentUser?.isLimited == true)
 
             if lammah.venues.count == 1 && isHost {
                 NoticeCard(icon: .info, title: "Only one place",
@@ -135,8 +141,19 @@ struct LammahVenueView: View {
         }
     }
 
+    private var addPlaceButton: some View {
+        Button { showAdd = true } label: {
+            HStack(spacing: Space.s8) {
+                BenahIconView(.plus, size: 16)
+                Text("Add a place")
+            }
+        }
+        .buttonStyle(.benah(.secondary))
+        .disabled(isWorking || lammah.venues.count >= 8 || session.currentUser?.isLimited == true)
+    }
+
     private func placeCard(_ venue: Venue) -> some View {
-        let canRemove = isHost || venue.suggestedBy == myId
+        let canRemove = isHost
         return VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
                 LammahIconTile(icon: .pin)
@@ -189,6 +206,7 @@ struct LammahVenueView: View {
 
     private var voteSection: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
+            tieBanner
             ForEach(Array(lammah.venueVoteCounts.enumerated()), id: \.offset) { _, entry in
                 voteRow(entry.venue, votes: entry.voterIds.count)
             }
@@ -204,6 +222,27 @@ struct LammahVenueView: View {
             }
             .padding(.top, Space.s4)
             .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Everyone voted and places are level: the host picks one or adds a new place.
+    @ViewBuilder
+    private var tieBanner: some View {
+        let tied = lammah.venueTie
+        if !tied.isEmpty {
+            let tiedNames = tied.map(\.name).joined(separator: " and ")
+            if isHost {
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    LammahPlanBanner(title: "It's a tie",
+                                     message: "\(tiedNames) have the same votes. Select the place you choose and confirm it, or add a new place.",
+                                     tone: .warning)
+                    addPlaceButton
+                }
+            } else {
+                LammahPlanBanner(title: "It's a tie",
+                                 message: "\(tiedNames) have the same votes. \(names.firstName(lammah.hostId)) will decide.",
+                                 tone: .info)
+            }
         }
     }
 
@@ -256,14 +295,15 @@ struct LammahVenueView: View {
     private var bottomBar: some View {
         if lammah.isVenueVoteOpen {
             BottomActionBar {
-                if isHost {
+                // The host can only confirm once everyone has voted.
+                if isHost && lammah.everyoneVotedOnVenue {
                     Button {
                         if let venue = selectedVenue { venueToConfirm = venue }
                     } label: { Text(selectedVenue.map { "Confirm \($0.name)" } ?? "Pick a place to confirm") }
                         .buttonStyle(.benah(.primary))
                         .disabled(selectedVenue == nil || isWorking)
                     if selectedId != nil && selectedId != myVote {
-                        Button("Submit my vote") { Task { await vote() } }
+                        Button("Change my vote") { Task { await vote() } }
                             .buttonStyle(.benah(.secondary))
                             .disabled(isWorking)
                     }

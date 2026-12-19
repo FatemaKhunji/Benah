@@ -60,6 +60,32 @@ extension Lammah {
 
     var everyoneVotedOnDate: Bool { !votingMemberIds.isEmpty && waitingForDateVote.isEmpty }
 
+    /// Everyone who is in this Lammah, accepted or still invited, without the host: the people
+    /// the host waits for. (Used for "1 of 3 shared their days".)
+    var everyoneCount: Int { participantIds.count }
+
+    /// People (host not counted) who haven't shared their days and haven't said none work.
+    /// Invited people who haven't joined yet are included: they haven't shared either.
+    var waitingForAvailabilityIncludingInvited: [String] {
+        participantIds.filter { $0 != hostId && !hasSharedAvailability($0) && !unavailable.contains($0) }
+    }
+
+    /// How many of everyone (accepted or invited) have answered: shared days or said none work.
+    var answeredAvailabilityCount: Int { participantIds.filter { hasSharedAvailability($0) }.count }
+
+    /// The place vote is open and every member has voted.
+    var everyoneVotedOnVenue: Bool { isVenueVoteOpen && !memberIds.isEmpty && waitingForVenueVote.isEmpty }
+
+    /// The places tied for the most votes once everyone has voted. Empty when voting isn't
+    /// finished or there is one clear winner. The host then chooses one, or adds a new place.
+    var venueTie: [Venue] {
+        guard everyoneVotedOnVenue else { return [] }
+        let counts = venueVoteCounts
+        guard let top = counts.first?.voterIds.count, top > 0 else { return [] }
+        let leaders = counts.filter { $0.voterIds.count == top }
+        return leaders.count > 1 ? leaders.map(\.venue) : []
+    }
+
     // MARK: Days and times
 
     /// The parts of `day` that were offered (place free times, or what the host offered).

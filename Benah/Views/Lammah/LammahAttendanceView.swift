@@ -2,86 +2,52 @@
 // Figma: AttendanceChildren (_GhufranShehab_202406259), "Are you coming?"
 // Task: L8 · Your attendance
 //
-// Yes or no, and how many children under 12 you're bringing. Saved with
-// LammahService.setAttendance; the host sees the counts and costs are split by them.
+// The "Are you coming?" part of the confirmed-plan page (LammahPlanView): yes or no, and how
+// many children under 12 you're bringing. It sits on the same page as the Lammah's details
+// and costs, so there is no separate screen. LammahPlanView holds the answer and saves it
+// with LammahService.setAttendance; the host sees the counts and costs are split by them.
 
 import SwiftUI
 
-struct LammahAttendanceView: View {
-    let lammah: Lammah
-
-    @Environment(AppSession.self) private var session
-    @Environment(ToastCenter.self) private var toasts
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var coming = true
-    @State private var children = 0
-    @State private var busy = false
-    @State private var didLoad = false
-
-    private var isWeighted: Bool { lammah.confirmedVenue?.cost?.split == .weighted }
+struct LammahAttendanceForm: View {
+    @Binding var coming: Bool
+    @Binding var children: Int
+    /// Costs are weighted: a child under 12 pays half a share.
+    var isWeighted: Bool = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.s16) {
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("Are you coming?")
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("\(lammah.title)\(lammah.confirmedWhenText.map { " · \($0)" } ?? "")")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .padding(.top, Space.s16)
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Are you coming?")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
-                option("Yes, I'm coming", icon: .check, isSelected: coming) { coming = true }
-                option("No, I can't make it", icon: .close, isSelected: !coming) { coming = false }
+            option("Yes, I'm coming", icon: .check, isSelected: coming) { coming = true }
+            option("No, I can't make it", icon: .close, isSelected: !coming) { coming = false }
 
-                if coming {
-                    VStack(alignment: .leading, spacing: Space.s12) {
-                        HStack(spacing: Space.s12) {
-                            LammahIconTile(icon: .child, size: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Children under 12")
-                                    .benahFont(.bodyMStrong)
-                                    .foregroundStyle(Color.benah.textPrimary)
-                                Text("How many are you bringing?")
-                                    .benahFont(.caption)
-                                    .foregroundStyle(Color.benah.textSecondary)
-                            }
-                            Spacer(minLength: Space.s8)
-                            stepper
-                        }
-                        if isWeighted {
-                            Text("Costs are weighted: a child under 12 pays half a share.")
+            if coming {
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    HStack(spacing: Space.s12) {
+                        LammahIconTile(icon: .child, size: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Children under 12")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("How many are you bringing?")
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
+                        Spacer(minLength: Space.s8)
+                        stepper
                     }
-                    .benahCard()
+                    if isWeighted {
+                        Text("Costs are weighted: a child under 12 pays half a share.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
                 }
+                .benahCard()
             }
-            .padding(.horizontal, Space.s20)
-            .padding(.bottom, Space.s24)
-        }
-        .benahScreenBackground()
-        .navigationTitle("Your attendance")
-        .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
-        .safeAreaInset(edge: .bottom) {
-            BottomActionBar {
-                Button("Save attendance") { Task { await save() } }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(busy)
-            }
-        }
-        .onAppear {
-            guard !didLoad, let myId = session.currentUser?.id else { return }
-            didLoad = true
-            coming = lammah.attendance?[myId] ?? true
-            children = lammah.childrenCount[myId] ?? 0
         }
     }
 
@@ -131,20 +97,5 @@ struct LammahAttendanceView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func save() async {
-        guard let me = session.currentUser else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await LammahService(store: session.store, me: me)
-                .setAttendance(lammah.id, coming: coming, children: coming ? children : 0)
-            toasts.show(coming ? "Got it, you're coming." : "Got it, you're not coming.",
-                        tone: .success, reduceMotion: reduceMotion)
-            dismiss()
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
     }
 }

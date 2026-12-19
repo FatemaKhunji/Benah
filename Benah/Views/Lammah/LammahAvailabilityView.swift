@@ -8,7 +8,8 @@
 //           parts of a day with the pencil, then "Save my days". "None of these days work" tells
 //           the group so nobody waits for my vote. After saving I see who has answered, and can
 //           change my days until the host opens the vote.
-//   Host:   the same, plus a panel to choose which days go to the vote (best days first).
+//   Host:   the same, plus "Send a reminder" to people who haven't shared, and "Start the vote".
+//           The days to vote on are picked by the app (Lammah.datePlan), not by the host.
 
 import SwiftUI
 
@@ -26,9 +27,9 @@ struct LammahAvailabilityView: View {
     @State private var isEditing = false
     @State private var editingDay: EditingDay?
     @State private var isSaving = false
-    /// The days the host ticked for the vote. nil = the best days (see `bestDays`).
-    @State private var chosen: Set<Date>?
     @State private var confirmNone = false
+    /// The reminder pop-up (host): who will get it, then Send or Cancel.
+    @State private var showReminder = false
 
     init(lammah: Lammah) {
         self.lammah = lammah
@@ -73,6 +74,9 @@ struct LammahAvailabilityView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The group won't wait for your vote. You can change your mind until the host opens the vote.")
+        }
+        .sheet(isPresented: $showReminder) {
+            LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited) { await sendReminder() }
         }
         .task { await names.load(lammah.participantIds, from: session.store) }
     }
@@ -133,143 +137,77 @@ struct LammahAvailabilityView: View {
     // MARK: - After saving
 
     private var waiting: some View {
-        let done = lammah.memberIds.filter { lammah.hasSharedAvailability($0) }.count
-        let total = lammah.memberIds.count
-        return VStack(alignment: .leading, spacing: Space.s16) {
+        VStack(alignment: .leading, spacing: Space.s16) {
             if myAvailability.isEmpty {
                 heading("You can't make any of these days",
                         "The group knows, and won't wait for your vote. You can change your mind until the host opens the vote.")
             } else {
                 heading("Your days are in",
-                        "We'll tell you when the vote opens. You can change your days until then.")
-                DayTimesList(items: myAvailability, canEdit: { canChooseTimes(on: $0.day) }) { item in
-                    startEditing()
-                    editingDay = EditingDay(day: item.day)
-                }
+                        isHost ? "Start the vote when you're ready. You can change your days until then."
+                               : "We'll tell you when the vote opens. You can change your days until then.")
             }
 
-            VStack(alignment: .leading, spacing: Space.s12) {
-                Text("\(done) of \(total) shared their days")
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                ProgressView(value: Double(done), total: Double(max(total, 1)))
-                    .tint(Color.benah.lammahSolid)
-                    .accessibilityHidden(true)
-                if !lammah.waitingForAvailability.isEmpty {
-                    Text("Waiting for \(names.list(lammah.waitingForAvailability, firstNamesOnly: true))")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                VStack(spacing: 0) {
-                    ForEach(Array(lammah.memberIds.enumerated()), id: \.element) { index, id in
-                        memberRow(id)
-                            .overlay(alignment: .bottom) { if index < lammah.memberIds.count - 1 { Divider() } }
-                    }
-                }
-            }
-            .benahCard()
+            // Who has shared, right under the heading.
+            progressCard
 
-            if isHost { hostPanel }
+            if !myAvailability.isEmpty {
+                // The days I picked: shown as they are, changed with the button below.
+                DayTimesList(items: myAvailability, canEdit: { _ in false }) { _ in }
+            }
+            Button("Change my days") { startEditing() }
+                .buttonStyle(.benah(.secondary))
+                .disabled(isSaving)
         }
+    }
+
+    /// "1 of 3 shared their days": out of everyone in the Lammah, invited people included.
+    private var progressCard: some View {
+        let done = lammah.answeredAvailabilityCount
+        let total = lammah.everyoneCount
+        let waitingPeople = lammah.waitingForAvailabilityIncludingInvited
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            Text("\(done) of \(total) shared their days")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+            ProgressView(value: Double(done), total: Double(max(total, 1)))
+                .tint(Color.benah.lammahSolid)
+                .accessibilityHidden(true)
+            if !waitingPeople.isEmpty {
+                Text("Waiting for \(names.list(waitingPeople, firstNamesOnly: true))")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(lammah.participantIds.enumerated()), id: \.element) { index, id in
+                    memberRow(id)
+                        .overlay(alignment: .bottom) { if index < lammah.participantIds.count - 1 { Divider() } }
+                }
+            }
+            if isHost && !waitingPeople.isEmpty {
+                Button("Send a reminder") { showReminder = true }
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isSaving)
+            }
+        }
+        .benahCard()
     }
 
     private func memberRow(_ id: String) -> some View {
         let isUnavailable = lammah.unavailable.contains(id)
+        let isInvited = lammah.invitedIds.contains(id)
         let shared = lammah.hasSharedAvailability(id)
-        return LammahPlanMemberRow(userId: id, myId: myId,
-                                   badge: isUnavailable ? "Can't make it" : (shared ? "Shared" : "Waiting"),
-                                   tone: isUnavailable ? .neutral : (shared ? .success : .warning))
+        let badge = isUnavailable ? "Can't make it" : (shared ? "Shared" : (isInvited ? "Invited" : "Waiting"))
+        let tone: BadgeTone = isUnavailable ? .neutral : (shared ? .success : (isInvited ? .neutral : .warning))
+        return LammahPlanMemberRow(userId: id, myId: myId, badge: badge, tone: tone)
             .padding(.vertical, Space.s8)
-    }
-
-    // MARK: - Host: choose the days to vote on
-
-    private var rows: [(day: Date, free: [String])] {
-        lammah.daysByAvailability.filter { !$0.free.isEmpty }
-    }
-
-    /// The days the app puts forward (everyone's day, or the days most people are free),
-    /// until the host changes it. At most ten can go to a vote.
-    private var selection: Set<Date> { chosen ?? Set(lammah.suggestedVoteDays.prefix(10)) }
-
-    private var hostPanel: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Choose the days to vote on")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("Ticked days are the best match for everyone. Members vote for one of them.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-            if rows.isEmpty {
-                Text("Nobody is free on any of the days yet.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .benahCard()
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                        dayRow(row.day, free: row.free)
-                            .overlay(alignment: .bottom) { if index < rows.count - 1 { Divider() } }
-                    }
-                }
-                .padding(.horizontal, Space.s16)
-                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            }
-            if !lammah.waitingForAvailability.isEmpty {
-                Text("Some members haven't answered yet. You can start the vote now, or wait for them.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-        }
-    }
-
-    private func dayRow(_ day: Date, free: [String]) -> some View {
-        let isOn = selection.contains(day)
-        let parts = lammah.sharedParts(on: day)
-        return Button {
-            var next = selection
-            if isOn { next.remove(day) } else { next.insert(day) }
-            chosen = next
-        } label: {
-            HStack(spacing: Space.s12) {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isOn ? Color.benah.brandNavy : Color.benah.bgSurface)
-                    .overlay {
-                        if isOn {
-                            BenahIconView(.check, size: 16).foregroundStyle(Color.benah.textOnBrand)
-                        } else {
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .strokeBorder(Color.benah.borderStrong, lineWidth: 1.5)
-                        }
-                    }
-                    .frame(width: 24, height: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(day.lammahShortDay)
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text("\(free.count) of \(lammah.memberIds.count) free · \(parts.isEmpty ? "No time everyone shares" : parts.summary)")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: Space.s8)
-            }
-            .padding(.vertical, Space.s12)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(day.lammahLongDay), \(free.count) of \(lammah.memberIds.count) free")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     // MARK: - Bottom bar
 
     @ViewBuilder
     private var bottomBar: some View {
-        BottomActionBar {
-            if showEditor {
+        if showEditor {
+            BottomActionBar {
                 Button {
                     Task { await save(sortedDays) }
                 } label: {
@@ -285,23 +223,17 @@ struct LammahAvailabilityView: View {
                         .buttonStyle(.benah(.tertiary))
                         .disabled(isSaving)
                 }
-            } else {
-                if isHost {
-                    Button {
-                        Task { await startVote() }
-                    } label: {
-                        if isSaving {
-                            ProgressView().tint(Color.benah.textOnBrand)
-                        } else {
-                            Text(selection.isEmpty ? "Choose days to vote on" : "Start the vote · \(selection.count) \(selection.count == 1 ? "day" : "days")")
-                        }
-                    }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(selection.isEmpty || isSaving)
+            }
+        } else if isHost {
+            // The days to vote on are picked by the app (see Lammah.datePlan).
+            BottomActionBar {
+                Button {
+                    Task { await startVote() }
+                } label: {
+                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Start the vote") }
                 }
-                Button("Change my days") { startEditing() }
-                    .buttonStyle(.benah(isHost ? .tertiary : .secondary))
-                    .disabled(isSaving)
+                .buttonStyle(.benah(.primary))
+                .disabled(lammah.suggestedVoteDays.isEmpty || isSaving)
             }
         }
     }
@@ -325,7 +257,7 @@ struct LammahAvailabilityView: View {
 
     private func startVote() async {
         guard let me = session.currentUser else { return }
-        let picked = selection.sorted()
+        let picked = Array(lammah.suggestedVoteDays.prefix(10))
         guard !picked.isEmpty else { return }
         // The vote shows the times everyone shares, or the offered times when there are none.
         let times: [DayTimes] = picked.map { lammah.voteTimes(on: $0) }
@@ -339,6 +271,20 @@ struct LammahAvailabilityView: View {
         }
     }
 
+    /// Sends the reminder after the host taps Send in the pop-up. Returns true when it went out.
+    private func sendReminder() async -> Bool {
+        guard let me = session.currentUser else { return false }
+        do {
+            let count = try await LammahService(store: session.store, me: me).remindAvailability(lammah.id)
+            toasts.show("Reminder sent to \(count) \(count == 1 ? "person" : "people").",
+                        tone: .success, reduceMotion: reduceMotion)
+            return true
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+            return false
+        }
+    }
+
     private func heading(_ text: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             Text(text)
@@ -349,6 +295,67 @@ struct LammahAvailabilityView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
         }
+    }
+}
+
+// MARK: - Reminder pop-up
+
+/// "Send a reminder?": lists who will get it, with Send and Cancel.
+struct LammahReminderSheet: View {
+    let people: [String]
+    /// Sends the reminder. Returns true when it went out (then the sheet closes).
+    let onSend: () async -> Bool
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var isSending = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            Text("Send a reminder?")
+                .benahFont(.title2)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("These \(people.count == 1 ? "person hasn't" : "\(people.count) people haven't") shared their days yet. They'll get a notification.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(people.enumerated()), id: \.element) { index, id in
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: MemberNames.shared.name(id).initials)
+                            Text(MemberNames.shared.name(id))
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, Space.s8)
+                        .overlay(alignment: .bottom) { if index < people.count - 1 { Divider() } }
+                    }
+                }
+                .padding(.horizontal, Space.s16)
+                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            }
+            HStack(spacing: Space.s12) {
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isSending)
+                Button {
+                    Task {
+                        isSending = true
+                        let sent = await onSend()
+                        isSending = false
+                        if sent { dismiss() }
+                    }
+                } label: {
+                    if isSending { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(isSending || people.isEmpty)
+            }
+        }
+        .padding(Space.s20)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 

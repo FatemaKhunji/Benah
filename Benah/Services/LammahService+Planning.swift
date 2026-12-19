@@ -141,6 +141,22 @@ extension LammahService {
         }
     }
 
+    // MARK: - Remind people who haven't shared their days
+
+    /// Host: nudges everyone who hasn't shared their days yet (invited people who haven't
+    /// joined included). Returns how many people were reminded.
+    @discardableResult
+    func remindAvailability(_ lammahId: String) async throws -> Int {
+        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
+        guard lammah.hostId == me.id else { throw LammahError.notHost }
+        guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
+        let waiting = lammah.waitingForAvailabilityIncludingInvited
+        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone has already shared their days") }
+        await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your days",
+                     body: "Pick the days you're free for \(lammah.title).", lammah: lammah)
+        return waiting.count
+    }
+
     // MARK: - L4 · Open (or reopen) the date vote
 
     /// Host: members vote on these days. Used the first time and for "Pick new dates"
@@ -235,36 +251,32 @@ extension LammahService {
 
     // MARK: - L7 · Places
 
-    /// Host adds a place; any member can suggest one (the host sees who suggested it).
+    /// Host adds a place (before the vote, or during it to break a tie). Only the host chooses
+    /// the places; members just vote on them.
     func addVenue(_ lammahId: String, _ venue: Venue) async throws {
         let myId = me.id
-        var suggested = venue
-        suggested.suggestedBy = myId
-        let newVenue = suggested
+        var added = venue
+        added.suggestedBy = myId
+        let newVenue = added
         let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
-            guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
-            guard !lammah.isVenueVoteOpen || lammah.hostId == myId else {
-                throw LammahError.invalid("The vote is open. Ask the host to add it")
-            }
             guard lammah.venues.count < 8 else { throw LammahError.invalid("A Lammah can have up to 8 places") }
             lammah.venues.append(newVenue)
         }
-        if myId != lammah.hostId {
-            await notify([lammah.hostId], kind: .general, title: "\(me.fullName) suggested a place",
-                         body: "\(newVenue.name) for \(lammah.title).", lammah: lammah)
+        // A new place after the vote opened: members can pick it too.
+        if lammah.isVenueVoteOpen {
+            await notify(lammah.memberIds, kind: .voteOpen, title: "A new place for \(lammah.title)",
+                         body: "\(newVenue.name) was added. You can change your vote.", lammah: lammah)
         }
     }
 
-    /// Host removes any place; a member removes one they suggested (before the vote opens).
+    /// Host removes a place (before the vote opens, or during it).
     func removeVenue(_ lammahId: String, venueId: String) async throws {
         let myId = me.id
         try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
-            guard let venue = lammah.venues.first(where: { $0.id == venueId }) else { return }
-            guard lammah.hostId == myId || (venue.suggestedBy == myId && !lammah.isVenueVoteOpen) else {
-                throw LammahError.notHost
-            }
             lammah.venues.removeAll { $0.id == venueId }
             lammah.venueVotes = lammah.venueVotes.filter { $0.value != venueId }
         }
@@ -286,11 +298,19 @@ extension LammahService {
 
     func voteVenue(_ lammahId: String, venueId: String) async throws {
         let myId = me.id
-        try await change(lammahId) { lammah in
+        let lammah = try await change(lammahId) { lammah in
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
             guard lammah.venues.contains(where: { $0.id == venueId }) else { throw LammahError.invalid("That place was removed") }
             lammah.venueVotes[myId] = venueId
+        }
+        // Checked after every vote: once everyone has voted and places are level, the host is told.
+        let tied = lammah.venueTie
+        if !tied.isEmpty {
+            let names = tied.map(\.name).joined(separator: " and ")
+            await notify([lammah.hostId], kind: .voteResults, title: "It's a tie in \(lammah.title)",
+                         body: "\(names) have the same votes. Confirm the place you choose, or add a new one.",
+                         lammah: lammah)
         }
     }
 

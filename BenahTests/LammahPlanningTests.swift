@@ -108,6 +108,57 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.offeredParts(on: day(25)), [.asr])
     }
 
+    // MARK: - Who has shared their days
+
+    func testSharedCountIsOutOfEveryoneIncludingInvitedPeople() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        l.participantIds.append("c") // invited, hasn't joined or shared
+        l.invitedIds = ["c"]
+        XCTAssertEqual(l.answeredAvailabilityCount, 2)
+        XCTAssertEqual(l.everyoneCount, 3)
+        XCTAssertEqual(l.waitingForAvailabilityIncludingInvited, ["c"])
+    }
+
+    func testReminderListLeavesOutTheHostAndPeopleWhoAnswered() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": [], "c": times([1])])
+        l.unavailableIds = ["b"]
+        l.participantIds.append("d") // accepted, hasn't shared
+        XCTAssertEqual(l.waitingForAvailabilityIncludingInvited, ["d"])
+    }
+
+    // MARK: - Place vote tie
+
+    private func venueVote(votes: [String: String]) -> Lammah {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1]), "c": times([1]), "d": times([1])])
+        l.stage = .venueVote
+        l.venues = [Venue(id: "v1", name: "Farm", suggestedBy: "a"), Venue(id: "v2", name: "Chalet", suggestedBy: "a"),
+                    Venue(id: "v3", name: "Beach", suggestedBy: "a")]
+        l.venueVoteOpen = true
+        l.venueVotes = votes
+        return l
+    }
+
+    func testEvenSplitAfterEveryoneVotedIsATie() {
+        let l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2", "d": "v2"])
+        XCTAssertEqual(Set(l.venueTie.map(\.id)), ["v1", "v2"])
+    }
+
+    func testNoTieWhileSomeoneHasNotVoted() {
+        let l = venueVote(votes: ["a": "v1", "b": "v2", "c": "v1"])
+        XCTAssertTrue(l.venueTie.isEmpty)
+    }
+
+    func testClearWinnerIsNotATie() {
+        let l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1", "d": "v2"])
+        XCTAssertTrue(l.venueTie.isEmpty)
+    }
+
+    func testThreeWayTieListsAllThree() {
+        var l = venueVote(votes: ["a": "v1", "b": "v2", "c": "v3"])
+        l.participantIds = ["a", "b", "c"]
+        XCTAssertEqual(Set(l.venueTie.map(\.id)), ["v1", "v2", "v3"])
+    }
+
     // MARK: - Invite limits
 
     func testInviteLimitsAreThreeToFifty() {

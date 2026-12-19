@@ -295,6 +295,12 @@ struct HomeView: View {
 
     /// Opens that exact group in its own tab (the same way a tapped notification does).
     private func open(_ activity: HomeActivity) {
+        // An invitation opens the envelope sheet, where it's accepted or declined.
+        if activity.id.hasPrefix("invitation-") {
+            showAllNeedsYou = false
+            showInvitations = true
+            return
+        }
         let router = NotificationRouter.shared
         switch activity.module {
         case .jamiya: router.pendingJamiyaId = activity.groupId

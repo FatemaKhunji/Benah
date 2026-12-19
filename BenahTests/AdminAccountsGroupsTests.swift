@@ -149,6 +149,17 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary.hasPrefix("Waiting"))
     }
 
+    func testACollectionIsExplainedAsACollection() {
+        var q = Qattah(id: "q", title: "Gift", kind: .target, hostId: "h", participantIds: ["h", "a", "b"])
+        q.target = Money(dinars: 50)
+        q.paid = ["a": Money(dinars: 10)]
+        let group = AdminGroup(source: .qattah(q))
+        XCTAssertTrue(group.manageSummary.hasPrefix("A collection"))
+        XCTAssertTrue(group.canClose, "nobody owes a set amount")
+        XCTAssertFalse(group.canDelete, "a paid into it")
+        XCTAssertEqual(group.removableIds, ["b"], "a gave money, so a stays")
+    }
+
     func testDeleteOnlyBeforeMoneyMoves() {
         XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).canDelete)
         XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("r", .active))).canDelete)

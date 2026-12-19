@@ -269,7 +269,12 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
             return "Waiting to start: nobody has paid yet, so everything is allowed."
         case .lammah:
             return "A Lammah holds no money (its costs are in a separate Qattah), so everything is allowed."
-        case .qattah:
+        case .qattah(let q):
+            if q.kind == .target || q.kind == .flexible {
+                let paidIn = deleteBlockedReason != nil
+                return "A collection: people give what they like, so nobody owes a set amount. It can be closed"
+                    + (paidIn ? "; it can't be deleted because people have paid into it." : " or deleted.")
+            }
             if memberIds.contains(where: owes) {
                 return "Some people still owe money: nobody who owes or paid can be removed, and it can't be closed yet."
             }

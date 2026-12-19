@@ -15,7 +15,8 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
 | H5 | Your lists (saved lists of people) | Done (owner: Sarah) | `Views/Groups/`, `ViewModels/YourGroupsViewModel.swift`; Home "Your Lists", Profile → Your lists, list buttons in the Jam'iya and Qattah people picker |
 | X1 | Admin tabs & Overview | In progress (owner: Sarah) | `Views/Admin/`: Overview (numbers, last 5 weeks, newest reports), Profile; staff log in with email, accounts made in the Firebase console (`docs/ADMIN_SETUP.md`) |
-| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` (admins may list users and reports) |
+| X3 | Admin Accounts & Groups | In progress (owner: Sarah) | `Views/Admin/AdminAccountsView`, `AdminPersonView`, `AdminGroupsView`, `AdminGroupDetailView`, `Services/AdminService.swift`: restrict / lift (timed), remove a member, close, delete; action log in `adminLog` |
+| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` (admins may list users and reports, restrict, manage groups, write the action log) |
 
 ## For the feature owners
 

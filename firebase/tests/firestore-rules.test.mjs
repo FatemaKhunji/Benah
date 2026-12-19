@@ -266,6 +266,41 @@ await t('Dave (admin) lists every report', 'allow', () => getDocs(collection(D, 
 await t('Bob (member) lists every report', 'deny', () => getDocs(collection(B, 'reports')));
 await t('Bob makes himself staff', 'deny', () => setDoc(doc(B, 'admins/bob'), {}));
 
+// Admin actions (X3): restrict, unrestrict, groups, action log
+const del = (ctx, path) => import('firebase/firestore').then(m => m.deleteDoc(doc(ctx, path)));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'users/erin'), profile('erin'));
+  await setDoc(doc(ctx.firestore(), 'jamiyas/fake1'), { ...jam, hostId: 'erin', memberIds: ['erin', 'bob'], status: 'active' });
+  await setDoc(doc(ctx.firestore(), 'qattahs/fakeq'), { ...qat, hostId: 'erin', participantIds: ['erin', 'bob'], paid: { bob: 10000 } });
+});
+const E = db('erin');
+await t('Dave (admin) restricts Erin for 7 days', 'allow', () => updateDoc(doc(D, 'users/erin'), { status: 'limited', restrictedUntil: future, restrictionNote: 'Fake name' }));
+await t('Erin (restricted) creates a Jamiya', 'deny', () => setDoc(doc(E, 'jamiyas/e1'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
+await t('Erin shortens her own restriction', 'deny', () => updateDoc(doc(E, 'users/erin'), { restrictedUntil: past }));
+await t('Erin removes the admin\'s note', 'deny', () => updateDoc(doc(E, 'users/erin'), { restrictionNote: deleteField() }));
+await t('Erin still edits her name', 'allow', () => updateDoc(doc(E, 'users/erin'), { firstName: 'Erin' }));
+await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), 'users/erin'), { restrictedUntil: past }));
+await t('Erin creates a Jamiya after her 7 days ended', 'allow', () => setDoc(doc(E, 'jamiyas/e2'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
+await t('Dave (admin) lifts the restriction', 'allow', () => updateDoc(doc(D, 'users/erin'), { status: 'active', restrictedUntil: deleteField(), restrictionNote: deleteField() }));
+await t('Dave (admin) makes Erin an admin from the app', 'deny', () => updateDoc(doc(D, 'users/erin'), { role: 'admin' }));
+await t('Bob restricts Erin', 'deny', () => updateDoc(doc(B, 'users/erin'), { status: 'limited' }));
+await t('Dave (admin) removes Bob from Erin\'s Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/fake1'), { memberIds: ['erin'] }));
+await t('Dave (admin) closes Erin\'s Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/fake1'), { status: 'completed' }));
+await t('Dave (admin) tells Bob he was removed (no shared group)', 'allow', () => setDoc(doc(D, 'users/bob/notifications/adm1'), { title: 'Removed', isRead: false, kind: 'general', module: 'jamiya', groupId: 'fake1', fromUserId: 'dave' }));
+await t('Dave (admin) deletes a running fake Jamiya', 'allow', () => del(D, 'jamiyas/fake1'));
+await t('Dave (admin) deletes a Qattah someone paid into', 'allow', () => del(D, 'qattahs/fakeq'));
+await t('Dave (admin) deletes the Jamiya\'s join code', 'allow', () => del(D, 'joinCodes/J-7K2Q9'));
+await t('Bob deletes Erin\'s Jamiya', 'deny', () => del(B, 'jamiyas/e2'));
+const logLine = (by) => ({ id: 'l1', kind: 'restrict', adminId: by, adminName: 'Dave', target: 'user', targetId: 'erin', targetName: 'Erin X', createdAt: serverTimestamp() });
+await t('Dave (admin) saves an action log line', 'allow', () => setDoc(doc(D, 'adminLog/l1'), logLine('dave')));
+await t('Dave (admin) saves a line signed as someone else', 'deny', () => setDoc(doc(D, 'adminLog/l2'), logLine('alice')));
+await t('Dave (admin) saves a line with his own time', 'deny', () => setDoc(doc(D, 'adminLog/l3'), { ...logLine('dave'), createdAt: past }));
+await t('Dave (admin) edits a log line', 'deny', () => updateDoc(doc(D, 'adminLog/l1'), { note: 'changed' }));
+await t('Dave (admin) deletes a log line', 'deny', () => del(D, 'adminLog/l1'));
+await t('Dave (admin) reads the action log', 'allow', () => getDocs(collection(D, 'adminLog')));
+await t('Bob reads the action log', 'deny', () => getDocs(collection(B, 'adminLog')));
+await t('Bob writes a log line', 'deny', () => setDoc(doc(B, 'adminLog/l4'), logLine('bob')));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

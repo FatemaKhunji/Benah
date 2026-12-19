@@ -10,6 +10,7 @@
 //   Overview  · numbers, chart and reports that need attention   (X1)
 //   Reports   · handle "Report a problem"                          (X2)
 //   Accounts  · find people, restrict / unrestrict                 (X3)
+//   Groups    · every Jam'iya, Lammah and Qattah, from the Overview numbers (X3)
 //   Manage    · feature status, announcements, action log          (later)
 //   Profile   · name, Administrator badge, appearance, sign out    (X4)
 
@@ -21,11 +22,13 @@ enum AdminTab: Hashable {
 
 struct AdminRootView: View {
     @State private var selection: AdminTab = .overview
+    /// Which accounts the Accounts tab shows (the Overview's "Restricted" number opens it filtered).
+    @State private var accountsFilter: AccountFilter = .all
 
     var body: some View {
         TabView(selection: $selection) {
             Tab("Overview", systemImage: "square.grid.2x2", value: AdminTab.overview) {
-                NavigationStack { AdminOverviewView(selectedTab: $selection) }
+                NavigationStack { AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter) }
             }
             Tab("Reports", systemImage: "flag", value: AdminTab.reports) {
                 NavigationStack {
@@ -35,11 +38,7 @@ struct AdminRootView: View {
                 }
             }
             Tab("Accounts", systemImage: "person.2", value: AdminTab.accounts) {
-                NavigationStack {
-                    ComingSoonView(title: "Accounts", icon: .users,
-                                   message: "Find anyone on Benah by name or number, and restrict or unrestrict them.",
-                                   note: "X3")
-                }
+                NavigationStack { AdminAccountsView(filter: $accountsFilter) }
             }
             Tab("Manage", systemImage: "slider.horizontal.3", value: AdminTab.manage) {
                 NavigationStack {

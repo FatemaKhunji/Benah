@@ -4,6 +4,7 @@
 //   ┌ "Administrator" + Hello, name
 //   ├ Needs attention: how many reports are open → opens the Reports tab
 //   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs
+//   │   (tap one: People / Restricted open Accounts, the groups open the Groups list)
 //   ├ Last 5 weeks: reports and new members per week (Swift Charts)
 //   └ Newest open reports (up to 5)
 //
@@ -14,6 +15,7 @@ import Charts
 
 struct AdminOverviewView: View {
     @Binding var selectedTab: AdminTab
+    @Binding var accountsFilter: AccountFilter
     @Environment(AppSession.self) private var session
     @State private var model: AdminOverviewViewModel?
 
@@ -110,14 +112,45 @@ struct AdminOverviewView: View {
 
             let c = model?.counts
             LazyVGrid(columns: columns, spacing: Space.s12) {
-                StatTile(icon: .users, label: "People", value: c?.people)
-                StatTile(icon: .ban, label: "Restricted", value: c?.restricted, tone: .danger)
-                StatTile(icon: .jamiya, label: "Jam'iyas running", value: c?.jamiyasActive, module: .jamiya)
-                StatTile(icon: .jamiya, label: "Jam'iyas waiting", value: c?.jamiyasWaiting, module: .jamiya)
-                StatTile(icon: .lammah, label: "Lammahs", value: c?.lammahs, module: .lammah)
-                StatTile(icon: .qattah, label: "Qattahs collecting", value: c?.qattahsOpen, module: .qattah)
+                Button { showAccounts(.all) } label: {
+                    StatTile(icon: .users, label: "People", value: c?.people)
+                }
+                Button { showAccounts(.restricted) } label: {
+                    StatTile(icon: .ban, label: "Restricted", value: c?.restricted, tone: .danger)
+                }
+                NavigationLink { AdminGroupsView(module: .jamiya, phase: .active) } label: {
+                    StatTile(icon: .jamiya, label: "Jam'iyas running", value: c?.jamiyasActive, module: .jamiya)
+                }
+                NavigationLink { AdminGroupsView(module: .jamiya, phase: .waiting) } label: {
+                    StatTile(icon: .jamiya, label: "Jam'iyas waiting", value: c?.jamiyasWaiting, module: .jamiya)
+                }
+                NavigationLink { AdminGroupsView(module: .lammah) } label: {
+                    StatTile(icon: .lammah, label: "Lammahs", value: c?.lammahs, module: .lammah)
+                }
+                NavigationLink { AdminGroupsView(module: .qattah, phase: .active) } label: {
+                    StatTile(icon: .qattah, label: "Qattahs collecting", value: c?.qattahsOpen, module: .qattah)
+                }
             }
+            .buttonStyle(.plain)
+
+            NavigationLink { AdminGroupsView() } label: {
+                HStack {
+                    Text("Browse all groups")
+                        .benahFont(.labelM)
+                    Spacer()
+                    BenahIconView(.chevron, size: 14)
+                }
+                .foregroundStyle(Color.benah.brandNavy)
+                .benahCard(padding: Space.s12)
+            }
+            .buttonStyle(.plain)
         }
+    }
+
+    /// The People / Restricted numbers open the Accounts tab, already filtered.
+    private func showAccounts(_ filter: AccountFilter) {
+        accountsFilter = filter
+        selectedTab = .accounts
     }
 
     // MARK: Last 5 weeks

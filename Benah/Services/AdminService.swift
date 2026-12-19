@@ -1,0 +1,215 @@
+// AdminService.swift
+// Task X3 (Sarah Aljannusani): every change an administrator makes goes through here.
+//
+//   restrict / unrestrict an account      → users/{uid}.status (+ restrictedUntil, note)
+//   remove a member from a group           → the group's member list
+//   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
+//   delete a group (fake or test groups)   → the group document and its join code
+//
+// Each action: the person affected (and the host, for group actions) gets a notification,
+// and one line is added to adminLog (read in Manage). The security rules allow these
+// writes only for accounts listed in admins/{uid}, so a member can't do them even by
+// changing the app.
+//
+// 📘 Learning note: the edits themselves are small `static` functions (e.g. `removing`)
+// so the unit tests can check them without Firebase.
+
+import Foundation
+
+enum AdminError: LocalizedError {
+    case isAdmin, isHost, hasPaid, notConfirmed
+
+    var errorDescription: String? {
+        switch self {
+        case .isAdmin: "Administrator accounts can't be restricted here. Change them in the Firebase console."
+        case .isHost: "The host can't be removed. Close the group instead."
+        case .hasPaid: "This person has already paid into the Qattah, so they can't be removed. Close it instead."
+        case .notConfirmed: "Not confirmed, nothing was changed."
+        }
+    }
+}
+
+@MainActor
+final class AdminService {
+    private let store: DataStore
+    private let notifications: NotificationService
+    private let admin: AppUser
+
+    init(store: DataStore, notifications: NotificationService, admin: AppUser) {
+        self.store = store
+        self.notifications = notifications
+        self.admin = admin
+    }
+
+    /// Face ID before a big action. On a phone (or Simulator) without Face ID set up,
+    /// the confirmation alert the screen already showed is enough.
+    static func confirmWithFaceID(_ reason: String) async -> Bool {
+        guard BiometricService.isAvailable else { return true }
+        return await BiometricService.authenticate(reason: reason)
+    }
+
+    // MARK: - Accounts
+
+    @discardableResult
+    func restrict(_ user: AppUser, for length: RestrictionLength, note: String, now: Date = .now) async throws -> AppUser {
+        guard user.role != .admin else { throw AdminError.isAdmin }
+        let until = length.end(from: now)
+        let cleanNote = Self.clean(note)
+        let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
+            Self.restricting(&person, until: until, note: cleanNote)
+        }
+        let ends = until.map { "until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? "until an administrator lifts it"
+        let reason = cleanNote.map { " Reason: \($0)" } ?? ""
+        try? await notifications.send(to: [user.id], kind: .accountLimited, module: nil,
+                                      title: "Your account is restricted",
+                                      body: "You can still see and pay your current groups, but you can't create or join new ones \(ends).\(reason)",
+                                      from: admin.id)
+        await log(.restrict, target: .user, id: user.id, name: user.fullName,
+                  note: [length.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
+        return saved
+    }
+
+    @discardableResult
+    func unrestrict(_ user: AppUser) async throws -> AppUser {
+        let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
+            Self.lifting(&person)
+        }
+        try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
+                                      title: "Your account is active again",
+                                      body: "You can create and join groups again.", from: admin.id)
+        await log(.unrestrict, target: .user, id: user.id, name: user.fullName, note: nil)
+        return saved
+    }
+
+    nonisolated static func restricting(_ user: inout AppUser, until: Date?, note: String?) {
+        user.status = .limited
+        user.restrictedUntil = until
+        user.restrictionNote = note
+    }
+
+    nonisolated static func lifting(_ user: inout AppUser) {
+        user.status = .active
+        user.restrictedUntil = nil
+        user.restrictionNote = nil
+    }
+
+    // MARK: - Groups
+
+    func removeMember(_ userId: String, name: String, from group: AdminGroup, note: String) async throws {
+        guard userId != group.hostId else { throw AdminError.isHost }
+        let cleanNote = Self.clean(note)
+        let why = cleanNote.map { " Reason: \($0)" } ?? ""
+        switch group.source {
+        case .jamiya(let j):
+            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { Self.removing(userId, from: &$0) }
+        case .lammah(let l):
+            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { Self.removing(userId, from: &$0) }
+        case .qattah(let q):
+            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { try Self.removing(userId, from: &$0) }
+        }
+        try? await notifications.send(to: [userId], kind: .general, module: group.module,
+                                      title: "You were removed from \(group.name)",
+                                      body: "A Benah administrator removed you from this \(group.module.displayName).\(why)",
+                                      groupId: group.id, from: admin.id)
+        try? await notifications.send(to: [group.hostId], kind: .general, module: group.module,
+                                      title: "\(name) was removed from \(group.name)",
+                                      body: "A Benah administrator removed them.\(why)",
+                                      groupId: group.id, from: admin.id)
+        await log(.removeMember, target: .init(group.module), id: group.id, name: group.name,
+                  personId: userId, personName: name, note: cleanNote)
+    }
+
+    func close(_ group: AdminGroup, note: String) async throws {
+        let cleanNote = Self.clean(note)
+        switch group.source {
+        case .jamiya(let j):
+            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { $0.status = .completed }
+        case .lammah(let l):
+            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { $0.stage = .completed }
+        case .qattah(let q):
+            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
+        }
+        try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
+                                      title: "\(group.name) was closed",
+                                      body: "A Benah administrator closed this \(group.module.displayName). It stays in your history."
+                                        + (cleanNote.map { " Reason: \($0)" } ?? ""),
+                                      groupId: group.id, from: admin.id)
+        await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
+    }
+
+    /// Only for fake or test groups: it disappears for everyone and can't be undone.
+    func delete(_ group: AdminGroup, note: String) async throws {
+        let cleanNote = Self.clean(note)
+        // Told first: the notification names the group, which is gone afterwards.
+        try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
+                                      title: "\(group.name) was removed",
+                                      body: "A Benah administrator deleted this \(group.module.displayName)."
+                                        + (cleanNote.map { " Reason: \($0)" } ?? ""),
+                                      from: admin.id)
+        switch group.source {
+        case .jamiya(let j):
+            try await store.delete(at: "\(FirestorePath.jamiyas)/\(j.id)")
+            try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(j.joinCode)))
+        case .lammah(let l):
+            try await store.delete(at: "\(FirestorePath.lammahs)/\(l.id)")
+            try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(l.joinCode)))
+        case .qattah(let q):
+            try await store.delete(at: "\(FirestorePath.qattahs)/\(q.id)")
+        }
+        await log(.deleteGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
+    }
+
+    // Removing someone takes them out of the member list and everything that is theirs only
+    // (their turn, votes, availability). Money they already paid stays on record.
+
+    nonisolated static func removing(_ userId: String, from j: inout Jamiya) {
+        j.memberIds.removeAll { $0 == userId }
+        if let invited = j.invitedIds { j.invitedIds = invited.filter { $0 != userId } }
+        j.turns[userId] = nil
+        j.paidThisRound[userId] = nil
+    }
+
+    nonisolated static func removing(_ userId: String, from l: inout Lammah) {
+        l.participantIds.removeAll { $0 == userId }
+        l.invitedIds.removeAll { $0 == userId }
+        l.availability[userId] = nil
+        l.dateVotes[userId] = nil
+        l.venueVotes[userId] = nil
+        l.childrenCount[userId] = nil
+    }
+
+    nonisolated static func removing(_ userId: String, from q: inout Qattah) throws {
+        if let paid = q.paid[userId], paid > .zero { throw AdminError.hasPaid }
+        q.participantIds.removeAll { $0 == userId }
+        q.shares[userId] = nil
+        q.paid[userId] = nil
+        q.claims[userId] = nil
+        q.votes[userId] = nil
+    }
+
+    /// Trimmed, or nil when empty.
+    nonisolated static func clean(_ note: String) -> String? {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(200))
+    }
+
+    // MARK: - Action log
+
+    private func log(_ kind: AdminAction.Kind, target: AdminAction.Target, id: String, name: String,
+                     personId: String? = nil, personName: String? = nil, note: String?) async {
+        let entry = AdminAction(id: store.newId(), kind: kind, adminId: admin.id, adminName: admin.fullName,
+                                target: target, targetId: id, targetName: name,
+                                personId: personId, personName: personName,
+                                note: note?.isEmpty == true ? nil : note)
+        // The action already happened; a log that fails to save shouldn't undo it.
+        try? await store.create(entry, at: "\(FirestorePath.adminLog)/\(entry.id)")
+    }
+}
+
+extension AppSession {
+    /// The admin actions, for the signed-in administrator (nil for members).
+    var adminService: AdminService? {
+        guard let me = currentUser, me.role == .admin else { return nil }
+        return AdminService(store: store, notifications: notifications, admin: me)
+    }
+}

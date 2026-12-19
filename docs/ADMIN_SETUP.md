@@ -1,7 +1,7 @@
 # Making an administrator account (Firebase console)
 
 Admins are staff. They never sign up in the app: an owner (a team member with access to
-the Firebase project **baneh-dedd9**) creates each admin account in the Firebase console.
+the Firebase project **benah-34f97**) creates each admin account in the Firebase console.
 Admins then log in on the normal Log in screen with **"Log in with email instead"**.
 
 Nobody sends or knows anyone else's password.
@@ -35,6 +35,19 @@ Nobody sends or knows anyone else's password.
 
 `role: admin` makes the app show the admin tabs; `admins/{uid}` is what the security
 rules check before letting anyone read all reports or list users. Both are needed.
+
+## What an admin can do (task X3)
+| Where | Action | What changes |
+| --- | --- | --- |
+| Accounts → a person | Restrict (7 days, 30 days or until lifted) | `users/{uid}`: `status: limited`, `restrictedUntil`, `restrictionNote` |
+| Accounts → a person | Lift restriction | `status: active`, the two fields removed |
+| Overview number → Groups → a group | Remove a member | the group's member list (not the host; not someone who paid into a Qattah) |
+| … | Close group | Jam'iya / Lammah finished, Qattah closed |
+| … | Delete group | the group and its join code (fake or test groups only) |
+
+Each one asks for Face ID, notifies the people affected and adds a line to `adminLog`.
+A timed restriction ends by itself: the app and the rules both compare `restrictedUntil`
+with the time now. An admin can never make someone an admin from the app.
 
 ## Backups
 - Forgot password: "Forgot your password?" on Log in (with email) sends a reset link.

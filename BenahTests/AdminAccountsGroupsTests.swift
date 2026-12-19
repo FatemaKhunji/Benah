@@ -1,0 +1,170 @@
+// AdminAccountsGroupsTests.swift
+// Task X3 · Admin Accounts and Groups (Sarah Aljannusani).
+// Checks finding people, timed restrictions, the Groups filters and what "Remove a member"
+// takes away. These run without Firebase: press ⌘U.
+
+import XCTest
+@testable import Benah
+
+final class AdminAccountsGroupsTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func person(_ id: String, _ first: String, phone: String = "39123456",
+                        role: AppUser.Role = .member, limitedUntil: Date?? = nil) -> AppUser {
+        var user = AppUser(id: id, firstName: first, surname: "Ali", phone: phone)
+        user.role = role
+        if let until = limitedUntil {
+            user.status = .limited
+            user.restrictedUntil = until
+        }
+        return user
+    }
+
+    // MARK: - Accounts
+
+    func testSearchByNameNumberOrEmail() {
+        var noor = person("n", "Noor", phone: "36001122")
+        noor.email = "noor@example.com"
+        let users = [noor, person("k", "Khalid", phone: "34550099")]
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .all, search: "kha").map(\.id), ["k"])
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .all, search: "3600 1122").map(\.id), ["n"])
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .all, search: "+973 3455").map(\.id), ["k"])
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .all, search: "NOOR@").map(\.id), ["n"])
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .all, search: "").map(\.id), ["k", "n"],
+                       "sorted by name")
+    }
+
+    func testRestrictedAndAdminFilters() {
+        let users = [person("a", "Ali", limitedUntil: .some(nil)),               // until lifted
+                     person("b", "Badr", limitedUntil: now.addingTimeInterval(3600)),  // 1 more hour
+                     person("c", "Carol", limitedUntil: now.addingTimeInterval(-60)),  // ended
+                     person("d", "Dana", role: .admin)]
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .restricted, search: "", now: now).map(\.id), ["a", "b"])
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .admins, search: "", now: now).map(\.id), ["d"])
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: users[2], now: now), "Active", "a timed restriction ends by itself")
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: users[3], now: now), "Admin")
+    }
+
+    func testRestrictionLengths() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Bahrain")!
+        XCTAssertEqual(RestrictionLength.week.end(from: now, calendar: calendar), now.addingTimeInterval(7 * 86_400))
+        XCTAssertEqual(RestrictionLength.month.end(from: now, calendar: calendar), now.addingTimeInterval(30 * 86_400))
+        XCTAssertNil(RestrictionLength.untilLifted.end(from: now))
+    }
+
+    func testRestrictThenLift() {
+        var user = person("a", "Ali")
+        AdminService.restricting(&user, until: nil, note: "Fake name")
+        XCTAssertTrue(user.isLimited(at: now))
+        XCTAssertEqual(user.restrictionNote, "Fake name")
+        AdminService.lifting(&user)
+        XCTAssertFalse(user.isLimited(at: now))
+        XCTAssertNil(user.restrictedUntil)
+        XCTAssertNil(user.restrictionNote)
+    }
+
+    func testNotesAreTrimmedAndEmptyIsNil() {
+        XCTAssertNil(AdminService.clean("   \n"))
+        XCTAssertEqual(AdminService.clean("  Spam  "), "Spam")
+        XCTAssertEqual(AdminService.clean(String(repeating: "a", count: 300))?.count, 200)
+    }
+
+    // MARK: - Groups
+
+    private func jamiya(_ id: String, _ status: Jamiya.Status, members: [String] = ["h", "a", "b"]) -> Jamiya {
+        var j = Jamiya(id: id, name: "Family \(id)", hostId: "h", memberIds: members, memberCount: 5,
+                       monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+        j.status = status
+        return j
+    }
+
+    func testPhasesInEachFeaturesWords() {
+        XCTAssertEqual(AdminGroup(source: .jamiya(jamiya("1", .active))).phase, .active)
+        XCTAssertEqual(GroupPhase.active.title(for: .jamiya), "Running")
+        XCTAssertEqual(GroupPhase.waiting.title(for: .lammah), "Planning")
+        XCTAssertEqual(GroupPhase.finished.title(for: .qattah), "Closed")
+        XCTAssertEqual(GroupPhase.phases(for: .qattah), [.active, .finished])
+
+        var q = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h"])
+        XCTAssertEqual(AdminGroup(source: .qattah(q)).phase, .active)
+        q.status = .closed
+        XCTAssertEqual(AdminGroup(source: .qattah(q)).phase, .finished)
+    }
+
+    func testGroupsFilterByFeaturePhaseAndSearch() {
+        let groups = [AdminGroup(source: .jamiya(jamiya("1", .active))),
+                      AdminGroup(source: .jamiya(jamiya("2", .waiting))),
+                      AdminGroup(source: .qattah(Qattah(id: "q", title: "Dinner", kind: .equal,
+                                                        hostId: "h", participantIds: ["h"])))]
+        let names = ["h": "Noor Ahmed"]
+        XCTAssertEqual(AdminGroupsViewModel.filtered(groups, module: .jamiya, phase: nil, search: "", names: names).count, 2)
+        XCTAssertEqual(AdminGroupsViewModel.filtered(groups, module: .jamiya, phase: .waiting, search: "", names: names).map(\.id), ["2"])
+        XCTAssertEqual(AdminGroupsViewModel.filtered(groups, module: .qattah, phase: nil, search: "noor", names: names).map(\.id), ["q"],
+                       "finds a group by its host's name")
+        XCTAssertTrue(AdminGroupsViewModel.filtered(groups, module: .qattah, phase: nil, search: "family", names: names).isEmpty)
+    }
+
+    func testOpenReportsCountedPerGroup() {
+        func report(_ id: String, group: String?, open: Bool) -> Report {
+            Report(id: id, reporterId: "r", reporterName: "Maryam", module: .jamiya, groupId: group,
+                   groupName: nil, aboutUserId: nil, aboutName: nil, reason: "Late",
+                   status: open ? .open : .resolved)
+        }
+        let counts = AdminGroupsViewModel.reportCounts([report("1", group: "g", open: true),
+                                                        report("2", group: "g", open: true),
+                                                        report("3", group: "g", open: false),
+                                                        report("4", group: nil, open: true)])
+        XCTAssertEqual(counts, ["g": 2])
+    }
+
+    func testRemovingFromAJamiyaFreesTheirTurn() {
+        var j = jamiya("1", .active)
+        j.turns = ["h": 1, "a": 2, "b": 3]
+        j.paidThisRound = ["a": true]
+        j.invitedIds = ["a"]
+        AdminService.removing("a", from: &j)
+        XCTAssertEqual(j.memberIds, ["h", "b"])
+        XCTAssertNil(j.turns["a"])
+        XCTAssertNil(j.paidThisRound["a"])
+        XCTAssertEqual(j.invitedIds, [])
+        XCTAssertEqual(AdminGroup(source: .jamiya(j)).removableIds, ["b"], "the host is never removable")
+    }
+
+    func testRemovingFromALammahTakesTheirVotes() {
+        var l = Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"], invitedIds: ["a"],
+                       approach: .dateFirst, joinCode: "L-TEST1")
+        l.dateVotes = ["a": now]
+        l.venueVotes = ["a": "v1"]
+        AdminService.removing("a", from: &l)
+        XCTAssertEqual(l.participantIds, ["h"])
+        XCTAssertTrue(l.invitedIds.isEmpty)
+        XCTAssertTrue(l.dateVotes.isEmpty)
+        XCTAssertTrue(l.venueVotes.isEmpty)
+    }
+
+    func testSomeoneWhoPaidIntoAQattahIsNotRemoved() throws {
+        var q = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h", "a", "b"])
+        q.shares = ["h": Money(dinars: 5), "a": Money(dinars: 5), "b": Money(dinars: 5)]
+        q.paid = ["a": Money(dinars: 5)]
+        do {
+            try AdminService.removing("a", from: &q)
+            XCTFail("someone who paid can't be removed")
+        } catch {
+            XCTAssertEqual(error as? AdminError, .hasPaid)
+        }
+        XCTAssertEqual(q.participantIds, ["h", "a", "b"], "nothing changed")
+        try AdminService.removing("b", from: &q)
+        XCTAssertEqual(q.participantIds, ["h", "a"])
+        XCTAssertNil(q.shares["b"])
+    }
+
+    func testMemberDetailLine() {
+        var j = jamiya("1", .active)
+        j.turns = ["h": 1, "a": 2]
+        j.paidThisRound = ["h": true]
+        let group = AdminGroup(source: .jamiya(j))
+        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("h", in: group), "Host · Turn 1 · Paid this round")
+        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("a", in: group), "Turn 2 · Not paid yet")
+    }
+}

@@ -1,0 +1,147 @@
+// AdminGroupsView.swift
+// Task X3 (Sarah Aljannusani): every group on Benah, opened from the Overview numbers.
+//
+//   Jam'iya · Lammah · Qattah, then All / Running / Waiting / Finished (each feature in its
+//   own words), a search bar (group or host name) → the group's admin page.
+
+import SwiftUI
+
+struct AdminGroupsView: View {
+    @State var module: Module = .jamiya
+    @State var phase: GroupPhase? = nil
+
+    @Environment(AppSession.self) private var session
+    @State private var model: AdminGroupsViewModel?
+    @State private var search = ""
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Feature", selection: $module) {
+                    ForEach(Module.allCases, id: \.self) { m in
+                        Text(model.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+
+                phaseChips
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+            }
+
+            if let error = model?.error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.benah.danger)
+            }
+
+            let groups = model?.shown(module, phase: phase, search: search) ?? []
+            Section {
+                if model?.isLoading ?? true {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if groups.isEmpty {
+                    Text(search.isEmpty ? "No \(module.displayName) groups here." : "Nothing matches \"\(search)\".")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else {
+                    ForEach(groups) { group in
+                        NavigationLink {
+                            AdminGroupDetailView(group: group, people: model?.people ?? [:])
+                        } label: {
+                            AdminGroupRow(group: group, hostName: model?.name(of: group.hostId),
+                                          openReports: model?.openReports[group.id] ?? 0)
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .benahScreenBackground()
+        .tint(Color.benah.brandNavy)
+        .navigationTitle("Groups")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Group or host name")
+        .refreshable { await model?.load() }
+        .onChange(of: module) { _, newModule in
+            if let phase, !GroupPhase.phases(for: newModule).contains(phase) { self.phase = nil }
+        }
+        .task {
+            guard model == nil else { return }
+            let model = AdminGroupsViewModel(store: session.store)
+            self.model = model
+            await model.load()
+        }
+    }
+
+    private var phaseChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Space.s8) {
+                chip("All", count: model?.count(module), isOn: phase == nil) { phase = nil }
+                ForEach(GroupPhase.phases(for: module)) { p in
+                    chip(p.title(for: module), count: model?.count(module, phase: p), isOn: phase == p) { phase = p }
+                }
+            }
+        }
+    }
+
+    private func chip(_ title: String, count: Int?, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(count.map { "\(title) · \($0)" } ?? title)
+                .benahFont(.labelM)
+                .padding(.horizontal, Space.s12)
+                .padding(.vertical, Space.s8)
+                .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
+                .background(isOn ? Color.benah.brandNavy : Color.benah.brandNavyTint, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Name, host and members, money / progress, status and open reports.
+struct AdminGroupRow: View {
+    let group: AdminGroup
+    var hostName: String?
+    var openReports: Int
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(group.module.tint)
+                .frame(width: 40, height: 40)
+                .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.color) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.name)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .lineLimit(1)
+                Text(hostLine)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .lineLimit(1)
+                Text(group.summary)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Space.s8)
+            VStack(alignment: .trailing, spacing: 4) {
+                StatusBadge(group.phase.title(for: group.module),
+                            tone: group.isFinished ? .neutral : group.module.badgeTone)
+                if openReports > 0 {
+                    StatusBadge(openReports == 1 ? "1 report" : "\(openReports) reports", tone: .danger, showsDot: false)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var hostLine: String {
+        let members = group.memberIds.count == 1 ? "1 member" : "\(group.memberIds.count) members"
+        guard let hostName else { return members }
+        return "Host: \(hostName) · \(members)"
+    }
+}

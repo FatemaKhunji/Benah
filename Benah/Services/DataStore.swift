@@ -136,4 +136,6 @@ enum FirestorePath {
     static let payments = "payments"
     static let reports = "reports"
     static let admins = "admins"
+    /// One line per administrator action (AdminAction), newest read in Manage.
+    static let adminLog = "adminLog"
 }

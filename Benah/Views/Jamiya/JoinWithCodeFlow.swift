@@ -24,11 +24,7 @@ struct JoinWithCodeFlow: View {
     @State private var isWorking = false
     @State private var sendError: String?
     @State private var showAgreement = false
-    /// Small box while typing the code; full height once a group is found.
-    @State private var detent: PresentationDetent = JoinWithCodeFlow.compact
     @FocusState private var codeFocused: Bool
-
-    static let compact = PresentationDetent.height(250)
 
     private var names: MemberNames { MemberNames.shared }
     private var service: JamiyaService? {
@@ -36,62 +32,14 @@ struct JoinWithCodeFlow: View {
     }
 
     var body: some View {
-        Group {
-            if stage == .enterCode { compactBox } else { fullFlow }
-        }
-        .presentationDetents([JoinWithCodeFlow.compact, .large], selection: $detent)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
-        .onChange(of: stage) { _, newStage in
-            withAnimation(.snappy) { detent = newStage == .enterCode ? JoinWithCodeFlow.compact : .large }
-        }
+        // One full-height sheet for every step: it slides up once and stays put, so the
+        // keyboard never pushes it around (the small box used to jump up and resize).
+        fullFlow
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
         .sheet(isPresented: $showAgreement) {
             JamiyaTermsSheet(purpose: .join) { Task { await sendRequest() } }
         }
-    }
-
-    // MARK: - Small box: just the code and a button
-
-    private var compactBox: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Join with code")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            TextField("FAM-9X2K", text: $code)
-                .font(.system(.title3, design: .monospaced).weight(.semibold))
-                .foregroundStyle(Color.benah.textPrimary)
-                .tint(Color.benah.brandNavy)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused($codeFocused)
-                .onSubmit { Task { await findJamiya() } }
-                .onChange(of: code) { _, _ in codeError = nil }
-                .padding(.horizontal, Space.s16)
-                .frame(height: 52)
-                .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .strokeBorder(codeError == nil ? Color.clear : Color.benah.danger, lineWidth: 1.5)
-                }
-                .accessibilityLabel("Join code")
-            if let codeError {
-                Text(codeError).benahFont(.caption).foregroundStyle(Color.benah.danger)
-            }
-            Button {
-                Task { await findJamiya() }
-            } label: {
-                if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Find") }
-            }
-            .buttonStyle(.benah(.primary))
-            .disabled(isWorking)
-        }
-        .padding(.horizontal, Space.s20)
-        .padding(.top, Space.s24)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.benah.bgCanvas)
-        .onAppear { codeFocused = true }
     }
 
     // MARK: - Full height: preview and "you're in"
@@ -139,11 +87,29 @@ struct JoinWithCodeFlow: View {
             Text("Ask the host for their code. We'll find the group it belongs to.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            BenahTextField(label: "Join code", text: $code, placeholder: "J-7K2Q9", isRequired: true, error: codeError)
+            TextField("J-7K2Q9", text: $code)
+                .font(.system(.title3, design: .monospaced).weight(.semibold))
+                .foregroundStyle(Color.benah.textPrimary)
+                .tint(Color.benah.brandNavy)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
+                .submitLabel(.go)
+                .focused($codeFocused)
                 .onSubmit { Task { await findJamiya() } }
+                .onChange(of: code) { _, _ in codeError = nil }
+                .padding(.horizontal, Space.s16)
+                .frame(height: 52)
+                .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                        .strokeBorder(codeError == nil ? Color.clear : Color.benah.danger, lineWidth: 1.5)
+                }
+                .accessibilityLabel("Join code")
+            if let codeError {
+                Text(codeError).benahFont(.caption).foregroundStyle(Color.benah.danger)
+            }
         }
+        .onAppear { codeFocused = true }
     }
 
     private func preview(_ jamiya: Jamiya) -> some View {

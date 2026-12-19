@@ -17,13 +17,14 @@
 import Foundation
 
 enum AdminError: LocalizedError {
-    case isAdmin, isHost, hasPaid, notConfirmed
+    case isAdmin, isHost, hasPaid, jamiyaStarted, notConfirmed
 
     var errorDescription: String? {
         switch self {
         case .isAdmin: "Administrator accounts can't be restricted here. Change them in the Firebase console."
         case .isHost: "The host can't be removed. Close the group instead."
         case .hasPaid: "This person has already paid into the Qattah, so they can't be removed. Close it instead."
+        case .jamiyaStarted: "This Jam'iya has started: removing someone would break the turns and payouts. Close it instead."
         case .notConfirmed: "Not confirmed, nothing was changed."
         }
     }
@@ -97,6 +98,7 @@ final class AdminService {
 
     func removeMember(_ userId: String, name: String, from group: AdminGroup, note: String) async throws {
         guard userId != group.hostId else { throw AdminError.isHost }
+        guard group.canRemoveMembers else { throw AdminError.jamiyaStarted }
         let cleanNote = Self.clean(note)
         let why = cleanNote.map { " Reason: \($0)" } ?? ""
         switch group.source {

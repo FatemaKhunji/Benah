@@ -131,6 +131,12 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertEqual(AdminGroup(source: .jamiya(j)).removableIds, ["b"], "the host is never removable")
     }
 
+    func testOnlyAWaitingJamiyaCanLoseAMember() {
+        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).canRemoveMembers)
+        XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("r", .active))).canRemoveMembers, "turns and payouts depend on everyone")
+        XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("f", .completed))).canRemoveMembers)
+    }
+
     func testRemovingFromALammahTakesTheirVotes() {
         var l = Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"], invitedIds: ["a"],
                        approach: .dateFirst, joinCode: "L-TEST1")

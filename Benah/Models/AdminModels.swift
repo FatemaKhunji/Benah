@@ -197,4 +197,11 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
 
     /// The members an admin may remove: everyone but the host.
     var removableIds: [String] { memberIds.filter { $0 != hostId } }
+
+    /// A Jam'iya that has started can't lose a member (everyone's turn and payout depend on
+    /// the full circle). Before the start the place simply opens again: "2 of 3 joined".
+    var canRemoveMembers: Bool {
+        if case .jamiya(let j) = source { return j.status == .waiting }
+        return !isFinished
+    }
 }

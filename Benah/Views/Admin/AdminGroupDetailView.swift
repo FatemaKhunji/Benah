@@ -158,9 +158,13 @@ struct AdminGroupDetailView: View {
         } else {
             Section {
                 Button { error = nil; showRemove = true } label: {
-                    actionRow("Remove a member", detail: "Choose who. They and the host are told.", icon: .minus)
+                    actionRow("Remove a member",
+                              detail: current.canRemoveMembers
+                                ? "Choose who. They and the host are told."
+                                : "Not after a Jam'iya has started. Close it instead.",
+                              icon: .minus)
                 }
-                .disabled(isWorking || current.removableIds.isEmpty || current.isFinished)
+                .disabled(isWorking || current.removableIds.isEmpty || !current.canRemoveMembers)
 
                 Button { note = ""; confirmClose = true } label: {
                     actionRow("Close group", detail: "Ends it for everyone. Kept for history.", icon: .lock)
@@ -296,7 +300,9 @@ struct AdminRemoveMemberSheet: View {
                 } header: {
                     Text("Who")
                 } footer: {
-                    Text("The host can't be removed. Their turn, votes and unpaid share are taken off; money already paid stays on record.")
+                    Text(group.module == .jamiya
+                         ? "The host can't be removed. Their place opens again, so the Jam'iya waits for someone new before it starts."
+                         : "The host can't be removed. Their votes and unpaid share are taken off; money already paid stays on record.")
                 }
 
                 Section("Reason (optional)") {

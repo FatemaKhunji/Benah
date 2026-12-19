@@ -37,15 +37,32 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.datePlan, .vote([day(2), day(3)]))
     }
 
-    func testWithNoCommonDayTheDaysMostPeopleAreFreeGoToAVote() {
-        // A free 1 and 2 · B free 2 and 3 · C free 3 and 4 → vote on 2 and 3.
-        let l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 3]), "c": times([3, 4])])
-        XCTAssertEqual(l.datePlan, .vote([day(2), day(3)]))
+    func testWithNoCommonDayTheFewestDaysThatIncludeEveryoneAreOffered() {
+        // A free 1,2 · B free 2,4 · C free 1,3 → days 1 and 2 include all three.
+        let l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 4]), "c": times([1, 3])])
+        XCTAssertEqual(l.datePlan, .noCommonDay([day(1), day(2)]))
+        XCTAssertEqual(l.suggestedVoteDays, [day(1), day(2)])
     }
 
-    func testASingleBestDayStillGoesToAVoteWhenSomeoneCannotMakeIt() {
-        let l = lammah(candidates: [1, 2, 3], answers: ["a": times([1]), "b": times([1, 2]), "c": times([3])])
-        XCTAssertEqual(l.datePlan, .vote([day(1)]))
+    func testFewestDaysPrefersTheDaysMostPeopleAreFree() {
+        // A free 1,2 · B free 2,3 · C free 3,4 → 2 and 3 (also 1+3 and 2+4 would work, but fewer are free).
+        let l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 3]), "c": times([3, 4])])
+        XCTAssertEqual(l.datePlan, .noCommonDay([day(2), day(3)]))
+    }
+
+    func testNothingIsDecidedUntilTheHostChoosesWhenThereIsNoCommonDay() {
+        var l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 4]), "c": times([1, 3])])
+        XCTAssertTrue(l.needsHostDayDecision)
+        l.applyDatePlan()
+        XCTAssertEqual(l.stage, .collectingAvailability)
+    }
+
+    func testAddedDaysNeedEveryonesAnswerAgain() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        l.staleAvailabilityIds = ["b"]
+        XCTAssertFalse(l.hasSharedAvailability("b"))
+        XCTAssertEqual(l.waitingForAvailability, ["b"])
+        XCTAssertFalse(l.needsHostDayDecision)
     }
 
     func testEveryoneFreeOnADayButAtDifferentTimesIsNotAgreement() {
@@ -198,6 +215,16 @@ final class LammahPlanningTests: XCTestCase {
         var l = dateVote(votes: [:])
         l.availability["c"] = times([1, 2])
         XCTAssertFalse(l.everyDateOnVoteWorksForEveryone)
+    }
+
+    func testNothingIsDecidedWhileSomeoneInvitedHasNotJoined() {
+        // Place first: the host votes while the invited people haven't accepted yet.
+        var l = dateVote(votes: ["a": 2])
+        l.participantIds = ["a", "b", "c"]
+        l.invitedIds = ["b", "c"]
+        l.settleDateVote()
+        XCTAssertNil(l.confirmedDate)
+        XCTAssertEqual(l.stage, .dateVote)
     }
 
     func testPlaceVoteWithAClearWinnerIsConfirmedByTheApp() {

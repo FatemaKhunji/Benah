@@ -109,6 +109,8 @@ extension LammahService {
                 .filter { offered.contains($0.day) && !$0.parts.isEmpty }
                 .sorted { $0.day < $1.day }
             lammah.availability[myId] = clean
+            lammah.staleAvailabilityIds?.removeAll { $0 == myId }
+            if lammah.staleAvailabilityIds?.isEmpty == true { lammah.staleAvailabilityIds = nil }
             var unavailable = lammah.unavailableIds ?? []
             if clean.isEmpty {
                 if !unavailable.contains(myId) { unavailable.append(myId) }
@@ -174,6 +176,29 @@ extension LammahService {
         await notify(others, kind: .reminder, title: "\(me.firstName) is waiting for your vote",
                      body: "Vote on \(what) for \(lammah.title).", lammah: lammah)
         return others.count
+    }
+
+    /// Host: no day suits everyone, so the host adds more days. Everyone else is asked to look at
+    /// their days again (their earlier picks stay; they just add the new days they can make).
+    func addCandidateDays(_ lammahId: String, days: [Date]) async throws {
+        let myId = me.id
+        let newDays = Array(Set(days.map(BenahTime.startOfDay))).filter { $0 >= BenahTime.today }.sorted()
+        guard !newDays.isEmpty else { throw LammahError.invalid("Pick at least one new day") }
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
+            let existing = Set(lammah.candidateDates.map(BenahTime.startOfDay))
+            let fresh = newDays.filter { !existing.contains($0) }
+            guard !fresh.isEmpty else { throw LammahError.invalid("Those days are already offered") }
+            lammah.candidateDates = (lammah.candidateDates.map(BenahTime.startOfDay) + fresh).sorted()
+            lammah.placeTimes += fresh.map { DayTimes(day: $0, parts: DayPart.allCases) }
+            lammah.placeTimes.sort { $0.day < $1.day }
+            let others = lammah.participantIds.filter { $0 != myId && lammah.availability[$0] != nil }
+            lammah.staleAvailabilityIds = others.isEmpty ? nil : others
+        }
+        let others = lammah.participantIds.filter { $0 != myId }
+        await notify(others, kind: .reminder, title: "More days for \(lammah.title)",
+                     body: "New days were added. Update the days you're free.", lammah: lammah)
     }
 
     // MARK: - L4 · Open (or reopen) the date vote

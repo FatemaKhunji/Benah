@@ -51,12 +51,13 @@ struct LammahPlanView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
                 whenAndWhere
+                // Once the host confirmed everything this is the full details page: who is coming
+                // and what each person pays, instead of the attendance question.
+                if lammah.isFinalised { whoIsComing }
                 // Costs (only when there are any) sit above the attendance question.
                 costsCard
-                if isMember && !isCompleted {
-                    if lammah.isFinalised { answerSummary } else {
-                        LammahAttendanceForm(coming: $coming, children: $children, isWeighted: isWeighted)
-                    }
+                if isMember && !isCompleted && !lammah.isFinalised {
+                    LammahAttendanceForm(coming: $coming, children: $children, isWeighted: isWeighted)
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -241,25 +242,42 @@ struct LammahPlanView: View {
         .contentShape(Rectangle())
     }
 
-    // MARK: - My answer after the host confirmed everything
+    // MARK: - Who is coming (after the host confirmed everything)
 
-    private var answerSummary: some View {
-        HStack(spacing: Space.s12) {
-            LammahIconTile(icon: savedAnswer == true ? .check : .close, size: 40)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(savedAnswer == true ? "You're coming" : "You're not coming")
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                if savedAnswer == true, savedChildren > 0 {
-                    Text("1 adult + \(savedChildren) \(savedChildren == 1 ? "child" : "children")")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+    private var goingIds: [String] { lammah.memberIds.filter { lammah.attendance?[$0] == true } }
+
+    private var whoIsComing: some View {
+        let adults = goingIds.count
+        let kids = goingIds.reduce(0) { $0 + (lammah.childrenCount[$1] ?? 0) }
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            HStack {
+                Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                Text(kids > 0 ? "\(adults) \(adults == 1 ? "adult" : "adults") + \(kids) \(kids == 1 ? "child" : "children")"
+                              : "\(adults) coming")
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(goingIds.enumerated()), id: \.element) { index, id in
+                    HStack(spacing: Space.s12) {
+                        AvatarView(initials: names.name(id).initials)
+                        Text(names.display(id, me: myId))
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Spacer(minLength: 0)
+                        if let count = lammah.childrenCount[id], count > 0 {
+                            Text("+\(count) \(count == 1 ? "child" : "children")")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                    }
+                    .padding(.vertical, Space.s8)
+                    .overlay(alignment: .bottom) { if index < goingIds.count - 1 { Divider() } }
                 }
             }
-            Spacer(minLength: 0)
         }
         .benahCard()
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Bottom bar

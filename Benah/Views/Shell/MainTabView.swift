@@ -46,6 +46,8 @@ struct MainTabView: View {
         // registration (for remote push later). Asks about notifications only on a new phone.
         .task(id: session.userId) {
             guard let uid = session.userId else { return }
+            // Paused features and announcements from the admin's Manage tab (task X5).
+            FeatureFlags.shared.start(store: session.store)
             LocalNotifier.shared.isMuted = { [session] groupId in
                 session.currentUser?.hasMuted(groupId) ?? false
             }

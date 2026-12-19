@@ -15,12 +15,30 @@ import Observation
 final class FeatureFlags {
     static let shared = FeatureFlags()
     private(set) var status = FeatureStatus()
+    /// The newest announcement an admin hasn't ended (nil: none).
+    private(set) var announcement: Announcement?
     private var listening: Task<Void, Never>?
+    private var listeningAnnouncements: Task<Void, Never>?
 
     func isPaused(_ module: Module) -> Bool { status.isPaused(module) }
 
-    /// Starts listening (once); safe to call from every tab.
+    /// Starts listening (once), from MainTabView when a member signs in.
+    ///
+    /// 📘 Learning note: this can't be a `.task` on the banners themselves. A banner that
+    /// shows nothing is an empty view, and SwiftUI never runs `.task` on an empty view, so
+    /// it would never start listening and never appear.
     func start(store: DataStore) {
+        if listeningAnnouncements == nil {
+            listeningAnnouncements = Task { [weak self] in
+                do {
+                    for try await items in store.listen(Announcement.self, in: FirestorePath.announcements) {
+                        self?.announcement = items.filter(\.isActive).max { $0.createdAt < $1.createdAt }
+                    }
+                } catch {
+                    self?.listeningAnnouncements = nil
+                }
+            }
+        }
         guard listening == nil else { return }
         listening = Task { [weak self] in
             do {
@@ -61,7 +79,6 @@ struct PausedBanner: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .task { flags.start(store: session.store) }
     }
 }
 
@@ -106,26 +123,14 @@ struct AnnouncementCard: View {
 
 /// The newest active announcement, until the admin ends it or this member hides it.
 struct AnnouncementBanner: View {
-    @Environment(AppSession.self) private var session
-    @State private var announcement: Announcement?
     /// Ids this phone has hidden ("a,b,c").
     @AppStorage("hiddenAnnouncements") private var hidden = ""
 
     var body: some View {
-        Group {
-            if let announcement, !hidden.split(separator: ",").contains(Substring(announcement.id)) {
-                AnnouncementCard(title: announcement.title, message: announcement.body) {
-                    hidden = (hidden.isEmpty ? "" : hidden + ",") + announcement.id
-                }
-            }
-        }
-        .task {
-            do {
-                for try await items in session.store.listen(Announcement.self, in: FirestorePath.announcements) {
-                    announcement = items.filter(\.isActive).max { $0.createdAt < $1.createdAt }
-                }
-            } catch {
-                announcement = nil
+        if let announcement = FeatureFlags.shared.announcement,
+           !hidden.split(separator: ",").contains(Substring(announcement.id)) {
+            AnnouncementCard(title: announcement.title, message: announcement.body) {
+                hidden = (hidden.isEmpty ? "" : hidden + ",") + announcement.id
             }
         }
     }

@@ -44,6 +44,7 @@ struct HomeView: View {
     /// "See all" under In progress / Completed: that list on its own screen.
     @State private var showAllActivities = false
     @State private var showAllCompleted = false
+    @State private var showAllNeedsYou = false
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
@@ -58,10 +59,10 @@ struct HomeView: View {
                     } else {
                         // Each section decides for itself whether it has anything to show.
                         activitiesSection(viewModel)
+                        groupsSection(viewModel)
                         needsYouSection(viewModel)
                         inProgressSection(viewModel)
                         completedSection(viewModel)
-                        groupsSection(viewModel)
                     }
                 } else {
                     loading
@@ -80,7 +81,7 @@ struct HomeView: View {
         .scrollPosition($scrollPosition)
         .onChange(of: popToRoot) {
             let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
-                || showAllActivities || showAllCompleted
+                || showAllActivities || showAllCompleted || showAllNeedsYou
             if somethingOpen {
                 // Clearing what's open pops it with the normal slide to the right.
                 showNotifications = false
@@ -89,6 +90,7 @@ struct HomeView: View {
                 showAllGroups = false
                 showAllActivities = false
                 showAllCompleted = false
+                showAllNeedsYou = false
             } else {
                 withAnimation { scrollPosition.scrollTo(edge: .top) }
             }
@@ -107,6 +109,14 @@ struct HomeView: View {
             if let viewModel {
                 AllActivitiesView(title: "In progress", items: viewModel.allRunning) { activity in
                     showAllActivities = false
+                    open(activity)
+                }
+            }
+        }
+        .navigationDestination(isPresented: $showAllNeedsYou) {
+            if let viewModel {
+                AllActivitiesView(title: "Needs you", items: viewModel.needsYou) { activity in
+                    showAllNeedsYou = false
                     open(activity)
                 }
             }
@@ -212,13 +222,17 @@ struct HomeView: View {
 
     // MARK: - Needs you
 
-    /// Only when something waits for me. At most 3 rows, the rest stay under In progress.
+    /// Only when something waits for me. At most 3 rows, then "See all".
     @ViewBuilder
     private func needsYouSection(_ viewModel: HomeViewModel) -> some View {
         let items = Array(viewModel.needsYou.prefix(3))
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Needs you")
+                if viewModel.needsYou.count > 3 {
+                    SectionHeader("Needs you", actionTitle: "See all") { showAllNeedsYou = true }
+                } else {
+                    SectionHeader("Needs you")
+                }
                 rowsCard(items)
             }
         }

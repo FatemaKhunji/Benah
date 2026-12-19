@@ -75,6 +75,13 @@ struct ActiveJamiyaView: View {
             showSchedule = true
         }
         .toolbar {
+            let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: iHavePaid)
+            if !calendarChoices.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AddToCalendarButton(choices: calendarChoices)
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
                           onSchedule: { showSchedule = true })

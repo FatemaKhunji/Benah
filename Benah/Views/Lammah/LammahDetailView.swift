@@ -46,6 +46,13 @@ struct LammahDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
         .toolbar {
+            if let lammah, let day = lammah.confirmedDate {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AddToCalendarButton(
+                        draft: .lammahGathering(title: lammah.title, day: day, parts: lammah.confirmedParts))
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let lammah, !lammah.invitedIds.contains(myId ?? "") {
                     NavigationLink {

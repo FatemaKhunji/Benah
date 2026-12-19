@@ -13,8 +13,10 @@ import Foundation
 struct AdminAction: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable {
         case restrict, unrestrict, removeMember, closeGroup, deleteGroup
+        /// Reports (X2) and Manage (X5)
+        case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
     }
-    enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah }
+    enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
     var id: String
     var kind: Kind
@@ -293,4 +295,85 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         guard case .qattah(let q) = source else { return false }
         return (q.paid[userId] ?? .zero) > .zero
     }
+}
+
+extension AdminAction {
+    /// "Restricted", "Removed a member"… for the action log.
+    var title: String {
+        switch kind {
+        case .restrict: "Restricted an account"
+        case .unrestrict: "Lifted a restriction"
+        case .removeMember: "Removed a member"
+        case .closeGroup: "Closed a group"
+        case .deleteGroup: "Deleted a group"
+        case .resolveReport: "Resolved a report"
+        case .warn: "Sent a warning"
+        case .pauseFeature: "Paused a feature"
+        case .resumeFeature: "Turned a feature back on"
+        case .announce: "Posted an announcement"
+        case .endAnnouncement: "Ended an announcement"
+        }
+    }
+}
+
+extension Report.Outcome {
+    var title: String {
+        switch self {
+        case .noAction: "No action needed"
+        case .warning: "Send a warning"
+        case .restrict: "Restrict the account"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .noAction: "Nothing was wrong, or it's already sorted. The reporter is told."
+        case .warning: "The member gets a warning notification. Nothing else changes."
+        case .restrict: "The member can't create or join groups for a while."
+        }
+    }
+
+    /// Warning and Restrict need to know who the report is about.
+    var needsPerson: Bool { self != .noAction }
+}
+
+/// Manage → Feature status (task X5): an administrator can pause creating and joining in one
+/// feature while it has a problem. Groups that already exist keep working.
+/// Saved in appConfig/features; everyone signed in can read it, only admins can change it.
+struct FeatureStatus: Codable, Hashable, Sendable {
+    var id: String = "features"
+    var jamiyaPaused: Bool = false
+    var lammahPaused: Bool = false
+    var qattahPaused: Bool = false
+    /// Shown to members on the paused tab, e.g. "We're fixing a payment problem."
+    var message: String? = nil
+
+    func isPaused(_ module: Module) -> Bool {
+        switch module {
+        case .jamiya: jamiyaPaused
+        case .lammah: lammahPaused
+        case .qattah: qattahPaused
+        }
+    }
+
+    mutating func set(_ module: Module, paused: Bool) {
+        switch module {
+        case .jamiya: jamiyaPaused = paused
+        case .lammah: lammahPaused = paused
+        case .qattah: qattahPaused = paused
+        }
+    }
+
+    var anyPaused: Bool { Module.allCases.contains(where: isPaused) }
+}
+
+/// Manage → Announcements (task X5): one short message at the top of every member's Home.
+struct Announcement: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var body: String
+    var adminId: String
+    var adminName: String
+    var isActive: Bool = true
+    var createdAt: Date = .now
 }

@@ -11,7 +11,7 @@
 //   Reports   · handle "Report a problem"                          (X2)
 //   Accounts  · find people, restrict / unrestrict                 (X3)
 //   Groups    · every Jam'iya, Lammah and Qattah, from the Overview numbers (X3)
-//   Manage    · feature status, announcements, action log          (later)
+//   Manage    · feature status, announcements, action log          (X5)
 //   Profile   · name, Administrator badge, appearance, sign out    (X4)
 
 import SwiftUI
@@ -78,15 +78,11 @@ struct AdminRootView: View {
         case .overview:
             AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter)
         case .reports:
-            ComingSoonView(title: "Reports", icon: .flag,
-                           message: "Read each report and choose: no action, a warning, or restrict the account.",
-                           note: "X2")
+            AdminReportsView()
         case .accounts:
             AdminAccountsView(filter: $accountsFilter)
         case .manage:
-            ComingSoonView(title: "Manage", icon: .sliders,
-                           message: "Pause a feature in an emergency, post announcements and read the action log.",
-                           note: "Coming next")
+            AdminManageView()
         case .profile:
             AdminProfileView()
         }

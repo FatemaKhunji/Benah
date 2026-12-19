@@ -204,6 +204,104 @@ final class AdminService {
         return trimmed.isEmpty ? nil : String(trimmed.prefix(200))
     }
 
+    // MARK: - Reports (X2)
+
+    /// Closes a report with one of three outcomes. Warning and Restrict need the member it's
+    /// about (`person`). The reporter is told it was looked at (never what happened to whom).
+    func resolve(_ report: Report, outcome: Report.Outcome, person: AppUser?, length: RestrictionLength,
+                 note: String, now: Date = .now) async throws {
+        let cleanNote = Self.clean(note)
+        if outcome.needsPerson, person == nil { throw AdminError.blocked("Choose who the report is about.") }
+
+        switch outcome {
+        case .noAction:
+            break
+        case .warning:
+            guard let person else { break }
+            try? await notifications.send(to: [person.id], kind: .general, module: report.module,
+                                          title: "A warning from Benah",
+                                          body: Self.warningText(report: report, note: cleanNote),
+                                          groupId: report.groupId, from: admin.id)
+            await log(.warn, target: .user, id: person.id, name: person.fullName,
+                      note: [report.reason, cleanNote].compactMap { $0 }.joined(separator: " · "))
+        case .restrict:
+            guard let person else { break }
+            try await restrict(person, for: length, note: cleanNote ?? report.reason, now: now)
+        }
+
+        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now)
+        }
+        try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
+                                      title: "We looked at your report",
+                                      body: "Thank you for telling us about \"\(report.reason)\""
+                                        + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it.",
+                                      groupId: report.groupId, from: admin.id)
+        await log(.resolveReport, target: .report, id: report.id, name: report.reason,
+                  personId: person?.id, personName: person?.fullName,
+                  note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
+                                      note: String?, at date: Date) {
+        report.status = .resolved
+        report.outcome = outcome
+        report.adminNote = note
+        report.resolvedAt = date
+        if let person, outcome.needsPerson {
+            report.aboutUserId = person.id
+            report.aboutName = person.fullName
+        }
+    }
+
+    nonisolated static func warningText(report: Report, note: String?) -> String {
+        let place = report.groupName.map { " in \($0)" } ?? ""
+        let why = note ?? report.reason
+        return "We received a report about you\(place): \(why). Please follow the group's rules. If it happens again, your account may be restricted."
+    }
+
+    /// The group a report is about, read fresh (nil if it was deleted).
+    func group(for report: Report) async -> AdminGroup? {
+        guard let id = report.groupId, let module = report.module else { return nil }
+        switch module {
+        case .jamiya:
+            return (try? await store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(id)")).map { AdminGroup(source: .jamiya($0)) }
+        case .lammah:
+            return (try? await store.get(Lammah.self, at: "\(FirestorePath.lammahs)/\(id)")).map { AdminGroup(source: .lammah($0)) }
+        case .qattah:
+            return (try? await store.get(Qattah.self, at: "\(FirestorePath.qattahs)/\(id)")).map { AdminGroup(source: .qattah($0)) }
+        }
+    }
+
+    // MARK: - Manage (X5)
+
+    /// Pauses or turns back on creating and joining in one feature.
+    func setPaused(_ module: Module, _ paused: Bool, message: String) async throws {
+        let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
+        var status = current ?? FeatureStatus()
+        status.set(module, paused: paused)
+        let cleanMessage = Self.clean(message)
+        if paused { status.message = cleanMessage } else if !status.anyPaused { status.message = nil }
+        try await store.set(status, at: FirestorePath.featureStatus)
+        await log(paused ? .pauseFeature : .resumeFeature, target: .app, id: module.rawValue,
+                  name: module.displayName, note: paused ? cleanMessage : nil)
+    }
+
+    func announce(title: String, body: String) async throws {
+        guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
+        let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),
+                                 body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName)
+        try await store.create(entry, at: "\(FirestorePath.announcements)/\(entry.id)")
+        await log(.announce, target: .app, id: entry.id, name: entry.title, note: nil)
+    }
+
+    func end(_ announcement: Announcement) async throws {
+        _ = try await store.update(Announcement.self, at: "\(FirestorePath.announcements)/\(announcement.id)") {
+            $0.isActive = false
+        }
+        await log(.endAnnouncement, target: .app, id: announcement.id, name: announcement.title, note: nil)
+    }
+
     // MARK: - Action log
 
     private func log(_ kind: AdminAction.Kind, target: AdminAction.Target, id: String, name: String,

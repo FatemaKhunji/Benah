@@ -1,0 +1,258 @@
+// AdminReportDetailView.swift
+// Task X2 (Sarah Aljannusani): one report.
+//
+//   What was reported · in which group (opens the group page) · by whom · when
+//   Who it's about: picked from the group's members (the reporter doesn't name anyone)
+//   Outcome: No action needed · Send a warning · Restrict the account (7 / 30 days / until lifted)
+//   Note (optional) → Resolve: Face ID, then the people involved are told and it's logged.
+//
+// The reporter only hears that it was dealt with, never what happened to whom.
+
+import SwiftUI
+
+struct AdminReportDetailView: View {
+    @State var report: Report
+
+    @Environment(AppSession.self) private var session
+    @State private var group: AdminGroup?
+    @State private var members: [AppUser] = []
+    @State private var aboutId: String?
+    @State private var outcome: Report.Outcome = .noAction
+    @State private var length: RestrictionLength = .week
+    @State private var note = ""
+    @State private var confirm = false
+    @State private var isWorking = false
+    @State private var error: String?
+    @State private var done: String?
+
+    private var isOpen: Bool { report.status == .open }
+    private var person: AppUser? { members.first { $0.id == aboutId } }
+
+    var body: some View {
+        List {
+            header
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.benah.danger)
+            }
+            if let done {
+                Label(done, systemImage: "checkmark.circle")
+                    .foregroundStyle(Color.benah.success)
+            }
+            if isOpen {
+                decision
+            } else {
+                result
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .benahScreenBackground()
+        .tint(Color.benah.brandNavy)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadGroup() }
+        .alert(confirmTitle, isPresented: $confirm) {
+            Button(outcome == .noAction ? "Resolve" : outcome == .warning ? "Send warning" : "Restrict",
+                   role: outcome == .noAction ? nil : .destructive) {
+                Task { await resolve() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(confirmMessage)
+        }
+    }
+
+    // MARK: What was reported
+
+    private var header: some View {
+        Section {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    StatusBadge(isOpen ? "Open" : "Resolved", tone: isOpen ? .warning : .neutral)
+                    if let module = report.module {
+                        StatusBadge(module.displayName, tone: module.badgeTone, showsDot: false)
+                    }
+                }
+                Text(report.reason)
+                    .benahFont(.title2)
+                    .foregroundStyle(Color.benah.textPrimary)
+                if !report.details.isEmpty {
+                    Text(report.details)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                }
+                Text("Reported by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            .padding(.vertical, Space.s4)
+
+            if let group {
+                NavigationLink {
+                    AdminGroupDetailView(group: group,
+                                         people: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+                } label: {
+                    AdminGroupRow(group: group, hostName: members.first { $0.id == group.hostId }?.fullName,
+                                  openReports: 0)
+                }
+            } else if let name = report.groupName {
+                LabeledContent("Group", value: "\(name) (no longer exists)")
+            }
+        }
+    }
+
+    // MARK: Decide
+
+    @ViewBuilder private var decision: some View {
+        Section {
+            ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
+                Button { outcome = option } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.title)
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text(option.detail)
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer()
+                        if option == outcome {
+                            BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
+                        }
+                    }
+                }
+                .accessibilityAddTraits(option == outcome ? .isSelected : [])
+            }
+        } header: {
+            Text("What should happen?")
+        }
+
+        if outcome.needsPerson {
+            Section {
+                if members.isEmpty {
+                    Text(report.groupId == nil ? "This report isn't about a group." : "Loading the members…")
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else {
+                    ForEach(members.filter { $0.id != report.reporterId && $0.role != .admin }) { member in
+                        Button { aboutId = member.id } label: {
+                            HStack(spacing: Space.s12) {
+                                AvatarView(initials: member.initials)
+                                Text(member.fullName)
+                                    .benahFont(.bodyMStrong)
+                                    .foregroundStyle(Color.benah.textPrimary)
+                                Spacer()
+                                if member.id == aboutId {
+                                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
+                                }
+                            }
+                        }
+                        .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
+                    }
+                }
+            } header: {
+                Text("Who is it about?")
+            } footer: {
+                Text("Members of the group, without the person who reported it.")
+            }
+        }
+
+        if outcome == .restrict {
+            Section("How long") {
+                Picker("How long", selection: $length) {
+                    ForEach(RestrictionLength.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+
+        Section {
+            TextField(outcome == .noAction ? "e.g. Sorted out with the host" : "e.g. Didn't pay for two months",
+                      text: $note, axis: .vertical)
+                .lineLimit(2...4)
+        } header: {
+            Text("Note (optional)")
+        } footer: {
+            Text(outcome == .noAction
+                 ? "Only admins see the note. The reporter is told it was dealt with."
+                 : "The member sees the note in their notification. The reporter is only told it was dealt with.")
+        }
+
+        Section {
+            Button { error = nil; confirm = true } label: {
+                HStack {
+                    Spacer()
+                    if isWorking { ProgressView() } else { Text("Resolve report").benahFont(.bodyMStrong) }
+                    Spacer()
+                }
+            }
+            .disabled(isWorking || (outcome.needsPerson && person == nil))
+        } footer: {
+            Text("Asks for Face ID and is saved in the action log.")
+        }
+    }
+
+    // MARK: Already resolved
+
+    private var result: some View {
+        Section("How it was resolved") {
+            LabeledContent("Outcome", value: report.outcome?.title ?? "Resolved")
+            if let about = report.aboutName { LabeledContent("About", value: about) }
+            if let note = report.adminNote, !note.isEmpty { LabeledContent("Note", value: note) }
+            if let date = report.resolvedAt {
+                LabeledContent("When", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+            }
+        }
+        .benahFont(.bodyM)
+    }
+
+    // MARK: Actions
+
+    private var confirmTitle: String {
+        switch outcome {
+        case .noAction: "Resolve with no action?"
+        case .warning: "Send \(person?.firstName ?? "them") a warning?"
+        case .restrict: "Restrict \(person?.firstName ?? "them") \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?"
+        }
+    }
+
+    private var confirmMessage: String {
+        switch outcome {
+        case .noAction: "\(report.reporterName) is told the report was dealt with."
+        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) is told it was dealt with."
+        case .restrict: "\(person?.firstName ?? "They") can't create or join groups and are told by a notification. \(report.reporterName) is told it was dealt with."
+        }
+    }
+
+    private func loadGroup() async {
+        guard let service = session.adminService, group == nil else { return }
+        group = await service.group(for: report)
+        let ids = Set((group?.memberIds ?? []) + [report.aboutUserId].compactMap { $0 })
+        var found: [AppUser] = []
+        for id in ids {
+            if let user = try? await session.store.get(AppUser.self, at: FirestorePath.user(id)) { found.append(user) }
+        }
+        members = found.sorted { $0.fullName < $1.fullName }
+        if aboutId == nil { aboutId = report.aboutUserId }
+    }
+
+    private func resolve() async {
+        guard let service = session.adminService else { return }
+        guard await AdminService.confirmWithFaceID("Resolve this report") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
+            AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now)
+            done = "Resolved: \(outcome.title.lowercased()). \(report.reporterName) was told."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

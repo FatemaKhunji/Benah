@@ -34,9 +34,9 @@ struct AdminProfileView: View {
             .listRowInsets(EdgeInsets(top: Space.s24, leading: Space.s16, bottom: Space.s16, trailing: Space.s16))
 
             Section("Settings") {
-                NavigationLink { PreferencesView() } label: {
+                NavigationLink { PreferencesView(showsMemberNotifications: false) } label: {
                     ProfileRow(icon: .sliders, title: "Preferences",
-                               subtitle: session.currentUser?.preferencesSummary(appearance: appearance))
+                               subtitle: "\(session.currentUser?.language == .arabic ? "العربية" : "English") · \(appearance.title)")
                 }
             }
 

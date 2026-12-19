@@ -187,6 +187,8 @@ struct SwapMyTurnSheet: View {
     @State private var target: Target?
     @State private var message = ""
     @State private var isSending = false
+    /// Sent from this sheet: keep the form while it closes (no "already asked" flash).
+    @State private var didSend = false
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -207,7 +209,7 @@ struct SwapMyTurnSheet: View {
                 }
             }
 
-            if pending != nil {
+            if pending != nil && !isSending && !didSend {
                 NoticeCard(icon: .info, title: "You already asked for a swap",
                            message: "Cancel it under ⋯ → Turns & swaps to ask again.", tone: .info)
                 Spacer(minLength: 0)
@@ -241,6 +243,10 @@ struct SwapMyTurnSheet: View {
                 .scrollDismissesKeyboard(.interactively)
 
                 Button {
+                    // Block right away: a Task starts a moment later, and quick taps used to
+                    // send the same request several times.
+                    guard !isSending, !didSend else { return }
+                    isSending = true
                     Task { await send() }
                 } label: {
                     if isSending { ProgressView().tint(Color.benah.textOnBrand) } else { Text(sendTitle) }
@@ -298,7 +304,7 @@ struct SwapMyTurnSheet: View {
     }
 
     private func send() async {
-        guard let target, let me = session.currentUser else { return }
+        guard let target, let me = session.currentUser else { isSending = false; return }
         let note = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let service = JamiyaService(store: session.store, me: me)
         isSending = true
@@ -314,6 +320,7 @@ struct SwapMyTurnSheet: View {
                 toasts.show("Asked \((wantsLater ? later : earlier).count) members. You'll choose from who accepts.",
                             tone: .success, reduceMotion: reduceMotion)
             }
+            didSend = true
             dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

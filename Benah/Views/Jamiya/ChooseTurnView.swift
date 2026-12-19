@@ -52,7 +52,8 @@ struct ChooseTurnView: View {
             if let jamiya { swapSheet(target.turn, in: jamiya) }
         }
         .alert(chooseTitle, isPresented: Binding(get: { chooseOwner != nil }, set: { if !$0 { chooseOwner = nil } })) {
-            Button("Swap") { Task { await completeChosen() } }
+            // Read the member now: closing the alert clears chooseOwner before the Task runs.
+            Button("Swap") { let owner = chooseOwner; Task { await completeChosen(owner) } }
             Button("Cancel", role: .cancel) { chooseOwner = nil }
         } message: {
             Text(chooseMessage)
@@ -162,7 +163,7 @@ struct ChooseTurnView: View {
         }
         .safeAreaInset(edge: .bottom) {
             // Shown when picking a first turn, or once a different free turn is tapped.
-            if canPick && (myTurn == nil || selectedTurn != myTurn) { pickBar(jamiya) }
+            if canPick && (myTurn == nil || (selectedTurn != nil && selectedTurn != myTurn)) { pickBar(jamiya) }
         }
     }
 
@@ -221,6 +222,8 @@ struct ChooseTurnView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             Button {
+                guard !isSaving else { return } // one request, however fast the taps
+                isSaving = true
                 Task { await requestSwap(turn) }
             } label: {
                 if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send swap request") }
@@ -238,7 +241,7 @@ struct ChooseTurnView: View {
     }
 
     private func requestSwap(_ turn: Int) async {
-        guard let service else { return }
+        guard let service else { isSaving = false; return }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -261,8 +264,8 @@ struct ChooseTurnView: View {
         return "You'll get turn \(turn) · \(jamiya.shortMonth(ofRound: turn)). The others who accepted keep their turns."
     }
 
-    private func completeChosen() async {
-        guard let service, let jamiya, let owner = chooseOwner,
+    private func completeChosen(_ owner: String?) async {
+        guard let service, let jamiya, let owner,
               let request = myPendingRequest(in: jamiya) else { return }
         chooseOwner = nil
         do {
@@ -297,8 +300,11 @@ struct ChooseTurnView: View {
         do {
             for try await latest in service.watch(jamiyaId) {
                 guard let latest else { continue }
-                if jamiya == nil, let myId, let current = latest.turns[myId] {
-                    selectedTurn = current // changing an existing turn: start from it
+                // First load, or my turn just changed (a swap went through): start from my
+                // own turn, so the old one doesn't show "was just taken" and no leftover
+                // "Confirm my turn" bar appears.
+                if let myId, let current = latest.turns[myId], jamiya == nil || jamiya?.turns[myId] != current {
+                    selectedTurn = current
                 }
                 jamiya = latest
                 await names.load(latest.memberIds, from: session.store)

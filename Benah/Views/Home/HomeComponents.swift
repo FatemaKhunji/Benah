@@ -113,10 +113,13 @@ struct ActivityRow: View {
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textPrimary)
                         .lineLimit(1)
-                    // Just the name and one status: the details are inside the group.
-                    StatusBadge(activity.badge, tone: activity.badgeTone)
-                        .fixedSize()
-                        .padding(.top, 2)
+                    // Just the name. The section already says the status (In progress,
+                    // Completed); only something waiting for me keeps its badge ("Pay now").
+                    if activity.needsAction {
+                        StatusBadge(activity.badge, tone: activity.badgeTone)
+                            .fixedSize()
+                            .padding(.top, 2)
+                    }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,7 +132,7 @@ struct ActivityRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(activity.subtitle)
+        .accessibilityValue("\(activity.badge), \(activity.subtitle)")
         .accessibilityHint("Opens \(activity.module.displayName)")
     }
 }

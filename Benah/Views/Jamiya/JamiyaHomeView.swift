@@ -50,6 +50,7 @@ struct JamiyaHomeView: View {
                             Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
                                 .disabled(session.currentUser?.isLimited == true)
                             Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                                .disabled(session.currentUser?.isLimited == true)
                         } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)

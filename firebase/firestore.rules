@@ -333,7 +333,7 @@ service cloud.firestore {
         && ((request.resource.data.approach == 'dateFirst' && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin() || joinsLammahWithCode());
-      allow delete: if signedIn() && resource.data.hostId == uid();
+      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
 
     // ---------- Qattah ----------

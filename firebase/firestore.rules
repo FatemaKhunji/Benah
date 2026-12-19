@@ -292,6 +292,17 @@ service cloud.firestore {
     // ---------- Lammah ----------
     match /lammahs/{lammahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // Join with code shows a preview first; the id is only found through joinCodes/{code}.
+      allow get: if signedIn() && resource.data.stage != 'completed';
+      // Join with code: add ONLY yourself to participantIds, before it has happened.
+      function joinsLammahWithCode() {
+        return notLimited()
+          && resource.data.stage != 'completed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
+          && request.resource.data.participantIds.toSet().difference(resource.data.participantIds.toSet()) == [uid()].toSet()
+          && resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet()).size() == 0
+          && request.resource.data.participantIds.size() <= 51;
+      }
       // Create (L2): the host is me; everyone else in it is only invited (they accept or
       // decline themselves); nobody has voted yet; the only availability is mine; a
       // people-first Lammah starts by collecting days, a place-first one with the date vote.
@@ -310,7 +321,7 @@ service cloud.firestore {
         && request.resource.data.venueVotes.size() == 0
         && ((request.resource.data.approach == 'dateFirst' && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin() || joinsLammahWithCode());
       allow delete: if signedIn() && resource.data.hostId == uid();
     }
 

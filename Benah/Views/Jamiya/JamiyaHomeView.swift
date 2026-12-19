@@ -3,7 +3,7 @@
 // Task: J1 · Jam'iya list
 //
 // The Jam'iya tab: title with a + to create, then my Jam'iyas grouped by status.
-// "Join with code" lives on Home (one place for every module), not here.
+// "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
 
@@ -49,7 +49,7 @@ struct JamiyaHomeView: View {
                         Menu {
                             Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
                                 .disabled(session.currentUser?.isLimited == true)
-                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "number") }
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
                         } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)

@@ -578,7 +578,7 @@ struct InvitePeopleView: View {
 
     private var placesLeft: Int { jamiya.openPlaces }
     private var shareText: String {
-        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, tap Join with a code on Home and enter \(jamiya.joinCode)"
+        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, open the Jam'iya tab, tap + then Join with a code, and enter \(jamiya.joinCode)"
     }
 
     var body: some View {

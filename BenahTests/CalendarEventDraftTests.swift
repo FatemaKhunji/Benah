@@ -1,7 +1,7 @@
 // CalendarEventDraftTests.swift
 //
 // Purpose: tests for the little "event description" that the Add to Calendar button
-// saves into the phone's Calendar: its title, notes, day and reminder.
+// saves into the phone's Calendar: its title, times and reminders.
 
 import XCTest
 @testable import Benah
@@ -24,14 +24,36 @@ final class CalendarEventDraftTests: XCTestCase {
         XCTAssertEqual(draft.title, "Lammah: Eid dinner")
     }
 
-    func testDayIsMidnightInBahrainEvenIfGivenATime() {
+    func testWithoutTimesItIsAnAllDayEventAtMidnightInBahrain() {
         let draft = CalendarEventDraft.lammahGathering(title: "Dinner", day: bh(2027, 3, 20, 19, 30))
-        XCTAssertEqual(draft.day, bh(2027, 3, 20))
+        XCTAssertTrue(draft.isAllDay)
+        XCTAssertEqual(draft.start, bh(2027, 3, 20))
     }
 
-    func testReminderRingsAtNineInTheMorningTheDayBefore() {
+    func testAllDayRemindersRingAtNineTheDayBeforeAndNineOnTheDay() {
         let draft = CalendarEventDraft.lammahGathering(title: "Dinner", day: bh(2027, 3, 20))
-        let rings = draft.day.addingTimeInterval(draft.reminderOffset)
-        XCTAssertEqual(rings, bh(2027, 3, 19, 9, 0))
+        let rings = draft.reminderOffsets.map { draft.start.addingTimeInterval($0) }
+        XCTAssertEqual(rings, [bh(2027, 3, 19, 9, 0), bh(2027, 3, 20, 9, 0)])
+    }
+
+    func testGatheringWithTimesIsATimedEvent() {
+        let draft = CalendarEventDraft.lammahGathering(
+            title: "Dinner", day: bh(2027, 3, 20), parts: [.maghrib, .isha])
+        XCTAssertFalse(draft.isAllDay)
+        XCTAssertEqual(draft.start, bh(2027, 3, 20, 18, 0))
+        XCTAssertEqual(draft.end, bh(2027, 3, 20, 23, 0))
+    }
+
+    func testTimedRemindersRingADayBeforeAndTwoHoursBefore() {
+        let draft = CalendarEventDraft.lammahGathering(
+            title: "Dinner", day: bh(2027, 3, 20), parts: [.maghrib, .isha])
+        let rings = draft.reminderOffsets.map { draft.start.addingTimeInterval($0) }
+        XCTAssertEqual(rings, [bh(2027, 3, 19, 18, 0), bh(2027, 3, 20, 16, 0)])
+    }
+
+    func testAllPartsOfTheDayStaysAnAllDayEvent() {
+        let draft = CalendarEventDraft.lammahGathering(
+            title: "Dinner", day: bh(2027, 3, 20), parts: DayPart.allCases)
+        XCTAssertTrue(draft.isAllDay)
     }
 }

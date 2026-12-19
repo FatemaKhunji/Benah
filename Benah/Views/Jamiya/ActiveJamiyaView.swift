@@ -170,6 +170,10 @@ struct ActiveJamiyaView: View {
             Text("Due \(shortDay(jamiya.dueDate(ofRound: round)))")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
+            AddToCalendarButton(draft: .jamiyaPayment(
+                groupName: jamiya.name,
+                amount: jamiya.monthlyContribution,
+                dueDay: jamiya.dueDayStart(ofRound: round)))
         }
     }
 

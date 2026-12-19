@@ -159,6 +159,60 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(Set(l.venueTie.map(\.id)), ["v1", "v2", "v3"])
     }
 
+    // MARK: - When a Lammah counts as completed
+
+    private func confirmed(on date: Date, parts: [DayPart] = [.asr]) -> Lammah {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.stage = .confirmed
+        l.confirmedDate = date
+        l.confirmedParts = parts
+        return l
+    }
+
+    private func year(_ number: Int) -> Date {
+        BenahTime.calendar.date(from: DateComponents(year: number, month: 1, day: 1)) ?? BenahTime.today
+    }
+
+    func testConfirmedLammahStaysUpcomingUntilItsDateAndTimeArePast() {
+        let future = confirmed(on: year(2099))
+        XCTAssertEqual(future.listGroup(for: "a"), .upcoming)
+        XCTAssertFalse(future.isOver)
+        XCTAssertEqual(future.stageText, "Confirmed")
+
+        let past = confirmed(on: year(2020))
+        XCTAssertEqual(past.listGroup(for: "a"), .completed)
+        XCTAssertTrue(past.isOver)
+        XCTAssertEqual(past.stageText, "Completed")
+    }
+
+    func testAMarkedCompletedLammahIsStillUpcomingBeforeItsDate() {
+        var l = confirmed(on: year(2099))
+        l.stage = .completed
+        XCTAssertEqual(l.listGroup(for: "a"), .upcoming)
+    }
+
+    func testItEndsAtTheEndOfTheLastConfirmedPart() {
+        let l = confirmed(on: day(5), parts: [.maghrib, .isha])
+        XCTAssertEqual(l.endsAt, BenahTime.calendar.date(byAdding: .hour, value: 23, to: day(5)))
+        XCTAssertFalse(l.hasEnded(at: BenahTime.calendar.date(byAdding: .hour, value: 22, to: day(5)) ?? .now))
+        XCTAssertTrue(l.hasEnded(at: BenahTime.calendar.date(byAdding: .hour, value: 23, to: day(5)) ?? .now))
+    }
+
+    // MARK: - Shares
+
+    func testSharesShowOnlyAfterTheHostConfirmedEverythingAndEveryoneAnswered() {
+        var l = confirmed(on: year(2099))
+        XCTAssertFalse(l.sharesVisible)                     // nobody answered, host hasn't confirmed
+        l.attendance = ["a": true, "b": false]
+        XCTAssertTrue(l.everyoneAnsweredAttendance)
+        XCTAssertFalse(l.sharesVisible)                     // everyone answered, host hasn't confirmed
+        l.finalisedAt = .now
+        XCTAssertTrue(l.sharesVisible)
+        l.attendance = ["a": true]
+        XCTAssertFalse(l.sharesVisible)                     // someone has not answered
+        XCTAssertEqual(l.waitingForAttendance, ["b"])
+    }
+
     // MARK: - Invite limits
 
     func testInviteLimitsAreThreeToFifty() {

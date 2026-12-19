@@ -133,7 +133,7 @@ struct LammahVenueView: View {
 
             if lammah.venues.count == 1 && isHost {
                 NoticeCard(icon: .info, title: "Only one place",
-                           message: "Add another to start a vote, or confirm this place for everyone.", tone: .info)
+                           message: "Add another place to start the vote.", tone: .info)
             } else if lammah.venues.count < 2 && isHost {
                 NoticeCard(icon: .info, title: "Add at least two places",
                            message: "Members vote once there are two or more to choose from.", tone: .info)
@@ -159,7 +159,9 @@ struct LammahVenueView: View {
                 LammahIconTile(icon: .pin)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(venue.name).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    Text(placeSubtitle(venue)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    if !placeSubtitle(venue).isEmpty {
+                        Text(placeSubtitle(venue)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    }
                 }
                 Spacer(minLength: Space.s8)
                 StatusBadge(venue.lammahCostText, tone: venue.cost == nil ? .neutral : .lammah)
@@ -171,11 +173,6 @@ struct LammahVenueView: View {
                     Text("Details").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
                 }
                 Spacer()
-                if isHost && lammah.venues.count == 1 {
-                    Button("Confirm this place") { venueToConfirm = venue }
-                        .buttonStyle(.benah(.primary, size: .small, fullWidth: false))
-                        .disabled(isWorking)
-                }
                 if canRemove {
                     Button { Task { await remove(venue) } } label: {
                         BenahIconView(.trash, size: 16)
@@ -194,13 +191,8 @@ struct LammahVenueView: View {
         .benahCard()
     }
 
-    /// "Sakhir · Suggested by Huda Kamal"
-    private func placeSubtitle(_ venue: Venue) -> String {
-        var parts: [String] = []
-        if !venue.area.isEmpty { parts.append(venue.area) }
-        parts.append(venue.suggestedBy == lammah.hostId ? "Added by the host" : "Suggested by \(names.name(venue.suggestedBy))")
-        return parts.joined(separator: " · ")
-    }
+    /// The area, e.g. "Sakhir" (only the host adds places, so there is no "added by").
+    private func placeSubtitle(_ venue: Venue) -> String { venue.area }
 
     // MARK: - Vote open
 

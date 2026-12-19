@@ -336,7 +336,10 @@ extension LammahService {
         let myId = me.id
         guard (0...10).contains(children) else { throw LammahError.invalid("Children can be 0 to 10") }
         try await change(lammahId) { lammah in
-            guard lammah.stage == .confirmed else { throw LammahError.wrongStage }
+            guard lammah.stage == .confirmed, !lammah.isOver else { throw LammahError.wrongStage }
+            guard !lammah.isFinalised else {
+                throw LammahError.invalid("The host has confirmed everything, so attendance can't be changed now")
+            }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
             var attendance = lammah.attendance ?? [:]
             attendance[myId] = coming
@@ -372,6 +375,28 @@ extension LammahService {
             if isIn && !item.isShared { item.optedIn.append(myId) }
             lammah.optionalCosts[index] = item
         }
+    }
+
+    // MARK: - L9 · Confirm everything
+
+    /// Host: everyone has said if they are coming, so the plan is fully confirmed. Attendance is
+    /// fixed from here and each person sees their share of the costs. (The Lammah only counts
+    /// as completed once its date and time are over: see Lammah.isOver.)
+    func confirmEverything(_ lammahId: String) async throws {
+        let myId = me.id
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .confirmed, !lammah.isOver else { throw LammahError.wrongStage }
+            guard !lammah.isFinalised else { return }
+            guard lammah.everyoneAnsweredAttendance else {
+                throw LammahError.invalid("Wait until everyone has said if they are coming")
+            }
+            lammah.finalisedAt = .now
+        }
+        await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is fully confirmed",
+                     body: lammah.hasCosts ? "Everything is set. Open it to see your share."
+                                           : "Everything is set. See you there.",
+                     lammah: lammah)
     }
 
     // MARK: - L9 · Finish

@@ -76,6 +76,9 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).
     var costsSetUpAt: Date?
+    /// When the host confirmed everything (everyone had answered). From then on attendance is
+    /// fixed and each person sees their share. nil = not fully confirmed yet.
+    var finalisedAt: Date?
 
     var confirmedVenue: Venue? { venues.first { $0.id == confirmedVenueId } }
 }

@@ -140,7 +140,7 @@ final class HomeViewModel {
             .sorted { $0.createdAt > $1.createdAt }
             .map { HomeActivity(invitation: $0, hostName: MemberNames.shared.name($0.hostId)) }
     }
-    private var runningLammahs: [Lammah] { (lammahs ?? []).filter { $0.stage != .completed } }
+    private var runningLammahs: [Lammah] { (lammahs ?? []).filter { !$0.isOver } }
     private var openQattahs: [Qattah] {
         (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
     }

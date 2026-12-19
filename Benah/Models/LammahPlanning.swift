@@ -231,6 +231,42 @@ extension Lammah {
 
     // MARK: Attendance and costs
 
+    /// Members who haven't said yet if they are coming.
+    var waitingForAttendance: [String] { memberIds.filter { attendance?[$0] == nil } }
+
+    /// Every member has answered "Are you coming?".
+    var everyoneAnsweredAttendance: Bool { !memberIds.isEmpty && waitingForAttendance.isEmpty }
+
+    /// The host confirmed everything.
+    var isFinalised: Bool { finalisedAt != nil }
+
+    /// Each person's share is only shown once the host has confirmed everything and everyone
+    /// has answered, because the split depends on who is coming.
+    var sharesVisible: Bool { isFinalised && everyoneAnsweredAttendance }
+
+    // MARK: When it is over
+
+    /// When the Lammah ends: the end of the last confirmed part of the day (all day = 11 pm).
+    var endsAt: Date? {
+        guard let confirmedDate else { return nil }
+        let hour = confirmedParts?.map(\.endHour).max() ?? DayPart.isha.endHour
+        return BenahTime.calendar.date(byAdding: .hour, value: hour, to: BenahTime.startOfDay(confirmedDate))
+    }
+
+    /// The date and time of the Lammah have passed.
+    func hasEnded(at now: Date = .now) -> Bool {
+        guard let endsAt else { return false }
+        return now >= endsAt
+    }
+
+    /// Done: it is confirmed and its date and time are over. Until then it is "upcoming",
+    /// however many people have confirmed.
+    var isOver: Bool {
+        guard stage == .confirmed || stage == .completed else { return false }
+        if endsAt != nil { return hasEnded() }
+        return stage == .completed
+    }
+
     /// Members who said they are coming. Before they answer, nobody is counted.
     var attendingIds: [String] { memberIds.filter { attendance?[$0] == true } }
 

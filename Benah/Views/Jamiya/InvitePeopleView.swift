@@ -512,9 +512,6 @@ struct PeoplePicker: View {
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
                 .lineLimit(1)
-            Text("\(peopleCount)")
-                .font(.custom("Inter-Regular", size: 11, relativeTo: .caption2))
-                .foregroundStyle(Color.benah.textTertiary)
         }
         .frame(width: 72)
     }

@@ -144,11 +144,11 @@ struct LammahAvailabilityView: View {
             } else {
                 heading("Your days are in",
                         isHost ? "Start the vote when you're ready. You can change your days until then."
-                               : "We'll tell you when the vote opens. You can change your days until then.")
+                               : "You can change your days until the vote opens.")
             }
 
-            // Who has shared, right under the heading.
-            progressCard
+            // Who has shared is for the host only. Members see just their own days.
+            if isHost { progressCard }
 
             if !myAvailability.isEmpty {
                 // The days I picked: shown as they are, changed with the button below.
@@ -215,9 +215,12 @@ struct LammahAvailabilityView: View {
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(days.isEmpty || isSaving)
-                Button("None of these days work") { confirmNone = true }
-                    .buttonStyle(.benah(.tertiary))
-                    .disabled(isSaving)
+                // The host organises it, so "none of these days work" is for members only.
+                if !isHost {
+                    Button("None of these days work") { confirmNone = true }
+                        .buttonStyle(.benah(.tertiary))
+                        .disabled(isSaving)
+                }
                 if hasShared {
                     Button("Cancel") { isEditing = false }
                         .buttonStyle(.benah(.tertiary))

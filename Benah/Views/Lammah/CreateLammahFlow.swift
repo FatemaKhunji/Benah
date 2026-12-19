@@ -9,7 +9,7 @@
 // to the bottom, and nothing is saved until the last step.
 //
 // People first: basics → pick the days it could happen → invite → your own free times
-//               → check your times → Create Lammah (members then mark their days).
+//               → Create Lammah (members then mark their days).
 // Place first:  basics → choose the place (name, map link, does it cost money?)
 //               → the days and times the place is free → invite → Create Lammah
 //               (members then vote on one of those times).
@@ -25,7 +25,7 @@ struct CreateLammahFlow: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Step: Hashable { case basics, pickDates, place, placeTimes, invite, myTimes, review }
+    enum Step: Hashable { case basics, pickDates, place, placeTimes, invite, myTimes }
 
     @State private var step: Step = .basics
     @State private var showErrors = false
@@ -68,7 +68,7 @@ struct CreateLammahFlow: View {
 
     private var steps: [Step] {
         approach == .dateFirst
-            ? [.basics, .pickDates, .invite, .myTimes, .review]
+            ? [.basics, .pickDates, .invite, .myTimes]
             : [.basics, .place, .placeTimes, .invite]
     }
 
@@ -85,7 +85,6 @@ struct CreateLammahFlow: View {
                     case .placeTimes: placeTimesStep
                     case .invite: inviteStep
                     case .myTimes: myTimesStep
-                    case .review: reviewStep
                     }
                 }
                 .padding(.horizontal, Space.s20)
@@ -94,7 +93,7 @@ struct CreateLammahFlow: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
-            .navigationTitle(step == .review ? "Your availability" : "New Lammah")
+            .navigationTitle(step == .myTimes ? "Your availability" : "New Lammah")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -116,11 +115,6 @@ struct CreateLammahFlow: View {
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(isSaving)
-                    if step == .review {
-                        Button("Add another day") { withAnimation { step = .myTimes } }
-                            .buttonStyle(.benah(.tertiary))
-                            .disabled(isSaving)
-                    }
                 }
             }
             .sheet(item: $editingDay) { editing in
@@ -138,8 +132,7 @@ struct CreateLammahFlow: View {
         case .pickDates, .placeTimes: "Invite people"
         case .place: "Add free dates"
         case .invite: approach == .dateFirst ? "Your availability" : "Create Lammah"
-        case .myTimes: "Review availability"
-        case .review: "Create Lammah"
+        case .myTimes: "Create Lammah"
         }
     }
 
@@ -220,22 +213,11 @@ struct CreateLammahFlow: View {
                                }
                            })
             if !pickedDays.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(pickedDays.count) day\(pickedDays.count == 1 ? "" : "s") selected")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                    Text(Self.daysText(pickedDays))
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.s16)
-                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                        .strokeBorder(Color.benah.borderDefault, lineWidth: 1)
-                }
-                .accessibilityElement(children: .combine)
+                // Just the count, small, at the right under the calendar.
+                Text("\(pickedDays.count) \(pickedDays.count == 1 ? "day" : "days") selected")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 DayTimesList(items: sorted(pickedTimes)) { editingDay = EditingDay(day: $0.day) }
             }
         }
@@ -262,8 +244,7 @@ struct CreateLammahFlow: View {
 
     private var myTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            title("When are you free?",
-                  "Tap the days you can make it. Each day starts as all day; tap the pencil below to pick only the parts of the day that suit you.")
+            title("When are you free?")
             LammahCalendar(month: $month,
                            isEnabled: { pickedDays.contains($0) },
                            isSelected: { myTimes[$0] != nil },
@@ -288,17 +269,6 @@ struct CreateLammahFlow: View {
 
     /// A day offered at a single time has nothing to choose.
     private func canChooseTimes(on day: Date) -> Bool { offeredParts(on: day).count > 1 }
-
-    // MARK: - Step · Check your times (people first)
-
-    private var reviewStep: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            title("Check your times", "You can still change these after the Lammah is created.")
-            DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
-                editingDay = EditingDay(day: $0.day)
-            }
-        }
-    }
 
     // MARK: - Step · Choose the place (place first)
 
@@ -543,7 +513,7 @@ struct CreateLammahFlow: View {
             guard invitees.count <= LammahRules.maxInvites else {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")
             }
-        case .myTimes, .review:
+        case .myTimes:
             guard !myTimes.isEmpty else { return fail("Mark at least one day you're free") }
         }
         showErrors = false
@@ -570,7 +540,7 @@ struct CreateLammahFlow: View {
     private func save() async {
         guard let me = session.currentUser else { return }
         // Every earlier step must still be right (e.g. after going back and clearing a field).
-        for earlier in steps where earlier != .review {
+        for earlier in steps {
             guard validate(earlier) else {
                 withAnimation { step = earlier }
                 return

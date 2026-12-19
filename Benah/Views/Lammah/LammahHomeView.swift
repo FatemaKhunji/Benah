@@ -143,7 +143,7 @@ struct LammahHomeView: View {
         let isInvitation = lammah.listGroup(for: myId) == .invitation
         return VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
-                LammahIconTile(icon: lammah.stage == .completed ? .check : .calendar)
+                LammahIconTile(icon: lammah.isOver ? .check : .calendar)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lammah.title)
                         .benahFont(.title3)
@@ -192,10 +192,8 @@ struct LammahHomeView: View {
             return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted"
         case .venueVote:
             return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted"
-        case .confirmed:
-            return "\(lammah.memberCount) going"
-        case .completed:
-            return "\(lammah.memberCount) attended"
+        case .confirmed, .completed:
+            return lammah.isOver ? "\(lammah.memberCount) attended" : "\(lammah.memberCount) going"
         }
     }
 

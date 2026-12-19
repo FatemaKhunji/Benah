@@ -32,14 +32,14 @@ struct AdminOverviewView: View {
                 newestReports
             }
             .padding(.horizontal, Space.s20)
-            .padding(.top, Space.s8)
+            .padding(.top, Space.s16)
             .padding(.bottom, Space.s32)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
         .benahScreenBackground()
         .navigationTitle("Overview")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)   // the greeting is the header, like the member tabs
         .refreshable { await model?.loadCounts() }
         .task {
             let model = AdminOverviewViewModel(store: session.store)
@@ -54,12 +54,7 @@ struct AdminOverviewView: View {
 
     private var greeting: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("ADMINISTRATOR")
-                .benahFont(.overline)
-                .foregroundStyle(Color.benah.brandNavy)
-            Text("Hello, \(session.currentUser?.firstName ?? "there")")
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
+            AdminHeader(overline: "Administrator", title: "Hello, \(session.currentUser?.firstName ?? "there")")
         }
         .accessibilityElement(children: .combine)
     }

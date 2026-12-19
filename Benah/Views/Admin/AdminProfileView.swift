@@ -12,6 +12,10 @@ struct AdminProfileView: View {
     var body: some View {
         List {
             Section {
+                AdminHeader(overline: "Your account", title: "Profile")
+                    .adminListHeaderRow()
+            }
+            Section {
                 VStack(spacing: Space.s8) {
                     AvatarView(initials: session.currentUser?.initials ?? "?", tone: .navy, size: .large)
                     Text(session.currentUser?.fullName ?? "Administrator")
@@ -49,6 +53,7 @@ struct AdminProfileView: View {
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Profile")
+        .toolbar(.hidden, for: .navigationBar)
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}

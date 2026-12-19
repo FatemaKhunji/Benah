@@ -17,6 +17,13 @@ struct AdminGroupsView: View {
     var body: some View {
         List {
             Section {
+                AdminHeader(overline: "Every group on Benah", title: "Groups")
+                    .adminListHeaderRow()
+            }
+            Section {
+                AdminSearchField(text: $search, prompt: "Group or host name")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
                 Picker("Feature", selection: $module) {
                     ForEach(Module.allCases, id: \.self) { m in
                         Text(model.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
@@ -60,9 +67,8 @@ struct AdminGroupsView: View {
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
-        .navigationTitle("Groups")
+        .navigationTitle("")   // the page has its own big title, like the member pages
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, prompt: "Group or host name")
         .refreshable { await model?.load() }
         .onChange(of: module) { _, newModule in
             if let phase, !GroupPhase.phases(for: newModule).contains(phase) { self.phase = nil }

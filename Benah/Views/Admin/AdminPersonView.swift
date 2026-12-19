@@ -21,6 +21,8 @@ struct AdminPersonView: View {
     @State private var confirmLift = false
     @State private var isWorking = false
     @State private var error: String?
+    /// "Sarah is restricted until Sat 26 Dec." after it was saved.
+    @State private var done: String?
 
     private var isAdmin: Bool { user.role == .admin }
 
@@ -32,6 +34,10 @@ struct AdminPersonView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
             }
+            if let done {
+                Label(done, systemImage: "checkmark.circle")
+                    .foregroundStyle(Color.benah.success)
+            }
             groups
             reports
             actions
@@ -40,7 +46,7 @@ struct AdminPersonView: View {
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
-        .navigationTitle("Account")
+        .navigationTitle("")   // the header card shows who it is, like the member pages
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.load() }
         .task {
@@ -214,6 +220,9 @@ struct AdminPersonView: View {
             user = try await service.restrict(user, for: length, note: note)
             onChange(user)
             error = nil
+            done = (AdminAccountsViewModel.restrictionText(for: user) ?? "Restricted")
+                .replacingOccurrences(of: "Restricted", with: "\(user.firstName) is restricted", options: .anchored)
+                + ". They were told by a notification."
             return true
         } catch {
             self.error = error.localizedDescription
@@ -233,6 +242,7 @@ struct AdminPersonView: View {
             user = try await service.unrestrict(user)
             onChange(user)
             error = nil
+            done = "The restriction was lifted. \(user.firstName) was told by a notification."
         } catch {
             self.error = error.localizedDescription
         }
@@ -251,6 +261,7 @@ struct AdminRestrictSheet: View {
     @State private var length: RestrictionLength = .week
     @State private var note = ""
     @State private var isWorking = false
+    @State private var confirm = false
 
     var body: some View {
         NavigationStack {
@@ -302,14 +313,7 @@ struct AdminRestrictSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    Task {
-                        isWorking = true
-                        let saved = await onConfirm(length, note)
-                        isWorking = false
-                        if saved { dismiss() }
-                    }
-                } label: {
+                Button { confirm = true } label: {
                     if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Restrict account") }
                 }
                 .buttonStyle(.benah(.primary))
@@ -319,6 +323,20 @@ struct AdminRestrictSheet: View {
             }
         }
         .presentationDetents([.large])
+        .alert("Restrict \(user.firstName) \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?",
+               isPresented: $confirm) {
+            Button("Restrict", role: .destructive) {
+                Task {
+                    isWorking = true
+                    let saved = await onConfirm(length, note)
+                    isWorking = false
+                    if saved { dismiss() }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(endText(length)). \(user.firstName) can't create or join groups until then, and is told by a notification.")
+        }
     }
 
     private func endText(_ option: RestrictionLength) -> String {

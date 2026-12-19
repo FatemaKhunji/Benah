@@ -17,6 +17,13 @@ struct AdminAccountsView: View {
     var body: some View {
         List {
             Section {
+                AdminHeader(overline: "Everyone on Benah", title: "Accounts")
+                    .adminListHeaderRow()
+            }
+            Section {
+                AdminSearchField(text: $search, prompt: "Name, number or email")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
                 Picker("Show", selection: $filter) {
                     ForEach(AccountFilter.allCases) { option in
                         Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
@@ -58,7 +65,7 @@ struct AdminAccountsView: View {
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")
-        .searchable(text: $search, prompt: "Name, number or email")
+        .toolbar(.hidden, for: .navigationBar)
         .refreshable { await model?.load() }
         .task {
             // Runs again each time this screen comes back into view (e.g. after deleting a

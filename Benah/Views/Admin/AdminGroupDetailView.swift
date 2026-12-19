@@ -47,7 +47,7 @@ struct AdminGroupDetailView: View {
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
-        .navigationTitle("Group")
+        .navigationTitle("")   // the header card shows which group, like the member pages
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.reload() }
         .task {

@@ -1,0 +1,9 @@
+// Your own signing. Copy this file to Config/Local.xcconfig (git ignores it) and fill in:
+//
+// DEVELOPMENT_TEAM: your Team ID. In Xcode > Settings > Accounts, pick your Apple ID,
+//   your team is listed there; or open developer.apple.com/account > Membership.
+// BENAH_BUNDLE_ID: a bundle ID nobody else uses, e.g. com.benah.app.yourname
+
+DEVELOPMENT_TEAM = ABCDE12345
+BENAH_BUNDLE_ID = com.benah.app.yourname
+BENAH_LOCAL_SIGNING = YES

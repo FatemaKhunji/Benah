@@ -161,21 +161,23 @@ struct AdminGroupDetailView: View {
                     actionRow("Remove a member",
                               detail: current.canRemoveMembers
                                 ? "Choose who. They and the host are told."
-                                : "Not after a Jam'iya has started. Close it instead.",
+                                : "Not after a Jam'iya has started: everyone's turn depends on the full circle.",
                               icon: .minus)
                 }
                 .disabled(isWorking || current.removableIds.isEmpty || !current.canRemoveMembers)
 
                 Button { note = ""; confirmClose = true } label: {
-                    actionRow("Close group", detail: "Ends it for everyone. Kept for history.", icon: .lock)
+                    actionRow("Close group",
+                              detail: closeDetail,
+                              icon: .lock)
                 }
-                .disabled(isWorking || current.isFinished)
+                .disabled(isWorking || !current.canClose)
 
                 Button(role: .destructive) { note = ""; confirmDelete = true } label: {
                     actionRow("Delete group",
                               detail: current.canDelete
                                 ? "Only for fake or test groups. Can't be undone."
-                                : "Not after money has moved. Close it instead.",
+                                : "Not after money has moved: everyone keeps the history.",
                               icon: .trash)
                 }
                 .disabled(isWorking || !current.canDelete)
@@ -185,6 +187,12 @@ struct AdminGroupDetailView: View {
                 Text("Every action asks for Face ID and is saved in the action log.")
             }
         }
+    }
+
+    private var closeDetail: String {
+        if current.canClose { return "Ends it for everyone. Kept for history." }
+        if current.isFinished { return "Already finished." }
+        return "Not while a Jam'iya is running: it finishes after the last turn."
     }
 
     private func actionRow(_ title: String, detail: String, icon: BenahIcon) -> some View {

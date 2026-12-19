@@ -17,7 +17,7 @@
 import Foundation
 
 enum AdminError: LocalizedError {
-    case isAdmin, isHost, hasPaid, jamiyaStarted, moneyMoved, notConfirmed
+    case isAdmin, isHost, hasPaid, jamiyaStarted, moneyMoved, runningJamiya, notConfirmed
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +26,7 @@ enum AdminError: LocalizedError {
         case .hasPaid: "This person has already paid into the Qattah, so they can't be removed. Close it instead."
         case .jamiyaStarted: "This Jam'iya has started: removing someone would break the turns and payouts. Close it instead."
         case .moneyMoved: "Money has already moved in this group, so it can't be deleted. Close it instead: everyone keeps the history."
+        case .runningJamiya: "A running Jam'iya can't be closed: some members have taken the pot and others haven't. It finishes after the last turn."
         case .notConfirmed: "Not confirmed, nothing was changed."
         }
     }
@@ -123,6 +124,7 @@ final class AdminService {
     }
 
     func close(_ group: AdminGroup, note: String) async throws {
+        guard group.canClose else { throw AdminError.runningJamiya }
         let cleanNote = Self.clean(note)
         switch group.source {
         case .jamiya(let j):

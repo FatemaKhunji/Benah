@@ -137,6 +137,13 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("f", .completed))).canRemoveMembers)
     }
 
+    func testARunningJamiyaIsNotClosed() {
+        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).canClose)
+        XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("r", .active))).canClose)
+        XCTAssertTrue(AdminGroup(source: .qattah(Qattah(id: "q", title: "Dinner", kind: .equal,
+                                                       hostId: "h", participantIds: ["h"]))).canClose)
+    }
+
     func testDeleteOnlyBeforeMoneyMoves() {
         XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).canDelete)
         XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("r", .active))).canDelete)

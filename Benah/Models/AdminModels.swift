@@ -211,6 +211,14 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// A running Jam'iya isn't closed either: someone may already have taken the pot while
+    /// others haven't yet. It finishes by itself after the last turn (an admin will be able to
+    /// freeze it in Manage). Lammahs and Qattahs can be closed any time before they finish.
+    var canClose: Bool {
+        if case .jamiya(let j) = source { return j.status == .waiting }
+        return !isFinished
+    }
+
     var canRemoveMembers: Bool {
         if case .jamiya(let j) = source { return j.status == .waiting }
         return !isFinished

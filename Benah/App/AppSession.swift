@@ -182,6 +182,14 @@ final class AppSession {
         }
     }
 
+    /// Reads the profile again, e.g. after an administrator restricted or restored the
+    /// account (the profile is otherwise read once, at sign-in). Keeps the old copy on error.
+    func refreshProfile() async {
+        guard let uid = userId,
+              let fresh = try? await store.get(AppUser.self, at: FirestorePath.user(uid)) else { return }
+        currentUser = fresh
+    }
+
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))

@@ -200,6 +200,17 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
 
     /// A Jam'iya that has started can't lose a member (everyone's turn and payout depend on
     /// the full circle). Before the start the place simply opens again: "2 of 3 joined".
+    /// Delete is only for fake or test groups: once money has moved (a Jam'iya started, or
+    /// someone besides the host paid into a Qattah) the group stays, so everyone keeps the
+    /// history. Close it instead.
+    var canDelete: Bool {
+        switch source {
+        case .jamiya(let j): j.status == .waiting
+        case .lammah: true
+        case .qattah(let q): q.paid.filter { $0.key != q.hostId && $0.value > .zero }.isEmpty
+        }
+    }
+
     var canRemoveMembers: Bool {
         if case .jamiya(let j) = source { return j.status == .waiting }
         return !isFinished

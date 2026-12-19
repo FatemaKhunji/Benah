@@ -137,6 +137,16 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("f", .completed))).canRemoveMembers)
     }
 
+    func testDeleteOnlyBeforeMoneyMoves() {
+        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).canDelete)
+        XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("r", .active))).canDelete)
+        var q = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h", "a"])
+        q.paid = ["h": Money(dinars: 5)]
+        XCTAssertTrue(AdminGroup(source: .qattah(q)).canDelete, "only the host paid")
+        q.paid["a"] = Money(dinars: 5)
+        XCTAssertFalse(AdminGroup(source: .qattah(q)).canDelete)
+    }
+
     func testRemovingFromALammahTakesTheirVotes() {
         var l = Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"], invitedIds: ["a"],
                        approach: .dateFirst, joinCode: "L-TEST1")

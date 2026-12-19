@@ -172,9 +172,13 @@ struct AdminGroupDetailView: View {
                 .disabled(isWorking || current.isFinished)
 
                 Button(role: .destructive) { note = ""; confirmDelete = true } label: {
-                    actionRow("Delete group", detail: "Only for fake or test groups. Can't be undone.", icon: .trash)
+                    actionRow("Delete group",
+                              detail: current.canDelete
+                                ? "Only for fake or test groups. Can't be undone."
+                                : "Not after money has moved. Close it instead.",
+                              icon: .trash)
                 }
-                .disabled(isWorking)
+                .disabled(isWorking || !current.canDelete)
             } header: {
                 Text("Admin actions")
             } footer: {

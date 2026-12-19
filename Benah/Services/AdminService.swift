@@ -17,7 +17,7 @@
 import Foundation
 
 enum AdminError: LocalizedError {
-    case isAdmin, isHost, hasPaid, jamiyaStarted, notConfirmed
+    case isAdmin, isHost, hasPaid, jamiyaStarted, moneyMoved, notConfirmed
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +25,7 @@ enum AdminError: LocalizedError {
         case .isHost: "The host can't be removed. Close the group instead."
         case .hasPaid: "This person has already paid into the Qattah, so they can't be removed. Close it instead."
         case .jamiyaStarted: "This Jam'iya has started: removing someone would break the turns and payouts. Close it instead."
+        case .moneyMoved: "Money has already moved in this group, so it can't be deleted. Close it instead: everyone keeps the history."
         case .notConfirmed: "Not confirmed, nothing was changed."
         }
     }
@@ -141,6 +142,7 @@ final class AdminService {
 
     /// Only for fake or test groups: it disappears for everyone and can't be undone.
     func delete(_ group: AdminGroup, note: String) async throws {
+        guard group.canDelete else { throw AdminError.moneyMoved }
         let cleanNote = Self.clean(note)
         // Told first: the notification names the group, which is gone afterwards.
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,

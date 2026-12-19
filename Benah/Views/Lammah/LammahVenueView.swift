@@ -15,7 +15,15 @@
 import SwiftUI
 
 struct LammahVenueView: View {
-    let lammah: Lammah
+    /// The copy the live listener last sent.
+    private let incoming: Lammah
+    /// A copy read right after I saved something, so the page changes at once even if the live
+    /// update is late. Dropped as soon as the listener sends a newer copy.
+    @State private var fetched: Lammah?
+
+    private var lammah: Lammah { fetched ?? incoming }
+
+    init(lammah: Lammah) { self.incoming = lammah }
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -56,6 +64,7 @@ struct LammahVenueView: View {
                 guard let me = session.currentUser else { return }
                 try await LammahService(store: session.store, me: me).addVenue(lammah.id, venue)
                 toasts.show("\(venue.name) added.", tone: .success, reduceMotion: reduceMotion)
+                await refresh()
             }
         }
         .sheet(isPresented: $showReminder) {
@@ -63,6 +72,7 @@ struct LammahVenueView: View {
                 await sendReminder()
             }
         }
+        .onChange(of: incoming) { fetched = nil }
         .task(id: lammah.venueVotes[myId ?? ""]) {
             if selectedId == nil || selectedId == myVote { selectedId = myVote }
         }
@@ -298,11 +308,19 @@ struct LammahVenueView: View {
         do {
             try await work(LammahService(store: session.store, me: me))
             if let success { toasts.show(success, tone: .success, reduceMotion: reduceMotion) }
+            await refresh()
             return true
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
             return false
         }
+    }
+
+    /// Reads the saved Lammah again so the page shows what I just changed.
+    private func refresh() async {
+        guard let me = session.currentUser,
+              let latest = await LammahService(store: session.store, me: me).fetch(incoming.id) else { return }
+        fetched = latest
     }
 
     private func remove(_ venue: Venue) async {

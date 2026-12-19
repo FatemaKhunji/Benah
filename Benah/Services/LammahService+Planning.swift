@@ -40,6 +40,11 @@ extension LammahService {
         }
     }
 
+    /// The newest saved copy, read straight away (used to refresh a screen right after a save).
+    func fetch(_ id: String) async -> Lammah? {
+        try? await store.get(Lammah.self, at: path(id))
+    }
+
     // MARK: - Shared helpers
 
     /// Reads the newest copy, edits it and saves it in one transaction (see DataStore.update).

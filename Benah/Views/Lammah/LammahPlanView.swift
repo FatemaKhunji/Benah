@@ -20,6 +20,7 @@ struct LammahPlanView: View {
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
 
     @State private var busy = false
     /// The host-only "who is coming" page.
@@ -192,10 +193,6 @@ struct LammahPlanView: View {
                 if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
                     Divider()
                     costRow("Your share", share.formatted(), strong: true)
-                } else if !isCompleted {
-                    Text("You'll see your share once the host has confirmed everything.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
                 }
 
                 if let qattahId = lammah.linkedQattahId {
@@ -286,7 +283,8 @@ struct LammahPlanView: View {
                     .disabled(busy)
                 } else if !lammah.isFinalised {
                     Button {
-                        Task { _ = await saveAttendance() }
+                        // Members go back to the list after answering; reopening shows their answer.
+                        Task { if await saveAttendance() { dismiss() } }
                     } label: {
                         if busy {
                             ProgressView().tint(Color.benah.textOnBrand)

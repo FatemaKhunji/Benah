@@ -200,6 +200,60 @@ extension Lammah {
             .sorted { $0.votes != $1.votes ? $0.votes > $1.votes : $0.day < $1.day }
     }
 
+    /// The days tied for the most votes once voting is closed. Empty when one day clearly leads
+    /// (that day is confirmed by the app), so the host only ever chooses when there is a tie.
+    var dateVoteTieDays: [Date] {
+        guard isDateVoteClosed else { return [] }
+        let options = dateVoteOptions
+        guard let top = options.first?.votes, top > 0 else { return [] }
+        let leaders = options.filter { $0.votes == top }
+        return leaders.count > 1 ? leaders.map(\.day).sorted() : []
+    }
+
+    /// Every day on the vote suits every member (with a time they all share), so new dates
+    /// would not help and "Pick new dates" is not offered.
+    var everyDateOnVoteWorksForEveryone: Bool {
+        let members = Set(votingMemberIds)
+        guard !members.isEmpty, !candidateDates.isEmpty else { return false }
+        return candidateDates.allSatisfy { day in
+            availableMembers(on: day).filter(members.contains).count == members.count
+                && !sharedParts(on: day).isEmpty
+        }
+    }
+
+    /// Fixes the day: the times everyone shares, else the times that were offered. People first
+    /// goes on to choose a place; place first (place already fixed) is fully confirmed.
+    mutating func confirmDay(_ day: Date, parts: [DayPart]? = nil) {
+        let day = BenahTime.startOfDay(day)
+        let agreed = parts ?? sharedParts(on: day)
+        confirmedDate = day
+        confirmedParts = (agreed.isEmpty ? offeredParts(on: day) : agreed).sorted()
+        dateVoteClosed = true
+        stage = confirmedVenueId == nil ? .venueVote : .confirmed
+    }
+
+    /// Once everyone has voted the vote closes by itself, and the day with the most votes is
+    /// confirmed at once. On a tie nothing is decided: the host chooses between the tied days.
+    mutating func settleDateVote() {
+        guard stage == .dateVote, everyoneVotedOnDate else { return }
+        dateVoteClosed = true
+        let options = dateVoteOptions
+        guard let top = options.first, top.votes > 0,
+              options.filter({ $0.votes == top.votes }).count == 1 else { return }
+        confirmDay(top.day)
+    }
+
+    /// Same for the place vote: a clear winner is confirmed by the app, a tie is left to the host.
+    mutating func settleVenueVote() {
+        guard stage == .venueVote, everyoneVotedOnVenue else { return }
+        let counts = venueVoteCounts
+        guard let top = counts.first?.voterIds.count, top > 0 else { return }
+        let leaders = counts.filter { $0.voterIds.count == top }
+        guard leaders.count == 1, let winner = leaders.first else { return }
+        confirmedVenueId = winner.venue.id
+        stage = .confirmed
+    }
+
     /// The day with the most votes, or nil when nobody has voted.
     var leadingDate: Date? {
         guard let top = dateVoteOptions.first, top.votes > 0 else { return nil }

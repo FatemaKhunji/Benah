@@ -3,7 +3,7 @@
 // Task: L8 · Costs
 //
 // The host sets what the confirmed place costs and any extras (food, decorations…), and how
-// the cost is shared. "Review shares" saves it and opens LammahCostBreakdownView.
+// the cost is shared. "Save" returns to the plan, where the costs show.
 // A free Lammah just turns the switch off.
 
 import SwiftUI
@@ -13,6 +13,7 @@ struct LammahCostsSetupView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var hasCosts: Bool
@@ -28,7 +29,6 @@ struct LammahCostsSetupView: View {
     @State private var extraShared = true
     @State private var showErrors = false
     @State private var isSaving = false
-    @State private var showBreakdown = false
 
     init(lammah: Lammah) {
         self.lammah = lammah
@@ -97,14 +97,11 @@ struct LammahCostsSetupView: View {
                     Task { await save() }
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
-                    else { Text(hasCosts ? "Review shares" : "Save as free") }
+                    else { Text(hasCosts ? "Save" : "Save as free") }
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(isSaving)
             }
-        }
-        .navigationDestination(isPresented: $showBreakdown) {
-            LammahCostBreakdownView(lammah: lammah)
         }
     }
 
@@ -249,11 +246,9 @@ struct LammahCostsSetupView: View {
         do {
             try await LammahService(store: session.store, me: me)
                 .saveCosts(lammah.id, venueCost: hasCosts ? venueCost : nil, optionalCosts: hasCosts ? extras : [])
-            if hasCosts {
-                showBreakdown = true
-            } else {
-                toasts.show("Saved as a free Lammah.", tone: .success, reduceMotion: reduceMotion)
-            }
+            toasts.show(hasCosts ? "Costs saved." : "Saved as a free Lammah.", tone: .success, reduceMotion: reduceMotion)
+            // Back to the plan, where the costs now show.
+            dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

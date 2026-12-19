@@ -159,6 +159,61 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(Set(l.venueTie.map(\.id)), ["v1", "v2", "v3"])
     }
 
+    // MARK: - Date vote settles by itself
+
+    private func dateVote(votes: [String: Int], candidates: [Int] = [1, 2, 3]) -> Lammah {
+        var l = lammah(candidates: candidates,
+                       answers: ["a": times(candidates), "b": times(candidates), "c": times(candidates)])
+        l.stage = .dateVote
+        l.dateVotes = votes.mapValues(day)
+        return l
+    }
+
+    func testClearWinnerIsConfirmedByTheAppAndMovesToThePlace() {
+        var l = dateVote(votes: ["a": 2, "b": 2, "c": 3])
+        l.settleDateVote()
+        XCTAssertEqual(l.confirmedDate, day(2))
+        XCTAssertEqual(l.stage, .venueVote)
+        XCTAssertTrue(l.dateVoteTieDays.isEmpty)
+    }
+
+    func testTieClosesTheVoteButLeavesTheChoiceToTheHost() {
+        var l = dateVote(votes: ["a": 1, "b": 2, "c": 3])
+        l.settleDateVote()
+        XCTAssertNil(l.confirmedDate)
+        XCTAssertEqual(l.stage, .dateVote)
+        XCTAssertEqual(l.dateVoteTieDays, [day(1), day(2), day(3)])
+    }
+
+    func testNothingIsDecidedWhileSomeoneHasNotVoted() {
+        var l = dateVote(votes: ["a": 2, "b": 2])
+        l.settleDateVote()
+        XCTAssertNil(l.confirmedDate)
+        XCTAssertFalse(l.isDateVoteClosed)
+        XCTAssertTrue(l.dateVoteTieDays.isEmpty)
+    }
+
+    func testPickNewDatesIsNotNeededWhenEveryDayWorksForEveryone() {
+        XCTAssertTrue(dateVote(votes: [:]).everyDateOnVoteWorksForEveryone)
+        var l = dateVote(votes: [:])
+        l.availability["c"] = times([1, 2])
+        XCTAssertFalse(l.everyDateOnVoteWorksForEveryone)
+    }
+
+    func testPlaceVoteWithAClearWinnerIsConfirmedByTheApp() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1", "d": "v2"])
+        l.settleVenueVote()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+        XCTAssertEqual(l.stage, .confirmed)
+    }
+
+    func testPlaceVoteTieIsLeftToTheHost() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2", "d": "v2"])
+        l.settleVenueVote()
+        XCTAssertNil(l.confirmedVenueId)
+        XCTAssertEqual(l.stage, .venueVote)
+    }
+
     // MARK: - When a Lammah counts as completed
 
     private func confirmed(on date: Date, parts: [DayPart] = [.asr]) -> Lammah {

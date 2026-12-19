@@ -61,14 +61,15 @@ struct LammahHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
-                        .disabled(session.currentUser?.isLimited == true)
-                        .opacity(session.currentUser?.isLimited == true ? 0.4 : 1)
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
+                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah) ? 0.4 : 1)
                         .accessibilityLabel("Plan or join a Lammah")
                     }
                 }
                 .padding(.top, Space.s16)
 
                 RestrictedBanner()
+                PausedBanner(module: .lammah)
 
                 if let loadError {
                     ErrorStateView(message: loadError) {
@@ -225,7 +226,7 @@ struct LammahHomeView: View {
             Button("Plan a Lammah") { showCreate = true }
                 .benahFont(.labelM)
                 .foregroundStyle(Color.benah.brandNavy)
-                .disabled(session.currentUser?.isLimited == true)
+                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.s32)

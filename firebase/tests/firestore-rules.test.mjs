@@ -301,6 +301,23 @@ await t('Dave (admin) reads the action log', 'allow', () => getDocs(collection(D
 await t('Bob reads the action log', 'deny', () => getDocs(collection(B, 'adminLog')));
 await t('Bob writes a log line', 'deny', () => setDoc(doc(B, 'adminLog/l4'), logLine('bob')));
 
+// Reports (X2) and Manage (X5)
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'reports/rp1'), { reporterId: 'alice', reporterName: 'Alice', reason: 'Late', status: 'open' }));
+await t('Dave (admin) resolves a report', 'allow', () => updateDoc(doc(D, 'reports/rp1'), { status: 'resolved', outcome: 'warning', adminNote: 'Talked to them' }));
+await t('Alice edits her own report after it was resolved', 'deny', () => updateDoc(doc(A, 'reports/rp1'), { status: 'open' }));
+await t('Dave (admin) pauses Jam\'iya', 'allow', () => setDoc(doc(D, 'appConfig/features'), { jamiyaPaused: true, lammahPaused: false, qattahPaused: false }));
+await t('Bob pauses Lammah', 'deny', () => setDoc(doc(B, 'appConfig/features'), { lammahPaused: true }));
+await t('Bob reads which features are paused', 'allow', () => getDoc(doc(B, 'appConfig/features')));
+await t('Bob creates a Jam\'iya while it is paused', 'deny', () => setDoc(doc(B, 'jamiyas/p1'), { ...jam, hostId: 'bob', memberIds: ['bob'] }));
+await t('Dave (admin) turns Jam\'iya back on', 'allow', () => setDoc(doc(D, 'appConfig/features'), { jamiyaPaused: false, lammahPaused: false, qattahPaused: false }));
+await t('Bob creates a Jam\'iya again', 'allow', () => setDoc(doc(B, 'jamiyas/p2'), { ...jam, hostId: 'bob', memberIds: ['bob'] }));
+const ann = (by) => ({ id: 'a1', title: 'Payments are slow', body: '', adminId: by, adminName: 'Dave', isActive: true, createdAt: serverTimestamp() });
+await t('Dave (admin) posts an announcement', 'allow', () => setDoc(doc(D, 'announcements/a1'), ann('dave')));
+await t('Bob reads the announcements', 'allow', () => getDocs(collection(B, 'announcements')));
+await t('Bob posts an announcement', 'deny', () => setDoc(doc(B, 'announcements/a2'), ann('bob')));
+await t('Dave (admin) ends the announcement', 'allow', () => updateDoc(doc(D, 'announcements/a1'), { isActive: false }));
+await t('Dave (admin) deletes an announcement', 'deny', () => del(D, 'announcements/a1'));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

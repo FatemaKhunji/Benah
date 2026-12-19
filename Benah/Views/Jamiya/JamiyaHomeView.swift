@@ -59,14 +59,15 @@ struct JamiyaHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
-                        .disabled(session.currentUser?.isLimited == true)
-                        .opacity(session.currentUser?.isLimited == true ? 0.4 : 1)
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
+                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya) ? 0.4 : 1)
                         .accessibilityLabel("Create or join a Jam'iya")
                     }
                 }
                 .padding(.top, Space.s16)
 
                 RestrictedBanner()
+                PausedBanner(module: .jamiya)
 
                 if let loadError {
                     ErrorStateView(message: loadError) {
@@ -207,10 +208,10 @@ struct JamiyaHomeView: View {
             VStack(spacing: Space.s8) {
                 Button("Create a Jam'iya") { showCreate = true }
                     .buttonStyle(.benah(.primary))
-                    .disabled(session.currentUser?.isLimited == true)
+                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
                 Button("Join with a code") { showJoinWithCode = true }
                     .buttonStyle(.benah(.secondary))
-                    .disabled(session.currentUser?.isLimited == true)
+                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
             }
             .padding(.top, Space.s8)
         }

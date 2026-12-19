@@ -138,4 +138,7 @@ enum FirestorePath {
     static let admins = "admins"
     /// One line per administrator action (AdminAction), newest read in Manage.
     static let adminLog = "adminLog"
+    /// appConfig/features → FeatureStatus (which features an admin paused).
+    static let featureStatus = "appConfig/features"
+    static let announcements = "announcements"
 }

@@ -17,6 +17,8 @@ struct AdminPersonView: View {
 
     @Environment(AppSession.self) private var session
     @State private var model: AdminPersonViewModel?
+    /// For an administrator's page: their lines in the action log, newest first.
+    @State private var staffLog: [AdminAction]?
     @State private var showRestrict = false
     @State private var confirmLift = false
     @State private var isWorking = false
@@ -31,7 +33,8 @@ struct AdminPersonView: View {
     var body: some View {
         List {
             header
-            numbers
+            // A staff account has no groups or reports: show what they did instead.
+            if isAdmin { staffActivity } else { numbers }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
@@ -40,8 +43,10 @@ struct AdminPersonView: View {
                 Label(done, systemImage: doneIsGood ? "checkmark.circle" : "info.circle")
                     .foregroundStyle(doneIsGood ? Color.benah.success : Color.benah.brandNavy)
             }
-            groups
-            reports
+            if !isAdmin {
+                groups
+                reports
+            }
             actions
         }
         .listStyle(.insetGrouped)
@@ -109,6 +114,43 @@ struct AdminPersonView: View {
         if let email = user.email, !email.isEmpty { parts.append(email) }
         parts.append("Joined \(user.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
         return parts.joined(separator: " · ")
+    }
+
+    /// An administrator: "Staff account", how many actions, and the latest five.
+    private var staffActivity: some View {
+        Section {
+            LabeledContent("Role", value: "Administrator")
+            LabeledContent("Actions in the log", value: staffLog.map { "\($0.count)" } ?? "…")
+            if let staffLog, !staffLog.isEmpty {
+                ForEach(staffLog.prefix(5)) { entry in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(entry.title)
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Spacer()
+                            Text(entry.createdAt.formatted(.dateTime.day().month(.abbreviated)))
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textTertiary)
+                        }
+                        Text(entry.personName.map { "\($0) · \(entry.targetName)" } ?? entry.targetName)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        } header: {
+            Text("Staff activity")
+        }
+        .benahFont(.bodyM)
+        .task {
+            guard staffLog == nil else { return }
+            let entries = (try? await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
+                                                         whereField: "adminId", equals: user.id)) ?? []
+            staffLog = entries.sorted { $0.createdAt > $1.createdAt }
+        }
     }
 
     private var numbers: some View {

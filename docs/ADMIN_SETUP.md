@@ -49,6 +49,14 @@ Each one asks for Face ID, notifies the people affected and adds a line to `admi
 A timed restriction ends by itself: the app and the rules both compare `restrictedUntil`
 with the time now. An admin can never make someone an admin from the app.
 
+## Reports and Manage (tasks X2, X5)
+- **Reports:** open a report → choose *No action*, *Send a warning* or *Restrict* (pick who
+  it's about from the group's members) → Resolve. The reporter is only told it was dealt with.
+- **Pause a feature:** Manage → Feature status. Nobody can create or join in that feature
+  (the rules check `appConfig/features` too); existing groups keep working.
+- **Announcements:** Manage → New announcement. Shows on every member's Home until ended.
+- **Action log:** Manage → Action log. Every admin action, can't be edited or deleted.
+
 ## Backups
 - Forgot password: "Forgot your password?" on Log in (with email) sends a reset link.
 - Lost email or left the team: the owner deletes the `admins/{uid}` document and

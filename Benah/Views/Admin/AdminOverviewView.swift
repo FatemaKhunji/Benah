@@ -212,7 +212,11 @@ struct AdminOverviewView: View {
             } else if let reports = model?.newestOpen, !reports.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(reports) { report in
-                        ReportRow(report: report)
+                        // Opens the report itself, like a row in the Reports tab.
+                        NavigationLink { AdminReportDetailView(report: report) } label: {
+                            ReportRow(report: report)
+                        }
+                        .buttonStyle(.plain)
                         if report.id != reports.last?.id {
                             Divider().padding(.leading, 56)
                         }
@@ -290,11 +294,15 @@ private struct ReportRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            Text(report.createdAt, format: .relative(presentation: .named))
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textTertiary)
+            VStack(alignment: .trailing, spacing: Space.s8) {
+                Text(report.createdAt, format: .relative(presentation: .named))
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textTertiary)
+                BenahIconView(.chevron, size: 12).foregroundStyle(Color.benah.textTertiary)
+            }
         }
         .padding(.vertical, Space.s8)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

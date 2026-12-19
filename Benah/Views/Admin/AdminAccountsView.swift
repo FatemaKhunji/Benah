@@ -61,7 +61,9 @@ struct AdminAccountsView: View {
         .searchable(text: $search, prompt: "Name, number or email")
         .refreshable { await model?.load() }
         .task {
-            guard model == nil else { return }
+            // Runs again each time this screen comes back into view (e.g. after deleting a
+            // group or restricting someone), so the list is never out of date.
+            if let model { await model.load(); return }
             let model = AdminAccountsViewModel(store: session.store)
             self.model = model
             await model.load()

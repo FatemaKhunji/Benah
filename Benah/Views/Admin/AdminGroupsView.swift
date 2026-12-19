@@ -68,7 +68,9 @@ struct AdminGroupsView: View {
             if let phase, !GroupPhase.phases(for: newModule).contains(phase) { self.phase = nil }
         }
         .task {
-            guard model == nil else { return }
+            // Runs again each time this screen comes back into view (e.g. after deleting a
+            // group or restricting someone), so the list is never out of date.
+            if let model { await model.load(); return }
             let model = AdminGroupsViewModel(store: session.store)
             self.model = model
             await model.load()

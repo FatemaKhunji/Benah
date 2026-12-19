@@ -28,6 +28,8 @@ enum LammahRules {
     static let nameLimit = 40
     static let descriptionLimit = 120
     static let placeNameLimit = 60
+    /// Fewest people a Lammah must invite when it is created (the host not counted).
+    static let minInvites = 3
     /// Most people one Lammah can invite (the host not counted).
     static let maxInvites = 50
     /// How far ahead the calendar goes.
@@ -64,6 +66,12 @@ struct LammahService {
     func create(_ new: NewLammah) async throws -> Lammah {
         var seen: Set<String> = [me.id] // never the host, never the same person twice
         let invitees = new.invitees.filter { seen.insert($0).inserted }
+        guard invitees.count >= LammahRules.minInvites else {
+            throw LammahError.invalid("Invite at least \(LammahRules.minInvites) people")
+        }
+        guard invitees.count <= LammahRules.maxInvites else {
+            throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
+        }
         var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())

@@ -116,10 +116,28 @@ extension LammahService {
                 unavailable.removeAll { $0 == myId }
             }
             lammah.unavailableIds = unavailable.isEmpty ? nil : unavailable
+            // The last answer in: the app picks the day, or the days to vote on (see Lammah.datePlan).
+            lammah.applyDatePlan()
         }
-        if lammah.waitingForAvailability.isEmpty {
-            await notify([lammah.hostId], kind: .general, title: "Everyone shared their days",
-                         body: "Pick the days to vote on for \(lammah.title).", lammah: lammah)
+        switch lammah.stage {
+        case .dateVote:
+            await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
+                         body: "\(lammah.candidateDates.count) \(lammah.candidateDates.count == 1 ? "day" : "days") to choose from.",
+                         lammah: lammah)
+        case .venueVote, .confirmed:
+            if let day = lammah.confirmedDate {
+                await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is on \(day.lammahShortDay)",
+                             body: lammah.stage == .venueVote ? "Everyone is free. Next: choose where to meet." : "See the plan.",
+                             lammah: lammah)
+            }
+        case .collectingAvailability:
+            if lammah.invitedIds.isEmpty && lammah.waitingForAvailability.isEmpty {
+                // Everyone answered but nobody is free on any day: the host decides what to do.
+                await notify([lammah.hostId], kind: .general, title: "Everyone shared their days",
+                             body: "No day suits anyone yet. Check the days for \(lammah.title).", lammah: lammah)
+            }
+        case .completed:
+            break
         }
     }
 

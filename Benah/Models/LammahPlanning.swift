@@ -8,6 +8,16 @@ import Foundation
 /// The answer to "Go ahead without Ali and Noor?" (Figma GroupVote).
 enum GoAheadAnswer: String, Codable, Sendable { case agree, disagree }
 
+/// What happens with everyone's free days (see `Lammah.datePlan`).
+enum DatePlan: Equatable, Sendable {
+    /// Nobody is free on any day yet.
+    case noDays
+    /// One day suits everyone: it is picked without a vote.
+    case confirm(Date)
+    /// Members vote on these days.
+    case vote([Date])
+}
+
 /// One day on the date vote, with who chose it.
 struct DateVoteOption: Identifiable, Hashable, Sendable {
     var day: Date
@@ -83,6 +93,75 @@ extension Lammah {
         candidateDates
             .map { (day: $0, free: availableMembers(on: $0)) }
             .sorted { $0.free.count != $1.free.count ? $0.free.count > $1.free.count : $0.day < $1.day }
+    }
+
+    // MARK: Choosing the days to vote on
+
+    /// Members whose free days count: they shared days and didn't say none work.
+    var membersWithDays: [String] { votingMemberIds.filter { hasSharedAvailability($0) } }
+
+    /// What to do with everyone's free days (people first):
+    ///   • exactly one day suits everyone (and they share a time) → that day is picked, no vote
+    ///   • several days suit everyone → vote on those days
+    ///   • no day suits everyone → vote on the day(s) the most members are free
+    /// e.g. A free 1,2 · B free 2,3 · C free 3,4 → nobody is free on every day; days 2 and 3
+    /// each have two members, so the vote is on 2 and 3.
+    var datePlan: DatePlan {
+        let members = Set(membersWithDays)
+        guard !members.isEmpty else { return .noDays }
+        let days = Array(Set(candidateDates.map(BenahTime.startOfDay))).sorted()
+        let counted = days.map { day -> (day: Date, free: Int, everyone: Bool) in
+            let free = availableMembers(on: day).filter(members.contains).count
+            // Everyone free on the day, and at least one time that works for all of them.
+            return (day, free, free == members.count && !sharedParts(on: day).isEmpty)
+        }
+        let unanimous = counted.filter(\.everyone).map(\.day)
+        if unanimous.count == 1, let only = unanimous.first { return .confirm(only) }
+        if unanimous.count > 1 { return .vote(unanimous) }
+        guard let most = counted.map(\.free).max(), most > 0 else { return .noDays }
+        return .vote(counted.filter { $0.free == most }.map(\.day))
+    }
+
+    /// The days `datePlan` puts forward (one day when it is already decided).
+    var suggestedVoteDays: [Date] {
+        switch datePlan {
+        case .noDays: []
+        case .confirm(let day): [day]
+        case .vote(let days): days
+        }
+    }
+
+    /// The times shown for a day on the vote: the ones everyone shares, else what was offered.
+    func voteTimes(on day: Date) -> DayTimes {
+        let shared = sharedParts(on: day)
+        return DayTimes(day: BenahTime.startOfDay(day), parts: shared.isEmpty ? offeredParts(on: day) : shared)
+    }
+
+    /// Acts on `datePlan` once everyone has answered: confirms the one day everyone agrees on,
+    /// or opens the vote on the best days. It waits while anyone is still invited (hasn't
+    /// accepted yet), so nobody is left out; the host can always start the vote by hand.
+    /// Returns what it did.
+    @discardableResult
+    mutating func applyDatePlan() -> DatePlan {
+        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return .noDays }
+        let plan = datePlan
+        switch plan {
+        case .noDays:
+            break
+        case .confirm(let day):
+            confirmedDate = day
+            confirmedParts = sharedParts(on: day).sorted()
+            dateVoteClosed = true
+            stage = confirmedVenueId == nil ? .venueVote : .confirmed
+        case .vote(let days):
+            placeTimes = days.map { voteTimes(on: $0) }
+            candidateDates = days
+            dateVotes = [:]
+            dateVoteClosed = nil
+            goAheadAnswers = nil
+            stage = .dateVote
+        }
+        return plan
     }
 
     /// The date vote, most votes first (ties: earliest day first).

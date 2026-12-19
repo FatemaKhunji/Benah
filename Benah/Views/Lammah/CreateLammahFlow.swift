@@ -206,8 +206,7 @@ struct CreateLammahFlow: View {
 
     private var pickDatesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            title("When could it happen?",
-                  "Tap every day that could work. They don't need to be in a row. Use the box on the left to pick a whole week. Each day starts as all day; tap the pencil below to change it.")
+            title("When could it happen?")
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { pickedTimes[$0] != nil },
@@ -275,17 +274,29 @@ struct CreateLammahFlow: View {
                            selectedLegend: "Your availability",
                            availableLegend: "Picked days")
             if !myTimes.isEmpty {
-                DayTimesList(items: sorted(myTimes)) { editingDay = EditingDay(day: $0.day) }
+                DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
+                    editingDay = EditingDay(day: $0.day)
+                }
             }
         }
     }
+
+    /// The parts of `day` I may pick for myself: only what was offered when the days were picked.
+    private func offeredParts(on day: Date) -> [DayPart] {
+        (pickedTimes[day] ?? DayPart.allCases).sorted()
+    }
+
+    /// A day offered at a single time has nothing to choose.
+    private func canChooseTimes(on day: Date) -> Bool { offeredParts(on: day).count > 1 }
 
     // MARK: - Step · Check your times (people first)
 
     private var reviewStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("Check your times", "You can still change these after the Lammah is created.")
-            DayTimesList(items: sorted(myTimes)) { editingDay = EditingDay(day: $0.day) }
+            DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
+                editingDay = EditingDay(day: $0.day)
+            }
         }
     }
 
@@ -323,7 +334,6 @@ struct CreateLammahFlow: View {
                           isRequired: true, error: placeNameError, maxLength: LammahRules.placeNameLimit,
                           showsCounter: false, singleLine: true)
             BenahTextField(label: "Map link (optional)", text: $mapLink, placeholder: "maps.app.goo.gl/…",
-                           helper: "So everyone can find it. We can't see the place's bookings, so you'll add its free dates next.",
                            keyboard: .URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -425,15 +435,19 @@ struct CreateLammahFlow: View {
 
     private var inviteStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            title("Who is invited?")
-            PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true)
-            NoticeCard(icon: .users,
-                       title: invitees.isEmpty ? "No one invited yet"
-                           : "\(invitees.count) \(invitees.count == 1 ? "person" : "people") will be invited",
-                       message: invitees.isEmpty
-                           ? "You can share the join code after creating."
-                           : "Everyone accepts or declines their own invitation before taking part.",
-                       tone: .danger)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Who is invited?")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Space.s8)
+                Text("\(invitees.count) invited")
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(invitees.count < LammahRules.minInvites ? Color.benah.textSecondary : Color.benah.lammah)
+                    .accessibilityLabel("\(invitees.count) of \(LammahRules.minInvites) to \(LammahRules.maxInvites) people invited")
+            }
+            PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true,
+                         groupsStyle: .circles)
         }
     }
 
@@ -445,6 +459,7 @@ struct CreateLammahFlow: View {
         let list: TimesList = approach == .placeFirst ? .place : (step == .pickDates ? .picked : .mine)
         DayTimesSheet(day: day,
                       initial: times(in: list)[day] ?? [],
+                      allowed: list == .mine ? offeredParts(on: day) : DayPart.allCases,
                       onSave: { parts in setTimes(parts, for: day, in: list) },
                       onRemove: { setTimes(nil, for: day, in: list) })
     }
@@ -522,6 +537,9 @@ struct CreateLammahFlow: View {
         case .placeTimes:
             guard !placeTimes.isEmpty else { return fail("Pick at least one day the place is free") }
         case .invite:
+            guard invitees.count >= LammahRules.minInvites else {
+                return fail("Invite at least \(LammahRules.minInvites) people")
+            }
             guard invitees.count <= LammahRules.maxInvites else {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")
             }
@@ -587,13 +605,13 @@ struct CreateLammahFlow: View {
 
         do {
             let lammah = try await LammahService(store: session.store, me: me).create(new)
-            toasts.show(invitees.isEmpty
-                        ? "\(lammah.title) created. Share the join code to invite people."
-                        : "\(lammah.title) created and \(invitees.count) invitation\(invitees.count == 1 ? "" : "s") sent.",
+            toasts.show("\(lammah.title) created and \(invitees.count) invitation\(invitees.count == 1 ? "" : "s") sent.",
                         tone: .success, reduceMotion: reduceMotion)
             onCreated(lammah.id)
             Task { await askForNotificationsAtMeaningfulMoment(session) }
             dismiss()
+        } catch let error as LammahError {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         } catch {
             toasts.show("Your Lammah couldn't be created. Check your connection and try again.",
                         tone: .danger, reduceMotion: reduceMotion)

@@ -64,6 +64,7 @@ struct LammahAvailabilityView: View {
         .sheet(item: $editingDay) { editing in
             DayTimesSheet(day: editing.day,
                           initial: days[editing.day] ?? [],
+                          allowed: lammah.offeredParts(on: editing.day),
                           onSave: { parts in setParts(parts, for: editing.day) },
                           onRemove: { days[editing.day] = nil })
         }
@@ -94,7 +95,9 @@ struct LammahAvailabilityView: View {
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                DayTimesList(items: sortedDays) { editingDay = EditingDay(day: $0.day) }
+                DayTimesList(items: sortedDays, canEdit: { canChooseTimes(on: $0.day) }) {
+                    editingDay = EditingDay(day: $0.day)
+                }
             }
         }
     }
@@ -102,6 +105,9 @@ struct LammahAvailabilityView: View {
     private var sortedDays: [DayTimes] {
         days.map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
     }
+
+    /// A day offered at a single time has nothing to choose, so it gets no edit button.
+    private func canChooseTimes(on day: Date) -> Bool { lammah.offeredParts(on: day).count > 1 }
 
     private func toggle(_ day: Date) {
         if days[day] != nil {
@@ -136,7 +142,7 @@ struct LammahAvailabilityView: View {
             } else {
                 heading("Your days are in",
                         "We'll tell you when the vote opens. You can change your days until then.")
-                DayTimesList(items: myAvailability) { item in
+                DayTimesList(items: myAvailability, canEdit: { canChooseTimes(on: $0.day) }) { item in
                     startEditing()
                     editingDay = EditingDay(day: item.day)
                 }
@@ -182,8 +188,9 @@ struct LammahAvailabilityView: View {
         lammah.daysByAvailability.filter { !$0.free.isEmpty }
     }
 
-    /// The days with the most people free, up to five, until the host changes it.
-    private var selection: Set<Date> { chosen ?? Set(rows.prefix(5).map(\.day)) }
+    /// The days the app puts forward (everyone's day, or the days most people are free),
+    /// until the host changes it. At most ten can go to a vote.
+    private var selection: Set<Date> { chosen ?? Set(lammah.suggestedVoteDays.prefix(10)) }
 
     private var hostPanel: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -191,7 +198,7 @@ struct LammahAvailabilityView: View {
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("Members vote for one of these days. The days where most people are free come first.")
+            Text("Ticked days are the best match for everyone. Members vote for one of them.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             if rows.isEmpty {
@@ -321,10 +328,7 @@ struct LammahAvailabilityView: View {
         let picked = selection.sorted()
         guard !picked.isEmpty else { return }
         // The vote shows the times everyone shares, or the offered times when there are none.
-        let times: [DayTimes] = picked.map { day in
-            let shared = lammah.sharedParts(on: day)
-            return DayTimes(day: day, parts: shared.isEmpty ? lammah.offeredParts(on: day) : shared)
-        }
+        let times: [DayTimes] = picked.map { lammah.voteTimes(on: $0) }
         isSaving = true
         defer { isSaving = false }
         do {

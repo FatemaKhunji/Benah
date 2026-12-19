@@ -327,11 +327,18 @@ struct LammahCalendar: View {
 struct DayTimesSheet: View {
     let day: Date
     let initial: [DayPart]
+    /// The parts of this day that can be picked. Anything else is not shown at all
+    /// (a day offered only at Asr never lists Isha or "All day").
+    var allowed: [DayPart] = DayPart.allCases
     let onSave: ([DayPart]) -> Void
     let onRemove: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var parts: Set<DayPart> = []
+
+    private var allowedSet: Set<DayPart> { Set(allowed) }
+    /// "All day" is only offered when every part of the day can be picked.
+    private var offersAllDay: Bool { allowedSet == Set(DayPart.allCases) }
 
     private var allDay: Binding<Bool> {
         Binding(get: { parts == Set(DayPart.allCases) },
@@ -356,10 +363,12 @@ struct DayTimesSheet: View {
                 .accessibilityLabel("Close")
             }
 
-            Toggle(isOn: allDay) {
-                Text("All day").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+            if offersAllDay {
+                Toggle(isOn: allDay) {
+                    Text("All day").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                }
+                .toggleStyle(.benah)
             }
-            .toggleStyle(.benah)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Selected times").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
@@ -373,7 +382,7 @@ struct DayTimesSheet: View {
             .accessibilityElement(children: .combine)
 
             ChipFlow(spacing: Space.s8) {
-                ForEach(DayPart.allCases, id: \.self) { part in
+                ForEach(allowed.sorted(), id: \.self) { part in
                     BenahChip(part.name, isSelected: parts.contains(part)) {
                         if parts.contains(part) {
                             parts.remove(part)
@@ -385,7 +394,7 @@ struct DayTimesSheet: View {
                 }
             }
 
-            Text(DayPart.allCases.map(\.hint).joined(separator: " · "))
+            Text(allowed.sorted().map(\.hint).joined(separator: " · "))
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
 
@@ -406,7 +415,7 @@ struct DayTimesSheet: View {
         .padding(Space.s20)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onAppear { parts = Set(initial) }
+        .onAppear { parts = Set(initial).intersection(allowedSet) }
     }
 
     /// "Maghrib + Isha · 6:00 – 11:00 pm"
@@ -462,6 +471,8 @@ struct DayTimesList: View {
     let items: [DayTimes]
     /// People first shows "All day" alone; place first also shows the hours.
     var showsAllDayHours: Bool = false
+    /// false = nothing to choose on that day (only one time was offered), so no pencil.
+    var canEdit: (DayTimes) -> Bool = { _ in true }
     let onEdit: (DayTimes) -> Void
 
     var body: some View {
@@ -478,16 +489,18 @@ struct DayTimesList: View {
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     Spacer(minLength: Space.s8)
-                    Button { onEdit(item) } label: {
-                        BenahIconView(.edit, size: 16)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .frame(width: 40, height: 40)
-                            .background(Color.benah.bgSunken, in: Circle())
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                    if canEdit(item) {
+                        Button { onEdit(item) } label: {
+                            BenahIconView(.edit, size: 16)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                .frame(width: 40, height: 40)
+                                .background(Color.benah.bgSunken, in: Circle())
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Change times for \(item.day.lammahLongDay)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Change times for \(item.day.lammahLongDay)")
                 }
                 .padding(.vertical, Space.s12)
                 .overlay(alignment: .bottom) { if index < items.count - 1 { Divider() } }

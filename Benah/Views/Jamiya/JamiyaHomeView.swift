@@ -180,11 +180,10 @@ struct JamiyaHomeView: View {
         .accessibilityLabel("Loading")
     }
 
-    /// A picture of the circle, a headline, one line, and the two ways to start.
+    /// The Jam'iya icon in a small tile (like Lammah's), a headline, one line, and the two ways to start.
     private var emptyState: some View {
         VStack(spacing: Space.s16) {
-            JamiyaCircleArt()
-                .frame(width: 160, height: 160)
+            JamiyaIconTile(size: 72)
                 .accessibilityHidden(true)
             Text("Start your first Jam'iya")
                 .benahFont(.title2)

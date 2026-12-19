@@ -117,4 +117,13 @@ final class JamiyaImprovementsTests: XCTestCase {
         let stale = jamiya(start: nextMonth, turns: ["a": 3, "b": 2, "c": 1])
         XCTAssertNil(JamiyaService.swapConflict([bobToAlice], from: "b", to: "c", in: stale), "stale requests don't block")
     }
+
+    func testAnsweredGroupRequestDoesNotBlockAskingTheAsker() {
+        let j = jamiya(start: nextMonth, turns: ["a": 1, "b": 2, "c": 3])
+        // Alice (#1) asked anyone later; Bob declined. Bob can still ask Alice directly.
+        let aliceLater = SwapRequest(id: "g", fromUserId: "a", toUserIds: ["b", "c"], kind: .group,
+                                     fromRound: 1, wantsLater: true, acceptedIds: [], declinedIds: ["b"])
+        XCTAssertNil(JamiyaService.swapConflict([aliceLater], from: "b", to: "a", in: j))
+        XCTAssertEqual(JamiyaService.swapConflict([aliceLater], from: "c", to: "a", in: j), .swapConflict)
+    }
 }

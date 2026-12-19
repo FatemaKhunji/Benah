@@ -104,26 +104,22 @@ struct ActivityRow: View {
 
     var body: some View {
         Button(action: action) {
+            // Badge under the text (not beside it), so the name never gets squeezed.
             HStack(spacing: Space.s12) {
-                BenahIconView(activity.icon, size: 20)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(width: 40, height: 40)
-                    .background(Color.benah.brandNavyTint,
-                                in: RoundedRectangle(cornerRadius: 12.5, style: .continuous))
+                ModuleIconTile(module: activity.module)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.s4) {
                     Text(activity.title)
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textPrimary)
-                    Text(activity.subtitle)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                        .lineLimit(1)
+                    // Just the name and one status: the details are inside the group.
+                    StatusBadge(activity.badge, tone: activity.badgeTone)
+                        .fixedSize()
+                        .padding(.top, 2)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                StatusBadge(activity.badge, tone: activity.badgeTone)
-                    .fixedSize()
 
                 BenahIconView(.chevron, size: 18)
                     .foregroundStyle(Color.benah.textSecondary)
@@ -133,6 +129,7 @@ struct ActivityRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(activity.subtitle)
         .accessibilityHint("Opens \(activity.module.displayName)")
     }
 }

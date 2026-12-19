@@ -373,10 +373,12 @@ struct WaitingRoomView: View {
             let isToday = BenahTime.startOfDay(start) == BenahTime.startOfDay(.now)
             VStack(alignment: .leading, spacing: Space.s8) {
                 NoticeCard(icon: .alert,
-                           title: isToday ? "It can't start today" : "The start date has passed",
-                           message: isHost
-                               ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Pick a new start date, invite people, or lower the number of members."
-                               : "Waiting for \(missing) more member\(missing == 1 ? "" : "s"). \(hostName) will pick a new date.",
+                           title: isToday ? "Waiting for \(missing) more member\(missing == 1 ? "" : "s")" : "The start date has passed",
+                           message: isToday
+                               ? (isHost ? "It starts today if everyone joins. If not, pick a later date."
+                                         : "It starts today if everyone joins. If not, \(hostName) will pick a later date.")
+                               : (isHost ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Pick a new start date."
+                                         : "\(missing) place\(missing == 1 ? " is" : "s are") still open. \(hostName) will pick a new date."),
                            tone: .warning)
                 if isHost {
                     Button("Pick a new start date") { showDateEdit = true }
@@ -396,7 +398,7 @@ struct WaitingRoomView: View {
     }
 
     private var shareText: String {
-        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, tap Join with a code on Home and enter \(jamiya.joinCode)"
+        "Join my Jam'iya \"\(jamiya.name)\" on Benah: download the app, open the Jam'iya tab, tap + then Join with a code, and enter \(jamiya.joinCode)"
     }
 
     // MARK: - Actions

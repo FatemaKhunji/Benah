@@ -3,7 +3,7 @@
 // Task: J1 · Jam'iya list
 //
 // The Jam'iya tab: title with a + to create, then my Jam'iyas grouped by status.
-// "Join with code" lives on Home (one place for every module), not here.
+// "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
 
@@ -19,6 +19,7 @@ struct JamiyaHomeView: View {
     @State private var showCreate = false
     @State private var showJoinWithCode = false
     @State private var openJamiyaId: String?
+    @State private var showInvitations = false
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -32,6 +33,7 @@ struct JamiyaHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
+                // Small coloured caption, big title, round tinted buttons (Home uses the same header).
                 VStack(alignment: .leading, spacing: Space.s4) {
                     Text("Monthly rotating savings")
                         .benahFont(.overline)
@@ -42,11 +44,12 @@ struct JamiyaHomeView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
+                        // Invitations (SF Symbol envelope), with a count badge when there are any.
+                        InvitationsButton(count: invitations.count) { showInvitations = true }
                         Menu {
                             Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
                                 .disabled(session.currentUser?.isLimited == true)
-                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "number") }
-                                .disabled(session.currentUser?.isLimited == true)
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
                         } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
@@ -77,7 +80,7 @@ struct JamiyaHomeView: View {
                     listSkeleton
                 }
 
-                // Invitations are answered from Home (and notifications), not listed here.
+                // Invitations: the envelope button beside + (also on Home and in notifications).
                 section("Waiting to start", waiting)
                 section("In progress", active)
                 section("Completed", completed)
@@ -91,6 +94,9 @@ struct JamiyaHomeView: View {
             JamiyaDetailView(jamiyaId: id)
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
+        .sheet(isPresented: $showInvitations) {
+            InvitationsSheet(jamiyas: invitations) { names.name($0) }
+        }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
@@ -185,11 +191,10 @@ struct JamiyaHomeView: View {
         .accessibilityLabel("Loading")
     }
 
-    /// A picture of the circle, a headline, one line, and the two ways to start.
+    /// The Jam'iya icon in a small tile (like Lammah's), a headline, one line, and the two ways to start.
     private var emptyState: some View {
         VStack(spacing: Space.s16) {
-            JamiyaCircleArt()
-                .frame(width: 160, height: 160)
+            JamiyaIconTile(size: 72)
                 .accessibilityHidden(true)
             Text("Start your first Jam'iya")
                 .benahFont(.title2)
@@ -198,13 +203,6 @@ struct JamiyaHomeView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
-            if !invitations.isEmpty {
-                Text(invitations.count == 1 ? "You have an invitation. See Home to answer it."
-                                            : "You have \(invitations.count) invitations. See Home to answer them.")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.jamiya)
-                    .multilineTextAlignment(.center)
-            }
             VStack(spacing: Space.s8) {
                 Button("Create a Jam'iya") { showCreate = true }
                     .buttonStyle(.benah(.primary))

@@ -3,11 +3,13 @@
 // Figma: "Home_FatimaAlrafaei_202406461" and "Home-NewAccountWelcome_FatimaAlrafaei_202406461".
 //
 // Layout, top to bottom:
-//   Header           avatar (→ Profile tab) · "Welcome/Hello, <first name>" · bell (→ Notifications, H2)
+//   Header           date caption · "Welcome/Hello, <first name>" · envelope (invitations) · bell (→ Notifications, H2)
 //   (Join with a code lives in the Jam'iya tab's + menu)
 //   Your activities  three module tiles (→ that module's tab)
-//   Your Groups      "Add" circle + the user's saved groups
-//   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
+//   Needs you        groups waiting for me (pay, vote, share my days), only when there are any
+//   In progress      the other running groups, 5 at first, then "See all"
+//   Your Lists       "Add" circle + the user's saved groups
+// Invitations (Jam'iya and Lammah) are behind the envelope in the header.
 //
 // Home shows only real data for the signed-in user. Someone who has just signed up has
 // nothing yet: the tiles say "Start new" and In progress says "Nothing in progress yet".
@@ -38,6 +40,10 @@ struct HomeView: View {
     @State private var showNewGroup = false
     @State private var openGroupId: String?
     @State private var showAllGroups = false
+    @State private var showInvitations = false
+    /// "See all" under In progress / Completed: that list on its own screen.
+    @State private var showAllActivities = false
+    @State private var showAllCompleted = false
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
@@ -52,9 +58,10 @@ struct HomeView: View {
                     } else {
                         // Each section decides for itself whether it has anything to show.
                         activitiesSection(viewModel)
-                        groupsSection(viewModel)
-                        invitationsSection(viewModel)
+                        needsYouSection(viewModel)
                         inProgressSection(viewModel)
+                        completedSection(viewModel)
+                        groupsSection(viewModel)
                     }
                 } else {
                     loading
@@ -73,12 +80,15 @@ struct HomeView: View {
         .scrollPosition($scrollPosition)
         .onChange(of: popToRoot) {
             let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
+                || showAllActivities || showAllCompleted
             if somethingOpen {
                 // Clearing what's open pops it with the normal slide to the right.
                 showNotifications = false
                 openJamiyaId = nil
                 openGroupId = nil
                 showAllGroups = false
+                showAllActivities = false
+                showAllCompleted = false
             } else {
                 withAnimation { scrollPosition.scrollTo(edge: .top) }
             }
@@ -93,7 +103,30 @@ struct HomeView: View {
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
         .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
+        .navigationDestination(isPresented: $showAllActivities) {
+            if let viewModel {
+                AllActivitiesView(title: "In progress", items: viewModel.allRunning) { activity in
+                    showAllActivities = false
+                    open(activity)
+                }
+            }
+        }
+        .navigationDestination(isPresented: $showAllCompleted) {
+            if let viewModel {
+                AllActivitiesView(title: "Completed", items: viewModel.completed) { activity in
+                    showAllCompleted = false
+                    open(activity)
+                }
+            }
+        }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
+        .sheet(isPresented: $showInvitations) {
+            if let viewModel {
+                InvitationsSheet(jamiyas: viewModel.jamiyaInvitations, lammahs: viewModel.lammahInvitations) {
+                    MemberNames.shared.name($0)
+                }
+            }
+        }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -105,27 +138,28 @@ struct HomeView: View {
 
     // MARK: - Header
 
+    /// Same as the module tabs' header: a small coloured caption (today's date) above a big
+    /// greeting, with the envelope and bell as small round tinted buttons. Profile is its own tab.
     private func header(_ viewModel: HomeViewModel) -> some View {
-        HStack(spacing: Space.s12) {
-            Button { selectedTab = .profile } label: {
-                AvatarView(initials: viewModel.initials, tone: .navy)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Profile")
-
-            Text(viewModel.isNewAccount ? "Welcome, \(viewModel.firstName)" : "Hello, \(viewModel.firstName)")
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
-
-            NotificationBell(unreadCount: viewModel.unreadCount) {
-                showNotifications = true
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text(Date.now.formatted(Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide).inBahrain))
+                .benahFont(.overline)
+                .foregroundStyle(Color.benah.brandNavy)
+            HStack(alignment: .center) {
+                Text(viewModel.isNewAccount ? "Welcome, \(viewModel.firstName)" : "Hello, \(viewModel.firstName)")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                InvitationsButton(count: viewModel.invitationCount) { showInvitations = true }
+                NotificationBell(unreadCount: viewModel.unreadCount, tinted: true) {
+                    showNotifications = true
+                }
             }
         }
-        .frame(minHeight: 70)
+        .padding(.top, Space.s12)
     }
 
     // MARK: - Your activities
@@ -176,27 +210,16 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Invitations
+    // MARK: - Needs you
 
-    /// Only when there are pending invitations. Same rows and card as In progress.
+    /// Only when something waits for me. At most 3 rows, the rest stay under In progress.
     @ViewBuilder
-    private func invitationsSection(_ viewModel: HomeViewModel) -> some View {
-        let invitations = viewModel.invitations
-        if !invitations.isEmpty {
+    private func needsYouSection(_ viewModel: HomeViewModel) -> some View {
+        let items = Array(viewModel.needsYou.prefix(3))
+        if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Invitations")
-                VStack(spacing: 0) {
-                    ForEach(Array(invitations.enumerated()), id: \.element.id) { index, invitation in
-                        if index > 0 {
-                            Divider().overlay(Color.benah.borderDefault)
-                        }
-                        ActivityRow(activity: invitation) { openJamiyaId = invitation.jamiyaId }
-                            .accessibilityHint("Opens the invitation to accept or decline")
-                    }
-                }
-                .padding(.horizontal, Space.s16)
-                .padding(.vertical, Space.s4)
-                .benahCard(padding: 0)
+                SectionHeader("Needs you")
+                rowsCard(items)
             }
         }
     }
@@ -204,30 +227,54 @@ struct HomeView: View {
     // MARK: - In progress
 
     private func inProgressSection(_ viewModel: HomeViewModel) -> some View {
-        let activities = viewModel.activities
+        // Anything past the first 3 "Needs you" rows is listed here too, so nothing is hidden.
+        let activities = Array(viewModel.needsYou.dropFirst(3)) + viewModel.activities
         return VStack(alignment: .leading, spacing: Space.s12) {
-            SectionHeader("In progress")
+            // "See all" opens the whole list on its own screen (like Your Lists → View all).
+            SectionHeader("In progress", actionTitle: "See all") { showAllActivities = true }
             if activities.isEmpty {
                 // Always shown; empty until the user creates or joins something.
-                Text("Nothing in progress yet")
+                Text(viewModel.needsYou.isEmpty ? "Nothing in progress yet" : "Nothing else in progress")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Space.s12)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(activities.enumerated()), id: \.element.id) { index, activity in
-                        if index > 0 {
-                            Divider().overlay(Color.benah.borderDefault)
-                        }
-                        ActivityRow(activity: activity) { open(activity) }
-                    }
-                }
-                .padding(.horizontal, Space.s16)
-                .padding(.vertical, Space.s4)
-                .benahCard(padding: 0)
+                rowsCard(Array(activities.prefix(5)))
             }
         }
+    }
+
+    // MARK: - Completed
+
+    /// Only when something has finished: the 3 newest, then "See all".
+    @ViewBuilder
+    private func completedSection(_ viewModel: HomeViewModel) -> some View {
+        let items = viewModel.completed
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                if items.count > 3 {
+                    SectionHeader("Completed", actionTitle: "See all") { showAllCompleted = true }
+                } else {
+                    SectionHeader("Completed")
+                }
+                rowsCard(Array(items.prefix(3)))
+            }
+        }
+    }
+
+    private func rowsCard(_ items: [HomeActivity]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, activity in
+                if index > 0 {
+                    Divider().overlay(Color.benah.borderDefault)
+                }
+                ActivityRow(activity: activity) { open(activity) }
+            }
+        }
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s4)
+        .benahCard(padding: 0)
     }
 
     /// Opens that exact group in its own tab (the same way a tapped notification does).
@@ -268,5 +315,45 @@ extension AppTab {
         case .lammah: self = .lammah
         case .qattah: self = .qattah
         }
+    }
+}
+
+// MARK: - See all
+
+/// One whole list (In progress or Completed), from that section's "See all".
+private struct AllActivitiesView: View {
+    let title: String
+    let items: [HomeActivity]
+    let onOpen: (HomeActivity) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if items.isEmpty {
+                    Text("Nothing here yet")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Space.s24)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, activity in
+                            if index > 0 { Divider().overlay(Color.benah.borderDefault) }
+                            ActivityRow(activity: activity) { onOpen(activity) }
+                        }
+                    }
+                    .padding(.horizontal, Space.s16)
+                    .padding(.vertical, Space.s4)
+                    .benahCard(padding: 0)
+                }
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s8)
+            .padding(.bottom, 120)
+        }
+        .benahScreenBackground()
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.large)
+        .hidesBenahTabBar()
     }
 }

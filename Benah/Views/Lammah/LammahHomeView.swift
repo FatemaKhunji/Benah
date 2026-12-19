@@ -4,7 +4,7 @@
 //
 // The Lammah tab, built the same way as the Jam'iya tab (JamiyaHomeView): title with a +
 // to create, then my Lammahs grouped as Invitations, Planning, Upcoming and Completed.
-// "Join with code" lives on Home (one place for every module), not here.
+// "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
 
@@ -23,6 +23,8 @@ struct LammahHomeView: View {
     @State private var lammahToDelete: Lammah?
     /// The Lammah being opened (from a card, a new Lammah or a notification).
     @State private var openLammahId: String?
+    @State private var showInvitations = false
+    @State private var showJoinWithCode = false
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -45,7 +47,13 @@ struct LammahHomeView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Button { showCreate = true } label: {
+                        // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
+                        InvitationsButton(count: invitations.count) { showInvitations = true }
+                        Menu {
+                            Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
+                                .disabled(session.currentUser?.isLimited == true)
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                        } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
                                 .frame(width: 36, height: 36)
@@ -53,9 +61,7 @@ struct LammahHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
-                        .disabled(session.currentUser?.isLimited == true)
-                        .opacity(session.currentUser?.isLimited == true ? 0.4 : 1)
-                        .accessibilityLabel("Create a Lammah")
+                        .accessibilityLabel("Plan or join a Lammah")
                     }
                 }
                 .padding(.top, Space.s16)
@@ -69,13 +75,13 @@ struct LammahHomeView: View {
                         reloadToken += 1
                     }
                     .padding(.top, Space.s32)
-                } else if hasLoaded && lammahs.isEmpty {
+                } else if hasLoaded && planning.isEmpty && upcoming.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
                 }
 
-                section("Invitations", invitations)
+                // Invitations: the envelope in the header.
                 section("Planning", planning)
                 section("Upcoming", upcoming)
                 section("Completed", completed)
@@ -88,6 +94,10 @@ struct LammahHomeView: View {
         .navigationDestination(item: $openLammahId) { id in
             LammahDetailView(lammahId: id)
         }
+        .sheet(isPresented: $showInvitations) {
+            InvitationsSheet(lammahs: invitations) { names.name($0) }
+        }
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .fullScreenCover(isPresented: $showCreate) {
             CreateLammahFlow { newId in openLammahId = newId }
         }
@@ -146,7 +156,7 @@ struct LammahHomeView: View {
         let isInvitation = lammah.listGroup(for: myId) == .invitation
         return VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
-                LammahIconTile(icon: lammah.stage == .completed ? .check : .calendar)
+                LammahIconTile(icon: lammah.isOver ? .check : .calendar)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lammah.title)
                         .benahFont(.title3)
@@ -195,10 +205,8 @@ struct LammahHomeView: View {
             return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted"
         case .venueVote:
             return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted"
-        case .confirmed:
-            return "\(lammah.memberCount) going"
-        case .completed:
-            return "\(lammah.memberCount) attended"
+        case .confirmed, .completed:
+            return lammah.isOver ? "\(lammah.memberCount) attended" : "\(lammah.memberCount) going"
         }
     }
 
@@ -208,7 +216,7 @@ struct LammahHomeView: View {
             Text("No Lammahs yet")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text("Plan a get-together, find a date that suits everyone and share the costs fairly. Got a code from a host? Use Join with a code on Home.")
+            Text("Plan a get-together, find a date that suits everyone and share the costs fairly.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)

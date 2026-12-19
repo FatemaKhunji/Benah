@@ -102,6 +102,9 @@ enum UpNextSync {
 enum UpNextBuilder {
     static func snapshot(jamiyas: [Jamiya], lammahs: [Lammah], qattahs: [Qattah],
                                      me uid: String, now: Date = .now) -> UpNextSnapshot {
+        // Newest first, so with two invitations (no dates to compare) the widget shows the
+        // one that just arrived, not an older one.
+        let jamiyas = jamiyas.sorted { $0.createdAt > $1.createdAt }
         let candidates = [
             jamiyas.compactMap { item(for: $0, me: uid, now: now) },
             lammahs.compactMap { item(for: $0, me: uid, now: now) },

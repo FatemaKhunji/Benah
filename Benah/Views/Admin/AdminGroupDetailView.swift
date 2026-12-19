@@ -185,7 +185,7 @@ struct AdminGroupDetailView: View {
                 }
                 .disabled(isWorking || !current.canDelete)
             } header: {
-                Text("Moderation")
+                Text("Group controls")
             } footer: {
                 Text("Each action asks for Face ID and is saved in the action log.")
             }

@@ -120,7 +120,7 @@ struct AdminOverviewView: View {
                     StatTile(icon: .jamiya, label: "Jam'iyas waiting", value: c?.jamiyasWaiting, module: .jamiya)
                 }
                 NavigationLink { AdminGroupsView(module: .lammah) } label: {
-                    StatTile(icon: .lammah, label: "Lammahs", value: c?.lammahs, module: .lammah)
+                    StatTile(icon: .lammah, label: "Lammahs coming up", value: c?.lammahs, module: .lammah)
                 }
                 NavigationLink { AdminGroupsView(module: .qattah, phase: .active) } label: {
                     StatTile(icon: .qattah, label: "Qattahs collecting", value: c?.qattahsOpen, module: .qattah)

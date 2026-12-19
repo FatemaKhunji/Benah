@@ -78,11 +78,14 @@ final class AdminOverviewViewModel {
             async let restricted = store.count(in: FirestorePath.users, whereField: "status", equals: "limited")
             async let waiting = store.count(in: FirestorePath.jamiyas, whereField: "status", equals: "waiting")
             async let active = store.count(in: FirestorePath.jamiyas, whereField: "status", equals: "active")
-            async let lammahs = store.count(in: FirestorePath.lammahs)
+            // Lammahs coming up = all of them minus the finished ones (planning or confirmed),
+            // so every group number on the Overview means "active right now".
+            async let lammahsAll = store.count(in: FirestorePath.lammahs)
+            async let lammahsDone = store.count(in: FirestorePath.lammahs, whereField: "stage", equals: "completed")
             async let qattahs = store.count(in: FirestorePath.qattahs, whereField: "status", equals: "open")
             counts = try await AdminCounts(people: people, restricted: restricted,
                                            jamiyasWaiting: waiting, jamiyasActive: active,
-                                           lammahs: lammahs, qattahsOpen: qattahs)
+                                           lammahs: max(lammahsAll - lammahsDone, 0), qattahsOpen: qattahs)
             countsError = nil
         } catch {
             countsError = "Couldn't load the numbers. Pull down to try again."

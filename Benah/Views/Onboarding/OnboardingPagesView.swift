@@ -294,12 +294,12 @@ private struct PageDots: View {
 // MARK: - Logo colours per feature
 
 /// The onboarding pages and the welcome logo use the three colours of the Benah mark,
-/// so the features feel like pieces of the logo: Jam'iya amber, Lammah coral, Qattah teal.
+/// so the features feel like pieces of the logo: Jam'iya purple (its app colour), Lammah coral, Qattah teal.
 extension Module {
     /// Icon colour: the logo colour, a little deeper so it reads well on the white circle.
     var logoShade: Color {
         switch self {
-        case .jamiya: Color(lightHex: 0xD68A12, darkHex: 0xF2A93B)
+        case .jamiya: Color(lightHex: 0x7A3DAE, darkHex: 0xBF5AF2)
         case .lammah: Color(lightHex: 0xE05A45, darkHex: 0xEE6F5B)
         case .qattah: Color(lightHex: 0x1F9488, darkHex: 0x2BA59A)
         }
@@ -308,7 +308,7 @@ extension Module {
     /// Tile colour: a light wash of the same logo colour.
     var logoTint: Color {
         switch self {
-        case .jamiya: Color(lightHex: 0xF2A93B, darkHex: 0xF2A93B, lightAlpha: 0.18, darkAlpha: 0.28)
+        case .jamiya: Color(lightHex: 0x9B5BD1, darkHex: 0xBF5AF2, lightAlpha: 0.16, darkAlpha: 0.28)
         case .lammah: Color(lightHex: 0xEE6F5B, darkHex: 0xEE6F5B, lightAlpha: 0.16, darkAlpha: 0.28)
         case .qattah: Color(lightHex: 0x2BA59A, darkHex: 0x2BA59A, lightAlpha: 0.16, darkAlpha: 0.28)
         }

@@ -27,4 +27,6 @@ struct LoginEmailEntry: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var userId: String
     var email: String
+    /// The email the account logs in with until the new `email` link is opened (nil if none).
+    var previousEmail: String? = nil
 }

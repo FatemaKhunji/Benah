@@ -135,7 +135,12 @@ struct NotificationsView: View {
     private func open(_ notification: AppNotification) {
         let groupId = notification.groupId ?? ""
         switch notification.module {
-        case .jamiya where !groupId.isEmpty: openJamiyaId = groupId
+        case .jamiya where !groupId.isEmpty:
+            // A swap opens straight into Turns & swaps.
+            if NotificationRouter.isSwap(notification.kind) {
+                NotificationRouter.shared.pendingTurnsJamiyaId = groupId
+            }
+            openJamiyaId = groupId
         case .qattah where !groupId.isEmpty: openQattahId = groupId
         default: onOpenModule(notification.module)
         }

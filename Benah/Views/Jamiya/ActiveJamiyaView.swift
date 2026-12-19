@@ -41,10 +41,6 @@ struct ActiveJamiyaView: View {
         if isLastRound { return "Confirm that \(recipientName) received the final payout." }
         return "Confirm that \(recipientName) received \(jamiya.payout.formatted()). Everyone will be asked to pay for round \(round + 1)."
     }
-    private var contributionLine: String {
-        let amount = jamiya.monthlyContribution.formatted()
-        return iHavePaid ? "\(amount) · paid for round \(round)" : "\(amount) · due \(shortDay(jamiya.dueDate(ofRound: round)))"
-    }
     private var service: JamiyaService? {
         session.currentUser.map { JamiyaService(store: session.store, me: $0) }
     }
@@ -60,24 +56,28 @@ struct ActiveJamiyaView: View {
                                title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))",
                                message: "The first contribution and payout are on that day.", tone: .info)
                 }
-                keyDates
-                SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
                 roundCard
-                contributionCard
+                if !iHavePaid { payButton }
                 paymentsCard
-                if isHost { hostRoundCard }
-                PayoutScheduleCard(jamiya: jamiya, myId: myId, actionTitle: "Swaps") { showSchedule = true }
+                // Turns and swap requests live only in ⋯ → Turns & swaps.
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
         }
         .navigationDestination(isPresented: $showSchedule) {
-            ScheduleSwapsView(jamiyaId: jamiya.id)
+            ChooseTurnView(jamiyaId: jamiya.id)
+        }
+        // Opened from a swap notification: go straight to Turns & swaps.
+        .onChange(of: NotificationRouter.shared.pendingTurnsJamiyaId, initial: true) { _, id in
+            guard id == jamiya.id else { return }
+            NotificationRouter.shared.pendingTurnsJamiyaId = nil
+            showSchedule = true
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya)
+                GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                          onSchedule: { showSchedule = true })
             }
         }
         .confirmationDialog("Pay \(jamiya.monthlyContribution.formatted())", isPresented: $choosePayment,
@@ -110,69 +110,70 @@ struct ActiveJamiyaView: View {
 
     // MARK: - Round summary (navy card)
 
+    /// Bright blue in light mode, navy in dark mode (easier on the eyes at night).
+    private var roundCardColor: Color { Color(lightHex: 0x0973DE, darkHex: 0x263D60) }
+
+    /// One compact card: whose payout it is, how much, when, and how many have paid.
     private var roundCard: some View {
         let progress = Double(jamiya.paidCount) / Double(max(jamiya.joinedIds.count, 1))
-        return VStack(alignment: .leading, spacing: Space.s8) {
+        return VStack(spacing: Space.s12) {
+            // Top: which round · when
             HStack {
-                Text("Round \(round) of \(jamiya.memberCount) · \(jamiya.longMonth(ofRound: round))")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.brandSaffron)
+                Text("Round \(round) of \(jamiya.memberCount)")
                 Spacer()
-                if isHost {
-                    Text("Host view").benahFont(.caption).foregroundStyle(Color.benah.textOnBrandMuted)
-                }
-            }
-            Text("Payout to \(recipientDisplay) on \(shortDay(jamiya.date(ofRound: round)))")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textOnBrand)
-            Text(jamiya.payout.formatted())
-                .benahFont(.amountXL)
-                .foregroundStyle(Color.benah.textOnBrand)
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-            Text("Expected payout").benahFont(.caption).foregroundStyle(Color.benah.textOnBrandMuted)
-            ProgressView(value: progress)
-                .tint(Color.benah.brandSaffron)
-                .accessibilityHidden(true)
-            HStack {
-                Text("Collected \(jamiya.collectedThisRound.formatted())")
-                Spacer()
-                Text("\(jamiya.paidCount) of \(jamiya.joinedIds.count) paid")
+                Text(shortDay(jamiya.date(ofRound: round)))
             }
             .benahFont(.captionStrong)
-            .foregroundStyle(Color.benah.textOnBrand)
+            .foregroundStyle(Color.benah.textOnBrandMuted)
+
+            // Middle: who gets how much
+            VStack(spacing: 2) {
+                Text(jamiya.payout.formatted())
+                    .benahFont(.amountXL)
+                    .foregroundStyle(Color.benah.textOnBrand)
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                Text("to \(recipientDisplay)")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textOnBrandMuted)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+
+            // Bottom: progress · paid on the left, collected on the right
+            VStack(spacing: Space.s4) {
+                ProgressView(value: progress)
+                    .tint(Color.benah.brandSaffron)
+                    .accessibilityHidden(true)
+                HStack {
+                    Text("\(jamiya.paidCount) of \(jamiya.joinedIds.count) paid")
+                    Spacer()
+                    Text("\(jamiya.collectedThisRound.formatted()) collected")
+                }
+                .benahFont(.captionStrong)
+                .foregroundStyle(Color.benah.textOnBrand)
+            }
         }
         .padding(Space.s20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.benah.brandNavySolid, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .background(roundCardColor, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Key dates (my payout · payout amount)
-
-    private var keyDates: some View {
-        HStack(spacing: Space.s12) {
-            dateTile(title: "Your payout",
-                     value: myTurn.map { shortDay(jamiya.date(ofRound: $0)) } ?? "–",
-                     detail: myTurn.map { "Round \($0)" } ?? "No turn")
-            dateTile(title: "Payout per turn", value: jamiya.payout.formatted(),
-                     detail: "\(jamiya.monthlyContribution.formatted()) a month")
+    /// Only while I haven't paid this round; my status is also in the Payments list.
+    private var payButton: some View {
+        VStack(spacing: Space.s4) {
+            Button("Pay \(jamiya.monthlyContribution.formatted())") { choosePayment = true }
+                .buttonStyle(.benah(.primary))
+                .disabled(busy)
+                .needsConnection()
+            Text("Due \(shortDay(jamiya.dueDate(ofRound: round)))")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
         }
     }
 
     private var myTurn: Int? { myId.flatMap { jamiya.turns[$0] } }
-
-    private func dateTile(title: String, value: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).benahFont(.overline).foregroundStyle(Color.benah.jamiya)
-            Text(value).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                .minimumScaleFactor(0.7).lineLimit(1)
-            Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .benahCard(padding: Space.s12)
-        .accessibilityElement(children: .combine)
-    }
 
     /// Host only, for unpaid members: Remind · Mark as paid (paid outside the app).
     private func paymentActions(for uid: String) -> [SwipeAction] {
@@ -196,33 +197,6 @@ struct ActiveJamiyaView: View {
         return ("Unpaid", .warning)
     }
 
-    // MARK: - My contribution
-
-    private var contributionCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(spacing: Space.s12) {
-                BenahIconView(.card, size: 20)
-                    .foregroundStyle(Color.benah.jamiya)
-                    .frame(width: 40, height: 40)
-                    .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your contribution").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text(contributionLine)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer()
-                StatusBadge(paymentBadge(myId ?? "").text, tone: paymentBadge(myId ?? "").tone)
-            }
-            if !iHavePaid {
-                Button("Pay \(jamiya.monthlyContribution.formatted())") { choosePayment = true }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(busy)
-            }
-        }
-        .benahCard()
-    }
-
     // MARK: - Payments this round
 
     private var paymentsCard: some View {
@@ -240,11 +214,6 @@ struct ActiveJamiyaView: View {
                         .padding(.vertical, 2)
                 }
             }
-            if isHost && !unpaid.isEmpty {
-                Text("Swipe left on an unpaid member to remind them or mark them as paid.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textTertiary)
-            }
             let others = unpaid.filter { $0 != myId }
             if isHost && !others.isEmpty {
                 Button("Remind \(others.count) unpaid member\(others.count == 1 ? "" : "s")") {
@@ -253,25 +222,12 @@ struct ActiveJamiyaView: View {
                 .buttonStyle(.benah(.secondary))
                 .disabled(busy)
             }
-        }
-        .benahCard()
-    }
-
-    // MARK: - Host: close the round
-
-    private var hostRoundCard: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text(unpaid.isEmpty ? "Everyone has paid round \(round)" : "\(unpaid.count) still to pay")
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text(unpaid.isEmpty
-                 ? "Once \(recipientName) has received the payout, move to the next round."
-                 : "You can move on when everyone has paid this round.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-            Button(isLastRound ? "Finish Jam'iya" : "Start round \(round + 1)") { confirmNextRound = true }
-                .buttonStyle(.benah(.primary))
-                .disabled(!unpaid.isEmpty || busy)
+            // Host: once everyone has paid, close the round (the alert explains what happens).
+            if isHost && unpaid.isEmpty {
+                Button(isLastRound ? "Finish Jam'iya" : "Start round \(round + 1)") { confirmNextRound = true }
+                    .buttonStyle(.benah(.primary))
+                    .disabled(busy)
+            }
         }
         .benahCard()
     }

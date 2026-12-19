@@ -19,7 +19,6 @@ struct WaitingRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showInvite = false
-    @State private var confirmLeave = false
     @State private var confirmDecline = false
     @State private var busy = false
     @State private var showEdit = false
@@ -57,13 +56,6 @@ struct WaitingRoomView: View {
                     detailsCard
                     joinCodeCard
                     membersCard
-                    // Swap requests before the start (asked from Choose your turn).
-                    SwapBanners(jamiya: jamiya, swaps: swaps, myId: myId)
-                    outgoingSwapCard
-                    if !isHost {
-                        turnCard
-                        leaveCard
-                    }
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -71,17 +63,16 @@ struct WaitingRoomView: View {
             .padding(.bottom, Space.s24)
         }
         .safeAreaInset(edge: .bottom) {
-            if isHost && hostHasAction { hostBar }
+            // Anyone without a turn yet: one clear button to pick it.
+            if !isInvited && myTurn == nil { chooseTurnBar }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if isHost {
                     Menu {
                         Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
-                        if myTurn != nil {
-                            Button { showChooseTurn = true } label: {
-                                Label("Change my turn", systemImage: "arrow.left.arrow.right")
-                            }
+                        Button { showChooseTurn = true } label: {
+                            Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                         }
                         // Invite and Share are already on the screen (button + join code card).
                         Divider()
@@ -96,7 +87,8 @@ struct WaitingRoomView: View {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
                               shareText: shareText,
                               onLeave: { await leave() },
-                              module: .jamiya)
+                              module: .jamiya,
+                              onSchedule: { showChooseTurn = true })
                 }
             }
         }
@@ -105,6 +97,12 @@ struct WaitingRoomView: View {
         }
         .navigationDestination(isPresented: $showChooseTurn) {
             ChooseTurnView(jamiyaId: jamiya.id)
+        }
+        // Opened from a swap notification: go straight to Turns & swaps.
+        .onChange(of: NotificationRouter.shared.pendingTurnsJamiyaId, initial: true) { _, id in
+            guard id == jamiya.id else { return }
+            NotificationRouter.shared.pendingTurnsJamiyaId = nil
+            showChooseTurn = true
         }
         .fullScreenCover(isPresented: $showEdit) {
             CreateJamiyaFlow(editing: jamiya)
@@ -124,12 +122,6 @@ struct WaitingRoomView: View {
             Button("Cancel", role: .cancel) { memberToRemove = nil }
         } message: {
             Text("Their place and turn become free again. They'll be notified.")
-        }
-        .alert("Leave \(jamiya.name)?", isPresented: $confirmLeave) {
-            Button("Leave", role: .destructive) { Task { await leave() } }
-            Button("Stay", role: .cancel) {}
-        } message: {
-            Text("\(hostName) will be notified. Any turn you chose becomes free again.")
         }
         .sheet(isPresented: $showAgreement) {
             JamiyaTermsSheet(purpose: .join) { Task { await acceptInvitation() } }
@@ -174,6 +166,7 @@ struct WaitingRoomView: View {
             }
                 .buttonStyle(.benah(.primary))
                 .disabled(busy)
+                .needsConnection()
             Button("Decline") { confirmDecline = true }
                 .buttonStyle(.benah(.tertiary))
                 .disabled(busy)
@@ -270,8 +263,7 @@ struct WaitingRoomView: View {
             ForEach(jamiya.memberIds, id: \.self) { uid in
                 SwipeActionsRow(actions: swipeActions(for: uid)) {
                     MemberRow(name: names.name(uid), detail: memberDetail(uid),
-                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone,
-                              onRemind: canRemind(uid) ? { Task { await remindInvitee(uid) } } : nil)
+                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone)
                         .padding(.vertical, 2)
                         .contentShape(Rectangle())
                         // My own row: tap to change my turn (until the Jam'iya starts).
@@ -279,19 +271,10 @@ struct WaitingRoomView: View {
                         .accessibilityHint(uid == myId && myTurn != nil ? "Change your turn" : "")
                 }
             }
-            if isHost && jamiya.memberIds.count > 1 {
-                Text(jamiya.invited.isEmpty ? "Swipe left on a member to remove them."
-                                            : "Tap the bell to remind someone · swipe left to remove.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textTertiary)
-            }
-            if jamiya.openPlaces > 0 {
-                if isHost {
-                    Button { showInvite = true } label: { addPeopleRow }
-                        .buttonStyle(.plain)
-                } else {
-                    addPeopleRow
-                }
+            // Host only: members can't invite, and "2 of 8 joined" already shows the open places.
+            if isHost && jamiya.openPlaces > 0 {
+                Button { showInvite = true } label: { addPeopleRow }
+                    .buttonStyle(.plain)
             }
         }
         .benahCard()
@@ -304,7 +287,7 @@ struct WaitingRoomView: View {
                 .frame(width: 40, height: 40)
                 .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(isHost ? "Add people" : "Open places")
+                Text("Add people")
                     .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                 Text("\(jamiya.openPlaces) open place\(jamiya.openPlaces == 1 ? "" : "s")")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
@@ -314,16 +297,17 @@ struct WaitingRoomView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Host only: invited people can be reminded; anyone but the host can be removed.
+    /// Host only: anyone but the host can be removed.
     private func swipeActions(for uid: String) -> [SwipeAction] {
         guard isHost, uid != myId else { return [] }
+        // Like Messages: the bell sits where Messages puts Mute, the red trash next to it.
         var actions: [SwipeAction] = []
-        if jamiya.invited.contains(uid) {
-            actions.append(SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
+        if canRemind(uid) {
+            actions.append(SwipeAction(title: "Remind \(names.name(uid))", icon: .bell, tint: Color.benah.jamiya) {
                 Task { await remindInvitee(uid) }
             })
         }
-        actions.append(SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) {
+        actions.append(SwipeAction(title: "Remove \(names.name(uid))", icon: .trash, tint: Color.benah.danger) {
             memberToRemove = uid
         })
         return actions
@@ -366,84 +350,12 @@ struct WaitingRoomView: View {
         return ("No turn yet", .neutral)
     }
 
-    // MARK: - My swap request
-
-    @ViewBuilder
-    private var outgoingSwapCard: some View {
-        if let request = swaps.first(where: { $0.fromUserId == myId && $0.isStillValid(in: jamiya) }),
-           let to = request.toUserIds.first, let from = request.fromRound, let toRound = request.toRound {
-            HStack(spacing: Space.s12) {
-                BenahIconView(.swap, size: 20)
-                    .foregroundStyle(Color.benah.jamiya)
-                    .frame(width: 40, height: 40)
-                    .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Swap request sent to \(names.firstName(to))")
-                        .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text("Your turn \(from) for their turn \(toRound) · waiting for an answer")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer(minLength: Space.s8)
-                Button("Cancel") { Task { await cancelSwap(request) } }
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.danger)
-                    .accessibilityLabel("Cancel swap request")
-            }
-            .benahCard()
-        }
-    }
-
-    private func cancelSwap(_ request: SwapRequest) async {
-        guard let service else { return }
-        do {
-            try await service.cancel(request, in: jamiya.id)
-            toasts.show("Swap request cancelled. Both turns stay the same.", tone: .info, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
 
     private func listenSwaps() async {
         guard let service else { return }
         do {
             for try await items in service.watchSwaps(jamiya.id) { swaps = items }
         } catch {}
-    }
-
-    // MARK: - Member: turn & leave
-
-    private var turnCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Turns chosen: \(jamiya.chosenTurnCount) of \(jamiya.memberCount)")
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.jamiya)
-            if let myTurn {
-                Text("Your turn: \(jamiya.roundText(myTurn)). You can change it until the Jam'iya starts.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            } else if !jamiya.freeTurns.isEmpty {
-                Text("Turns \(jamiya.freeTurns.map(String.init).joined(separator: ", ")) are still free.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            }
-            NavigationLink(myTurn == nil ? "Choose your turn" : "Change my turn") {
-                ChooseTurnView(jamiyaId: jamiya.id)
-            }
-            .buttonStyle(.benah(myTurn == nil ? .primary : .secondary))
-        }
-        .padding(Space.s16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-    }
-
-    private var leaveCard: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text("Changed your mind?").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-            Text("You can leave any time before the Jam'iya starts.")
-                .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            Button("Leave \(jamiya.name)") { confirmLeave = true }
-                .buttonStyle(.benah(.destructive))
-                .disabled(busy)
-        }
-        .padding(.top, Space.s8)
     }
 
     // MARK: - Start notice (it starts by itself on the start date)
@@ -474,20 +386,12 @@ struct WaitingRoomView: View {
         }
     }
 
-    // MARK: - Host bottom bar
+    // MARK: - Bottom bar (only to choose a turn; changing it is in the ⋯ menu)
 
-    private var hostHasAction: Bool { myTurn == nil || jamiya.openPlaces > 0 }
-
-    @ViewBuilder
-    private var hostBar: some View {
+    private var chooseTurnBar: some View {
         BottomActionBar {
-            if myTurn == nil {
-                NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
-                    .buttonStyle(.benah(.primary))
-            } else {
-                Button("Invite people") { showInvite = true }
-                    .buttonStyle(.benah(.primary))
-            }
+            NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
+                .buttonStyle(.benah(.primary))
         }
     }
 

@@ -1,63 +1,53 @@
 // ModuleIconShapes.swift
 // Lammah and Qattah are GENERATED from the Figma file (Icon/lammah, Icon/qattah).
-// Jam'iya is drawn by hand from the team's new icon (people in a circle), in the module colour.
+// Jam'iya is drawn by hand (a coin passed between two hands), in the module colour.
 // These three icons are custom to Benah, so they are not in SF Symbols.
 // Each shape is drawn in a 22 x 22 box and scaled to whatever frame you give it.
 // You normally don't edit this file by hand.
+// In the Shared folder because the Up next widget draws the same icons as the app.
 
 import SwiftUI
 
-/// Jam'iya: four people sitting in a circle (a savings circle). Drawn with lines
-/// (not traced from Figma like the other two), then turned into a filled outline so it
-/// behaves exactly like LammahIconShape and QattahIconShape.
+/// Jam'iya: a coin passed from one hand to the other (saving together, taking turns).
+/// Drawn with lines, then turned into a filled outline so it behaves exactly like
+/// LammahIconShape and QattahIconShape.
 struct JamiyaIconShape: Shape {
-    /// Thinner than the 1.65 of the other icons because this one has more detail.
-    var lineWidth: CGFloat = 1.1
+    /// 1.65 after the 0.9 shrink below, the same weight as the other icons.
+    var lineWidth: CGFloat = 1.65 / 0.9
 
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        let center = CGPoint(x: 11, y: 11)
-        let distance: CGFloat = 7.4   // from the middle to each person
-
-        // Four people: top, right, bottom, left (all standing upright).
-        let offsets: [(CGFloat, CGFloat)] = [(0, -distance), (distance, 0), (0, distance), (-distance, 0)]
-        for (dx, dy) in offsets {
-            addPerson(to: &p, at: CGPoint(x: center.x + dx, y: center.y + dy))
-        }
-
-        // Four arcs joining them, one in each corner.
-        let radius: CGFloat = 8.3
-        for start in [-61.0, 28.0, 119.0, 208.0] {
-            var arc = Path()
-            arc.addRelativeArc(center: center, radius: radius,
-                               startAngle: .degrees(start), delta: .degrees(33))
-            p.addPath(arc)
-        }
+        // Upper hand (giving).
+        p.move(to: CGPoint(x: 2.8, y: 13.5))
+        p.addLine(to: CGPoint(x: 6.2, y: 10.6))
+        p.addCurve(to: CGPoint(x: 9.3, y: 10.3), control1: CGPoint(x: 7.1, y: 9.8), control2: CGPoint(x: 8.3, y: 9.7))
+        p.addLine(to: CGPoint(x: 12.4, y: 12.2))
+        p.addCurve(to: CGPoint(x: 12.6, y: 14.4), control1: CGPoint(x: 13.2, y: 12.7), control2: CGPoint(x: 13.3, y: 13.8))
+        p.addCurve(to: CGPoint(x: 10.7, y: 14.5), control1: CGPoint(x: 12.1, y: 14.9), control2: CGPoint(x: 11.3, y: 14.9))
+        p.addLine(to: CGPoint(x: 8.9, y: 13.4))
+        // Lower hand (receiving).
+        p.move(to: CGPoint(x: 2.8, y: 18.6))
+        p.addLine(to: CGPoint(x: 5.6, y: 16.6))
+        p.addLine(to: CGPoint(x: 11.6, y: 18.6))
+        p.addCurve(to: CGPoint(x: 14.4, y: 18.1), control1: CGPoint(x: 12.6, y: 18.9), control2: CGPoint(x: 13.6, y: 18.7))
+        p.addLine(to: CGPoint(x: 19.2, y: 14.4))
+        p.addCurve(to: CGPoint(x: 19.4, y: 12.3), control1: CGPoint(x: 19.9, y: 13.9), control2: CGPoint(x: 20.0, y: 12.9))
+        p.addCurve(to: CGPoint(x: 17.5, y: 12.1), control1: CGPoint(x: 18.9, y: 11.8), control2: CGPoint(x: 18.1, y: 11.7))
+        p.addLine(to: CGPoint(x: 14.3, y: 14.3))
+        // The coin.
+        p.addEllipse(in: CGRect(x: 11.8, y: 2.8, width: 5.6, height: 5.6))
 
         let outline = p.strokedPath(StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+        // Shrunk around its centre: the hands fill their box more than the other icons do,
+        // so at full size they look bigger next to them (tab bar, cards, widget).
+        let grow: CGFloat = 0.9
+        let fit = CGAffineTransform(translationX: -11, y: -11.5)
+            .concatenating(CGAffineTransform(scaleX: grow, y: grow))
+            .concatenating(CGAffineTransform(translationX: 11, y: 11))
         let scale = min(rect.width, rect.height) / 22
-        return outline.applying(CGAffineTransform(scaleX: scale, y: scale)
+        return outline.applying(fit
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
             .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))
-    }
-
-    /// Head (circle) + shoulders (dome with a flat, rounded base), centred on `c`.
-    private func addPerson(to p: inout Path, at c: CGPoint) {
-        p.addEllipse(in: CGRect(x: c.x - 1.2, y: c.y - 1.45 - 1.2, width: 2.4, height: 2.4))
-
-        let half: CGFloat = 2.1, top = c.y + 0.75, side = c.y + 1.75, bottom = c.y + 2.6, corner: CGFloat = 0.55
-        var body = Path()
-        body.move(to: CGPoint(x: c.x - half + corner, y: bottom))
-        body.addLine(to: CGPoint(x: c.x + half - corner, y: bottom))
-        body.addQuadCurve(to: CGPoint(x: c.x + half, y: bottom - corner), control: CGPoint(x: c.x + half, y: bottom))
-        body.addLine(to: CGPoint(x: c.x + half, y: side))
-        body.addCurve(to: CGPoint(x: c.x, y: top),
-                      control1: CGPoint(x: c.x + half, y: top), control2: CGPoint(x: c.x + 0.9, y: top))
-        body.addCurve(to: CGPoint(x: c.x - half, y: side),
-                      control1: CGPoint(x: c.x - 0.9, y: top), control2: CGPoint(x: c.x - half, y: top))
-        body.addLine(to: CGPoint(x: c.x - half, y: bottom - corner))
-        body.addQuadCurve(to: CGPoint(x: c.x - half + corner, y: bottom), control: CGPoint(x: c.x - half, y: bottom))
-        body.closeSubpath()
-        p.addPath(body)
     }
 }
 

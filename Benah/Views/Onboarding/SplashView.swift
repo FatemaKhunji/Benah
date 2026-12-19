@@ -53,7 +53,7 @@ struct SplashView: View {
                 Text("Benah").benahFont(.displayLarge)
                 Text("بينّه").benahFont(.arTitle)
             }
-            .foregroundStyle(Color.benah.brandNavy)
+            .foregroundStyle(Color.benah.logoStem) // navy on light, cream on dark (like the B)
             .opacity(showName ? 1 : 0)
             .offset(y: Self.nameOffset + (showName ? 0 : 12))
         }

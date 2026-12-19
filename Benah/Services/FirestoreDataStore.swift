@@ -67,6 +67,20 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         }
     }
 
+    func listen<T: Codable & Sendable>(_ type: T.Type, at path: String) -> AsyncThrowingStream<T?, Error> {
+        AsyncThrowingStream { continuation in
+            let registration = db.document(path).addSnapshotListener { [weak self] snapshot, error in
+                if let error {
+                    continuation.finish(throwing: error)
+                    return
+                }
+                guard let self, let snapshot else { return }
+                continuation.yield(snapshot.exists ? self.decodeOrLog(type, from: snapshot) : nil)
+            }
+            continuation.onTermination = { _ in registration.remove() }
+        }
+    }
+
     func newId() -> String {
         db.collection("_").document().documentID
     }
@@ -84,14 +98,33 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
             for field in write.serverTimeFields + ["createdAt"] where data[field] != nil {
                 data[field] = FieldValue.serverTimestamp()
             }
-            batch.setData(data, forDocument: db.document(write.path))
+            batch.setData(data, forDocument: db.document(write.path), merge: write.merge)
         }
         try await batch.commit()
     }
 
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
+        try await runUpdate(type, at: path, alsoCreating: nil, change)
+    }
+
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite,
+                                       _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
+        try await runUpdate(type, at: path, alsoCreating: extra, change)
+    }
+
+    private func runUpdate<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite?,
+                                                  _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
         let ref = db.document(path)
+        // Encoded once, outside the transaction (which may run more than once).
+        let extraData: [String: Any]? = try extra.map { extra in
+            var data = try Firestore.Encoder().encode(extra.value)
+            for field in extra.serverTimeFields + ["createdAt"] where data[field] != nil {
+                data[field] = FieldValue.serverTimestamp()
+            }
+            return data
+        }
+        let extraRef = extra.map { db.document($0.path) }
         let outcome = TransactionOutcome<T>()
         do {
             _ = try await db.runTransaction { transaction, errorPointer -> Any? in
@@ -108,6 +141,7 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
                     let after = try Firestore.Encoder().encode(value)
                     let fields = Self.changes(from: before, to: after)
                     if !fields.isEmpty { transaction.updateData(fields, forDocument: ref) }
+                    if let extraData, let extraRef { transaction.setData(extraData, forDocument: extraRef) }
                     outcome.value = value
                     outcome.error = nil
                 } catch {

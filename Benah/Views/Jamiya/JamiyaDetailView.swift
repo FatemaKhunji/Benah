@@ -13,6 +13,8 @@ struct JamiyaDetailView: View {
     @Environment(AppSession.self) private var session
     @State private var jamiya: Jamiya?
     @State private var isGone = false
+    /// The live connection failed: what's shown may be out of date until it reconnects.
+    @State private var isStale = false
 
     var body: some View {
         Group {
@@ -27,11 +29,27 @@ struct JamiyaDetailView: View {
                                        systemImage: "person.2.slash",
                                        description: Text("You left it, the host removed you, or it was cancelled."))
             } else {
-                ProgressView()
+                DetailSkeleton()
+            }
+        }
+        // Says so when what's shown may be out of date (no connection, or the live link broke).
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if jamiya != nil && (isStale || !Connectivity.shared.isOnline) {
+                HStack(spacing: Space.s8) {
+                    ProgressView().controlSize(.mini)
+                    Text("Not up to date · reconnecting…").benahFont(.caption)
+                }
+                .foregroundStyle(Color.benah.textSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Space.s4)
+                .background(Color.benah.bgCanvas)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .benahScreenBackground()
+        // Solid bar so cards don't scroll under the back and ⋯ buttons.
+        .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
         .task { await listen() }
@@ -40,17 +58,43 @@ struct JamiyaDetailView: View {
     private func listen() async {
         guard let me = session.currentUser else { return }
         let service = JamiyaService(store: session.store, me: me)
-        do {
-            for try await latest in service.watch(jamiyaId) {
-                jamiya = latest
-                isGone = latest == nil
-                if let latest {
-                    await MemberNames.shared.load(latest.memberIds, from: session.store)
-                    if latest.isDueToStart { await service.autoStartIfDue(latest.id) }
+        // If the live link breaks, keep showing the last data (marked out of date) and
+        // try again every few seconds until this screen closes.
+        while !Task.isCancelled {
+            do {
+                for try await latest in service.watch(jamiyaId) {
+                    jamiya = latest
+                    isStale = false
+                    isGone = latest == nil
+                    if let latest {
+                        await MemberNames.shared.load(latest.memberIds, from: session.store)
+                        if latest.isDueToStart { await service.autoStartIfDue(latest.id) }
+                    }
                 }
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if jamiya == nil { isGone = true; return }
+                isStale = true
+                try? await Task.sleep(for: .seconds(5))
             }
-        } catch {
-            isGone = jamiya == nil
         }
+    }
+}
+
+/// Grey placeholder shapes while a Jam'iya loads (instead of a spinner).
+private struct DetailSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            SkeletonBlock(width: 180, height: 26)
+            SkeletonBlock(height: 120, cornerRadius: Radius.lg)
+            SkeletonBlock(width: 120, height: 18)
+            SkeletonBlock(height: 200, cornerRadius: Radius.lg)
+        }
+        .padding(.horizontal, Space.s20)
+        .padding(.top, Space.s16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }

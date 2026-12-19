@@ -42,6 +42,7 @@ struct CreateJamiyaFlow: View {
     @State private var startDate: Date = Jamiya.defaultStartDate()
     @State private var didLoad = false
     @State private var showAgreement = false
+    @State private var confirmLostTurns = false
 
     private var isEditing: Bool { editing != nil }
     /// Creating: name, amounts, invite. Editing: name, amounts.
@@ -148,6 +149,12 @@ struct CreateJamiyaFlow: View {
             .onAppear(perform: loadEditing)
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .create) { Task { await save() } }
+            }
+            .alert(lostTurnsTitle, isPresented: $confirmLostTurns) {
+                Button("Save") { Task { await save() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("\(ListFormatter.localizedString(byJoining: lostTurnNames)) chose a turn above \(memberCount). They'll be asked to pick again.")
             }
         }
         .toastHost()
@@ -421,7 +428,7 @@ struct CreateJamiyaFlow: View {
         guard validate(step) else { return }
         if step == lastStep {
             if isEditing {
-                await save()
+                if lostTurnNames.isEmpty { await save() } else { confirmLostTurns = true }
             } else if invitees.count > memberCount - 1 {
                 toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
             } else {
@@ -431,6 +438,17 @@ struct CreateJamiyaFlow: View {
         } else {
             withAnimation { step = min(step + 1, lastStep) }
         }
+    }
+
+    /// Who loses their turn if the places go down (before the start).
+    private var lostTurnNames: [String] {
+        guard let editing, memberCount < editing.memberCount else { return [] }
+        return editing.turnsLost(ifSize: memberCount).map { $0 == session.currentUser?.id ? "You" : MemberNames.shared.firstName($0) }
+    }
+
+    private var lostTurnsTitle: String {
+        let n = lostTurnNames.count
+        return n == 1 ? "1 member will need a new turn" : "\(n) members will need a new turn"
     }
 
     private func save() async {

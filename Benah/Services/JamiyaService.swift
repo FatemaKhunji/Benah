@@ -32,7 +32,7 @@ enum JamiyaError: LocalizedError, Equatable {
         case .requestClosed: "This request has already been answered or cancelled"
         case .pendingRequest: "You already have a swap request waiting"
         case .alreadyStarted: "This can't be changed after the Jam'iya starts"
-        case .tooFewPlaces(let minimum): "It needs at least \(minimum) members (people already in it or with a turn)"
+        case .tooFewPlaces(let minimum): "It needs at least \(minimum) members (everyone already in it)"
         case .notInvited: "This person has already answered the invitation"
         case .turnChangeClosed: "Turns can't be changed directly any more. Ask another member to swap"
         case .chooseTurnFirst: "Choose a turn first, then you can ask to swap"
@@ -258,10 +258,14 @@ struct JamiyaService {
                        memberCount: Int, monthly: Money, startDate: Date) async throws {
         let myId = me.id
         let changedTerms = Captured(false)
+        let lostTurns = Captured<[String: Int]>([:])
         let jamiya = try await change(jamiyaId) { jamiya in
             guard jamiya.hostId == myId else { throw JamiyaError.notHost }
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
             guard memberCount >= jamiya.minimumMemberCount else { throw JamiyaError.tooFewPlaces(jamiya.minimumMemberCount) }
+            // Fewer places: turns that no longer exist are cleared, so those members pick again.
+            lostTurns.value = jamiya.turns.filter { $0.value > memberCount }
+            for uid in lostTurns.value.keys { jamiya.turns[uid] = nil }
             changedTerms.value = jamiya.monthlyContribution != monthly || jamiya.memberCount != memberCount
                 || jamiya.startDate != startDate
             jamiya.startDate = startDate
@@ -275,20 +279,30 @@ struct JamiyaService {
                          body: "Now \(monthly.formatted()) a month · \(memberCount) members · starts \(startDate.benahDay).",
                          jamiya: jamiya)
         }
+        let others = lostTurns.value.filter { $0.key != myId }
+        for (uid, turn) in others {
+            await notify([uid], kind: .general, title: "Pick a new turn in \(jamiya.name)",
+                         body: "It now has \(memberCount) members, so turn \(turn) is gone. Choose a new turn.",
+                         jamiya: jamiya)
+        }
     }
 
     /// Host removes someone (joined or invited) before the start.
     func removeMember(_ userId: String, from jamiyaId: String) async throws {
         let myId = me.id
-        let jamiya = try await change(jamiyaId) { jamiya in
+        // Told first, while they're still in it (the rules only allow notifications in a group).
+        let before = try await latest(jamiyaId)
+        guard before.hostId == myId, userId != myId else { throw JamiyaError.notHost }
+        guard before.status == .waiting else { throw JamiyaError.alreadyStarted }
+        await notify([userId], kind: .general, title: "You were removed from \(before.name)",
+                     body: "\(me.fullName) removed you before it started.", jamiya: before)
+        _ = try await change(jamiyaId) { jamiya in
             guard jamiya.hostId == myId, userId != myId else { throw JamiyaError.notHost }
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
             jamiya.memberIds.removeAll { $0 == userId }
             jamiya.invitedIds = jamiya.invited.filter { $0 != userId }
             jamiya.turns[userId] = nil
         }
-        await notify([userId], kind: .general, title: "You were removed from \(jamiya.name)",
-                     body: "\(me.fullName) removed you before it started.", jamiya: jamiya)
     }
 
     /// Host deletes the Jam'iya before it starts. Everyone else is told it was cancelled.
@@ -316,13 +330,15 @@ struct JamiyaService {
 
     func declineInvitation(_ jamiyaId: String) async throws {
         let myId = me.id
-        let jamiya = try await change(jamiyaId) { jamiya in
+        // Told first, while I'm still in it (the rules only allow notifications in a group).
+        let before = try await latest(jamiyaId)
+        await notify([before.hostId], kind: .invitationDeclined,
+                     title: "\(me.fullName) declined your invitation", body: before.name, jamiya: before)
+        _ = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
             jamiya.memberIds.removeAll { $0 == myId }
             jamiya.turns[myId] = nil
         }
-        await notify([jamiya.hostId], kind: .invitationDeclined,
-                     title: "\(me.fullName) declined your invitation", body: jamiya.name, jamiya: jamiya)
     }
 
     // MARK: - J5 · Join with a code
@@ -409,9 +425,13 @@ struct JamiyaService {
 
     func leave(_ jamiyaId: String) async throws {
         let myId = me.id
-        let jamiya: Jamiya
+        // Told first, while I'm still in it (the rules only allow notifications in a group).
+        let before = try await latest(jamiyaId)
+        guard before.status == .waiting, before.hostId != myId else { return }
+        await notify([before.hostId], kind: .general, title: "\(me.fullName) left \(before.name)",
+                     body: "Their place and turn are free again.", jamiya: before)
         do {
-            jamiya = try await change(jamiyaId) { jamiya in
+            _ = try await change(jamiyaId) { jamiya in
                 guard jamiya.status == .waiting, jamiya.hostId != myId else { throw Skip() }
                 jamiya.memberIds.removeAll { $0 == myId }
                 jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
@@ -420,8 +440,6 @@ struct JamiyaService {
         } catch is Skip {
             return
         }
-        await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) left \(jamiya.name)",
-                     body: "Their place and turn are free again.", jamiya: jamiya)
     }
 
     // MARK: - J7 · Active round

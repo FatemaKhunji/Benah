@@ -60,7 +60,8 @@ struct RegisteredDevice: Codable, Identifiable, Hashable, Sendable {
 /// A payment. Payments are SIMULATED: no real money moves (see README).
 /// It is still saved, so everyone in the group sees who has paid.
 struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
-    enum Method: String, Codable, CaseIterable, Sendable { case applePay, benefitPay, card }
+    /// `cash`: paid outside the app, recorded by the Qattah host ("Mark paid").
+    enum Method: String, Codable, CaseIterable, Sendable { case applePay, benefitPay, card, cash }
     enum Status: String, Codable, Sendable { case processing, succeeded, failed }
 
     var id: String
@@ -73,6 +74,8 @@ struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     var round: Int?
     var status: Status = .processing
     var createdAt: Date = .now
+    /// Cash only: the host who recorded it (the payer is the member who paid them).
+    var recordedBy: String? = nil
 }
 
 /// "Report a problem" from the group menu, handled by an administrator.

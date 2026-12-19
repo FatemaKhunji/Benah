@@ -94,9 +94,12 @@ final class AppSession {
     /// then the hidden address, so it works before and after the email link is opened.
     func logIn(phone: String, password: String) async throws -> String {
         let digits = PhoneFormat.digits(phone)
-        if let entry = try? await store.get(LoginEmailEntry.self, at: FirestorePath.loginEmail(digits)),
-           let uid = try? await auth.signIn(email: entry.email, password: password) {
-            return uid
+        // A changed email only becomes the login once its link is opened, so the one before
+        // it (previousEmail) is tried too.
+        if let entry = try? await store.get(LoginEmailEntry.self, at: FirestorePath.loginEmail(digits)) {
+            for email in [entry.email, entry.previousEmail].compactMap({ $0 }) {
+                if let uid = try? await auth.signIn(email: email, password: password) { return uid }
+            }
         }
         return try await auth.signIn(phone: digits, password: password)
     }
@@ -112,9 +115,26 @@ final class AppSession {
             throw AuthError.needsFreshCode
         }
         let normalised = EmailFormat.normalised(email)
+        // The email the account logs in with right now, kept until the new link is opened.
+        let current = await auth.verifiedLoginEmail()
         try await auth.requestLoginEmail(normalised)
-        try await store.set(LoginEmailEntry(id: phone, userId: uid, email: normalised),
+        try await store.set(LoginEmailEntry(id: phone, userId: uid, email: normalised,
+                                            previousEmail: current == normalised ? nil : current),
                             at: FirestorePath.loginEmail(phone))
+    }
+
+    /// Repairs the number → email lookup after any sign-in: if the email the account really
+    /// logs in with isn't in it (an email changed before this fix), it's added, so
+    /// "number + password" works again.
+    private func repairLoginEmailLookup() async {
+        guard let uid = auth.currentUserId, let phone = auth.currentPhoneNumber,
+              let verified = await auth.verifiedLoginEmail() else { return }
+        let path = FirestorePath.loginEmail(phone)
+        let entry = try? await store.get(LoginEmailEntry.self, at: path)
+        if let entry, entry.email == verified || entry.previousEmail == verified { return }
+        let repaired = entry.map { LoginEmailEntry(id: phone, userId: uid, email: $0.email, previousEmail: verified) }
+            ?? LoginEmailEntry(id: phone, userId: uid, email: verified)
+        try? await store.set(repaired, at: path)
     }
 
     /// Set by Sign out from the app: the account screens open straight on Log in,
@@ -162,6 +182,7 @@ final class AppSession {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
             SavedLogin.forgetUnless(phone: currentUser?.phone)
             await markEmailVerifiedIfConfirmed()
+            await repairLoginEmailLookup()
         } catch {
             lastError = error.localizedDescription
             currentUser = nil

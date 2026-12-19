@@ -61,6 +61,10 @@ await t('Bob picks turn 1, which Alice already has', 'deny', () => updateDoc(doc
 await t('Bob picks the free turn 2', 'allow', () => updateDoc(doc(B, 'jamiyas/j3'), { 'turns.bob': 2 }));
 await t('Alice (host) moves herself onto Bob\'s turn 2', 'deny', () => updateDoc(doc(A, 'jamiyas/j3'), { 'turns.alice': 2 }));
 await t('Alice (host) moves herself to the free turn 3', 'allow', () => updateDoc(doc(A, 'jamiyas/j3'), { 'turns.alice': 3 }));
+// Before the start the host can lower the places; a turn above the new size is cleared
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/j4'), { ...jam, memberIds: ['alice', 'bob'], memberCount: 5, turns: { alice: 4, bob: 2 } }));
+await t('Alice (host) lowers places to 3 and clears her turn 4', 'allow', () => updateDoc(doc(A, 'jamiyas/j4'), { memberCount: 3, 'turns.alice': deleteField() }));
+await t('Bob (not host) lowers the places', 'deny', () => updateDoc(doc(B, 'jamiyas/j4'), { memberCount: 4 }));
 // Active round
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/j2'), { ...jam, memberIds: ['alice', 'bob', 'carol'], turns: { alice: 1 }, startDate: past }));
 await t('Bob starts it on the start date when full', 'allow', () => updateDoc(doc(B, 'jamiyas/j2'), { status: 'active', currentRound: 1, 'turns.bob': 2, 'turns.carol': 3 }));
@@ -73,7 +77,8 @@ await t('Bob takes Alice\'s turn without swapping', 'deny', () => updateDoc(doc(
 await t('Bob reads Alice\'s profile (names in groups)', 'allow', () => getDoc(doc(B, 'users/alice')));
 await t('Bob lists every user profile', 'deny', () => getDocs(collection(B, 'users')));
 await t('Bob reads Alice\'s private people list', 'deny', () => getDocs(collection(B, 'users/alice/people')));
-await t('Bob sends Alice a notification', 'allow', () => setDoc(doc(B, 'users/alice/notifications/n1'), { title: 'Joined', isRead: false }));
+await t('Bob sends Alice a notification (they share a Jam\'iya)', 'allow', () => setDoc(doc(B, 'users/alice/notifications/n1'), { title: 'Joined', isRead: false, module: 'jamiya', groupId: 'j2' }));
+await t('Bob sends Alice a notification with no shared group', 'deny', () => setDoc(doc(B, 'users/alice/notifications/n0'), { title: 'Hi', isRead: false }));
 await t('Bob edits Alice\'s notification', 'deny', () => updateDoc(doc(B, 'users/alice/notifications/n1'), { title: 'Edited' }));
 await t('Alice records her payment', 'allow', () => setDoc(doc(A, 'payments/p1'), { payerId: 'alice', amount: 50000, groupId: 'j1' }));
 await t('Alice lists her own payments', 'allow', () => getDocs(query(collection(A, 'payments'), where('payerId', '==', 'alice'))));
@@ -158,6 +163,99 @@ await t('Alice lists her Lammahs (participantIds contains alice)', 'allow', () =
 await t('Bob (invited) reads the Lammah', 'allow', () => getDoc(doc(B, 'lammahs/l1')));
 await t('Carol (not invited) reads the Lammah', 'deny', () => getDoc(doc(C, 'lammahs/l1')));
 await t('Alice creates the Lammah join code entry', 'allow', () => setDoc(doc(A, 'joinCodes/L7K2Q9'), { id: 'L7K2Q9', module: 'lammah', groupId: 'l1', hostId: 'alice' }));
+
+// Qattah: members only pay their own share, with a receipt saved in the same write
+const qat = { title: 'Dinner', kind: 'equal', hostId: 'alice', participantIds: ['alice', 'bob', 'carol'], status: 'open',
+  total: 30000, shares: { alice: 10000, bob: 10000, carol: 10000 }, paid: { alice: 10000 }, items: [], voteOptions: [], votes: {} };
+const receipt = (payer, qid, amount) => ({ payerId: payer, amount, method: 'applePay', module: 'qattah', groupId: qid, status: 'succeeded' });
+// Pays `amount` into Qattah `qid` (paid goes up + receipt, in one batch), as `ctx` / `payer`.
+const payQ = (ctx, payer, qid, rid, newPaid, amount) => {
+  const b = writeBatch(ctx);
+  b.update(doc(ctx, `qattahs/${qid}`), { [`paid.${payer}`]: newPaid, lastPaymentId: rid });
+  b.set(doc(ctx, `payments/${rid}`), receipt(payer, qid, amount));
+  return b.commit();
+};
+await t('Alice creates an equal split (only her own share paid)', 'allow', () => setDoc(doc(A, 'qattahs/q1'), qat));
+await t('Alice creates a Qattah with Bob already marked paid', 'deny', () => setDoc(doc(A, 'qattahs/q2'), { ...qat, paid: { alice: 10000, bob: 10000 } }));
+await t('Alice creates a Qattah hosted by Bob', 'deny', () => setDoc(doc(A, 'qattahs/q3'), { ...qat, hostId: 'bob' }));
+await t('Alice creates a Qattah without herself in it', 'deny', () => setDoc(doc(A, 'qattahs/q4'), { ...qat, participantIds: ['bob', 'carol'] }));
+await t('Alice creates a Qattah with a share for someone not in it', 'deny', () => setDoc(doc(A, 'qattahs/q5'), { ...qat, shares: { ...qat.shares, dave: 1 } }));
+await t('Alice creates a Qattah that is already closed', 'deny', () => setDoc(doc(A, 'qattahs/q6'), { ...qat, status: 'closed' }));
+await t('Alice creates a Lammah cost Qattah (custom, nothing paid)', 'allow', () => setDoc(doc(A, 'qattahs/q7'), { ...qat, kind: 'custom', paid: {}, linkedLammahId: 'l1' }));
+await t('Alice creates a target collection', 'allow', () => setDoc(doc(A, 'qattahs/q8'), { ...qat, kind: 'target', total: 0, target: 50000, shares: {}, paid: {} }));
+await t('Bob marks himself paid without paying', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { 'paid.bob': 10000 }));
+await t('Bob saves a receipt without paying into the Qattah', 'deny', () => setDoc(doc(B, 'payments/r0'), receipt('bob', 'q1', 10000)));
+await t('Bob pays more than the receipt says', 'deny', () => payQ(B, 'bob', 'q1', 'r1', 10000, 5000));
+await t('Carol pays more than her share', 'deny', () => payQ(C, 'carol', 'q1', 'r2', 20000, 20000));
+await t('Bob pays his share with a receipt', 'allow', () => payQ(B, 'bob', 'q1', 'r3', 10000, 10000));
+await t('Bob reads his receipt', 'allow', () => getDoc(doc(B, 'payments/r3')));
+await t('Bob marks Carol as paid', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { 'paid.carol': 10000 }));
+await t('Bob changes Carol\'s share', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { 'shares.carol': 1 }));
+await t('Bob closes the Qattah', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { status: 'closed' }));
+await t('Bob makes himself the host', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { hostId: 'bob' }));
+await t('Bob removes Carol from the Qattah', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { participantIds: ['alice', 'bob'] }));
+await t('Dave (not in it) pays into the Qattah', 'deny', () => payQ(D, 'dave', 'q1', 'r4', 10000, 10000));
+await t('Bob contributes to the target collection with a receipt', 'allow', () => payQ(B, 'bob', 'q8', 'r5', 5000, 5000));
+await t('Bob contributes again (more than nothing, any amount)', 'allow', () => payQ(B, 'bob', 'q8', 'r6', 12000, 7000));
+await t('Alice (host) marks Carol paid in cash', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { 'paid.carol': 10000 }));
+await t('Alice (host) undoes the cash mark', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { 'paid.carol': deleteField() }));
+await t('Alice (host) changes the total after creating it', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { total: 1 }));
+await t('Alice (host) deletes it after Bob paid', 'deny', () => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'qattahs/q1'))));
+await t('Alice (host) closes the Qattah', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { status: 'closed' }));
+await t('Alice (host) reopens it', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { status: 'open' }));
+await t('Alice (host) changes who paid after closing', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { 'paid.carol': 10000 }));
+await t('Carol pays after it was closed', 'deny', () => payQ(C, 'carol', 'q1', 'r7', 10000, 10000));
+await t('Alice deletes a Qattah nobody else paid into', 'allow', () => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'qattahs/q7'))));
+await t('Alice records a payment of nothing', 'deny', () => setDoc(doc(A, 'payments/p0'), { payerId: 'alice', amount: 0, groupId: 'j1' }));
+
+// Qattah: cash receipts by the host, hourly reminders, close
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/c1'), { ...qat, paid: { alice: 10000, bob: 10000 } }));
+const cash = (payer, by, qid, amount) => ({ payerId: payer, amount, method: 'cash', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: by });
+await t('Alice (host) saves Bob\'s cash receipt after marking him paid', 'allow', () => setDoc(doc(A, 'payments/k1'), cash('bob', 'alice', 'c1', 10000)));
+await t('Alice saves a cash receipt for Carol, who isn\'t marked paid', 'deny', () => setDoc(doc(A, 'payments/k2'), cash('carol', 'alice', 'c1', 10000)));
+await t('Bob (not host) saves a cash receipt for himself', 'deny', () => setDoc(doc(B, 'payments/k3'), cash('bob', 'bob', 'c1', 10000)));
+await t('Carol saves a cash receipt signed as Alice', 'deny', () => setDoc(doc(C, 'payments/k4'), cash('bob', 'alice', 'c1', 10000)));
+await t('Bob saves a Qattah receipt in Alice\'s name', 'deny', () => setDoc(doc(B, 'payments/k5'), receipt('alice', 'c1', 10000)));
+const remindQ = (ctx, qid, member, stamp) => {
+  const b = writeBatch(ctx);
+  if (stamp) b.set(doc(ctx, `qattahs/${qid}`), { lastRemindedAt: serverTimestamp() }, { merge: true });
+  b.set(doc(ctx, `users/${member}/notifications/qr-${Math.random()}`), { title: 'Reminder', isRead: false, kind: 'reminder', module: 'qattah', groupId: qid, fromUserId: 'alice', createdAt: serverTimestamp() });
+  return b.commit();
+};
+await t('Alice reminds Carol without the hourly stamp', 'deny', () => remindQ(A, 'c1', 'carol', false));
+await t('Alice reminds Carol with the stamp', 'allow', () => remindQ(A, 'c1', 'carol', true));
+await t('Alice reminds Carol again within the hour', 'deny', () => remindQ(A, 'c1', 'carol', true));
+await t('Bob sets the reminder stamp', 'deny', () => setDoc(doc(B, 'qattahs/c1'), { lastRemindedAt: serverTimestamp() }, { merge: true }));
+await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
+
+// Limits: BHD 10,000 at most
+await t('Alice creates a Qattah over BHD 10,000', 'deny', () => setDoc(doc(A, 'qattahs/big1'), { ...qat, total: 10000001, shares: {}, paid: {} }));
+await t('Alice creates a target over BHD 10,000', 'deny', () => setDoc(doc(A, 'qattahs/big2'), { ...qat, kind: 'target', target: 99999999, shares: {}, paid: {} }));
+await t('Alice creates a Qattah of exactly BHD 10,000', 'allow', () => setDoc(doc(A, 'qattahs/big3'), { ...qat, total: 10000000, shares: {}, paid: {} }));
+
+// Removing a finished Qattah from your own list
+await t('Bob removes the closed Qattah from his list', 'allow', () => updateDoc(doc(B, 'qattahs/c1'), { hiddenFor: arrayUnion('bob') }));
+await t('Bob removes it from Carol\'s list', 'deny', () => updateDoc(doc(B, 'qattahs/c1'), { hiddenFor: arrayUnion('carol') }));
+await t('Carol clears everyone\'s hidden list', 'deny', () => updateDoc(doc(C, 'qattahs/c1'), { hiddenFor: [] }));
+await t('Carol hides it while renaming it', 'deny', () => updateDoc(doc(C, 'qattahs/c1'), { hiddenFor: arrayUnion('carol'), title: 'X' }));
+await t('Alice (host) removes the closed Qattah from her list', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { hiddenFor: arrayUnion('alice') }));
+
+// Qattah receipts: everyone ticks their own items, the host finalises once
+const rec = { ...qat, kind: 'itemised', total: 7150, shares: {}, paid: {}, extras: 650, claims: {},
+  items: [{ id: 'i1', name: 'Shawarma', unitPrice: 3000, quantity: 1 }, { id: 'i2', name: 'Juice', unitPrice: 3500, quantity: 1 }] };
+await t('Alice creates a receipt Qattah (no shares yet)', 'allow', () => setDoc(doc(A, 'qattahs/rc1'), rec));
+await t('Alice creates a receipt with Bob\'s ticks already in', 'deny', () => setDoc(doc(A, 'qattahs/rc2'), { ...rec, claims: { bob: ['i1'] } }));
+await t('Bob ticks the items he had', 'allow', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.bob': ['i1', 'i2'] }));
+await t('Carol ticks an item', 'allow', () => updateDoc(doc(C, 'qattahs/rc1'), { 'claims.carol': ['i2'] }));
+await t('Bob unticks Carol\'s item for her', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.carol': [] }));
+await t('Bob changes a price on the receipt', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { total: 1 }));
+await t('Bob pays before the receipt is finalised', 'deny', () => payQ(B, 'bob', 'rc1', 'rr1', 1000, 1000));
+await t('Bob sets the shares himself', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'shares.bob': 0 }));
+await t('Alice (host) finalises: shares for everyone, her own share paid', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { 'shares.alice': 0, 'shares.bob': 4950, 'shares.carol': 2200, 'paid.alice': 0 }));
+await t('Bob ticks after it was finalised', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.bob': ['i1'] }));
+await t('Alice changes the shares after finalising', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'shares.bob': 1 }));
+await t('Bob pays his share of the receipt', 'allow', () => payQ(B, 'bob', 'rc1', 'rr2', 4950, 4950));
+await t('Carol pays more than her receipt share', 'deny', () => payQ(C, 'carol', 'rc1', 'rr3', 3000, 3000));
 
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);

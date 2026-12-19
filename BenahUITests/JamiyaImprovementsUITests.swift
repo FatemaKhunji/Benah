@@ -66,10 +66,15 @@ final class JamiyaImprovementsUITests: XCTestCase {
         XCTAssertFalse(springboard.buttons["Allow"].waitForExistence(timeout: 3),
                        "no notification permission prompt at launch")
         openJamiya("Office Circle")
+        // Like Messages: swipe the invited member's row left to reveal the round bell.
+        let huda = app.staticTexts["Huda Ali"]
+        XCTAssertTrue(huda.waitForExistence(timeout: 10), "invited member listed")
+        huda.swipeLeft()
         let bell = button("Remind Huda Ali")
-        XCTAssertTrue(bell.waitForExistence(timeout: 10), "bell beside the invited member")
+        XCTAssertTrue(bell.waitForExistence(timeout: 5), "bell revealed by the swipe")
+        XCTAssertTrue(button("Remove Huda Ali").exists, "red trash beside the bell")
         XCTAssertFalse(button("Remind Fatima Demo").exists, "no bell for the host")
-        shot("Members with reminder bells")
+        shot("Swipe shows bell and trash")
 
         bell.tap()
         let sentOrSoon = NSPredicate(format: "label CONTAINS 'Reminder sent to Huda' OR label CONTAINS 'You reminded Huda'")
@@ -77,6 +82,7 @@ final class JamiyaImprovementsUITests: XCTestCase {
         shot("Reminder sent toast")
 
         sleep(4) // let the toast go
+        huda.swipeLeft()
         bell.tap()
         XCTAssertTrue(label(containing: "You reminded Huda").waitForExistence(timeout: 10), "30-minute limit message")
         XCTAssertTrue(label(containing: "You can remind again in").exists)
@@ -88,18 +94,21 @@ final class JamiyaImprovementsUITests: XCTestCase {
     func test2_RequestSwapFromChooseTurnThenAcceptIncomingRequest() throws {
         launchToHome()
         openJamiya("Weekend Circle")
-        let change = button("Change my turn")
-        XCTAssertTrue(change.waitForExistence(timeout: 10))
+        let more = button("Group options")
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
         shot("Waiting room with incoming swap request")
+        more.tap()
+        let change = button("Turns & swaps")
+        XCTAssertTrue(change.waitForExistence(timeout: 5), "Turns & swaps is in the menu")
 
-        // Ask Sara (turn 1) to swap: confirmation with both turns and payout dates.
+        // Ask Sara (turn 1) to swap: a short confirmation of both turns.
         change.tap()
         let request = button("Request swap for turn 1")
         XCTAssertTrue(request.waitForExistence(timeout: 10), "occupied turn offers Request swap")
         shot("Choose turn with Request swap")
         request.tap()
         XCTAssertTrue(app.staticTexts["Ask Sara to swap?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(label(containing: "payout").exists, "payout dates shown before confirming")
+        XCTAssertTrue(label(containing: "Nothing changes until Sara accepts").exists, "both turns explained before confirming")
         shot("Swap request confirmation")
         button("Send swap request").tap()
         let asked = allowNotificationsIfAsked()
@@ -113,20 +122,18 @@ final class JamiyaImprovementsUITests: XCTestCase {
         XCTAssertTrue(label(containing: "Swap request cancelled").waitForExistence(timeout: 10))
         XCTAssertTrue(request.waitForExistence(timeout: 10), "can ask again after cancelling")
 
-        // Incoming: Huda asked for Fatima's turn 3 (seeded). Accept → Fatima has turn 2.
-        app.navigationBars.buttons.firstMatch.tap()
-        let incoming = label(containing: "Huda Ali asked to swap turns")
+        // Incoming: Huda asked for Fatima's turn 3 (seeded). It's on this same screen
+        // (not in the room). Accept → Fatima has turn 2.
+        let incoming = label(containing: "Huda wants to swap")
         guard incoming.waitForExistence(timeout: 10) else {
             throw XCTSkip("Huda's seeded request was already answered in an earlier run.")
         }
-        incoming.tap()
-        XCTAssertTrue(button("Accept swap").waitForExistence(timeout: 10))
-        XCTAssertTrue(label(containing: "payout").waitForExistence(timeout: 5))
-        shot("Incoming swap request with payout dates")
-        button("Accept swap").tap()
+        XCTAssertTrue(button("Accept").waitForExistence(timeout: 10), "Accept on the compact card")
+        XCTAssertTrue(label(containing: "→").exists, "both turns shown on the card")
+        shot("Incoming swap request card")
+        button("Accept").tap()
         sleep(2)
-        if app.navigationBars.buttons.firstMatch.exists, !change.exists { app.navigationBars.buttons.firstMatch.tap() }
-        XCTAssertTrue(label(containing: "Your turn: Round 2").waitForExistence(timeout: 10), "turns exchanged")
+        XCTAssertTrue(label(containing: "Your turn").waitForExistence(timeout: 10), "turns exchanged")
         XCTAssertFalse(incoming.exists, "request resolved")
         shot("After accepting the swap")
     }

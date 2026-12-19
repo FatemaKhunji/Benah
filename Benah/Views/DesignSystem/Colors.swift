@@ -52,9 +52,9 @@ struct BenahColors {
     let brandSaffronTint    = Color(lightHex: 0xFDF3E1, darkHex: 0x49411A)
 
     // MARK: Modules (each feature has its own colour)
-    let jamiya       = Color(lightHex: 0x9A5B07, darkHex: 0xFF9F0A)
-    let jamiyaTint   = Color(lightHex: 0xFBF0DC, darkHex: 0x49361A)
-    let jamiyaSolid  = Color(lightHex: 0x9A5B07, darkHex: 0xA36606)
+    let jamiya       = Color(lightHex: 0x7A3DAE, darkHex: 0xBF5AF2)
+    let jamiyaTint   = Color(lightHex: 0xF3E9FA, darkHex: 0x3A2547)
+    let jamiyaSolid  = Color(lightHex: 0x7A3DAE, darkHex: 0x8E3DBD)
     let lammah       = Color(lightHex: 0xB23F2A, darkHex: 0xFF6961)
     let lammahTint   = Color(lightHex: 0xFCE9E4, darkHex: 0x492B2B)
     let lammahSolid  = Color(lightHex: 0xB23F2A, darkHex: 0xC2504A)
@@ -63,15 +63,15 @@ struct BenahColors {
     let qattahSolid  = Color(lightHex: 0x0F6E68, darkHex: 0x287E8D)
 
     // MARK: Backgrounds
-    let bgCanvas   = Color(lightHex: 0xF5F7FA, darkHex: 0x000000)   // screen background
-    let bgSurface  = Color(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E)   // cards, fields
-    let bgSunken   = Color(lightHex: 0xEAEEF3, darkHex: 0x2C2C2E)   // disabled, inset areas
-    let bgInverse  = Color(lightHex: 0x1F1A24, darkHex: 0x3A3A3C)   // toasts
-    let bgGlass    = Color(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E, lightAlpha: 0.82, darkAlpha: 0.82)
+    let bgCanvas   = Color(lightHex: 0xF5F7FA, darkHex: 0x121417)   // screen background (soft charcoal, not pure black)
+    let bgSurface  = Color(lightHex: 0xFFFFFF, darkHex: 0x1E2125)   // cards, fields
+    let bgSunken   = Color(lightHex: 0xEAEEF3, darkHex: 0x2A2E33)   // disabled, inset areas
+    let bgInverse  = Color(lightHex: 0x1F1A24, darkHex: 0x3A3E44)   // toasts
+    let bgGlass    = Color(lightHex: 0xFFFFFF, darkHex: 0x1E2125, lightAlpha: 0.82, darkAlpha: 0.82)
 
     // MARK: Borders
-    let borderDefault = Color(lightHex: 0xDDE3EA, darkHex: 0x38383A)
-    let borderStrong  = Color(lightHex: 0xC4CCD7, darkHex: 0x48484A)
+    let borderDefault = Color(lightHex: 0xDDE3EA, darkHex: 0x33373D)
+    let borderStrong  = Color(lightHex: 0xC4CCD7, darkHex: 0x464B52)
 
     // MARK: Text
     let textPrimary        = Color(lightHex: 0x1F1A24, darkHex: 0xFFFFFF)

@@ -80,7 +80,10 @@ final class HomeViewModel {
         do {
             let stream = session.store.listen(Qattah.self, in: FirestorePath.qattahs,
                                               whereArray: "participantIds", contains: uid)
-            for try await items in stream { qattahs = items }
+            for try await items in stream {
+                qattahs = items
+                QattahAutoClose.check(items, me: uid, session: session)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -139,19 +142,19 @@ final class HomeViewModel {
     }
     private var runningLammahs: [Lammah] { (lammahs ?? []).filter { $0.stage != .completed } }
     private var openQattahs: [Qattah] {
-        (qattahs ?? []).filter { $0.status == .open || $0.status == .voting }
+        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
     }
 
     /// The small grey line under each module tile: a count, or "Start new" when there is none.
     func tileSubtitle(for module: Module) -> String {
         switch module {
+        // One word for all three tiles.
         case .jamiya:
-            runningJamiyas.isEmpty ? "Start new" : "\(runningJamiyas.count) in progress"
+            runningJamiyas.isEmpty ? "Start new" : "\(runningJamiyas.count) active"
         case .lammah:
-            runningLammahs.isEmpty ? "Start new"
-                : "\(runningLammahs.filter { $0.stage != .confirmed }.count) planning"
+            runningLammahs.isEmpty ? "Start new" : "\(runningLammahs.count) active"
         case .qattah:
-            openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) open"
+            openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) active"
         }
     }
 
@@ -181,6 +184,8 @@ struct HomeActivity: Identifiable, Hashable {
     let createdAt: Date
     /// Set for an invitation: tapping it opens this Jam'iya to accept or decline.
     var jamiyaId: String? = nil
+    /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
+    var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
     /// A Jam'iya invitation I haven't answered yet.
     init(invitation jamiya: Jamiya, hostName: String) {
@@ -251,9 +256,15 @@ struct HomeActivity: Identifiable, Hashable {
         createdAt = qattah.createdAt
         let paidCount = qattah.participantIds.filter { qattah.hasPaid($0) }.count
         let goal = qattah.target ?? qattah.total
-        subtitle = "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
+        subtitle = qattah.isPicking
+            ? "\(qattah.total.formatted()) receipt · tick your items"
+            : "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
         if qattah.status == .voting {
             badge = "Voting"
+            badgeTone = .qattah
+        } else if qattah.isPicking {
+            // Receipt bill: people are still ticking their items, nobody owes anything yet.
+            badge = "Tick items"
             badgeTone = .qattah
         } else if let share = qattah.shares[uid], !qattah.hasPaid(uid) {
             badge = "You owe \(share.formatted())"

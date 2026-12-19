@@ -26,8 +26,11 @@ extension Jamiya {
     var joinedIds: [String] { memberIds.filter { !invited.contains($0) } }
     var openPlaces: Int { max(0, memberCount - memberIds.count) }
     var allRounds: [Int] { Array(1...max(memberCount, 1)) }
-    /// Smallest size the host can change it to: everyone already in it, every chosen turn, and never under 3.
-    var minimumMemberCount: Int { max(JamiyaRules.minMembers, memberIds.count, turns.values.max() ?? 0) }
+    /// Smallest size the host can change it to before the start: everyone already in it, and never under 3.
+    /// Turns above the new size are cleared, so those members pick again.
+    var minimumMemberCount: Int { max(JamiyaRules.minMembers, memberIds.count) }
+    /// Members whose chosen turn wouldn't exist with `size` places.
+    func turnsLost(ifSize size: Int) -> [String] { turns.filter { $0.value > size }.map(\.key) }
     var freeTurns: [Int] { allRounds.filter { recipient(ofRound: $0) == nil } }
     var chosenTurnCount: Int { allRounds.count - freeTurns.count }
 
@@ -436,6 +439,7 @@ struct MemberRow: View {
                 AvatarView(initials: name.initials)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                        .lineLimit(1)
                     if !detail.isEmpty {
                         Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
@@ -471,47 +475,93 @@ struct SwipeAction: Identifiable {
     let action: () -> Void
 }
 
-/// Swipe a row left to reveal its buttons (like Mail). With no actions it's a plain row.
+/// Swipe a row left to reveal round buttons (like Messages), or full-height square ones
+/// (`.square`, like a list's swipe actions). With no actions it's a plain row.
 /// VoiceOver users get the same actions from the rotor.
 struct SwipeActionsRow<Content: View>: View {
+    enum Style { case circle, square }
+
     let actions: [SwipeAction]
+    var style: Style = .circle
     let content: Content
 
     @State private var offset: CGFloat = 0
     @State private var startOffset: CGFloat = 0
-    private let buttonWidth: CGFloat = 74
+    private let circle: CGFloat = 44
+    private let gap: CGFloat = Space.s12
 
-    init(actions: [SwipeAction], @ViewBuilder content: () -> Content) {
+    private let squareWidth: CGFloat = 80
+
+    init(actions: [SwipeAction], style: Style = .circle, @ViewBuilder content: () -> Content) {
         self.actions = actions
+        self.style = style
         self.content = content()
     }
 
-    private var openWidth: CGFloat { buttonWidth * CGFloat(actions.count) }
+    private var openWidth: CGFloat {
+        style == .square ? squareWidth * CGFloat(actions.count)
+                         : (circle + gap) * CGFloat(actions.count) + gap
+    }
+    /// 0 when closed, 1 when fully open: the circles grow in as the row slides.
+    private var reveal: CGFloat { min(1, max(0, -offset / openWidth)) }
 
     var body: some View {
         if actions.isEmpty {
             content
+        } else if style == .square {
+            slidingContent
+                .frame(maxWidth: .infinity)
+                // Behind the row and exactly as tall as it: the square buttons.
+                .background(alignment: .trailing) {
+                    HStack(spacing: 0) {
+                        ForEach(actions) { item in
+                            Button {
+                                close()
+                                item.action()
+                            } label: {
+                                VStack(spacing: Space.s4) {
+                                    BenahIconView(item.icon, size: 20)
+                                    Text(item.title).benahFont(.labelM)
+                                }
+                                .foregroundStyle(Color.white)
+                                .frame(width: squareWidth)
+                                .frame(maxHeight: .infinity)
+                                .background(item.tint)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(item.title)
+                        }
+                    }
+                    .opacity(offset < 0 ? 1 : 0)
+                    .allowsHitTesting(offset < 0)
+                }
+                .clipped()
+                .accessibilityActions {
+                    ForEach(actions) { item in
+                        Button(item.title, action: item.action)
+                    }
+                }
         } else {
             ZStack(alignment: .trailing) {
-                HStack(spacing: 0) {
+                HStack(spacing: gap) {
                     ForEach(actions) { item in
                         Button {
                             close()
                             item.action()
                         } label: {
-                            VStack(spacing: 2) {
-                                BenahIconView(item.icon, size: 17)
-                                Text(item.title).benahFont(.caption)
-                            }
-                            .foregroundStyle(Color.white)
-                            .frame(width: buttonWidth)
-                            .frame(maxHeight: .infinity)
-                            .background(item.tint)
+                            BenahIconView(item.icon, size: 18)
+                                .foregroundStyle(Color.white)
+                                .frame(width: circle, height: circle)
+                                .background(item.tint, in: Circle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(item.title)
                     }
                 }
-                .opacity(offset < 0 ? 1 : 0)
+                .padding(.trailing, gap / 2)
+                .scaleEffect(0.6 + 0.4 * reveal)
+                .opacity(reveal)
+                .allowsHitTesting(offset < 0)
 
                 content
                     .background(Color.benah.bgSurface)
@@ -537,6 +587,26 @@ struct SwipeActionsRow<Content: View>: View {
                 }
             }
         }
+    }
+
+    /// The row itself, sliding left with the finger (square style).
+    private var slidingContent: some View {
+        content
+            .background(Color.benah.bgSurface)
+            .offset(x: offset)
+            .gesture(
+                DragGesture(minimumDistance: 15)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        offset = min(0, max(-openWidth - 30, startOffset + value.translation.width))
+                    }
+                    .onEnded { value in
+                        let shouldOpen = startOffset + value.translation.width < -openWidth / 2
+                        withAnimation(.snappy) { offset = shouldOpen ? -openWidth : 0 }
+                        startOffset = offset
+                    }
+            )
+            .onTapGesture { if offset != 0 { close() } }
     }
 
     private func close() {

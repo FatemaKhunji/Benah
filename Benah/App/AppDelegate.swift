@@ -81,8 +81,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let info = response.notification.request.content.userInfo
         let groupId = info["groupId"] as? String
         let module = info["module"] as? String
+        let kind = info["kind"] as? String
         await MainActor.run {
-            NotificationRouter.shared.open(userInfo: ["groupId": groupId ?? "", "module": module ?? ""])
+            NotificationRouter.shared.open(userInfo: ["groupId": groupId ?? "", "module": module ?? "",
+                                                      "kind": kind ?? ""])
         }
     }
 

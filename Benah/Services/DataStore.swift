@@ -37,6 +37,9 @@ protocol DataStore: AnyObject, Sendable {
     func listen<T: Codable & Sendable>(_ type: T.Type, in collection: String,
                                        whereArray field: String?, contains value: String?) -> AsyncThrowingStream<[T], Error>
 
+    /// One document, live: sends nil while it doesn't exist (or after it is deleted).
+    func listen<T: Codable & Sendable>(_ type: T.Type, at path: String) -> AsyncThrowingStream<T?, Error>
+
     /// A new random id for a document you are about to create.
     func newId() -> String
 
@@ -55,6 +58,12 @@ protocol DataStore: AnyObject, Sendable {
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
 
+    /// Like `update`, and in the SAME transaction also creates the document `extra`
+    /// (its `createdAt` gets the server's clock). Both are saved or neither is, e.g. a
+    /// Qattah payment and its receipt: the person can't end up "paid" without one.
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite,
+                                       _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
+
     /// Writes several documents in ONE batch: all are saved or none is. Each listed
     /// `serverTimeFields` field (and `createdAt`) gets the server's clock, the same moment
     /// for every document, so the rules can check one against another.
@@ -66,6 +75,8 @@ struct BatchWrite: @unchecked Sendable {
     let path: String
     let value: any Encodable
     var serverTimeFields: [String] = []
+    /// true: only the fields in `value` are written; the rest of the document stays.
+    var merge = false
 }
 
 enum DataStoreError: LocalizedError {

@@ -20,6 +20,21 @@ struct ProfileView: View {
 
     var body: some View {
         List {
+            // Same header as the Jam'iya, Lammah and Qattah tabs: small line + big title.
+            Section {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text("Your account")
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.brandNavy)
+                    Text("Profile")
+                        .benahFont(.title1)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: Space.s16, leading: Space.s4, bottom: 0, trailing: Space.s4))
+            }
             Section {
                 header
             }
@@ -28,10 +43,6 @@ struct ProfileView: View {
             Section("Account") {
                 NavigationLink { PersonalDetailsView() } label: {
                     ProfileRow(icon: .edit, title: "Personal details")
-                }
-                NavigationLink { YourGroupsView() } label: {
-                    ProfileRow(icon: .users, title: "Your lists",
-                               subtitle: viewModel?.groupsSummary ?? "People you invite together")
                 }
                 NavigationLink { PaymentHistoryView() } label: {
                     ProfileRow(icon: .card, title: "Payment history")
@@ -74,18 +85,16 @@ struct ProfileView: View {
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
-        .navigationTitle("Profile")
-        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You'll need a verification code to sign in again. Your groups and activities stay saved.")
+            Text("You can sign in again with your number and password. Your groups and activities stay saved.")
         }
         .refreshable { await viewModel?.load() }
         // Back from Your groups: the count may have changed.
-        .onAppear { Task { await viewModel?.loadGroupCount() } }
         .trackScreen("Profile")
         .task(id: session.userId) {
             let model = ProfileViewModel(session: session)

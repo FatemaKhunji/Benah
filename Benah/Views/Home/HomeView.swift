@@ -4,7 +4,7 @@
 //
 // Layout, top to bottom:
 //   Header           avatar (→ Profile tab) · "Welcome/Hello, <first name>" · bell (→ Notifications, H2)
-//   Join with a code opens JoinWithCodeFlow: type a Jam'iya code, agree to the terms, and you're in
+//   (Join with a code lives in the Jam'iya tab's + menu)
 //   Your activities  three module tiles (→ that module's tab)
 //   Your Groups      "Add" circle + the user's saved groups
 //   In progress      a row per running Jam'iya / Lammah / Qattah ("Nothing in progress yet" when none)
@@ -32,7 +32,6 @@ struct HomeView: View {
     @State private var reloadToken = 0
     @State private var viewModel: HomeViewModel?
     @State private var showNotifications = false
-    @State private var showJoinWithCode = false
     /// An invitation tapped on Home: opens that Jam'iya to accept or decline.
     @State private var openJamiyaId: String?
     /// Your Groups (task H5): "Add" opens the new-group sheet, a group circle opens that group.
@@ -52,8 +51,6 @@ struct HomeView: View {
                         loading
                     } else {
                         // Each section decides for itself whether it has anything to show.
-                        Button("Join with a code") { showJoinWithCode = true }
-                            .buttonStyle(.benah(.secondary))
                         activitiesSection(viewModel)
                         groupsSection(viewModel)
                         invitationsSection(viewModel)
@@ -97,7 +94,6 @@ struct HomeView: View {
         .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
         .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
-        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .trackScreen("Home")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -224,9 +220,7 @@ struct HomeView: View {
                         if index > 0 {
                             Divider().overlay(Color.benah.borderDefault)
                         }
-                        ActivityRow(activity: activity) {
-                            selectedTab = AppTab(activity.module)
-                        }
+                        ActivityRow(activity: activity) { open(activity) }
                     }
                 }
                 .padding(.horizontal, Space.s16)
@@ -234,6 +228,17 @@ struct HomeView: View {
                 .benahCard(padding: 0)
             }
         }
+    }
+
+    /// Opens that exact group in its own tab (the same way a tapped notification does).
+    private func open(_ activity: HomeActivity) {
+        let router = NotificationRouter.shared
+        switch activity.module {
+        case .jamiya: router.pendingJamiyaId = activity.groupId
+        case .lammah: router.pendingLammahId = activity.groupId
+        case .qattah: router.pendingQattahId = activity.groupId
+        }
+        selectedTab = AppTab(activity.module)
     }
 
     // MARK: - Loading

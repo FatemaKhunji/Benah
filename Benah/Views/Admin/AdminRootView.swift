@@ -16,41 +16,123 @@
 
 import SwiftUI
 
-enum AdminTab: Hashable {
+enum AdminTab: String, CaseIterable, Identifiable {
     case overview, reports, accounts, manage, profile
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .overview: "Overview"
+        case .reports: "Reports"
+        case .accounts: "Accounts"
+        case .manage: "Manage"
+        case .profile: "Profile"
+        }
+    }
+
+    /// Benah's own line icons, like the member tab bar (not the filled system ones).
+    var icon: BenahIcon {
+        switch self {
+        case .overview: .home
+        case .reports: .flag
+        case .accounts: .users
+        case .manage: .sliders
+        case .profile: .user
+        }
+    }
 }
 
 struct AdminRootView: View {
     @State private var selection: AdminTab = .overview
     /// Which accounts the Accounts tab shows (the Overview's "Restricted" number opens it filtered).
     @State private var accountsFilter: AccountFilter = .all
+    /// Bumped when the open tab is tapped again: that tab goes back to its first screen
+    /// (same as the member tabs).
+    @State private var stackIDs: [AdminTab: Int] = [:]
 
     var body: some View {
-        TabView(selection: $selection) {
-            Tab("Overview", systemImage: "square.grid.2x2", value: AdminTab.overview) {
-                NavigationStack { AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter) }
-            }
-            Tab("Reports", systemImage: "flag", value: AdminTab.reports) {
-                NavigationStack {
-                    ComingSoonView(title: "Reports", icon: .flag,
-                                   message: "Read each report and choose: no action, a warning, or restrict the account.",
-                                   note: "X2")
+        ZStack(alignment: .bottom) {
+            // The system TabView keeps each tab alive; its own bar is hidden and the floating
+            // Benah bar is drawn instead, exactly like MainTabView.
+            TabView(selection: $selection) {
+                ForEach(AdminTab.allCases) { tab in
+                    NavigationStack { screen(for: tab) }
+                        // Room for the floating bar under every screen of the tab.
+                        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
+                        .id(stackIDs[tab, default: 0])
+                        .tag(tab)
+                        .toolbar(.hidden, for: .tabBar)
                 }
             }
-            Tab("Accounts", systemImage: "person.2", value: AdminTab.accounts) {
-                NavigationStack { AdminAccountsView(filter: $accountsFilter) }
-            }
-            Tab("Manage", systemImage: "slider.horizontal.3", value: AdminTab.manage) {
-                NavigationStack {
-                    ComingSoonView(title: "Manage", icon: .sliders,
-                                   message: "Pause a feature in an emergency, post announcements and read the action log.",
-                                   note: "Coming next")
+            .tint(Color.benah.brandNavy)
+
+            AdminTabBar(selection: $selection) { tab in stackIDs[tab, default: 0] += 1 }
+                .padding(.bottom, Space.s4)
+        }
+        .ignoresSafeArea(.keyboard)
+    }
+
+    @ViewBuilder
+    private func screen(for tab: AdminTab) -> some View {
+        switch tab {
+        case .overview:
+            AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter)
+        case .reports:
+            ComingSoonView(title: "Reports", icon: .flag,
+                           message: "Read each report and choose: no action, a warning, or restrict the account.",
+                           note: "X2")
+        case .accounts:
+            AdminAccountsView(filter: $accountsFilter)
+        case .manage:
+            ComingSoonView(title: "Manage", icon: .sliders,
+                           message: "Pause a feature in an emergency, post announcements and read the action log.",
+                           note: "Coming next")
+        case .profile:
+            AdminProfileView()
+        }
+    }
+}
+
+/// The floating glass bar, the same as BenahTabBar but with the admin's five tabs.
+struct AdminTabBar: View {
+    @Binding var selection: AdminTab
+    var onReselect: (AdminTab) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AdminTab.allCases) { tab in
+                let isActive = tab == selection
+                Button {
+                    if tab == selection { onReselect(tab) } else { selection = tab }
+                } label: {
+                    VStack(spacing: 2) {
+                        BenahIconView(tab.icon, size: 22)
+                        Text(tab.title).benahFont(.labelS).lineLimit(1)
+                    }
+                    .foregroundStyle(isActive ? Color.benah.brandNavy : Color.benah.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background {
+                        if isActive { Capsule().fill(Color.benah.brandNavyTint) }
+                    }
+                    .contentShape(Rectangle())
                 }
-            }
-            Tab("Profile", systemImage: "person.crop.circle", value: AdminTab.profile) {
-                NavigationStack { AdminProfileView() }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isActive ? .isSelected : [])
             }
         }
-        .tint(Color.benah.brandNavy)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 6)
+        .background {
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(Color.benah.bgGlass)
+            }
+        }
+        .overlay { Capsule().strokeBorder(Color.benah.borderDefault, lineWidth: 1) }
+        .elevation(.raised)
+        .padding(.horizontal, Space.s16)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: selection)
     }
 }

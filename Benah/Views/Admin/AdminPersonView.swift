@@ -23,6 +23,8 @@ struct AdminPersonView: View {
     @State private var error: String?
     /// "Sarah is restricted until Sat 26 Dec." after it was saved.
     @State private var done: String?
+    /// Lifting is good news (green); restricting is just confirmed (navy, not "success").
+    @State private var doneIsGood = false
 
     private var isAdmin: Bool { user.role == .admin }
 
@@ -35,8 +37,8 @@ struct AdminPersonView: View {
                     .foregroundStyle(Color.benah.danger)
             }
             if let done {
-                Label(done, systemImage: "checkmark.circle")
-                    .foregroundStyle(Color.benah.success)
+                Label(done, systemImage: doneIsGood ? "checkmark.circle" : "info.circle")
+                    .foregroundStyle(doneIsGood ? Color.benah.success : Color.benah.brandNavy)
             }
             groups
             reports
@@ -223,6 +225,7 @@ struct AdminPersonView: View {
             done = (AdminAccountsViewModel.restrictionText(for: user) ?? "Restricted")
                 .replacingOccurrences(of: "Restricted", with: "\(user.firstName) is restricted", options: .anchored)
                 + ". They were told by a notification."
+            doneIsGood = false
             return true
         } catch {
             self.error = error.localizedDescription
@@ -243,6 +246,7 @@ struct AdminPersonView: View {
             onChange(user)
             error = nil
             done = "The restriction was lifted. \(user.firstName) was told by a notification."
+            doneIsGood = true
         } catch {
             self.error = error.localizedDescription
         }

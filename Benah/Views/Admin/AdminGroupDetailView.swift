@@ -310,7 +310,7 @@ struct AdminRemoveMemberSheet: View {
                     Text("Who")
                 } footer: {
                     Text(group.module == .jamiya
-                         ? "Only people who can be removed are listed (never the host). Their place opens again, so the Jam'iya waits for someone new before it starts."
+                         ? "Only people who can be removed are listed (never the host). Their spot becomes free, so someone else can join before the Jam'iya starts."
                          : "Only people who can be removed are listed: never the host, and in a Qattah nobody who paid or still owes money.")
                 }
 

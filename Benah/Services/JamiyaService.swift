@@ -588,7 +588,11 @@ struct JamiyaService {
     nonisolated static func swapConflict(_ existing: [SwapRequest], from: String, to: String, in jamiya: Jamiya) -> JamiyaError? {
         let live = existing.filter { $0.isStillValid(in: jamiya) }
         if live.contains(where: { $0.fromUserId == from }) { return .pendingRequest }
-        if live.contains(where: { $0.fromUserId == to && $0.toUserIds.contains(from) }) { return .swapConflict }
+        // Their request to me blocks a new one only while I haven't answered it
+        // (a group request I already declined or accepted stays open for others).
+        if live.contains(where: { $0.fromUserId == to && $0.toUserIds.contains(from) && !$0.hasAnswered(from) }) {
+            return .swapConflict
+        }
         return nil
     }
 

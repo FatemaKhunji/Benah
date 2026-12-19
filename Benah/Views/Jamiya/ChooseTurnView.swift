@@ -72,18 +72,20 @@ struct ChooseTurnView: View {
     private func swapState(_ turn: Int, in jamiya: Jamiya) -> TurnRow.SwapState {
         guard let myId, let mine = jamiya.turns[myId], jamiya.canSwap(round: mine),
               takenByName(turn, in: jamiya) != nil, jamiya.canSwap(round: turn) else { return .none }
-        // They already asked me: answer their request instead (shown in the waiting room).
-        if let owner = jamiya.recipient(ofRound: turn),
-           swaps.contains(where: { $0.fromUserId == owner && $0.toUserIds.contains(myId) && $0.isStillValid(in: jamiya) }) {
-            return .none
-        }
+        let owner = jamiya.recipient(ofRound: turn)
+        // Checked first: they accepted my request to anyone, so I choose by tapping the
+        // green Swap on their row (even if they also have a request of their own open).
         if let pending = myPendingRequest(in: jamiya) {
             if pending.kind == .group {
-                // They accepted my request to anyone: I choose by tapping Swap on their row.
-                let owner = jamiya.recipient(ofRound: turn)
                 return owner.map { (pending.acceptedIds ?? []).contains($0) } == true ? .accepted : .none
             }
             return pending.toRound == turn ? .requested : .none
+        }
+        // They asked me and I haven't answered yet: answer their card at the top instead.
+        if let owner,
+           swaps.contains(where: { $0.fromUserId == owner && $0.toUserIds.contains(myId)
+               && !$0.hasAnswered(myId) && $0.isStillValid(in: jamiya) }) {
+            return .none
         }
         return .canRequest
     }

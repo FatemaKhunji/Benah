@@ -32,6 +32,7 @@ struct QattahHomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
+                RestrictedBanner()
                 if let viewModel {
                     LoadStateView(viewModel.state) { sections in
                         VStack(alignment: .leading, spacing: Space.s16) {

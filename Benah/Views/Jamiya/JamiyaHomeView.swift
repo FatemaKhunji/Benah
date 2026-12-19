@@ -55,10 +55,14 @@ struct JamiyaHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
+                        .disabled(session.currentUser?.isLimited == true)
+                        .opacity(session.currentUser?.isLimited == true ? 0.4 : 1)
                         .accessibilityLabel("Create or join a Jam'iya")
                     }
                 }
                 .padding(.top, Space.s16)
+
+                RestrictedBanner()
 
                 if let loadError {
                     ErrorStateView(message: loadError) {

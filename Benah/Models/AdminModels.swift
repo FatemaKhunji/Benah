@@ -258,6 +258,28 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// One plain sentence above the actions: where the group is and what that allows.
+    /// Everything follows two questions: is it finished? has money moved or is money owed?
+    var manageSummary: String {
+        if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
+        switch source {
+        case .jamiya(let j) where j.status != .waiting:
+            return "Running: money is moving between members every month, so nothing can be changed until the last turn."
+        case .jamiya:
+            return "Waiting to start: nobody has paid yet, so everything is allowed."
+        case .lammah:
+            return "A Lammah holds no money (its costs are in a separate Qattah), so everything is allowed."
+        case .qattah:
+            if memberIds.contains(where: owes) {
+                return "Some people still owe money: nobody who owes or paid can be removed, and it can't be closed yet."
+            }
+            if deleteBlockedReason != nil {
+                return "Nobody owes money anymore, so it can be closed. It can't be deleted: people have paid into it."
+            }
+            return "Nobody owes money and only the host has paid, so everything is allowed."
+        }
+    }
+
     var canRemoveMembers: Bool { !removableIds.isEmpty }
     var canClose: Bool { closeBlockedReason == nil }
     var canDelete: Bool { deleteBlockedReason == nil }

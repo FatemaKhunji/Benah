@@ -157,6 +157,13 @@ struct AdminGroupDetailView: View {
             Section { Text("This group was deleted.").foregroundStyle(Color.benah.textSecondary) }
         } else {
             Section {
+                Label {
+                    Text(current.manageSummary)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } icon: {
+                    BenahIconView(.info, size: 16).foregroundStyle(Color.benah.brandNavy)
+                }
                 Button { error = nil; showRemove = true } label: {
                     actionRow("Remove a member",
                               detail: current.removeBlockedReason ?? "Choose who. They and the host are told.",
@@ -180,7 +187,7 @@ struct AdminGroupDetailView: View {
             } header: {
                 Text("Manage this group")
             } footer: {
-                Text("Greyed out = not allowed right now, so nobody loses money they're owed. Each action asks for Face ID and is saved in the action log.")
+                Text("Each action asks for Face ID and is saved in the action log.")
             }
         }
     }

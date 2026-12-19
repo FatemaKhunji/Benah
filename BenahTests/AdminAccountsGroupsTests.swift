@@ -144,6 +144,11 @@ final class AdminAccountsGroupsTests: XCTestCase {
                                                        hostId: "h", participantIds: ["h"]))).canClose)
     }
 
+    func testOneSentenceSaysWhy() {
+        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary.hasPrefix("Running"))
+        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary.hasPrefix("Waiting"))
+    }
+
     func testDeleteOnlyBeforeMoneyMoves() {
         XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).canDelete)
         XCTAssertFalse(AdminGroup(source: .jamiya(jamiya("r", .active))).canDelete)

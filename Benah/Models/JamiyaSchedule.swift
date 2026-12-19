@@ -103,7 +103,11 @@ extension Jamiya {
 extension Jamiya {
     /// The day the Create Jam'iya calendar opens on: today in Bahrain (00:00), never a month
     /// ahead. Today is allowed; earlier days are disabled.
-    static func defaultStartDate(now: Date = .now) -> Date { BenahTime.startOfDay(now) }
+    /// Tomorrow (Bahrain): a new Jam'iya can't start on the day it's created, so
+    /// members have time to join and pick their turns.
+    static func defaultStartDate(now: Date = .now) -> Date {
+        BenahTime.calendar.date(byAdding: .day, value: 1, to: BenahTime.startOfDay(now)) ?? BenahTime.startOfDay(now)
+    }
 }
 
 // MARK: - Which list a Jam'iya belongs in

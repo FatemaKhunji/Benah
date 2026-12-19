@@ -46,8 +46,8 @@ enum JamiyaReminders {
         guard fireDate > .now, await NotificationPermission.isAllowed() else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "\(jamiya.name) can't start today"
-        content.body = "Not everyone has joined yet. Tap to pick a new start date."
+        content.title = "\(jamiya.name) is still waiting for members"
+        content.body = "It starts today only if everyone joins. Tap to pick a later date."
         content.sound = .default
         content.userInfo = ["groupId": jamiya.id, "module": Module.jamiya.rawValue]
 

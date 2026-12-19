@@ -128,7 +128,7 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertNil(j.turns["a"])
         XCTAssertNil(j.paidThisRound["a"])
         XCTAssertEqual(j.invitedIds, [])
-        XCTAssertEqual(AdminGroup(source: .jamiya(j)).removableIds, ["b"], "the host is never removable")
+        XCTAssertEqual(AdminGroup(source: .jamiya(jamiya("w", .waiting))).removableIds, ["a", "b"], "the host is never removable")
     }
 
     func testOnlyAWaitingJamiyaCanLoseAMember() {
@@ -166,19 +166,29 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertTrue(l.venueVotes.isEmpty)
     }
 
-    func testSomeoneWhoPaidIntoAQattahIsNotRemoved() throws {
-        var q = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h", "a", "b"])
-        q.shares = ["h": Money(dinars: 5), "a": Money(dinars: 5), "b": Money(dinars: 5)]
+    func testInAQattahOnlySomeoneWhoNeitherPaidNorOwesIsRemoved() throws {
+        var q = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h", "a", "b", "c"])
+        q.shares = ["h": Money(dinars: 5), "a": Money(dinars: 5), "c": Money(dinars: 5)]
         q.paid = ["a": Money(dinars: 5)]
+        let group = AdminGroup(source: .qattah(q))
+        XCTAssertEqual(group.removableIds, ["b"], "a paid, c still owes, h is the host")
+        XCTAssertTrue(group.owes("c"))
+        XCTAssertNotNil(group.closeBlockedReason, "c still owes the host")
+        do {
+            try AdminService.removing("c", from: &q)
+            XCTFail("someone who owes can't be removed")
+        } catch {
+            XCTAssertEqual(error as? AdminError, .owesMoney)
+        }
         do {
             try AdminService.removing("a", from: &q)
             XCTFail("someone who paid can't be removed")
         } catch {
             XCTAssertEqual(error as? AdminError, .hasPaid)
         }
-        XCTAssertEqual(q.participantIds, ["h", "a", "b"], "nothing changed")
+        XCTAssertEqual(q.participantIds, ["h", "a", "b", "c"], "nothing changed")
         try AdminService.removing("b", from: &q)
-        XCTAssertEqual(q.participantIds, ["h", "a"])
+        XCTAssertEqual(q.participantIds, ["h", "a", "c"])
         XCTAssertNil(q.shares["b"])
     }
 

@@ -195,32 +195,75 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The members an admin may remove: everyone but the host.
-    var removableIds: [String] { memberIds.filter { $0 != hostId } }
+    // MARK: What an admin may do (task X3)
+    //
+    // One rule for all three features: an admin never changes who owes what. While money is
+    // still owed or a Jam'iya is turning, Remove / Close / Delete are greyed out with the reason
+    // (an admin will be able to Freeze a group in Manage instead).
 
-    /// A Jam'iya that has started can't lose a member (everyone's turn and payout depend on
-    /// the full circle). Before the start the place simply opens again: "2 of 3 joined".
-    /// Delete is only for fake or test groups: once money has moved (a Jam'iya started, or
-    /// someone besides the host paid into a Qattah) the group stays, so everyone keeps the
-    /// history. Close it instead.
-    var canDelete: Bool {
-        switch source {
-        case .jamiya(let j): j.status == .waiting
-        case .lammah: true
-        case .qattah(let q): q.paid.filter { $0.key != q.hostId && $0.value > .zero }.isEmpty
+    /// Still owes the host money in this Qattah (has a share and hasn't paid all of it).
+    func owes(_ userId: String) -> Bool {
+        guard case .qattah(let q) = source, userId != q.hostId, let share = q.shares[userId] else { return false }
+        return (q.paid[userId] ?? .zero) < share
+    }
+
+    /// The members an admin may remove: never the host; in a Qattah only someone who neither
+    /// paid nor owes anything; in a Jam'iya only before it starts.
+    var removableIds: [String] {
+        guard removeBlockedReason == nil else { return [] }
+        return memberIds.filter { id in
+            guard id != hostId else { return false }
+            if case .qattah(let q) = source {
+                return (q.paid[id] ?? .zero) == .zero && !owes(id)
+            }
+            return true
         }
     }
 
-    /// A running Jam'iya isn't closed either: someone may already have taken the pot while
-    /// others haven't yet. It finishes by itself after the last turn (an admin will be able to
-    /// freeze it in Manage). Lammahs and Qattahs can be closed any time before they finish.
-    var canClose: Bool {
-        if case .jamiya(let j) = source { return j.status == .waiting }
-        return !isFinished
+    /// Why nobody can be removed right now (nil: someone can).
+    var removeBlockedReason: String? {
+        if isFinished { return "Already finished." }
+        if case .jamiya(let j) = source, j.status != .waiting {
+            return "Not after a Jam'iya has started: everyone's turn depends on the full circle."
+        }
+        if case .qattah = source, memberIds.allSatisfy({ $0 == hostId || owes($0) || hasPaidSomething($0) }) {
+            return "Everyone in it owes or has paid money, so removing them would change who pays what."
+        }
+        if memberIds.allSatisfy({ $0 == hostId }) { return "Only the host is in it." }
+        return nil
     }
 
-    var canRemoveMembers: Bool {
-        if case .jamiya(let j) = source { return j.status == .waiting }
-        return !isFinished
+    /// Why it can't be closed right now (nil: it can).
+    var closeBlockedReason: String? {
+        if isFinished { return "Already finished." }
+        switch source {
+        case .jamiya(let j) where j.status != .waiting:
+            return "Not while a Jam'iya is running: some took the pot and others haven't yet."
+        case .qattah where memberIds.contains(where: owes):
+            return "Some people still owe money. It closes by itself when everyone has paid."
+        default:
+            return nil
+        }
+    }
+
+    /// Why it can't be deleted (nil: it can). Delete is only for fake or test groups.
+    var deleteBlockedReason: String? {
+        switch source {
+        case .jamiya(let j) where j.status != .waiting:
+            return "Not after money has moved: everyone keeps the history."
+        case .qattah(let q) where q.paid.contains(where: { $0.key != q.hostId && $0.value > .zero }):
+            return "Not after money has moved: everyone keeps the history."
+        default:
+            return nil
+        }
+    }
+
+    var canRemoveMembers: Bool { !removableIds.isEmpty }
+    var canClose: Bool { closeBlockedReason == nil }
+    var canDelete: Bool { deleteBlockedReason == nil }
+
+    private func hasPaidSomething(_ userId: String) -> Bool {
+        guard case .qattah(let q) = source else { return false }
+        return (q.paid[userId] ?? .zero) > .zero
     }
 }

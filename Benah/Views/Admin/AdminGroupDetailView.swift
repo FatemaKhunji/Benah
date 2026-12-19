@@ -159,40 +159,30 @@ struct AdminGroupDetailView: View {
             Section {
                 Button { error = nil; showRemove = true } label: {
                     actionRow("Remove a member",
-                              detail: current.canRemoveMembers
-                                ? "Choose who. They and the host are told."
-                                : "Not after a Jam'iya has started: everyone's turn depends on the full circle.",
+                              detail: current.removeBlockedReason ?? "Choose who. They and the host are told.",
                               icon: .minus)
                 }
-                .disabled(isWorking || current.removableIds.isEmpty || !current.canRemoveMembers)
+                .disabled(isWorking || !current.canRemoveMembers)
 
                 Button { note = ""; confirmClose = true } label: {
                     actionRow("Close group",
-                              detail: closeDetail,
+                              detail: current.closeBlockedReason ?? "Ends it for everyone. Kept for history.",
                               icon: .lock)
                 }
                 .disabled(isWorking || !current.canClose)
 
                 Button(role: .destructive) { note = ""; confirmDelete = true } label: {
                     actionRow("Delete group",
-                              detail: current.canDelete
-                                ? "Only for fake or test groups. Can't be undone."
-                                : "Not after money has moved: everyone keeps the history.",
+                              detail: current.deleteBlockedReason ?? "Only for fake or test groups. Can't be undone.",
                               icon: .trash)
                 }
                 .disabled(isWorking || !current.canDelete)
             } header: {
-                Text("Admin actions")
+                Text("Manage this group")
             } footer: {
-                Text("Every action asks for Face ID and is saved in the action log.")
+                Text("Greyed out = not allowed right now, so nobody loses money they're owed. Each action asks for Face ID and is saved in the action log.")
             }
         }
-    }
-
-    private var closeDetail: String {
-        if current.canClose { return "Ends it for everyone. Kept for history." }
-        if current.isFinished { return "Already finished." }
-        return "Not while a Jam'iya is running: it finishes after the last turn."
     }
 
     private func actionRow(_ title: String, detail: String, icon: BenahIcon) -> some View {
@@ -313,8 +303,8 @@ struct AdminRemoveMemberSheet: View {
                     Text("Who")
                 } footer: {
                     Text(group.module == .jamiya
-                         ? "The host can't be removed. Their place opens again, so the Jam'iya waits for someone new before it starts."
-                         : "The host can't be removed. Their votes and unpaid share are taken off; money already paid stays on record.")
+                         ? "Only people who can be removed are listed (never the host). Their place opens again, so the Jam'iya waits for someone new before it starts."
+                         : "Only people who can be removed are listed: never the host, and in a Qattah nobody who paid or still owes money.")
                 }
 
                 Section("Reason (optional)") {

@@ -16,17 +16,18 @@
 
 import Foundation
 
-enum AdminError: LocalizedError {
-    case isAdmin, isHost, hasPaid, jamiyaStarted, moneyMoved, runningJamiya, notConfirmed
+enum AdminError: LocalizedError, Equatable {
+    case isAdmin, isHost, hasPaid, owesMoney, notConfirmed
+    /// Not allowed right now, with the reason the screen shows (see AdminGroup).
+    case blocked(String)
 
     var errorDescription: String? {
         switch self {
         case .isAdmin: "Administrator accounts can't be restricted here. Change them in the Firebase console."
         case .isHost: "The host can't be removed. Close the group instead."
         case .hasPaid: "This person has already paid into the Qattah, so they can't be removed. Close it instead."
-        case .jamiyaStarted: "This Jam'iya has started: removing someone would break the turns and payouts. Close it instead."
-        case .moneyMoved: "Money has already moved in this group, so it can't be deleted. Close it instead: everyone keeps the history."
-        case .runningJamiya: "A running Jam'iya can't be closed: some members have taken the pot and others haven't. It finishes after the last turn."
+        case .owesMoney: "This person still owes money in the Qattah, so they can't be removed."
+        case .blocked(let reason): reason
         case .notConfirmed: "Not confirmed, nothing was changed."
         }
     }
@@ -100,7 +101,10 @@ final class AdminService {
 
     func removeMember(_ userId: String, name: String, from group: AdminGroup, note: String) async throws {
         guard userId != group.hostId else { throw AdminError.isHost }
-        guard group.canRemoveMembers else { throw AdminError.jamiyaStarted }
+        if let reason = group.removeBlockedReason { throw AdminError.blocked(reason) }
+        guard group.removableIds.contains(userId) else {
+            throw group.owes(userId) ? AdminError.owesMoney : AdminError.hasPaid
+        }
         let cleanNote = Self.clean(note)
         let why = cleanNote.map { " Reason: \($0)" } ?? ""
         switch group.source {
@@ -124,7 +128,7 @@ final class AdminService {
     }
 
     func close(_ group: AdminGroup, note: String) async throws {
-        guard group.canClose else { throw AdminError.runningJamiya }
+        if let reason = group.closeBlockedReason { throw AdminError.blocked(reason) }
         let cleanNote = Self.clean(note)
         switch group.source {
         case .jamiya(let j):
@@ -144,7 +148,7 @@ final class AdminService {
 
     /// Only for fake or test groups: it disappears for everyone and can't be undone.
     func delete(_ group: AdminGroup, note: String) async throws {
-        guard group.canDelete else { throw AdminError.moneyMoved }
+        if let reason = group.deleteBlockedReason { throw AdminError.blocked(reason) }
         let cleanNote = Self.clean(note)
         // Told first: the notification names the group, which is gone afterwards.
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
@@ -186,6 +190,7 @@ final class AdminService {
 
     nonisolated static func removing(_ userId: String, from q: inout Qattah) throws {
         if let paid = q.paid[userId], paid > .zero { throw AdminError.hasPaid }
+        if let share = q.shares[userId], share > .zero { throw AdminError.owesMoney }
         q.participantIds.removeAll { $0 == userId }
         q.shares[userId] = nil
         q.paid[userId] = nil

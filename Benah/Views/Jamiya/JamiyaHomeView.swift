@@ -50,6 +50,7 @@ struct JamiyaHomeView: View {
                             Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
                                 .disabled(session.currentUser?.isLimited == true)
                             Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                                .disabled(session.currentUser?.isLimited == true)
                         } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
@@ -58,10 +59,14 @@ struct JamiyaHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
+                        .disabled(session.currentUser?.isLimited == true)
+                        .opacity(session.currentUser?.isLimited == true ? 0.4 : 1)
                         .accessibilityLabel("Create or join a Jam'iya")
                     }
                 }
                 .padding(.top, Space.s16)
+
+                RestrictedBanner()
 
                 if let loadError {
                     ErrorStateView(message: loadError) {
@@ -205,6 +210,7 @@ struct JamiyaHomeView: View {
                     .disabled(session.currentUser?.isLimited == true)
                 Button("Join with a code") { showJoinWithCode = true }
                     .buttonStyle(.benah(.secondary))
+                    .disabled(session.currentUser?.isLimited == true)
             }
             .padding(.top, Space.s8)
         }

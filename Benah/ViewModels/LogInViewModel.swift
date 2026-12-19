@@ -12,7 +12,7 @@ final class LogInViewModel {
     enum Method { case phone, email }
 
     private(set) var method: Method = .phone
-    var email = "" { didSet { if oldValue != email { clearErrors() } } }
+    var email = "" { didSet { if oldValue != email { clearErrors(); resetSentTo = nil } } }
     var phone = "" {
         didSet {
             let formatted = PhoneFormat.typing(phone)
@@ -25,6 +25,8 @@ final class LogInViewModel {
     private(set) var phoneError: String?
     private(set) var passwordError: String?
     private(set) var isWorking = false
+    /// The address a reset link was just sent to ("Forgot your password?" with email).
+    private(set) var resetSentTo: String?
 
     private let session: AppSession
 
@@ -42,6 +44,7 @@ final class LogInViewModel {
 
     func toggleMethod() {
         method = method == .phone ? .email : .phone
+        resetSentTo = nil
         clearErrors()
     }
 
@@ -104,6 +107,23 @@ final class LogInViewModel {
             SavedLogin.clear()
             phone = PhoneFormat.typing(saved.phone)
             passwordError = "Enter your password to log in. Face ID will work again after that."
+        }
+    }
+
+    /// "Forgot your password?" while logging in with email: emails a reset link.
+    /// (With a mobile number, the screen goes to the SMS code steps instead.)
+    func emailResetTapped() async {
+        guard EmailFormat.isValid(email) else {
+            phoneError = AuthError.invalidEmail.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await session.sendPasswordReset(email: email)
+            resetSentTo = EmailFormat.normalised(email)
+        } catch {
+            phoneError = error.localizedDescription
         }
     }
 

@@ -1,0 +1,181 @@
+// AdminOverviewViewModel.swift
+// Task X1 (Sarah Aljannusani): the administrator's Overview tab.
+//
+//   • Numbers: people, restricted accounts, Jam'iyas waiting / running, Lammahs and
+//     Qattahs collecting. Counted on the server (DataStore.count), so the admin's phone
+//     never downloads everyone's data just to show a number.
+//   • Reports: listened to live, so a new "Report a problem" appears at once.
+//   • Last 5 weeks: reports (from the live list) and new members (counted on the server).
+//   • Average time to resolve, from the resolved reports.
+//
+// Only staff (a document admins/{uid}) may count or list these collections; see
+// firebase/firestore.rules.
+
+import Foundation
+import Observation
+
+/// The numbers on the Overview.
+struct AdminCounts: Equatable, Sendable {
+    var people = 0
+    var restricted = 0
+    var jamiyasWaiting = 0
+    var jamiyasActive = 0
+    var lammahs = 0
+    var qattahsOpen = 0
+}
+
+/// One week on the "Last 5 weeks" chart.
+struct AdminWeek: Identifiable, Equatable, Sendable {
+    let start: Date
+    var reports: Int
+    var newMembers: Int?
+    var id: Date { start }
+}
+
+@Observable @MainActor
+final class AdminOverviewViewModel {
+    private let store: DataStore
+    private let now: () -> Date
+
+    private(set) var counts: AdminCounts?
+    private(set) var countsError: String?
+    private(set) var reports: [Report] = []
+    private(set) var reportsError: String?
+    /// True until the first list of reports arrives.
+    private(set) var isLoadingReports = true
+    /// New members per week, oldest first (nil until loaded).
+    private(set) var newMembersPerWeek: [Int]?
+
+    init(store: DataStore, now: @escaping () -> Date = { .now }) {
+        self.store = store
+        self.now = now
+    }
+
+    /// How many reports still need an answer.
+    var openCount: Int { Self.newestOpen(reports, limit: Int.max).count }
+
+    /// The 5 newest open reports, for the "Newest reports" list.
+    var newestOpen: [Report] { Self.newestOpen(reports, limit: 5) }
+
+    /// "Answered in 6 h on average", or nil when nothing has been resolved yet.
+    var averageText: String? {
+        Self.averageResolveHours(reports).map { "Answered in \(Self.durationText(hours: $0)) on average" }
+    }
+
+    /// The chart's 5 weeks, oldest first.
+    var weeks: [AdminWeek] {
+        let starts = Self.weekStarts(endingAt: now(), count: 5)
+        let reportCounts = Self.weeklyCounts(reports.map(\.createdAt), weekStarts: starts)
+        return starts.indices.map { i in
+            AdminWeek(start: starts[i], reports: reportCounts[i], newMembers: newMembersPerWeek?[i])
+        }
+    }
+
+    /// Loads every number at the same time. Pull to refresh calls it again.
+    func loadCounts() async {
+        do {
+            async let people = store.count(in: FirestorePath.users)
+            async let restricted = store.count(in: FirestorePath.users, whereField: "status", equals: "limited")
+            async let waiting = store.count(in: FirestorePath.jamiyas, whereField: "status", equals: "waiting")
+            async let active = store.count(in: FirestorePath.jamiyas, whereField: "status", equals: "active")
+            // Lammahs coming up = all of them minus the finished ones (planning or confirmed),
+            // so every group number on the Overview means "active right now".
+            async let lammahsAll = store.count(in: FirestorePath.lammahs)
+            async let lammahsDone = store.count(in: FirestorePath.lammahs, whereField: "stage", equals: "completed")
+            async let qattahs = store.count(in: FirestorePath.qattahs, whereField: "status", equals: "open")
+            counts = try await AdminCounts(people: people, restricted: restricted,
+                                           jamiyasWaiting: waiting, jamiyasActive: active,
+                                           lammahs: max(lammahsAll - lammahsDone, 0), qattahsOpen: qattahs)
+            countsError = nil
+        } catch {
+            countsError = "Couldn't load the numbers. Pull down to try again."
+        }
+        await loadNewMembers()
+    }
+
+    /// New members for each of the chart's weeks (5 small server counts).
+    private func loadNewMembers() async {
+        let starts = Self.weekStarts(endingAt: now(), count: 5)
+        var result: [Int] = []
+        for (i, start) in starts.enumerated() {
+            let end = i + 1 < starts.count ? starts[i + 1] : start.addingTimeInterval(7 * 24 * 3600)
+            guard let n = try? await store.count(in: FirestorePath.users, dateField: "createdAt",
+                                                 from: start, to: end) else { return }
+            result.append(n)
+        }
+        newMembersPerWeek = result
+    }
+
+    /// Keeps `reports` up to date while the Overview is open (call from `.task`).
+    func listenToReports() async {
+        do {
+            for try await items in store.listen(Report.self, in: FirestorePath.reports) {
+                reports = items
+                reportsError = nil
+                isLoadingReports = false
+            }
+        } catch {
+            reportsError = "Couldn't load reports."
+            isLoadingReports = false
+        }
+    }
+
+    // MARK: - Rules (pure, so the unit tests can check them)
+
+    /// Open reports only, newest first, at most `limit`.
+    nonisolated static func newestOpen(_ reports: [Report], limit: Int) -> [Report] {
+        Array(reports
+            .filter { $0.status == .open }
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(limit))
+    }
+
+    /// "About Ali · Family circle", or who sent it when nothing else is known.
+    nonisolated static func subtitle(for report: Report) -> String {
+        var parts: [String] = []
+        if let about = report.aboutName, !about.isEmpty { parts.append("About \(about)") }
+        if let group = report.groupName, !group.isEmpty { parts.append(group) }
+        return parts.isEmpty ? "From \(report.reporterName)" : parts.joined(separator: " · ")
+    }
+
+    /// Average hours from a report being sent to being resolved, or nil if none are resolved.
+    nonisolated static func averageResolveHours(_ reports: [Report]) -> Double? {
+        let hours = reports.compactMap { r -> Double? in
+            guard r.status == .resolved, let done = r.resolvedAt, done >= r.createdAt else { return nil }
+            return done.timeIntervalSince(r.createdAt) / 3600
+        }
+        guard !hours.isEmpty else { return nil }
+        return hours.reduce(0, +) / Double(hours.count)
+    }
+
+    /// 0.5 → "30 min", 6.2 → "6 h", 50 → "2 days".
+    nonisolated static func durationText(hours: Double) -> String {
+        if hours < 1 { return "\(max(1, Int((hours * 60).rounded()))) min" }
+        if hours < 48 { return "\(Int(hours.rounded())) h" }
+        return "\(Int((hours / 24).rounded())) days"
+    }
+
+    /// The Mondays (start of day) of the last `count` weeks, oldest first, the last one
+    /// being this week.
+    nonisolated static func weekStarts(endingAt date: Date, count: Int, calendar: Calendar = weekCalendar) -> [Date] {
+        guard let thisWeek = calendar.dateInterval(of: .weekOfYear, for: date)?.start else { return [] }
+        return (0..<count).reversed().compactMap { calendar.date(byAdding: .weekOfYear, value: -$0, to: thisWeek) }
+    }
+
+    /// How many `dates` fall in each week that starts at `weekStarts` (sorted, a week long).
+    nonisolated static func weeklyCounts(_ dates: [Date], weekStarts: [Date]) -> [Int] {
+        weekStarts.indices.map { i in
+            let start = weekStarts[i]
+            let end = i + 1 < weekStarts.count ? weekStarts[i + 1] : start.addingTimeInterval(7 * 24 * 3600)
+            return dates.filter { $0 >= start && $0 < end }.count
+        }
+    }
+
+    /// Weeks start on Monday, in Bahrain time.
+    nonisolated static var weekCalendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.firstWeekday = 2
+        c.timeZone = TimeZone(identifier: "Asia/Bahrain") ?? .current
+        return c
+    }
+}

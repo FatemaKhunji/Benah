@@ -61,10 +61,14 @@ struct LammahHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
+                        .disabled(session.currentUser?.isLimited == true)
+                        .opacity(session.currentUser?.isLimited == true ? 0.4 : 1)
                         .accessibilityLabel("Plan or join a Lammah")
                     }
                 }
                 .padding(.top, Space.s16)
+
+                RestrictedBanner()
 
                 if let loadError {
                     ErrorStateView(message: loadError) {

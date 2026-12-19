@@ -29,9 +29,12 @@ service cloud.firestore {
     }
     // Restricted accounts (the Khalid flow) cannot create or join groups.
     // A signed-in user whose profile is not saved yet counts as not limited.
+    // A timed restriction (task X3: 7 or 30 days) ends by itself at restrictedUntil.
     function notLimited() {
       let path = /databases/$(database)/documents/users/$(uid());
-      return !exists(path) || get(path).data.get('status', 'active') != 'limited';
+      return !exists(path) || get(path).data.get('status', 'active') != 'limited'
+        || (get(path).data.get('restrictedUntil', null) != null
+            && get(path).data.restrictedUntil <= request.time);
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // The reminder stamp for this member is written in the same batch, at this moment.
@@ -61,13 +64,18 @@ service cloud.firestore {
 
     // ---------- users ----------
     match /users/{userId} {
-      // One profile at a time (member names in groups). Never the whole collection.
+      // One profile at a time (member names in groups). Only staff can list or count
+      // the whole collection (admin Overview and Accounts, tasks X1 and X3).
       allow get: if signedIn();
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isMe(userId)
         && request.resource.data.role == 'member'
         && request.resource.data.status == 'active';
-      allow update: if (isMe(userId) && unchanged('role') && unchanged('status')) || isAdmin();
+      // You edit your own profile, but never your role or a restriction. Admins restrict
+      // and unrestrict (X3) but can't make anyone an admin: that's only in the console.
+      allow update: if (isMe(userId) && unchanged('role') && unchanged('status')
+                         && unchanged('restrictedUntil') && unchanged('restrictionNote'))
+                    || (isAdmin() && unchanged('role'));
       allow delete: if false;
 
       match /people/{personId} { allow read, write: if isMe(userId); }
@@ -122,7 +130,9 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn() && request.resource.data.hostId == uid();
-      allow update, delete: if signedIn() && resource.data.hostId == uid();
+      allow update: if signedIn() && resource.data.hostId == uid();
+      // The host, or an admin deleting the group it opens (X3).
+      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
 
     // ---------- Jam'iya ----------
@@ -244,7 +254,8 @@ service cloud.firestore {
           && data().get('lateNoticeRound', old().currentRound) == old().currentRound;
       }
 
-      allow delete: if signedIn() && isHost() && resource.data.status == 'waiting';
+      // The host before the start; an admin any time (fake or test groups, X3).
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting') || isAdmin());
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -322,7 +333,7 @@ service cloud.firestore {
         && ((request.resource.data.approach == 'dateFirst' && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin() || joinsLammahWithCode());
-      allow delete: if signedIn() && resource.data.hostId == uid();
+      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
 
     // ---------- Qattah ----------
@@ -431,8 +442,9 @@ service cloud.firestore {
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberPicks() || memberHides())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
-      allow delete: if signedIn() && resource.data.hostId == uid()
-        && resource.data.get('paid', {}).keys().hasOnly([uid()]);
+      // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
+      allow delete: if signedIn() && ((resource.data.hostId == uid()
+        && resource.data.get('paid', {}).keys().hasOnly([uid()])) || isAdmin());
     }
 
     // ---------- Join requests (Lammah / Qattah) ----------
@@ -490,6 +502,15 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow read: if isMe(adminId);
       allow write: if false;
+    }
+
+    // One line per admin action (X3): written at the moment of the action by the admin who
+    // did it, read by admins in Manage. Nobody can change or delete a line afterwards.
+    match /adminLog/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.adminId == uid()
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

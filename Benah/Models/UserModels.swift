@@ -39,6 +39,11 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// When this person agreed to the Jam'iya terms. Asked once per account, the first
     /// time they create OR join (not again for the other role, not again on a new phone).
     var termsAcceptedAt: Date?
+    /// Set by an administrator with "Restrict account" (task X3): when the restriction ends by
+    /// itself. nil while `status` is "limited" means "until an admin lifts it".
+    var restrictedUntil: Date?
+    /// The administrator's short reason (also sent to the member in their notification).
+    var restrictionNote: String?
 
     var fullName: String { "\(firstName) \(surname)" }
 
@@ -46,7 +51,13 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
         notificationsEnabled && !(disabledNotificationTopics ?? []).contains(topic.rawValue)
     }
     var initials: String { fullName.initials }
-    var isLimited: Bool { status == .limited }
+    /// Restricted right now: "limited", and a timed restriction hasn't ended yet.
+    var isLimited: Bool { isLimited(at: .now) }
+    func isLimited(at date: Date) -> Bool {
+        guard status == .limited else { return false }
+        guard let restrictedUntil else { return true }
+        return date < restrictedUntil
+    }
     /// True when this person muted the group with this id.
     func hasMuted(_ groupId: String) -> Bool {
         (mutedGroupIds ?? []).contains(groupId)

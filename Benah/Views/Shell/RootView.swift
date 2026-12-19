@@ -8,7 +8,7 @@
 //                                   before giving their name)
 //   signed in, Face ID never asked-> "Log in with Face ID next time?" (once per phone,
 //                                   after a password log in or sign-up)
-//   signed in, admin             -> administrator view (X1 replaces the placeholder)
+//   signed in, admin             -> AdminRootView (tasks X1–X4)
 //   just signed up               -> Contacts + Notifications explainer (sign-up only)
 //   signed in, member            -> main tabs
 //
@@ -52,7 +52,7 @@ struct RootView: View {
                         faceIDAsked = true
                     }
                 case .signedIn where session.isAdmin:
-                    AdminPlaceholderView()
+                    AdminRootView()
                 case .signedIn where session.isNewSignUp && !permissionsAsked:
                     PermissionsView {
                         permissionsAsked = true
@@ -84,23 +84,6 @@ struct RootView: View {
         // Today's Dynamic Island countdown can only start while the app is on screen.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { UpNextSync.appBecameActive() }
-        }
-    }
-}
-
-/// Temporary until X1 (Admin sign-in & overview) is built.
-private struct AdminPlaceholderView: View {
-    @Environment(AppSession.self) private var session
-
-    var body: some View {
-        NavigationStack {
-            EmptyStateView(icon: .shield,
-                           title: "Administrator",
-                           message: "You're signed in as staff. The admin overview, reports and account tools are tasks X1–X4.",
-                           primary: ("Sign out", { Task { await session.signOut() } }))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .benahScreenBackground()
-                .navigationTitle("Admin")
         }
     }
 }

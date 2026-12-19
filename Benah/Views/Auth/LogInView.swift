@@ -1,6 +1,7 @@
 // LogInView.swift
 // Task A3 (Log in), owner: Sarah. "Welcome back": mobile number (or email) + password, with
 // "Forgot password?" and a switch between mobile number and email. Same look as sign-up.
+// With email, "Forgot your password?" emails a reset link (used by staff, task X1).
 
 import SwiftUI
 
@@ -34,13 +35,31 @@ struct LogInView: View {
             }
 
             AuthPillButton(title: "Forgot your password?") {
-                onNext(.phone(.resetPassword, prefill: model.method == .phone ? model.phoneDigits : nil))
+                if model.method == .phone {
+                    onNext(.phone(.resetPassword, prefill: model.phoneDigits))
+                } else {
+                    Task { await model.emailResetTapped() }
+                }
             }
             .padding(.top, Space.s16)
 
             if let faceIDPhone = model.faceIDPhone {
                 faceIDButton(phone: faceIDPhone)
                     .padding(.top, Space.s8)
+            }
+
+            if let sentTo = model.resetSentTo {
+                Label {
+                    Text("If an account uses \(sentTo), we sent it a link to reset the password. Check Spam too.")
+                } icon: {
+                    BenahIconView(.send, size: 16)
+                }
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.success)
+                .padding(Space.s12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.benah.successTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityElement(children: .combine)
             }
         }, actions: {
             Button(action: logIn) {

@@ -108,6 +108,11 @@ final class AppSession {
         try await auth.signIn(email: email, password: password)
     }
 
+    /// "Forgot your password?" with email: Firebase emails a reset link (task X1, Sarah).
+    func sendPasswordReset(email: String) async throws {
+        try await auth.sendPasswordReset(toEmail: email)
+    }
+
     /// Makes `email` the signed-in user's login email: sends the confirmation link and saves
     /// the number → email lookup. The profile's email is saved by the caller.
     func setLoginEmail(_ email: String) async throws {
@@ -175,6 +180,14 @@ final class AppSession {
         if defaults.object(forKey: "hasJoinedPieces") == nil {
             defaults.set(true, forKey: "hasJoinedPieces")
         }
+    }
+
+    /// Reads the profile again, e.g. after an administrator restricted or restored the
+    /// account (the profile is otherwise read once, at sign-in). Keeps the old copy on error.
+    func refreshProfile() async {
+        guard let uid = userId,
+              let fresh = try? await store.get(AppUser.self, at: FirestorePath.user(uid)) else { return }
+        currentUser = fresh
     }
 
     private func loadProfile(uid: String) async {

@@ -17,6 +17,8 @@ enum UpNextSync {
     /// Runs until the calling task is cancelled (sign out, or the app closes).
     static func run(uid: String, store: DataStore) async {
         let state = State(uid: uid)
+        current = state
+        defer { if current === state { current = nil } }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { @MainActor in
                 do {
@@ -49,6 +51,15 @@ enum UpNextSync {
         }
     }
 
+    /// The signed-in person's lists, while `run` is going.
+    private static var current: State?
+
+    /// The app came back on screen: a Live Activity can only start then, and the day may
+    /// have changed since the last update.
+    static func appBecameActive() {
+        current?.syncLiveActivity()
+    }
+
     /// The latest lists from Firestore, and what was saved last.
     @MainActor
     private final class State {
@@ -60,7 +71,13 @@ enum UpNextSync {
 
         init(uid: String) { self.uid = uid }
 
+        func syncLiveActivity() {
+            guard let jamiyas else { return }
+            LiveActivitySync.sync(jamiyas: jamiyas, lammahs: lammahs, me: uid)
+        }
+
         func publish() {
+            syncLiveActivity()
             // Wait until Jam'iya has answered once; the other two may not be built yet.
             guard let jamiyas else { return }
             let snapshot = UpNextBuilder.snapshot(jamiyas: jamiyas, lammahs: lammahs ?? [],
@@ -74,6 +91,7 @@ enum UpNextSync {
 
     /// Signed out: the widget goes back to "Open Benah".
     static func clear() {
+        LiveActivitySync.endAll()
         guard UpNextStore.load() != nil else { return }
         UpNextStore.clear()
         WidgetCenter.shared.reloadTimelines(ofKind: UpNextStore.widgetKind)
@@ -93,7 +111,27 @@ enum UpNextBuilder {
         let items = candidates
             .compactMap { $0.sorted(by: UpNextItem.moreUrgent).first }
             .sorted(by: UpNextItem.moreUrgent)
-        return UpNextSnapshot(items: items)
+        return UpNextSnapshot(items: items, week: week(jamiyas: jamiyas, lammahs: lammahs, qattahs: qattahs,
+                                                       me: uid, now: now))
+    }
+
+    /// Everything for the large widget: late payments, then what's coming up by date, then
+    /// things to do that have no date (votes and Qattah shares). Never an amount.
+    static func week(jamiyas: [Jamiya], lammahs: [Lammah], qattahs: [Qattah],
+                     me uid: String, now: Date = .now) -> [UpNextItem] {
+        let all = jamiyas.compactMap { item(for: $0, me: uid, now: now) }
+            + lammahs.compactMap { item(for: $0, me: uid, now: now) }
+            + qattahs.compactMap { item(for: $0, me: uid) }
+        let saved = all.filter { item in
+            guard let date = item.date else { return item.step.needsAction }
+            return BenahTime.days(from: now, to: date) < 10
+        }
+        .map { item in
+            var item = item
+            item.amountFils = nil
+            return item
+        }
+        return Array(saved.sorted(by: UpNextItem.sooner).prefix(30))
     }
 
     static func item(for jamiya: Jamiya, me uid: String, now: Date) -> UpNextItem? {
@@ -147,8 +185,12 @@ enum UpNextBuilder {
         case .confirmed:
             guard let date = lammah.confirmedDate, date >= BenahTime.startOfDay(now) else { return nil }
             let detail = lammah.confirmedVenue?.name ?? "\(lammah.participantIds.count) going"
+            // The date alone is midnight; the start time comes from the chosen parts of the day.
+            let start = lammah.confirmedParts?.min().map {
+                BenahTime.startOfDay(date).addingTimeInterval(Double($0.startHour) * 3600)
+            }
             return UpNextItem(id: id, module: .lammah, step: .lammahOuting,
-                              title: lammah.title, detail: detail, date: date)
+                              title: lammah.title, detail: detail, date: start ?? date)
         default:
             return nil
         }

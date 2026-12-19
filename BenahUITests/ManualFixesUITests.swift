@@ -257,22 +257,24 @@ final class ManualFixesUITests: XCTestCase {
         shot("Step 4 invite (limited: Kate + Anna)")
     }
 
-    // MARK: 4 · Invitation on Home → accept → In progress
+    // MARK: 4 · Invitation from the envelope on Home → accept → In progress
 
     func testInvitationOnHomeCanBeAcceptedAndMovesToInProgress() throws {
         launchToHome()
-        guard app.staticTexts["Invitations"].waitForExistence(timeout: 10) else {
+        // The envelope in the header says how many invitations are waiting.
+        let envelope = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Invitations")).firstMatch
+        XCTAssertTrue(envelope.waitForExistence(timeout: 10))
+        guard envelope.label.contains("waiting") else {
             throw XCTSkip("No pending invitation (already accepted in an earlier run).")
         }
-        XCTAssertTrue(label(containing: "Huda Ali invited you").exists)
         let before = inProgressCount()
         shot("Home with invitation")
 
-        label(containing: "Family Jam'iya").tap()
-        let accept = button("Accept invitation")
-        XCTAssertTrue(accept.waitForExistence(timeout: 10), "tapping the invitation opens accept/decline")
-        shot("Invitation opened from Home")
-        accept.tap()
+        envelope.tap()
+        XCTAssertTrue(label(containing: "Family Jam'iya").waitForExistence(timeout: 10), "the sheet lists the invitation")
+        XCTAssertTrue(label(containing: "hosted by Huda Ali").exists)
+        shot("Invitations sheet")
+        button("Accept").tap()
         // Terms: one card per point, "Got it, next" until the last one.
         let next = button("Got it, next")
         XCTAssertTrue(next.waitForExistence(timeout: 10))
@@ -282,14 +284,14 @@ final class ManualFixesUITests: XCTestCase {
         agree.tap()
         sleep(2)
 
-        app.navigationBars.buttons.firstMatch.tap() // back to Home
+        app.swipeDown(velocity: .fast) // close the sheet
         XCTAssertTrue(app.staticTexts["Hello, Fatima"].waitForExistence(timeout: 10))
-        let gone = NSPredicate(format: "exists == false")
-        expectation(for: gone, evaluatedWith: app.staticTexts["Invitations"])
+        let noneWaiting = NSPredicate(format: "label == 'Invitations'")
+        expectation(for: NSPredicate(format: "exists == true"),
+                    evaluatedWith: app.buttons.matching(noneWaiting).firstMatch)
         waitForExpectations(timeout: 10)
-        XCTAssertFalse(label(containing: "Huda Ali invited you").exists)
         XCTAssertEqual(inProgressCount(), before + 1, "accepted: now counted in progress")
-        XCTAssertTrue(label(containing: "Family Jam'iya").exists, "listed under In progress")
+        XCTAssertTrue(label(containing: "Family Jam'iya").exists, "listed on Home")
         shot("Home after accepting")
     }
 }

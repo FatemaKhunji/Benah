@@ -23,6 +23,7 @@ struct LammahHomeView: View {
     @State private var lammahToDelete: Lammah?
     /// The Lammah being opened (from a card, a new Lammah or a notification).
     @State private var openLammahId: String?
+    @State private var showInvitations = false
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -45,6 +46,8 @@ struct LammahHomeView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
+                        // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
+                        InvitationsButton(count: invitations.count) { showInvitations = true }
                         Button { showCreate = true } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
@@ -66,13 +69,13 @@ struct LammahHomeView: View {
                         reloadToken += 1
                     }
                     .padding(.top, Space.s32)
-                } else if hasLoaded && lammahs.isEmpty {
+                } else if hasLoaded && planning.isEmpty && upcoming.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
                 }
 
-                section("Invitations", invitations)
+                // Invitations: the envelope in the header.
                 section("Planning", planning)
                 section("Upcoming", upcoming)
                 section("Completed", completed)
@@ -84,6 +87,9 @@ struct LammahHomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openLammahId) { id in
             LammahDetailView(lammahId: id)
+        }
+        .sheet(isPresented: $showInvitations) {
+            InvitationsSheet(lammahs: invitations) { names.name($0) }
         }
         .fullScreenCover(isPresented: $showCreate) {
             CreateLammahFlow { newId in openLammahId = newId }

@@ -2,6 +2,7 @@
 // "Up next": the next step in each module (Jam'iya, Lammah, Qattah), colour-coded.
 //   • Small:  only the most urgent item, big.
 //   • Medium: one line per module (up to three).
+//   • Large:  "This week", everything in the next 7 days by date, never an amount.
 //   • Lock Screen (inline, rectangular, circular): the most urgent item, never an
 //     amount (the same rule as Benah's notifications).
 // Edit Widget → Module picks one module; "Most urgent" (the default) picks for you.
@@ -46,6 +47,17 @@ struct UpNextEntry: TimelineEntry {
     /// What this widget may show, most urgent first. Never falls back to another module.
     var items: [UpNextItem] {
         (snapshot?.items ?? []).filter { module == nil || $0.module == module }
+    }
+
+    /// The large widget's list: late payments, the next 7 days, then things with no date.
+    var weekItems: [UpNextItem] {
+        (snapshot?.week ?? []).filter { item in
+            guard module == nil || item.module == module else { return false }
+            guard let itemDate = item.date else { return true }
+            let days = UpNextFormat.days(from: date, to: itemDate)
+            // A day that has passed only stays if there's still something to do.
+            return days < 7 && (days >= 0 || item.step.needsAction)
+        }
     }
 
     /// Said when `items` is empty.
@@ -97,7 +109,7 @@ struct UpNextWidget: Widget {
         }
         .configurationDisplayName("Up next")
         .description("Your next step in Jam'iya, Lammah and Qattah.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryInline, .accessoryRectangular, .accessoryCircular])
     }
 }
 
@@ -108,6 +120,7 @@ struct UpNextWidgetView: View {
     var body: some View {
         switch family {
         case .systemMedium: UpNextMediumView(entry: entry)
+        case .systemLarge: ThisWeekView(entry: entry)
         case .accessoryInline: UpNextInlineView(entry: entry)
         case .accessoryRectangular: UpNextRectangularView(entry: entry)
         case .accessoryCircular: UpNextCircularView(entry: entry)
@@ -225,6 +238,106 @@ private struct MediumRow: View {
                 .fixedSize()
         }
         .padding(.vertical, 3)
+    }
+}
+
+// MARK: - Large: This week
+
+private struct ThisWeekView: View {
+    let entry: UpNextEntry
+
+    var body: some View {
+        let items = entry.weekItems
+        if items.isEmpty {
+            VStack(spacing: 0) {
+                header
+                Spacer(minLength: 0)
+                Text(entry.snapshot == nil ? "Open Benah" : "Nothing this week")
+                    .font(.headline)
+                    .foregroundStyle(UpNextColors.navy)
+                Text(entry.snapshot == nil ? "Sign in to see your week here." : "Enjoy the quiet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                Spacer(minLength: 0)
+            }
+        } else {
+            // As many rows as fit: the widget is shorter on small iPhones, and rows are
+            // taller with larger text. Otherwise the title is pushed out of the top edge.
+            ViewThatFits(in: .vertical) {
+                ForEach([5, 4, 3, 2, 1], id: \.self) { list(items, rows: $0) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func list(_ items: [UpNextItem], rows: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            VStack(spacing: 0) {
+                ForEach(Array(items.prefix(rows).enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Divider().padding(.leading, 42) }
+                    WeekRow(item: item, now: entry.date)
+                }
+            }
+            if items.count > rows {
+                Text("+\(items.count - rows) more")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("This week")
+                .font(.headline)
+                .foregroundStyle(UpNextColors.navy)
+            Spacer()
+            if let module = entry.module {
+                ModuleChip(module: module)
+            } else {
+                Text(UpNextFormat.headerDate(entry.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+    }
+}
+
+private struct WeekRow: View {
+    let item: UpNextItem
+    let now: Date
+
+    var body: some View {
+        let day = UpNextFormat.weekDay(item, now: now)
+        HStack(spacing: 10) {
+            UpNextIcon(module: item.module, size: 20)
+                .foregroundStyle(UpNextColors.color(item.module))
+                .frame(width: 32, height: 32)
+                .background(UpNextColors.tint(item.module), in: RoundedRectangle(cornerRadius: 9))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text(UpNextFormat.weekStatus(item))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if let day {
+                Text(day.text)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(day.urgent ? UpNextColors.urgent : UpNextColors.color(item.module))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(UpNextFormat.name(item.module)), \(item.title), \(UpNextFormat.weekStatus(item))\(day.map { ", \($0.text)" } ?? "")")
     }
 }
 
@@ -361,7 +474,7 @@ private struct UpNextCircularView: View {
 // MARK: - Small pieces
 
 /// The module's icon, the same drawing as the app's tab bar (Shared/ModuleIconShapes.swift).
-private struct UpNextIcon: View {
+struct UpNextIcon: View {
     /// nil = Benah itself.
     let module: UpNextModule?
     let size: CGFloat
@@ -455,6 +568,33 @@ enum UpNextFormat {
         case .jamiya: "arrow.triangle.2.circlepath"
         case .lammah: "person.3.fill"
         case .qattah: "chart.pie"
+        }
+    }
+
+    /// The large widget's second line. The day is on the right, so it isn't repeated here.
+    static func weekStatus(_ item: UpNextItem) -> String {
+        switch item.step {
+        case .payJamiya: "Payment due"
+        case .jamiyaNextPayment: "Next payment"
+        case .jamiyaStarts: "Starts · \(item.detail)"
+        case .jamiyaInvitation: "New invitation"
+        case .lammahAvailability: "Pick the days you're free"
+        case .lammahDateVote: "Vote on a date"
+        case .lammahVenueVote: "Vote on a place"
+        case .lammahOuting: [item.date.flatMap(time), item.detail].compactMap { $0 }.joined(separator: " · ")
+        case .qattahShare: "Your share to pay"
+        case .qattahVote: "Vote on the money"
+        }
+    }
+
+    /// "Today", "Tomorrow", "Sat 19", "Late"; nil for something with no date.
+    static func weekDay(_ item: UpNextItem, now: Date) -> (text: String, urgent: Bool)? {
+        guard let date = item.date else { return nil }
+        switch days(from: now, to: date) {
+        case ..<0: return ("Late", true)
+        case 0: return ("Today", item.step == .payJamiya)
+        case 1: return ("Tomorrow", false)
+        default: return (format(date, "EEE d"), false)
         }
     }
 
@@ -600,6 +740,7 @@ enum UpNextFormat {
 
 enum UpNextColors {
     static let background = Color(light: 0xFFFFFF, dark: 0x121417) // the app's charcoal
+    static let charcoal = Color(light: 0x121417, dark: 0x121417) // the same in light mode
     static let navy = Color(light: 0x263D60, dark: 0x409CFF)
     static let urgent = Color(light: 0xB23F2A, dark: 0xFF6961)
 
@@ -647,6 +788,13 @@ extension UpNextSnapshot {
             UpNextItem(id: "sample-qattah", module: .qattah, step: .qattahShare,
                        title: "Dinner at Saffron", detail: "your share", amountFils: 6000,
                        progress: .init(done: 1, total: 4)),
+        ], week: [
+            UpNextItem(id: "week-jamiya", module: .jamiya, step: .payJamiya,
+                       title: "Office circle", detail: "round 3 of 5", date: today),
+            UpNextItem(id: "week-lammah", module: .lammah, step: .lammahOuting,
+                       title: "Pool Day", detail: "Al Areen", date: sunday),
+            UpNextItem(id: "week-qattah", module: .qattah, step: .qattahShare,
+                       title: "Dinner at Saffron", detail: "your share"),
         ])
     }
 }
@@ -665,6 +813,33 @@ extension UpNextSnapshot {
     UpNextEntry(date: .now, snapshot: nil)
     UpNextEntry(date: .now, snapshot: .sample, module: .qattah)
     UpNextEntry(date: .now, snapshot: UpNextSnapshot(items: []), module: .lammah)
+}
+
+private extension UpNextSnapshot {
+    /// A busy week: 8 things, so the last row says "+3 more".
+    static var sampleWeek: UpNextSnapshot {
+        let today = UpNextFormat.startOfDay(.now)
+        func day(_ days: Int, hour: Int = 0) -> Date { today.addingTimeInterval(Double(days * 24 + hour) * 3600) }
+        return UpNextSnapshot(items: UpNextSnapshot.sample.items, week: [
+            UpNextItem(id: "1", module: .jamiya, step: .payJamiya, title: "Office circle", detail: "round 3 of 5", date: day(0)),
+            UpNextItem(id: "2", module: .lammah, step: .lammahOuting, title: "Pool Day", detail: "Al Areen", date: day(1, hour: 18)),
+            UpNextItem(id: "3", module: .jamiya, step: .jamiyaStarts, title: "Fatoom's", detail: "2 of 8 joined", date: day(2)),
+            UpNextItem(id: "4", module: .jamiya, step: .payJamiya, title: "Family savings circle 2027", detail: "round 1 of 8", date: day(5)),
+            UpNextItem(id: "5", module: .lammah, step: .lammahDateVote, title: "Desert camp", detail: "vote on a date"),
+            UpNextItem(id: "6", module: .qattah, step: .qattahShare, title: "Dinner at Saffron", detail: "your share"),
+            UpNextItem(id: "7", module: .qattah, step: .qattahVote, title: "Gift for Sara", detail: "vote on the money"),
+            UpNextItem(id: "8", module: .jamiya, step: .jamiyaInvitation, title: "Book Club", detail: "new invitation"),
+        ])
+    }
+}
+
+#Preview("Large", as: .systemLarge) {
+    UpNextWidget()
+} timeline: {
+    UpNextEntry(date: .now, snapshot: .sampleWeek)
+    UpNextEntry(date: .now, snapshot: .sampleWeek, module: .jamiya)
+    UpNextEntry(date: .now, snapshot: UpNextSnapshot(items: [], week: []))
+    UpNextEntry(date: .now, snapshot: nil)
 }
 
 // Lock Screen previews: pay today, starting today, a long name, all caught up, signed

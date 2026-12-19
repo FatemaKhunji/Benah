@@ -70,7 +70,12 @@ final class HomeViewModel {
         do {
             let stream = session.store.listen(Lammah.self, in: FirestorePath.lammahs,
                                               whereArray: "participantIds", contains: uid)
-            for try await items in stream { lammahs = items }
+            for try await items in stream {
+                lammahs = items
+                // Host names for the invitations sheet.
+                let hosts = items.filter { $0.listGroup(for: uid) == .invitation }.map(\.hostId)
+                if !hosts.isEmpty { Task { await MemberNames.shared.load(hosts, from: session.store) } }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -134,13 +139,24 @@ final class HomeViewModel {
 
     private var runningJamiyas: [Jamiya] { Self.split(jamiyas ?? [], me: session.userId).running }
 
-    /// Pending Jam'iya invitations, newest first (Home's "Invitations" section).
-    var invitations: [HomeActivity] {
-        Self.split(jamiyas ?? [], me: session.userId).invitations
-            .sorted { $0.createdAt > $1.createdAt }
-            .map { HomeActivity(invitation: $0, hostName: MemberNames.shared.name($0.hostId)) }
+    /// Invitations waiting for my answer, newest first (the envelope in the header).
+    var jamiyaInvitations: [Jamiya] {
+        Self.split(jamiyas ?? [], me: session.userId).invitations.sorted { $0.createdAt > $1.createdAt }
     }
-    private var runningLammahs: [Lammah] { (lammahs ?? []).filter { !$0.isOver } }
+    var lammahInvitations: [Lammah] {
+        (lammahs ?? []).filter { $0.listGroup(for: session.userId) == .invitation }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var invitationCount: Int { jamiyaInvitations.count + lammahInvitations.count }
+
+    /// Lammahs I'm in (not just invited to) that haven't finished.
+    /// A Lammah only counts as finished once its date and time have passed.
+    // CHANGED: keeps the Lammah rule (!isOver) and dev's rule (no invitations).
+    private var runningLammahs: [Lammah] {
+        (lammahs ?? []).filter { !$0.isOver && $0.listGroup(for: session.userId) != .invitation }
+    }
+
     private var openQattahs: [Qattah] {
         (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
     }
@@ -158,15 +174,41 @@ final class HomeViewModel {
         }
     }
 
-
-
-    /// Every running group, newest first, turned into a row for "In progress".
-    var activities: [HomeActivity] {
+    /// Every running group, newest first, turned into a row.
+    private var allActivities: [HomeActivity] {
         guard let uid = session.userId else { return [] }
         let rows = runningJamiyas.map { HomeActivity(jamiya: $0, me: uid) }
-            + runningLammahs.map { HomeActivity(lammah: $0) }
+            + runningLammahs.map { HomeActivity(lammah: $0, me: uid) }
             + openQattahs.map { HomeActivity(qattah: $0, me: uid) }
         return rows.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// "Needs you": groups waiting for me to do something (pay, vote, share my days).
+    var needsYou: [HomeActivity] { allActivities.filter(\.needsAction) }
+
+    /// "In progress": everything else that's running.
+    var activities: [HomeActivity] { allActivities.filter { !$0.needsAction } }
+
+    /// Every running group (Needs you first), for the "See all" screen.
+    var allRunning: [HomeActivity] { needsYou + activities }
+
+    /// Finished groups, newest first (only on the "See all" screen).
+    var completed: [HomeActivity] {
+        guard let uid = session.userId else { return [] }
+        let rows = (jamiyas ?? []).filter { $0.listGroup(for: uid) == .completed }.map { HomeActivity(jamiya: $0, me: uid) }
+            // CHANGED: a Lammah is completed once its date and time have passed.
+            + (lammahs ?? []).filter { $0.isOver && $0.listGroup(for: uid) != .invitation }
+                .map { HomeActivity(lammah: $0, me: uid) }
+            + (qattahs ?? []).filter { $0.status == .closed || $0.status == .finalised }
+                .map { HomeActivity(qattah: $0, me: uid) }
+        return rows.map { row in
+            var done = row
+            done.badge = "Completed"
+            done.badgeTone = .neutral
+            done.needsAction = false
+            return done
+        }
+        .sorted { $0.createdAt > $1.createdAt }
     }
 }
 
@@ -179,11 +221,13 @@ struct HomeActivity: Identifiable, Hashable {
     let icon: BenahIcon
     let title: String
     let subtitle: String
-    let badge: String
-    let badgeTone: BadgeTone
+    var badge: String
+    var badgeTone: BadgeTone
     let createdAt: Date
     /// Set for an invitation: tapping it opens this Jam'iya to accept or decline.
     var jamiyaId: String? = nil
+    /// Something here waits for me (shown under "Needs you").
+    var needsAction = false
     /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
     var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
@@ -209,18 +253,24 @@ struct HomeActivity: Identifiable, Hashable {
         let amount = jamiya.monthlyContribution.formatted()
         switch jamiya.status {
         case .waiting:
-            subtitle = "\(amount) a month · starts when the host is ready"
-            badge = "\(jamiya.memberIds.count) of \(jamiya.memberCount) joined"
+            subtitle = "\(amount) a month · \(jamiya.startsInText)"
+            badge = "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
             badgeTone = .warning
         case .active, .completed:
             subtitle = "Round \(jamiya.currentRound) of \(jamiya.memberCount) · \(amount) a month"
             let hasPaid = jamiya.paidThisRound[uid] == true
-            badge = hasPaid ? "Paid" : "Due"
-            badgeTone = hasPaid ? .success : .warning
+            if !hasPaid && jamiya.status == .active && jamiya.isLate(uid) {
+                badge = "Late"
+                badgeTone = .danger
+            } else {
+                badge = hasPaid ? "Paid" : "Due"
+                badgeTone = hasPaid ? .success : .warning
+            }
+            needsAction = !hasPaid && jamiya.status == .active
         }
     }
 
-    init(lammah: Lammah) {
+    init(lammah: Lammah, me uid: String) {
         id = "lammah-\(lammah.id)"
         module = .lammah
         icon = .lammah
@@ -232,14 +282,17 @@ struct HomeActivity: Identifiable, Hashable {
             subtitle = "Planning · \(lammah.availability.count) of \(total) shared availability"
             badge = "Planning"
             badgeTone = .lammah
+            needsAction = lammah.availability[uid] == nil
         case .dateVote:
             subtitle = "Date vote · \(lammah.dateVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
+            needsAction = lammah.dateVotes[uid] == nil
         case .venueVote:
             subtitle = "Place vote · \(lammah.venueVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
+            needsAction = lammah.venueVotes[uid] == nil
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"
@@ -269,6 +322,7 @@ struct HomeActivity: Identifiable, Hashable {
         } else if let share = qattah.shares[uid], !qattah.hasPaid(uid) {
             badge = "You owe \(share.formatted())"
             badgeTone = .warning
+            needsAction = true
         } else {
             badge = "Paid"
             badgeTone = .success

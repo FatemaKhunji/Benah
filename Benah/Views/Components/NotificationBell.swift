@@ -8,14 +8,16 @@ import SwiftUI
 
 struct NotificationBell: View {
     let unreadCount: Int
+    /// Small blue round tile, like the + on the module tabs (Home's header).
+    var tinted = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            BenahIconView(.bell, size: 22)
-                .foregroundStyle(Color.benah.textPrimary)
-                .frame(width: 44, height: 44)
-                .background(Color.benah.bgSurface, in: Circle())
+            BenahIconView(.bell, size: tinted ? 18 : 22)
+                .foregroundStyle(tinted ? Color.benah.brandNavy : Color.benah.textPrimary)
+                .frame(width: tinted ? 36 : 44, height: tinted ? 36 : 44)
+                .background(tinted ? Color.benah.brandNavyTint : Color.benah.bgSurface, in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if unreadCount > 0 {
                         Text(unreadCount > 9 ? "9+" : "\(unreadCount)")
@@ -27,6 +29,8 @@ struct NotificationBell: View {
                             .offset(x: 4, y: -4)
                     }
                 }
+                .frame(width: 44, height: 44) // same tap area either way
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Notifications")

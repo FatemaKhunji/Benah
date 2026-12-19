@@ -341,8 +341,8 @@ struct CreateJamiyaFlow: View {
 
     // MARK: - Step 3 · Start date (just a calendar)
 
-    /// Today is allowed: a full group whose start date is today starts as soon as a member opens it.
-    private var earliestStart: Date { BenahTime.today }
+    /// Tomorrow at the earliest (also when picking a new date): never the day it's set up.
+    private var earliestStart: Date { Jamiya.defaultStartDate() }
     /// The start date is saved as the very start (00:00 Bahrain) of the chosen day.
     private var startDay: Date { BenahTime.startOfDay(startDate) }
 

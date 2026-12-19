@@ -75,3 +75,6 @@ Cloudinary.plist
 
 # Rules tests
 firebase/tests/node_modules/
+
+# Each person's own Apple team and bundle ID (copy Config/Local.xcconfig.template)
+Config/Local.xcconfig

@@ -9,5 +9,6 @@ import WidgetKit
 struct BenahWidgetBundle: WidgetBundle {
     var body: some Widget {
         UpNextWidget()
+        BenahLiveActivity()
     }
 }

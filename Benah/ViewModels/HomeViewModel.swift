@@ -183,8 +183,24 @@ final class HomeViewModel {
         return rows.sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// "Needs you": groups waiting for me to do something (pay, vote, share my days).
-    var needsYou: [HomeActivity] { allActivities.filter(\.needsAction) }
+    /// Invitations I haven't answered, newest first: they need me too.
+    private var invitationRows: [HomeActivity] {
+        let jamiyaRows = jamiyaInvitations.map { jamiya in
+            var row = HomeActivity(invitation: jamiya, hostName: MemberNames.shared.name(jamiya.hostId))
+            row.needsAction = true
+            return row
+        }
+        let lammahRows = lammahInvitations.map { lammah in
+            var row = HomeActivity(invitation: lammah)
+            row.needsAction = true
+            return row
+        }
+        return (jamiyaRows + lammahRows).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// "Needs you": invitations first, then groups waiting for me to do something
+    /// (pay, vote, share my days).
+    var needsYou: [HomeActivity] { invitationRows + allActivities.filter(\.needsAction) }
 
     /// "In progress": everything else that's running.
     var activities: [HomeActivity] { allActivities.filter { !$0.needsAction } }
@@ -240,6 +256,18 @@ struct HomeActivity: Identifiable, Hashable {
         createdAt = jamiya.createdAt
         jamiyaId = jamiya.id
         subtitle = "\(hostName) invited you · \(jamiya.monthlyContribution.formatted()) a month"
+        badge = "Invitation"
+        badgeTone = .info
+    }
+
+    /// A Lammah invitation I haven't answered yet.
+    init(invitation lammah: Lammah) {
+        id = "invitation-\(lammah.id)"
+        module = .lammah
+        icon = .lammah
+        title = lammah.title
+        createdAt = lammah.createdAt
+        subtitle = "New invitation"
         badge = "Invitation"
         badgeTone = .info
     }

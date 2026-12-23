@@ -155,13 +155,22 @@ struct LammahIconTile: View {
 
 // MARK: - "None of these days work"
 
-/// The answer for someone who can't make any of the offered days. It sits under the calendar.
+/// The answer for someone who can't make any of the offered days. A small text link under the
+/// calendar, so it doesn't compete with the main button.
 struct LammahNoneWorkButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button("None of these days work for me", action: action)
-            .buttonStyle(.benah(.secondary))
+        Button(action: action) {
+            Text("None of these days work for me")
+                .benahFont(.labelM)
+                .underline()
+                .foregroundStyle(Color.benah.textSecondary)
+                .frame(minHeight: 44) // easy to tap, though it looks small
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
     }
 }
 

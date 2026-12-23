@@ -5,8 +5,8 @@
 //
 // Shown inside LammahDetailView while the Lammah is collecting availability.
 //   Member: tap the days I can make on the calendar (only the days the host offered), change the
-//           parts of a day with the pencil, then "Save my days" (or "None of these days work
-//           for me"). Saving takes me back to the list;
+//           parts of a day with the pencil, then "Save my days" (or tick "None of these days
+//           work for me" and send that). Saving takes me back to the list;
 //           opening the Lammah again shows my days and "Change my days".
 //   Host:   the same, but after saving the host stays here: who has shared, "Send a reminder",
 //           "My free days", and "Start the vote". The days to vote on are picked by the app
@@ -33,7 +33,8 @@ struct LammahAvailabilityView: View {
     @State private var showReminder = false
     /// The host's "add more days" sheet.
     @State private var showAddDays = false
-    @State private var confirmNoneWork = false
+    /// "None of these days work for me" is ticked.
+    @State private var noneWork = false
 
     init(lammah: Lammah) {
         self.lammah = lammah
@@ -67,7 +68,7 @@ struct LammahAvailabilityView: View {
         .navigationTitle(lammah.title)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .lammahNoneWorkAlert(isPresented: $confirmNoneWork) { Task { await save([]) } }
+
         .sheet(item: $editingDay) { editing in
             DayTimesSheet(day: editing.day,
                           initial: days[editing.day] ?? [],
@@ -97,14 +98,14 @@ struct LammahAvailabilityView: View {
             heading("When are you free?")
             LammahCalendar(month: $month,
                            isEnabled: { offered.contains(BenahTime.startOfDay($0)) },
-                           isSelected: { days[$0] != nil },
-                           detail: { days[$0]?.shortLabel },
+                           isSelected: { !noneWork && days[$0] != nil },
+                           detail: { noneWork ? nil : days[$0]?.shortLabel },
                            onTap: { day in toggle(day) },
                            selectedLegend: "Your availability",
                            availableLegend: "Offered days")
-            LammahNoneWorkButton { confirmNoneWork = true }
+            LammahNoneWorkBox(isOn: $noneWork)
                 .disabled(isSaving)
-            if !days.isEmpty {
+            if !noneWork && !days.isEmpty {
                 Text("Check your times")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
@@ -124,6 +125,8 @@ struct LammahAvailabilityView: View {
     private func canChooseTimes(on day: Date) -> Bool { lammah.offeredParts(on: day).count > 1 }
 
     private func toggle(_ day: Date) {
+        // Tapping a day unticks the box and starts from that day.
+        if noneWork { noneWork = false; days = [:] }
         if days[day] != nil {
             days[day] = nil
         } else {
@@ -141,6 +144,7 @@ struct LammahAvailabilityView: View {
     private func startEditing() {
         days = Dictionary(uniqueKeysWithValues: myAvailability.map { ($0.day, $0.parts) })
         if let first = days.keys.min() { month = first }
+        noneWork = iAmUnavailable
         isEditing = true
     }
 
@@ -242,12 +246,13 @@ struct LammahAvailabilityView: View {
         if showEditor {
             BottomActionBar {
                 Button {
-                    Task { await save(sortedDays) }
+                    Task { await save(noneWork ? [] : sortedDays) }
                 } label: {
-                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Save my days") }
+                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
+                    else { Text(noneWork ? "Send my answer" : "Save my days") }
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled(days.isEmpty || isSaving)
+                .disabled((days.isEmpty && !noneWork) || isSaving)
                 if hasShared {
                     Button("Cancel") { isEditing = false }
                         .buttonStyle(.benah(.tertiary))

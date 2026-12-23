@@ -155,34 +155,33 @@ struct LammahIconTile: View {
 
 // MARK: - "None of these days work"
 
-/// The answer for someone who can't make any of the offered days. A small text link under the
-/// calendar, so it doesn't compete with the main button.
-struct LammahNoneWorkButton: View {
-    let action: () -> Void
+/// A select box under the calendar for someone who can't make any of the offered days.
+/// Ticking it doesn't send anything: the main button at the bottom does.
+struct LammahNoneWorkBox: View {
+    @Binding var isOn: Bool
 
     var body: some View {
-        Button(action: action) {
-            Text("None of these days work for me")
-                .benahFont(.labelM)
-                .underline()
-                .foregroundStyle(Color.benah.textSecondary)
-                .frame(minHeight: 44) // easy to tap, though it looks small
-                .contentShape(Rectangle())
+        Button { isOn.toggle() } label: {
+            HStack(spacing: Space.s8) {
+                // Drawn by the shared checkbox; the whole row is what's tapped.
+                CheckboxView(isChecked: $isOn)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                Text("None of these days work for me")
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.s8)
+            .padding(.vertical, Space.s4)
+            .background(isOn ? Color.benah.lammahTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
-    }
-}
-
-extension View {
-    /// Asks before sending "none of these days work", so a stray tap doesn't answer for me.
-    func lammahNoneWorkAlert(isPresented: Binding<Bool>, confirm: @escaping () -> Void) -> some View {
-        alert("None of these days work for you?", isPresented: isPresented) {
-            Button("Yes, none work", action: confirm)
-            Button("Go back", role: .cancel) {}
-        } message: {
-            Text("The group won't wait for you to pick days.")
-        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

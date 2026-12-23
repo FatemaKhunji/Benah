@@ -41,9 +41,8 @@ struct CreateLammahFlow: View {
     @State private var pickedTimes: [Date: [DayPart]] = [:]
     private var pickedDays: Set<Date> { Set(pickedTimes.keys) }
     @State private var myTimes: [Date: [DayPart]] = [:]
-    /// I tapped "None of these days work for me" on the last step.
+    /// I ticked "None of these days work for me" on the last step.
     @State private var noneWork = false
-    @State private var confirmNoneWork = false
     /// The days my own times can be picked from: the days I offered, or the place's free days.
     private var offeredTimes: [Date: [DayPart]] { approach == .dateFirst ? pickedTimes : placeTimes }
 
@@ -253,27 +252,21 @@ struct CreateLammahFlow: View {
             title("When are you free?")
             LammahCalendar(month: $month,
                            isEnabled: { offeredTimes[$0] != nil },
-                           isSelected: { myTimes[$0] != nil },
-                           detail: { myTimes[$0]?.shortLabel },
+                           isSelected: { !noneWork && myTimes[$0] != nil },
+                           detail: { noneWork ? nil : myTimes[$0]?.shortLabel },
                            onTap: { day in
+                               // Tapping a day unticks the box and starts from that day.
+                               if noneWork { noneWork = false; myTimes = [:] }
                                if myTimes[day] != nil { myTimes[day] = nil } else { myTimes[day] = offeredParts(on: day) }
                            },
                            selectedLegend: "Your availability",
                            availableLegend: approach == .dateFirst ? "Picked days" : "Place is free")
-            if !myTimes.isEmpty {
+            LammahNoneWorkBox(isOn: $noneWork)
+                .disabled(isSaving)
+            if !noneWork && !myTimes.isEmpty {
                 DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
                     editingDay = EditingDay(day: $0.day)
                 }
-            }
-            LammahNoneWorkButton { confirmNoneWork = true }
-                .disabled(isSaving)
-        }
-        .lammahNoneWorkAlert(isPresented: $confirmNoneWork) {
-            myTimes = [:]
-            noneWork = true
-            Task {
-                await save()
-                noneWork = false // still here only if it couldn't be saved
             }
         }
     }
@@ -554,7 +547,7 @@ struct CreateLammahFlow: View {
             description: details.trimmingCharacters(in: .whitespacesAndNewlines),
             approach: approach,
             invitees: Array(invitees))
-        new.myAvailability = sorted(myTimes)
+        new.myAvailability = noneWork ? [] : sorted(myTimes)
         switch approach {
         case .dateFirst:
             new.candidateDates = Array(pickedDays)

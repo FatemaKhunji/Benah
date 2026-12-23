@@ -504,6 +504,7 @@ extension LammahService {
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
         if let existing = lammah.linkedQattahId { return existing }
+        guard lammah.isFinalised else { throw LammahError.invalid("Confirm everything first") }
         let shares = lammah.costShares()
         guard !shares.isEmpty else { throw LammahError.invalid("Nobody is coming yet, so there is nothing to split") }
         let total = shares.values.reduce(.zero, +)

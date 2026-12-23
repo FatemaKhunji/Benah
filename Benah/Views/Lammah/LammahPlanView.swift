@@ -196,7 +196,10 @@ struct LammahPlanView: View {
                     costRow("Your share", share.formatted(), strong: true)
                 }
 
-                if let qattahId = lammah.linkedQattahId {
+                if isHost {
+                    LammahQattahButton(lammah: lammah)
+                } else if let qattahId = lammah.linkedQattahId, let myId, lammah.costShares()[myId] != nil {
+                    // Only the people coming are in the Qattah.
                     NavigationLink {
                         QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
                     } label: {

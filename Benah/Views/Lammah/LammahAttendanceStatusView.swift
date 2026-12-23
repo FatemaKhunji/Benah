@@ -8,6 +8,7 @@
 //   "Confirm everything"      the plan is fully confirmed: attendance is fixed and everyone
 //                             sees their share of the costs (LammahService.confirmEverything)
 //   "Change my attendance"    on the host's own row: back to the plan page to change it
+//   "Create a Qattah"         after confirming everything, when the Lammah costs money
 //
 // The Lammah is not "completed" here: it only counts as completed after its date and time.
 
@@ -54,7 +55,11 @@ struct LammahAttendanceStatusView: View {
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
         .safeAreaInset(edge: .bottom) {
-            if canChange { bottomBar }
+            if canChange {
+                bottomBar
+            } else if current.isFinalised && current.hasCosts && current.isHost(myId) {
+                BottomActionBar { LammahQattahButton(lammah: current) }
+            }
         }
         .alert("Confirm everything for \(current.title)?", isPresented: $confirmAll) {
             Button("Confirm everything") { Task { await confirmEverything() } }

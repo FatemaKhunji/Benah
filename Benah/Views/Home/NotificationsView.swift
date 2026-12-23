@@ -8,13 +8,15 @@
 //   • "Today" / "Earlier" sections, with "Mark all as read"
 //   • unread notifications have a navy dot and a bold title
 //   • tapping one marks it read and opens its group ON TOP of this list, so Back
-//     comes back here (a Jam'iya or a Qattah); otherwise it opens the module's tab
+//     comes back here (a Jam'iya, Lammah or Qattah); otherwise it opens the module's tab
+//   • a Lammah reminder that no longer needs anything (already done, Lammah deleted)
+//     says so in a pop-up instead
 
 import SwiftUI
 
 struct NotificationsView: View {
-    /// Called after a notification is tapped that has no group page to open here
-    /// (e.g. Lammah, not built yet), with the module it belongs to.
+    /// Called after a notification is tapped that has no group page to open here,
+    /// with the module it belongs to.
     var onOpenModule: (Module?) -> Void = { _ in }
 
     @Environment(AppSession.self) private var session
@@ -26,6 +28,16 @@ struct NotificationsView: View {
     /// The group opened from a tapped notification, shown on top of this list.
     @State private var openJamiyaId: String?
     @State private var openQattahId: String?
+    @State private var openLammahId: String?
+    /// Why a tapped Lammah notification has nothing left to do.
+    @State private var lammahNotice: LammahNotice?
+
+    private struct LammahNotice {
+        let title: String
+        let message: String
+        /// Set when the Lammah can still be opened.
+        let viewId: String?
+    }
     /// "Your account is restricted / active again" opens what it means (task X3).
     @State private var showAccountStatus = false
 
@@ -51,6 +63,17 @@ struct NotificationsView: View {
         // Pushed on top of this list, so Back returns to the notifications.
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openQattahId) { id in QattahDetailView(qattahId: id, title: "Qattah") }
+        .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
+        .alert(lammahNotice?.title ?? "",
+               isPresented: Binding(get: { lammahNotice != nil }, set: { if !$0 { lammahNotice = nil } }),
+               presenting: lammahNotice) { notice in
+            if let id = notice.viewId {
+                Button("View Lammah") { openLammahId = id }
+            }
+            Button("OK", role: .cancel) {}
+        } message: { notice in
+            Text(notice.message)
+        }
         .sheet(isPresented: $showAccountStatus) { AccountStatusSheet() }
         .trackScreen("Notifications")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
@@ -149,7 +172,23 @@ struct NotificationsView: View {
             }
             openJamiyaId = groupId
         case .qattah where !groupId.isEmpty: openQattahId = groupId
+        case .lammah where !groupId.isEmpty: Task { await openLammah(notification) }
         default: onOpenModule(notification.module)
+        }
+    }
+
+    private func openLammah(_ notification: AppNotification) async {
+        guard let me = session.currentUser, let id = notification.groupId else { return }
+        do {
+            let (result, title) = try await LammahService(store: session.store, me: me).check(notification)
+            if let text = result.message(title: title) {
+                lammahNotice = LammahNotice(title: text.title, message: text.message,
+                                            viewId: result.canView ? id : nil)
+            } else {
+                openLammahId = id
+            }
+        } catch {
+            toasts.show("That Lammah couldn't be opened. Check your connection and try again.", tone: .danger)
         }
     }
 

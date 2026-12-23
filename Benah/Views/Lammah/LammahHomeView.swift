@@ -154,34 +154,28 @@ struct LammahHomeView: View {
         }]
     }
 
+    /// Name, who organises it and where it stands, as three lines of text (no badges).
     private func card(_ lammah: Lammah) -> some View {
         let isHost = lammah.isHost(myId)
-        let isInvitation = lammah.listGroup(for: myId) == .invitation
-        return VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(alignment: .top, spacing: Space.s12) {
-                LammahIconTile(icon: lammah.isOver ? .check : .calendar)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lammah.title)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text(subtitle(lammah, isHost: isHost))
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer(minLength: Space.s8)
-                StatusBadge(isHost ? "Host" : "Participant", tone: isHost ? .brand : .neutral)
-            }
-
-            HStack {
-                StatusBadge(isInvitation ? "Invitation" : lammah.stageText,
-                            tone: isInvitation ? .info : lammah.stageTone)
-                Spacer(minLength: Space.s8)
-                Text(detailText(lammah, isInvitation: isInvitation))
-                    .benahFont(.captionStrong)
+        return HStack(alignment: .top, spacing: Space.s12) {
+            LammahIconTile(icon: lammah.isOver ? .check : .calendar)
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text(lammah.title)
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text(subtitle(lammah, isHost: isHost))
+                    .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .multilineTextAlignment(.trailing)
+                Text(detailText(lammah))
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.lammah)
             }
+            Spacer(minLength: Space.s8)
+            BenahIconView(.chevron, size: 14)
+                .foregroundStyle(Color.benah.textTertiary)
+                .frame(maxHeight: .infinity)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .benahCard()
         .accessibilityElement(children: .combine)
     }
@@ -196,18 +190,17 @@ struct LammahHomeView: View {
         return "\(who) · \(people)"
     }
 
-    private func detailText(_ lammah: Lammah, isInvitation: Bool) -> String {
-        let range = lammah.dateRangeText.map { ", \($0)" } ?? ""
-        if isInvitation {
-            return lammah.approach == .dateFirst ? "Pick your days\(range)" : "Vote on a date\(range)"
-        }
+    private func detailText(_ lammah: Lammah) -> String {
         switch lammah.stage {
         case .collectingAvailability:
             return "\(lammah.availability.count) of \(lammah.memberCount) shared their days"
         case .dateVote:
-            return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted"
+            return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted on a date"
         case .venueVote:
-            return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted"
+            guard lammah.isVenueVoteOpen else {
+                return lammah.isHost(myId) ? "Add places to vote on" : "Waiting for places to vote on"
+            }
+            return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted on a place"
         case .confirmed, .completed:
             return lammah.isOver ? "\(lammah.memberCount) attended" : "\(lammah.memberCount) going"
         }

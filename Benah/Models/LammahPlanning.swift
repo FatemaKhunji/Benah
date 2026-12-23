@@ -209,8 +209,10 @@ extension Lammah {
     /// Everyone has answered and no day suits everyone: the host decides what to do.
     var needsHostDayDecision: Bool {
         guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return false }
-        if case .noCommonDay = datePlan { return true }
-        return false
+        switch datePlan {
+        case .noCommonDay, .noDays: return true
+        case .confirm, .vote: return false
+        }
     }
 
     /// The days `datePlan` puts forward (one day when it is already decided).

@@ -321,7 +321,8 @@ service cloud.firestore {
       }
       // Create (L2): the host is me; everyone else in it is only invited (they accept or
       // decline themselves); nobody has voted yet; the only availability is mine; a
-      // people-first Lammah starts by collecting days, a place-first one with the date vote.
+      // Lammah starts by collecting days. (Older app versions start a place-first one
+      // with the date vote, so that is still allowed.)
       allow create: if signedIn() && notLimited() && !paused('lammah')
         && request.resource.data.hostId == uid()
         && request.resource.data.title is string
@@ -335,7 +336,8 @@ service cloud.firestore {
         && request.resource.data.availability.keys().hasOnly([uid()])
         && request.resource.data.dateVotes.size() == 0
         && request.resource.data.venueVotes.size() == 0
-        && ((request.resource.data.approach == 'dateFirst' && request.resource.data.stage == 'collectingAvailability')
+        && ((request.resource.data.approach in ['dateFirst', 'placeFirst']
+              && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin() || joinsLammahWithCode());
       allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());

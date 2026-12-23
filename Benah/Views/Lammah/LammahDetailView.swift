@@ -34,9 +34,9 @@ struct LammahDetailView: View {
             if let lammah {
                 stageView(lammah)
             } else if isGone {
-                ContentUnavailableView("This Lammah isn't available",
-                                       systemImage: "person.2.slash",
-                                       description: Text("You left it, or the host cancelled it."))
+                ContentUnavailableView("This Lammah was deleted",
+                                       systemImage: "trash",
+                                       description: Text("The host cancelled it, or you're no longer in it."))
             } else {
                 ProgressView()
             }
@@ -181,14 +181,14 @@ private struct LammahInvitationView: View {
                 VStack(alignment: .leading, spacing: Space.s12) {
                     infoRow(.users, "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people") invited")
                     if let range = lammah.dateRangeText {
-                        infoRow(.calendar, lammah.approach == .dateFirst ? "Could happen \(range)" : "Dates to vote on: \(range)")
+                        infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
                     }
                     if let venue = lammah.venues.first {
                         infoRow(.pin, venue.name)
                     }
-                    infoRow(.vote, lammah.approach == .dateFirst
-                            ? "You'll pick the days you're free, then everyone votes."
-                            : "You'll vote on a date at the chosen place.")
+                    infoRow(.vote, lammah.stage == .dateVote
+                            ? "You'll vote on a date."
+                            : "You'll pick the days you're free, then everyone votes.")
                 }
                 .benahCard()
             }

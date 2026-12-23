@@ -7,7 +7,7 @@
 //
 //   "Confirm everything"      the plan is fully confirmed: attendance is fixed and everyone
 //                             sees their share of the costs (LammahService.confirmEverything)
-//   "Change my attendance"    back to the plan page to change the host's own answer
+//   "Change my attendance"    on the host's own row: back to the plan page to change it
 //
 // The Lammah is not "completed" here: it only counts as completed after its date and time.
 
@@ -104,26 +104,43 @@ struct LammahAttendanceStatusView: View {
 
     /// Someone who hasn't answered yet shows just their name.
     private func personRow(_ id: String) -> some View {
-        HStack(spacing: Space.s12) {
-            AvatarView(initials: names.name(id).initials)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(names.display(id, me: myId))
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                if let detail = personDetail(id) {
-                    Text(detail)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: names.name(id).initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(names.display(id, me: myId))
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    if let detail = personDetail(id) {
+                        Text(detail)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                }
+                Spacer(minLength: Space.s8)
+                switch current.attendance?[id] {
+                case .some(true): StatusBadge("Confirmed", tone: .success)
+                case .some(false): StatusBadge("Not going", tone: .danger)
+                case .none: EmptyView()
                 }
             }
-            Spacer(minLength: Space.s8)
-            switch current.attendance?[id] {
-            case .some(true): StatusBadge("Confirmed", tone: .success)
-            case .some(false): StatusBadge("Not going", tone: .danger)
-            case .none: EmptyView()
+            .accessibilityElement(children: .combine)
+            // My own answer is changed where it is shown, lined up with my name.
+            if id == myId && canChange {
+                Button { dismiss() } label: {
+                    HStack(spacing: Space.s4) {
+                        BenahIconView(.edit, size: 14)
+                        Text("Change my attendance").benahFont(.labelM)
+                    }
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .padding(.leading, 52)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// "1 adult + 2 children", "1 adult", "Can't make it", or nil before they answer.
@@ -149,9 +166,6 @@ struct LammahAttendanceStatusView: View {
             .buttonStyle(.benah(.primary))
             // Only once every member has said if they are coming.
             .disabled(busy || !current.everyoneAnsweredAttendance)
-            Button("Change my attendance") { dismiss() }
-                .buttonStyle(.benah(.secondary))
-                .disabled(busy)
         }
     }
 

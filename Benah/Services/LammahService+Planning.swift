@@ -4,7 +4,8 @@
 //
 // The Lammah moves through these steps:
 //   people first: collectingAvailability → dateVote → venueVote → confirmed → completed
-//   place first:  dateVote → confirmed → completed          (the place is chosen when it is created)
+//   place first:  collectingAvailability → dateVote → confirmed → completed
+//                 (the place is chosen when it is created)
 //
 //   L3  members share their free days              saveAvailability
 //   L4  host opens the vote on a few days          startDateVote   (also "pick new dates")
@@ -45,6 +46,24 @@ extension LammahService {
         try? await store.get(Lammah.self, at: path(id))
     }
 
+    // MARK: - A tapped notification
+
+    /// Checks the Lammah a notification is about, so the screen can open it or explain why not.
+    /// Throws when it can't be checked (no connection).
+    func check(_ notification: AppNotification) async throws -> (result: LammahNotificationResult, title: String?) {
+        let id = notification.groupId ?? ""
+        let mine = try await store.list(Lammah.self, in: FirestorePath.lammahs,
+                                        whereArray: "participantIds", contains: me.id)
+        if let lammah = mine.first(where: { $0.id == id }) {
+            return (.of(lammah, topic: LammahReminderTopic(notification), me: me.id), lammah.title)
+        }
+        // Not in my list: offline data can be incomplete, so only trust this with a connection.
+        guard Connectivity.shared.isOnline else { throw URLError(.notConnectedToInternet) }
+        // Still readable means it exists and I left it. A deleted one can't be read at all.
+        if let other = try? await store.get(Lammah.self, at: path(id)) { return (.notMember, other.title) }
+        return (.deleted, nil)
+    }
+
     // MARK: - Shared helpers
 
     /// Reads the newest copy, edits it and saves it in one transaction (see DataStore.update).
@@ -58,12 +77,13 @@ extension LammahService {
     }
 
     /// A failed notification never undoes the change itself, so errors are ignored.
-    func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String, lammah: Lammah) async {
+    func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String, lammah: Lammah,
+                reminder: LammahReminderTopic? = nil) async {
         let others = userIds.filter { $0 != me.id }
         guard !others.isEmpty else { return }
         try? await NotificationService(store: store)
             .send(to: others, kind: kind, module: .lammah, title: title, body: body,
-                  groupId: lammah.id, from: me.id)
+                  groupId: lammah.id, referenceId: reminder?.rawValue, from: me.id)
     }
 
     // MARK: - Invitations (invited member)
@@ -160,7 +180,7 @@ extension LammahService {
         let waiting = lammah.waitingForAvailabilityIncludingInvited
         guard !waiting.isEmpty else { throw LammahError.invalid("Everyone has already shared their days") }
         await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your days",
-                     body: "Pick the days you're free for \(lammah.title).", lammah: lammah)
+                     body: "Pick the days you're free for \(lammah.title).", lammah: lammah, reminder: .availability)
         return waiting.count
     }
 
@@ -171,23 +191,26 @@ extension LammahService {
         guard lammah.hostId == me.id else { throw LammahError.notHost }
         let waiting: [String]
         let what: String
+        let topic: LammahReminderTopic
         switch lammah.stage {
-        case .dateVote: waiting = lammah.waitingForDateVote; what = "a date"
-        case .venueVote where lammah.isVenueVoteOpen: waiting = lammah.waitingForVenueVote; what = "a place"
+        case .dateVote: waiting = lammah.waitingForDateVote; what = "a date"; topic = .dateVote
+        case .venueVote where lammah.isVenueVoteOpen:
+            waiting = lammah.waitingForVenueVote; what = "a place"; topic = .venueVote
         default: throw LammahError.wrongStage
         }
         let others = waiting.filter { $0 != me.id }
         guard !others.isEmpty else { throw LammahError.invalid("Everyone has already voted") }
         await notify(others, kind: .reminder, title: "\(me.firstName) is waiting for your vote",
-                     body: "Vote on \(what) for \(lammah.title).", lammah: lammah)
+                     body: "Vote on \(what) for \(lammah.title).", lammah: lammah, reminder: topic)
         return others.count
     }
 
     /// Host: no day suits everyone, so the host adds more days. Everyone else is asked to look at
     /// their days again (their earlier picks stay; they just add the new days they can make).
-    func addCandidateDays(_ lammahId: String, days: [Date]) async throws {
+    func addCandidateDays(_ lammahId: String, days: [DayTimes]) async throws {
         let myId = me.id
-        let newDays = Array(Set(days.map(BenahTime.startOfDay))).filter { $0 >= BenahTime.today }.sorted()
+        let offered = Dictionary(days.map { (BenahTime.startOfDay($0.day), $0.parts) }, uniquingKeysWith: { first, _ in first })
+        let newDays = offered.keys.filter { $0 >= BenahTime.today }.sorted()
         guard !newDays.isEmpty else { throw LammahError.invalid("Pick at least one new day") }
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
@@ -196,14 +219,19 @@ extension LammahService {
             let fresh = newDays.filter { !existing.contains($0) }
             guard !fresh.isEmpty else { throw LammahError.invalid("Those days are already offered") }
             lammah.candidateDates = (lammah.candidateDates.map(BenahTime.startOfDay) + fresh).sorted()
-            lammah.placeTimes += fresh.map { DayTimes(day: $0, parts: DayPart.allCases) }
+            lammah.placeTimes += fresh.map { DayTimes(day: $0, parts: offered[$0] ?? DayPart.allCases) }
             lammah.placeTimes.sort { $0.day < $1.day }
-            let others = lammah.participantIds.filter { $0 != myId && lammah.availability[$0] != nil }
-            lammah.staleAvailabilityIds = others.isEmpty ? nil : others
+            // Someone who couldn't make any day (the host too) is asked again about the new ones.
+            let again = lammah.participantIds.filter {
+                lammah.availability[$0] != nil && ($0 != myId || lammah.unavailable.contains($0))
+            }
+            lammah.staleAvailabilityIds = again.isEmpty ? nil : again
+            lammah.unavailableIds = nil
         }
         let others = lammah.participantIds.filter { $0 != myId }
         await notify(others, kind: .reminder, title: "More days for \(lammah.title)",
-                     body: "New days were added. Update the days you're free.", lammah: lammah)
+                     body: "New days were added. Update the days you're free.", lammah: lammah,
+                     reminder: .availability)
     }
 
     // MARK: - L4 · Open (or reopen) the date vote

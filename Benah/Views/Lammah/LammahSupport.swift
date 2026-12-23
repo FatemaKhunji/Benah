@@ -153,6 +153,83 @@ struct LammahIconTile: View {
     }
 }
 
+// MARK: - "None of these days work"
+
+/// The answer for someone who can't make any of the offered days. It sits under the calendar.
+struct LammahNoneWorkButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button("None of these days work for me", action: action)
+            .buttonStyle(.benah(.secondary))
+    }
+}
+
+extension View {
+    /// Asks before sending "none of these days work", so a stray tap doesn't answer for me.
+    func lammahNoneWorkAlert(isPresented: Binding<Bool>, confirm: @escaping () -> Void) -> some View {
+        alert("None of these days work for you?", isPresented: isPresented) {
+            Button("Yes, none work", action: confirm)
+            Button("Go back", role: .cancel) {}
+        } message: {
+            Text("The group won't wait for you to pick days.")
+        }
+    }
+}
+
+// MARK: - How the cost is shared
+
+/// "How should it be split?": two cards side by side, each saying what it means,
+/// so the choice can be made at a glance with one tap.
+struct LammahSplitPicker: View {
+    @Binding var split: VenueCost.Split
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("How should it be split?")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: Space.s12) {
+                option(.equal, icon: .users, title: "Equal", text: "Everyone pays the same")
+                option(.weighted, icon: .child, title: "Weighted", text: "Children under 12 pay half")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func option(_ value: VenueCost.Split, icon: BenahIcon, title: String, text: String) -> some View {
+        let isSelected = split == value
+        return Button { split = value } label: {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    BenahIconView(icon, size: 20).foregroundStyle(Color.benah.lammah)
+                    Spacer()
+                    RadioView(isSelected: isSelected)
+                }
+                Text(title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                Text(text)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(isSelected ? Color.benah.lammahTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                    .strokeBorder(isSelected ? Color.benah.lammahSolid : Color.benah.borderDefault,
+                                  lineWidth: isSelected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 // MARK: - Calendar
 
 /// A month of days to tap. The screen decides which days can be tapped, which are picked

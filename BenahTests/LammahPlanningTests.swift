@@ -295,6 +295,39 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.waitingForAttendance, ["b"])
     }
 
+    // MARK: - Tapping a reminder
+
+    func testAvailabilityReminderOpensUntilIHaveAnswered() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "b"), .open)
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "a"), .alreadyDone(.availability))
+        l.availability["b"] = []
+        l.unavailableIds = ["b"] // "none of these days work" is an answer too
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "b"), .alreadyDone(.availability))
+    }
+
+    func testAReminderForAStepThatHasPassedSaysSo() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        l.stage = .confirmed
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "b"), .closed)
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .dateVote, me: "b"), .closed)
+    }
+
+    func testVoteReminderIsDoneOnceIHaveVoted() {
+        var l = dateVote(votes: ["a": 1])
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .dateVote, me: "b"), .open)
+        l.dateVotes["b"] = day(2)
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .dateVote, me: "b"), .alreadyDone(.dateVote))
+    }
+
+    func testAReminderSentWithoutATopicIsRecognisedByItsText() {
+        let old = AppNotification(id: "n1", kind: .reminder, module: .lammah, title: "Huda is waiting",
+                                  body: "Vote on a place for Picnic.", groupId: "l1")
+        XCTAssertEqual(LammahReminderTopic(old), .venueVote)
+    }
+
     // MARK: - Invite limits
 
     func testInviteLimitsAreThreeToFifty() {

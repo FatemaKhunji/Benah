@@ -3,7 +3,7 @@
 // Task: J1 · Jam'iya list
 //
 // The Jam'iya tab: title with a + to create, then my Jam'iyas grouped by status.
-// "Join with code" lives on Home (one place for every module), not here.
+// "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
 
@@ -49,7 +49,8 @@ struct JamiyaHomeView: View {
                         Menu {
                             Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
                                 .disabled(session.currentUser?.isLimited == true)
-                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "number") }
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                                .disabled(session.currentUser?.isLimited == true)
                         } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
@@ -58,10 +59,15 @@ struct JamiyaHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
+                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya) ? 0.4 : 1)
                         .accessibilityLabel("Create or join a Jam'iya")
                     }
                 }
                 .padding(.top, Space.s16)
+
+                RestrictedBanner()
+                PausedBanner(module: .jamiya)
 
                 if let loadError {
                     ErrorStateView(message: loadError) {
@@ -202,9 +208,10 @@ struct JamiyaHomeView: View {
             VStack(spacing: Space.s8) {
                 Button("Create a Jam'iya") { showCreate = true }
                     .buttonStyle(.benah(.primary))
-                    .disabled(session.currentUser?.isLimited == true)
+                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
                 Button("Join with a code") { showJoinWithCode = true }
                     .buttonStyle(.benah(.secondary))
+                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
             }
             .padding(.top, Space.s8)
         }

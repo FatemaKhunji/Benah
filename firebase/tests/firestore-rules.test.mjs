@@ -257,6 +257,67 @@ await t('Alice changes the shares after finalising', 'deny', () => updateDoc(doc
 await t('Bob pays his share of the receipt', 'allow', () => payQ(B, 'bob', 'rc1', 'rr2', 4950, 4950));
 await t('Carol pays more than her receipt share', 'deny', () => payQ(C, 'carol', 'rc1', 'rr3', 3000, 3000));
 
+// Admin (tasks X1–X3): staff are added by hand as admins/{uid}
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'admins/dave'), {}));
+await t('Dave (admin) lists every profile', 'allow', () => getDocs(collection(D, 'users')));
+await t('Bob (member) lists every profile', 'deny', () => getDocs(collection(B, 'users')));
+await t('Dave (admin) lists every Jamiya', 'allow', () => getDocs(collection(D, 'jamiyas')));
+await t('Dave (admin) lists every report', 'allow', () => getDocs(collection(D, 'reports')));
+await t('Bob (member) lists every report', 'deny', () => getDocs(collection(B, 'reports')));
+await t('Bob makes himself staff', 'deny', () => setDoc(doc(B, 'admins/bob'), {}));
+
+// Admin actions (X3): restrict, unrestrict, groups, action log
+const del = (ctx, path) => import('firebase/firestore').then(m => m.deleteDoc(doc(ctx, path)));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'users/erin'), profile('erin'));
+  await setDoc(doc(ctx.firestore(), 'jamiyas/fake1'), { ...jam, hostId: 'erin', memberIds: ['erin', 'bob'], status: 'active' });
+  await setDoc(doc(ctx.firestore(), 'qattahs/fakeq'), { ...qat, hostId: 'erin', participantIds: ['erin', 'bob'], paid: { bob: 10000 } });
+});
+const E = db('erin');
+await t('Dave (admin) restricts Erin for 7 days', 'allow', () => updateDoc(doc(D, 'users/erin'), { status: 'limited', restrictedUntil: future, restrictionNote: 'Fake name' }));
+await t('Erin (restricted) creates a Jamiya', 'deny', () => setDoc(doc(E, 'jamiyas/e1'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
+await t('Erin shortens her own restriction', 'deny', () => updateDoc(doc(E, 'users/erin'), { restrictedUntil: past }));
+await t('Erin removes the admin\'s note', 'deny', () => updateDoc(doc(E, 'users/erin'), { restrictionNote: deleteField() }));
+await t('Erin still edits her name', 'allow', () => updateDoc(doc(E, 'users/erin'), { firstName: 'Erin' }));
+await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), 'users/erin'), { restrictedUntil: past }));
+await t('Erin creates a Jamiya after her 7 days ended', 'allow', () => setDoc(doc(E, 'jamiyas/e2'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
+await t('Dave (admin) lifts the restriction', 'allow', () => updateDoc(doc(D, 'users/erin'), { status: 'active', restrictedUntil: deleteField(), restrictionNote: deleteField() }));
+await t('Dave (admin) makes Erin an admin from the app', 'deny', () => updateDoc(doc(D, 'users/erin'), { role: 'admin' }));
+await t('Bob restricts Erin', 'deny', () => updateDoc(doc(B, 'users/erin'), { status: 'limited' }));
+await t('Dave (admin) removes Bob from Erin\'s Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/fake1'), { memberIds: ['erin'] }));
+await t('Dave (admin) closes Erin\'s Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/fake1'), { status: 'completed' }));
+await t('Dave (admin) tells Bob he was removed (no shared group)', 'allow', () => setDoc(doc(D, 'users/bob/notifications/adm1'), { title: 'Removed', isRead: false, kind: 'general', module: 'jamiya', groupId: 'fake1', fromUserId: 'dave' }));
+await t('Dave (admin) deletes a running fake Jamiya', 'allow', () => del(D, 'jamiyas/fake1'));
+await t('Dave (admin) deletes a Qattah someone paid into', 'allow', () => del(D, 'qattahs/fakeq'));
+await t('Dave (admin) deletes the Jamiya\'s join code', 'allow', () => del(D, 'joinCodes/J-7K2Q9'));
+await t('Bob deletes Erin\'s Jamiya', 'deny', () => del(B, 'jamiyas/e2'));
+const logLine = (by) => ({ id: 'l1', kind: 'restrict', adminId: by, adminName: 'Dave', target: 'user', targetId: 'erin', targetName: 'Erin X', createdAt: serverTimestamp() });
+await t('Dave (admin) saves an action log line', 'allow', () => setDoc(doc(D, 'adminLog/l1'), logLine('dave')));
+await t('Dave (admin) saves a line signed as someone else', 'deny', () => setDoc(doc(D, 'adminLog/l2'), logLine('alice')));
+await t('Dave (admin) saves a line with his own time', 'deny', () => setDoc(doc(D, 'adminLog/l3'), { ...logLine('dave'), createdAt: past }));
+await t('Dave (admin) edits a log line', 'deny', () => updateDoc(doc(D, 'adminLog/l1'), { note: 'changed' }));
+await t('Dave (admin) deletes a log line', 'deny', () => del(D, 'adminLog/l1'));
+await t('Dave (admin) reads the action log', 'allow', () => getDocs(collection(D, 'adminLog')));
+await t('Bob reads the action log', 'deny', () => getDocs(collection(B, 'adminLog')));
+await t('Bob writes a log line', 'deny', () => setDoc(doc(B, 'adminLog/l4'), logLine('bob')));
+
+// Reports (X2) and Manage (X5)
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'reports/rp1'), { reporterId: 'alice', reporterName: 'Alice', reason: 'Late', status: 'open' }));
+await t('Dave (admin) resolves a report', 'allow', () => updateDoc(doc(D, 'reports/rp1'), { status: 'resolved', outcome: 'warning', adminNote: 'Talked to them' }));
+await t('Alice edits her own report after it was resolved', 'deny', () => updateDoc(doc(A, 'reports/rp1'), { status: 'open' }));
+await t('Dave (admin) pauses Jam\'iya', 'allow', () => setDoc(doc(D, 'appConfig/features'), { jamiyaPaused: true, lammahPaused: false, qattahPaused: false }));
+await t('Bob pauses Lammah', 'deny', () => setDoc(doc(B, 'appConfig/features'), { lammahPaused: true }));
+await t('Bob reads which features are paused', 'allow', () => getDoc(doc(B, 'appConfig/features')));
+await t('Bob creates a Jam\'iya while it is paused', 'deny', () => setDoc(doc(B, 'jamiyas/p1'), { ...jam, hostId: 'bob', memberIds: ['bob'] }));
+await t('Dave (admin) turns Jam\'iya back on', 'allow', () => setDoc(doc(D, 'appConfig/features'), { jamiyaPaused: false, lammahPaused: false, qattahPaused: false }));
+await t('Bob creates a Jam\'iya again', 'allow', () => setDoc(doc(B, 'jamiyas/p2'), { ...jam, hostId: 'bob', memberIds: ['bob'] }));
+const ann = (by) => ({ id: 'a1', title: 'Payments are slow', body: '', adminId: by, adminName: 'Dave', isActive: true, createdAt: serverTimestamp() });
+await t('Dave (admin) posts an announcement', 'allow', () => setDoc(doc(D, 'announcements/a1'), ann('dave')));
+await t('Bob reads the announcements', 'allow', () => getDocs(collection(B, 'announcements')));
+await t('Bob posts an announcement', 'deny', () => setDoc(doc(B, 'announcements/a2'), ann('bob')));
+await t('Dave (admin) ends the announcement', 'allow', () => updateDoc(doc(D, 'announcements/a1'), { isActive: false }));
+await t('Dave (admin) deletes an announcement', 'deny', () => del(D, 'announcements/a1'));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

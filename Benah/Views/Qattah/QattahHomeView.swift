@@ -32,6 +32,8 @@ struct QattahHomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
+                RestrictedBanner()
+                PausedBanner(module: .qattah)
                 if let viewModel {
                     LoadStateView(viewModel.state) { sections in
                         VStack(alignment: .leading, spacing: Space.s16) {
@@ -44,7 +46,10 @@ struct QattahHomeView: View {
                         EmptyStateView(icon: .qattah, module: .qattah,
                                        title: "Nothing to split yet",
                                        message: "Split a bill or collect money for a shared cost. Scanning a receipt makes it quick.",
-                                       primary: ("Start a Qattah", { showNewQattah = true }))
+                                       primary: ("Start a Qattah", {
+                                           // Restricted or paused: the note above explains why nothing opens.
+                                           if !session.isLimited && !FeatureFlags.shared.isPaused(.qattah) { showNewQattah = true }
+                                       }))
                     } loading: {
                         VStack(spacing: Space.s12) {
                             ForEach(0..<3, id: \.self) { _ in
@@ -137,8 +142,8 @@ struct QattahHomeView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(session.isLimited)
-                    .opacity(session.isLimited ? 0.4 : 1)
+                    .disabled(session.isLimited || FeatureFlags.shared.isPaused(.qattah))
+                    .opacity(session.isLimited || FeatureFlags.shared.isPaused(.qattah) ? 0.4 : 1)
                     .accessibilityLabel("New Qattah")
                 }
             }

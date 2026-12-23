@@ -68,23 +68,28 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     // MARK: Device notifications (DeviceNotifications.swift)
 
+    // Completion-handler versions on purpose: with the `async` versions iOS calls the
+    // completion from a background thread, and tapping a notification crashed the app
+    // before it opened (it went straight back to the Home Screen).
+
     /// Show the banner even while Benah is on screen.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async
-        -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound, .badge]
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound, .badge])
     }
 
     /// Tapped: open the invitation / Jam'iya / swap request it's about.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        let groupId = info["groupId"] as? String
-        let module = info["module"] as? String
-        let kind = info["kind"] as? String
-        await MainActor.run {
-            NotificationRouter.shared.open(userInfo: ["groupId": groupId ?? "", "module": module ?? "",
-                                                      "kind": kind ?? ""])
+        let groupId = info["groupId"] as? String ?? ""
+        let module = info["module"] as? String ?? ""
+        let kind = info["kind"] as? String ?? ""
+        DispatchQueue.main.async {
+            NotificationRouter.shared.open(userInfo: ["groupId": groupId, "module": module, "kind": kind])
+            completionHandler()
         }
     }
 

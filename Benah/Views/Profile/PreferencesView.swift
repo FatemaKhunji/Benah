@@ -9,6 +9,8 @@ struct PreferencesView: View {
     @Environment(AppSession.self) private var session
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: PreferencesViewModel?
+    /// false for administrators (task X4): no payment, turn or Lammah alerts to switch.
+    var showsMemberNotifications = true
 
     var body: some View {
         List {
@@ -30,6 +32,7 @@ struct PreferencesView: View {
                     .pickerStyle(.segmented)
                 }
 
+                if showsMemberNotifications {
                 Section("Notifications") {
                     ForEach(NotificationTopic.allCases) { topic in
                         Toggle(isOn: topicBinding(viewModel, topic)) {
@@ -44,6 +47,7 @@ struct PreferencesView: View {
                         }
                         .tint(Color.benah.brandNavy)
                     }
+                }
                 }
 
                 Section {

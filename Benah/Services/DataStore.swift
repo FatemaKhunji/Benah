@@ -43,6 +43,13 @@ protocol DataStore: AnyObject, Sendable {
     /// A new random id for a document you are about to create.
     func newId() -> String
 
+    /// How many documents are in `collection`, or only those where `field == value`.
+    /// Counted on the server: the documents themselves are never downloaded, and
+    /// 1,000 counted documents cost about one read (works on the free Spark plan).
+    func count(in collection: String, whereField field: String?, equals value: String?) async throws -> Int
+    /// How many documents have `dateField` in [from, to). Counted on the server (see above).
+    func count(in collection: String, dateField: String, from: Date, to: Date) async throws -> Int
+
     /// Creates a new document. Its `createdAt` field (if any) is set by the server's
     /// clock, so a phone with the wrong time can't put it out of order.
     func create<T: Codable & Sendable>(_ value: T, at path: String) async throws
@@ -93,6 +100,10 @@ extension DataStore {
         listen(type, in: collection, whereArray: nil, contains: nil)
     }
 
+    func count(in collection: String) async throws -> Int {
+        try await count(in: collection, whereField: nil, equals: nil)
+    }
+
     func newId() -> String {
         UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased()
     }
@@ -125,4 +136,9 @@ enum FirestorePath {
     static let payments = "payments"
     static let reports = "reports"
     static let admins = "admins"
+    /// One line per administrator action (AdminAction), newest read in Manage.
+    static let adminLog = "adminLog"
+    /// appConfig/features → FeatureStatus (which features an admin paused).
+    static let featureStatus = "appConfig/features"
+    static let announcements = "announcements"
 }

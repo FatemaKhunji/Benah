@@ -12,6 +12,7 @@
 // The top bar has the people button for every stage, and the host also gets Delete.
 
 import SwiftUI
+import UIKit
 
 struct LammahDetailView: View {
     let lammahId: String
@@ -45,6 +46,13 @@ struct LammahDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
         .toolbar {
+            if let lammah, let day = lammah.confirmedDate {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AddToCalendarButton(
+                        draft: .lammahGathering(title: lammah.title, day: day, parts: lammah.confirmedParts))
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let lammah, !lammah.invitedIds.contains(myId ?? "") {
                     NavigationLink {
@@ -56,6 +64,16 @@ struct LammahDetailView: View {
                 }
                 if let lammah, lammah.isHost(myId) {
                     Menu {
+                        // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
+                        if lammah.stage != .completed {
+                            ShareLink(item: "Join my Lammah \"\(lammah.title)\" on Benah: open the Lammah tab, tap + then Join with a code, and enter \(lammah.joinCode)") {
+                                Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
+                            }
+                            Button { UIPasteboard.general.string = lammah.joinCode } label: {
+                                Label("Copy join code", systemImage: "doc.on.doc")
+                            }
+                            Divider()
+                        }
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Lammah", systemImage: "trash")
                         }

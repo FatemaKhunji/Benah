@@ -29,9 +29,17 @@ service cloud.firestore {
     }
     // Restricted accounts (the Khalid flow) cannot create or join groups.
     // A signed-in user whose profile is not saved yet counts as not limited.
+    // A timed restriction (task X3: 7 or 30 days) ends by itself at restrictedUntil.
     function notLimited() {
       let path = /databases/$(database)/documents/users/$(uid());
-      return !exists(path) || get(path).data.get('status', 'active') != 'limited';
+      return !exists(path) || get(path).data.get('status', 'active') != 'limited'
+        || (get(path).data.get('restrictedUntil', null) != null
+            && get(path).data.restrictedUntil <= request.time);
+    }
+    // Manage → Feature status (X5): an admin paused creating and joining in this feature.
+    function paused(module) {
+      let p = /databases/$(database)/documents/appConfig/features;
+      return exists(p) && get(p).data.get(module + 'Paused', false) == true;
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // The reminder stamp for this member is written in the same batch, at this moment.
@@ -61,13 +69,18 @@ service cloud.firestore {
 
     // ---------- users ----------
     match /users/{userId} {
-      // One profile at a time (member names in groups). Never the whole collection.
+      // One profile at a time (member names in groups). Only staff can list or count
+      // the whole collection (admin Overview and Accounts, tasks X1 and X3).
       allow get: if signedIn();
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isMe(userId)
         && request.resource.data.role == 'member'
         && request.resource.data.status == 'active';
-      allow update: if (isMe(userId) && unchanged('role') && unchanged('status')) || isAdmin();
+      // You edit your own profile, but never your role or a restriction. Admins restrict
+      // and unrestrict (X3) but can't make anyone an admin: that's only in the console.
+      allow update: if (isMe(userId) && unchanged('role') && unchanged('status')
+                         && unchanged('restrictedUntil') && unchanged('restrictionNote'))
+                    || (isAdmin() && unchanged('role'));
       allow delete: if false;
 
       match /people/{personId} { allow read, write: if isMe(userId); }
@@ -122,7 +135,9 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn() && request.resource.data.hostId == uid();
-      allow update, delete: if signedIn() && resource.data.hostId == uid();
+      allow update: if signedIn() && resource.data.hostId == uid();
+      // The host, or an admin deleting the group it opens (X3).
+      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
 
     // ---------- Jam'iya ----------
@@ -148,7 +163,7 @@ service cloud.firestore {
       allow get: if signedIn() && (uid() in resource.data.memberIds || isAdmin()
         || resource.data.status == 'waiting');
 
-      allow create: if signedIn() && notLimited()
+      allow create: if signedIn() && notLimited() && !paused('jamiya')
         && data().hostId == uid()
         && data().memberIds == [uid()]
         && data().status == 'waiting'
@@ -171,7 +186,7 @@ service cloud.firestore {
 
       // Join with code: add ONLY yourself, before the start, while there's a free place.
       function joinsWithCode() {
-        return notLimited()
+        return notLimited() && !paused('jamiya')
           && old().status == 'waiting'
           && old().memberIds.size() < old().memberCount
           && changed().hasOnly(['memberIds'])
@@ -244,7 +259,8 @@ service cloud.firestore {
           && data().get('lateNoticeRound', old().currentRound) == old().currentRound;
       }
 
-      allow delete: if signedIn() && isHost() && resource.data.status == 'waiting';
+      // The host before the start; an admin any time (fake or test groups, X3).
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting') || isAdmin());
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -292,10 +308,21 @@ service cloud.firestore {
     // ---------- Lammah ----------
     match /lammahs/{lammahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // Join with code shows a preview first; the id is only found through joinCodes/{code}.
+      allow get: if signedIn() && resource.data.stage != 'completed';
+      // Join with code: add ONLY yourself to participantIds, before it has happened.
+      function joinsLammahWithCode() {
+        return notLimited() && !paused('lammah')
+          && resource.data.stage != 'completed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
+          && request.resource.data.participantIds.toSet().difference(resource.data.participantIds.toSet()) == [uid()].toSet()
+          && resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet()).size() == 0
+          && request.resource.data.participantIds.size() <= 51;
+      }
       // Create (L2): the host is me; everyone else in it is only invited (they accept or
       // decline themselves); nobody has voted yet; the only availability is mine; a
       // people-first Lammah starts by collecting days, a place-first one with the date vote.
-      allow create: if signedIn() && notLimited()
+      allow create: if signedIn() && notLimited() && !paused('lammah')
         && request.resource.data.hostId == uid()
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 40
@@ -310,8 +337,8 @@ service cloud.firestore {
         && request.resource.data.venueVotes.size() == 0
         && ((request.resource.data.approach == 'dateFirst' && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == uid();
+      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin() || joinsLammahWithCode());
+      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
 
     // ---------- Qattah ----------
@@ -416,12 +443,13 @@ service cloud.firestore {
 
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
-      allow create: if signedIn() && notLimited() && qattahIsNew();
+      allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberPicks() || memberHides())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
-      allow delete: if signedIn() && resource.data.hostId == uid()
-        && resource.data.get('paid', {}).keys().hasOnly([uid()]);
+      // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
+      allow delete: if signedIn() && ((resource.data.hostId == uid()
+        && resource.data.get('paid', {}).keys().hasOnly([uid()])) || isAdmin());
     }
 
     // ---------- Join requests (Lammah / Qattah) ----------
@@ -479,6 +507,28 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow read: if isMe(adminId);
       allow write: if false;
+    }
+
+    // One line per admin action (X3): written at the moment of the action by the admin who
+    // did it, read by admins in Manage. Nobody can change or delete a line afterwards.
+    // Manage (X5): which features are paused, and announcements. Everyone signed in reads
+    // them (members see the notes); only admins write.
+    match /appConfig/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /announcements/{announcementId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() && request.resource.data.adminId == uid();
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /adminLog/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.adminId == uid()
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

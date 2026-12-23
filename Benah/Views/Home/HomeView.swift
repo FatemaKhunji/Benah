@@ -44,6 +44,7 @@ struct HomeView: View {
     /// "See all" under In progress / Completed: that list on its own screen.
     @State private var showAllActivities = false
     @State private var showAllCompleted = false
+    @State private var showAllNeedsYou = false
     @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
@@ -51,6 +52,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: Space.s20) {
                 if let viewModel {
                     header(viewModel)
+                    // An administrator's announcement (Manage tab, task X5), if one is showing.
+                    AnnouncementBanner()
                     if let error = viewModel.errorMessage {
                         ErrorStateView(message: error) { reloadToken += 1 }
                     } else if viewModel.isLoading {
@@ -58,10 +61,10 @@ struct HomeView: View {
                     } else {
                         // Each section decides for itself whether it has anything to show.
                         activitiesSection(viewModel)
+                        groupsSection(viewModel)
                         needsYouSection(viewModel)
                         inProgressSection(viewModel)
                         completedSection(viewModel)
-                        groupsSection(viewModel)
                     }
                 } else {
                     loading
@@ -80,7 +83,7 @@ struct HomeView: View {
         .scrollPosition($scrollPosition)
         .onChange(of: popToRoot) {
             let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
-                || showAllActivities || showAllCompleted
+                || showAllActivities || showAllCompleted || showAllNeedsYou
             if somethingOpen {
                 // Clearing what's open pops it with the normal slide to the right.
                 showNotifications = false
@@ -89,6 +92,7 @@ struct HomeView: View {
                 showAllGroups = false
                 showAllActivities = false
                 showAllCompleted = false
+                showAllNeedsYou = false
             } else {
                 withAnimation { scrollPosition.scrollTo(edge: .top) }
             }
@@ -107,6 +111,14 @@ struct HomeView: View {
             if let viewModel {
                 AllActivitiesView(title: "In progress", items: viewModel.allRunning) { activity in
                     showAllActivities = false
+                    open(activity)
+                }
+            }
+        }
+        .navigationDestination(isPresented: $showAllNeedsYou) {
+            if let viewModel {
+                AllActivitiesView(title: "Needs you", items: viewModel.needsYou) { activity in
+                    showAllNeedsYou = false
                     open(activity)
                 }
             }
@@ -212,13 +224,17 @@ struct HomeView: View {
 
     // MARK: - Needs you
 
-    /// Only when something waits for me. At most 3 rows, the rest stay under In progress.
+    /// Only when something waits for me. At most 3 rows, then "See all".
     @ViewBuilder
     private func needsYouSection(_ viewModel: HomeViewModel) -> some View {
         let items = Array(viewModel.needsYou.prefix(3))
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                SectionHeader("Needs you")
+                if viewModel.needsYou.count > 3 {
+                    SectionHeader("Needs you", actionTitle: "See all") { showAllNeedsYou = true }
+                } else {
+                    SectionHeader("Needs you")
+                }
                 rowsCard(items)
             }
         }
@@ -279,6 +295,12 @@ struct HomeView: View {
 
     /// Opens that exact group in its own tab (the same way a tapped notification does).
     private func open(_ activity: HomeActivity) {
+        // An invitation opens the envelope sheet, where it's accepted or declined.
+        if activity.id.hasPrefix("invitation-") {
+            showAllNeedsYou = false
+            showInvitations = true
+            return
+        }
         let router = NotificationRouter.shared
         switch activity.module {
         case .jamiya: router.pendingJamiyaId = activity.groupId

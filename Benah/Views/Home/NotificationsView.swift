@@ -26,6 +26,8 @@ struct NotificationsView: View {
     /// The group opened from a tapped notification, shown on top of this list.
     @State private var openJamiyaId: String?
     @State private var openQattahId: String?
+    /// "Your account is restricted / active again" opens what it means (task X3).
+    @State private var showAccountStatus = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -49,6 +51,7 @@ struct NotificationsView: View {
         // Pushed on top of this list, so Back returns to the notifications.
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openQattahId) { id in QattahDetailView(qattahId: id, title: "Qattah") }
+        .sheet(isPresented: $showAccountStatus) { AccountStatusSheet() }
         .trackScreen("Notifications")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -133,6 +136,10 @@ struct NotificationsView: View {
     /// A Jam'iya or Qattah opens here (Back comes back to this list); a Jam'iya invitation
     /// shows Accept / Decline on its page. Anything else opens its module's tab.
     private func open(_ notification: AppNotification) {
+        if notification.kind == .accountLimited || notification.kind == .accountRestored {
+            showAccountStatus = true
+            return
+        }
         let groupId = notification.groupId ?? ""
         switch notification.module {
         case .jamiya where !groupId.isEmpty:

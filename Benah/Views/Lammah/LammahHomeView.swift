@@ -4,7 +4,7 @@
 //
 // The Lammah tab, built the same way as the Jam'iya tab (JamiyaHomeView): title with a +
 // to create, then my Lammahs grouped as Invitations, Planning, Upcoming and Completed.
-// "Join with code" lives on Home (one place for every module), not here.
+// "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
 
@@ -24,6 +24,7 @@ struct LammahHomeView: View {
     /// The Lammah being opened (from a card, a new Lammah or a notification).
     @State private var openLammahId: String?
     @State private var showInvitations = false
+    @State private var showJoinWithCode = false
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -48,7 +49,11 @@ struct LammahHomeView: View {
                         Spacer()
                         // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
                         InvitationsButton(count: invitations.count) { showInvitations = true }
-                        Button { showCreate = true } label: {
+                        Menu {
+                            Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
+                                .disabled(session.currentUser?.isLimited == true)
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                        } label: {
                             BenahIconView(.plus, size: 18)
                                 .foregroundStyle(Color.benah.brandNavy)
                                 .frame(width: 36, height: 36)
@@ -56,11 +61,15 @@ struct LammahHomeView: View {
                                 .frame(width: 44, height: 44) // bigger tap area
                                 .contentShape(Rectangle())
                         }
-                        .disabled(session.currentUser?.isLimited == true)
-                        .accessibilityLabel("Create a Lammah")
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
+                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah) ? 0.4 : 1)
+                        .accessibilityLabel("Plan or join a Lammah")
                     }
                 }
                 .padding(.top, Space.s16)
+
+                RestrictedBanner()
+                PausedBanner(module: .lammah)
 
                 if let loadError {
                     ErrorStateView(message: loadError) {
@@ -91,6 +100,7 @@ struct LammahHomeView: View {
         .sheet(isPresented: $showInvitations) {
             InvitationsSheet(lammahs: invitations) { names.name($0) }
         }
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .fullScreenCover(isPresented: $showCreate) {
             CreateLammahFlow { newId in openLammahId = newId }
         }
@@ -209,14 +219,14 @@ struct LammahHomeView: View {
             Text("No Lammahs yet")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text("Plan a get-together, find a date that suits everyone and share the costs fairly. Got a code from a host? Use Join with a code on Home.")
+            Text("Plan a get-together, find a date that suits everyone and share the costs fairly.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
             Button("Plan a Lammah") { showCreate = true }
                 .benahFont(.labelM)
                 .foregroundStyle(Color.benah.brandNavy)
-                .disabled(session.currentUser?.isLimited == true)
+                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.s32)

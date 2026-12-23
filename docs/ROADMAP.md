@@ -14,7 +14,12 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
 | A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
 | H5 | Your lists (saved lists of people) | Done (owner: Sarah) | `Views/Groups/`, `ViewModels/YourGroupsViewModel.swift`; Home "Your Lists", Profile → Your lists, list buttons in the Jam'iya and Qattah people picker |
-| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` |
+| X1 | Admin tabs & Overview | In progress (owner: Sarah) | `Views/Admin/`: Overview (numbers, last 5 weeks, newest reports), Profile; staff log in with email, accounts made in the Firebase console (`docs/ADMIN_SETUP.md`) |
+| X3 | Admin Accounts & Groups | In progress (owner: Sarah) | `Views/Admin/AdminAccountsView`, `AdminPersonView`, `AdminGroupsView`, `AdminGroupDetailView`, `Services/AdminService.swift`: restrict / lift (timed), remove a member, close, delete; action log in `adminLog` |
+| X2 | Admin Reports | In progress (owner: Sarah) | `Views/Admin/AdminReportsView`, `AdminReportDetailView`: open / resolved, no action / warning / restrict, reporter and member told |
+| X4 | Admin Profile & Preferences | In progress (owner: Sarah) | `AdminProfileView`, Preferences without member alerts |
+| X5+ | Admin Manage | In progress (owner: Sarah) | `AdminManageView`: pause a feature (`appConfig/features`), announcements, action log; members see `PausedBanner` / `AnnouncementBanner` |
+| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` (admins may list users and reports, restrict, manage groups, write the action log) |
 
 ## For the feature owners
 

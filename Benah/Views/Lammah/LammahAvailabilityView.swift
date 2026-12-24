@@ -33,6 +33,8 @@ struct LammahAvailabilityView: View {
     @State private var showReminder = false
     /// The host's "add more days" sheet.
     @State private var showAddDays = false
+    /// The host's "Invite more people" sheet.
+    @State private var showInvite = false
     /// "None of these days work for me" is ticked.
     @State private var noneWork = false
 
@@ -82,12 +84,18 @@ struct LammahAvailabilityView: View {
         .sheet(isPresented: $showAddDays) {
             LammahAddDaysSheet(lammah: lammah)
         }
+        .sheet(isPresented: $showInvite) {
+            LammahInviteSheet(lammah: lammah)
+        }
+        .task(id: lammah.participantIds) {
+            // Again after an invite, so new people show by name.
+            await names.load(lammah.participantIds, from: session.store)
+        }
         .task {
             // Asked to look at my days again (the host added days): start from what I picked.
             if !hasShared && days.isEmpty && !myAvailability.isEmpty {
                 days = Dictionary(uniqueKeysWithValues: myAvailability.map { ($0.day, $0.parts) })
             }
-            await names.load(lammah.participantIds, from: session.store)
         }
     }
 
@@ -208,9 +216,22 @@ struct LammahAvailabilityView: View {
         let total = lammah.everyoneCount
         let waitingPeople = lammah.waitingForAvailabilityIncludingInvited
         return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("\(done) of \(total) shared their days")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
+            HStack(spacing: Space.s12) {
+                Text("\(done) of \(total) shared their days")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer(minLength: 0)
+                if isHost && lammah.participantIds.count <= LammahRules.maxInvites {
+                    Button { showInvite = true } label: {
+                        HStack(spacing: Space.s4) {
+                            BenahIconView(.plus, size: 14)
+                            Text("Add")
+                        }
+                    }
+                    .buttonStyle(.benah(.secondary, size: .small))
+                    .accessibilityLabel("Invite more people")
+                }
+            }
             ProgressView(value: Double(done), total: Double(max(total, 1)))
                 .tint(Color.benah.lammahSolid)
                 .accessibilityHidden(true)

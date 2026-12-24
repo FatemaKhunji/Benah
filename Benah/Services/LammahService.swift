@@ -100,6 +100,31 @@ struct LammahService {
         return lammah
     }
 
+    // MARK: - Invite more
+
+    /// Host: adds people while days are still being collected. Returns how many were new.
+    @discardableResult
+    func invite(_ userIds: [String], to lammahId: String) async throws -> Int {
+        let myId = me.id
+        guard let before = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
+        let new = Set(userIds).subtracting(before.participantIds).sorted()
+        guard !new.isEmpty else { throw LammahError.invalid("Choose someone who isn't in this Lammah yet") }
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .collectingAvailability else {
+                throw LammahError.invalid("The vote has started, so no one else can be invited")
+            }
+            let adding = new.filter { !lammah.participantIds.contains($0) }
+            guard lammah.participantIds.count - 1 + adding.count <= LammahRules.maxInvites else {
+                throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
+            }
+            lammah.participantIds += adding
+            lammah.invitedIds += adding
+        }
+        await notifyInvited(new, lammah: lammah)
+        return new.count
+    }
+
     /// e.g. "L-7K2Q9": L for Lammah, then 5 letters and numbers (no O/0, I/1).
     static func makeJoinCode() -> String {
         let pool = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")

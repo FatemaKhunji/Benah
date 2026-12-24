@@ -202,7 +202,10 @@ struct LammahHomeView: View {
             }
             return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted on a place"
         case .confirmed, .completed:
-            return lammah.isOver ? "\(lammah.memberCount) attended" : "\(lammah.memberCount) going"
+            if lammah.isOver { return "\(lammah.memberCount) attended" }
+            if lammah.isFinalised { return "\(lammah.attendingIds.count) going" }
+            let answered = lammah.memberIds.filter { lammah.attendance?[$0] != nil }.count
+            return "\(answered) of \(lammah.memberCount) confirmed attendance"
         }
     }
 

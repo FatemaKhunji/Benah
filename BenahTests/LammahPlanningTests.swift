@@ -257,11 +257,14 @@ final class LammahPlanningTests: XCTestCase {
         BenahTime.calendar.date(from: DateComponents(year: number, month: 1, day: 1)) ?? BenahTime.today
     }
 
-    func testConfirmedLammahStaysUpcomingUntilItsDateAndTimeArePast() {
-        let future = confirmed(on: year(2099))
+    func testConfirmedLammahIsUpcomingOnlyOnceEverythingIsConfirmed() {
+        var future = confirmed(on: year(2099))
+        XCTAssertEqual(future.listGroup(for: "a"), .planning)
+        XCTAssertEqual(future.stageText, "Confirming")
+        future.finalisedAt = .now
         XCTAssertEqual(future.listGroup(for: "a"), .upcoming)
         XCTAssertFalse(future.isOver)
-        XCTAssertEqual(future.stageText, "Confirmed")
+        XCTAssertEqual(future.stageText, "Fully confirmed")
 
         let past = confirmed(on: year(2020))
         XCTAssertEqual(past.listGroup(for: "a"), .completed)

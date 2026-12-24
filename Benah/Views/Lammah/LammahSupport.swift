@@ -22,8 +22,8 @@ extension Lammah {
         if let uid, invitedIds.contains(uid) { return .invitation }
         switch stage {
         case .collectingAvailability, .dateVote, .venueVote: return .planning
-        // Confirmed Lammahs stay "upcoming" until their date and time are over.
-        case .confirmed, .completed: return isOver ? .completed : .upcoming
+        // Still planning until the host confirms everything; then "upcoming" until it is over.
+        case .confirmed, .completed: return isOver ? .completed : (isFinalised || stage == .completed ? .upcoming : .planning)
         }
     }
 
@@ -46,7 +46,7 @@ extension Lammah {
         case .collectingAvailability: "Picking days"
         case .dateVote: "Date vote"
         case .venueVote: "Choosing place"
-        case .confirmed, .completed: isOver ? "Completed" : (isFinalised ? "Fully confirmed" : "Confirmed")
+        case .confirmed, .completed: isOver ? "Completed" : (isFinalised ? "Fully confirmed" : "Confirming")
         }
     }
 

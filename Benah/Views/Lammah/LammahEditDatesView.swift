@@ -51,7 +51,7 @@ struct LammahEditDatesView: View {
                     LammahCalendar(month: $month,
                                    isEnabled: { $0 >= BenahTime.today },
                                    isSelected: { picked[$0] != nil },
-                                   onTap: toggle)
+                                   onTap: { toggle($0) })
                     if !picked.isEmpty {
                         DayTimesList(items: pickedList) { editing = Editing(day: $0.day) }
                     }
@@ -106,7 +106,7 @@ struct LammahEditDatesView: View {
             }
         }
         .toastHost()
-        .onAppear(perform: load)
+        .onAppear { load() }
     }
 
     private func hint(_ text: String) -> some View {

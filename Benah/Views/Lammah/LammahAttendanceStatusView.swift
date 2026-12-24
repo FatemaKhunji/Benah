@@ -1,14 +1,15 @@
 // LammahAttendanceStatusView.swift
 // Task: L8 · Who is coming (host only)
 //
-// Opened when the host taps "Confirm my attendance" on the plan page. It shows who has said
+// Shown in place of the plan page when the host taps "Confirm my attendance", so the back arrow
+// goes to the list. It shows who has said
 // they are coming and who hasn't, and is where the host confirms everything once all members
 // have answered. Members never see this page: they only answer for themselves.
 //
 //   "Confirm everything"      the plan is fully confirmed: attendance is fixed and everyone
-//                             sees their share of the costs (LammahService.confirmEverything)
+//                             sees their share of the costs (LammahService.confirmEverything);
+//                             the fully confirmed page then opens by itself
 //   "Change my attendance"    on the host's own row: back to the plan page to change it
-//   "Create a Qattah"         after confirming everything, when the Lammah costs money
 //
 // The Lammah is not "completed" here: it only counts as completed after its date and time.
 
@@ -16,18 +17,18 @@ import SwiftUI
 
 struct LammahAttendanceStatusView: View {
     let lammah: Lammah
+    /// Back to the plan page, where my answer is changed.
+    let onChangeAttendance: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Newest copy, so answers appear while this page is open.
-    @State private var live: Lammah?
     @State private var busy = false
     @State private var confirmAll = false
 
-    private var current: Lammah { live ?? lammah }
+    /// Kept up to date by LammahDetailView, which listens live.
+    private var current: Lammah { lammah }
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
     private var canChange: Bool { !current.isFinalised && !current.isOver }
@@ -41,10 +42,6 @@ struct LammahAttendanceStatusView: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, Space.s8)
 
-                if current.isFinalised {
-                    LammahPlanBanner(title: "Everything is confirmed",
-                                     message: "Attendance is fixed and everyone can see their share.", tone: .success)
-                }
                 attendanceCard
             }
             .padding(.horizontal, Space.s20)
@@ -53,13 +50,8 @@ struct LammahAttendanceStatusView: View {
         .benahScreenBackground()
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .safeAreaInset(edge: .bottom) {
-            if canChange {
-                bottomBar
-            } else if current.isFinalised && current.hasCosts && current.isHost(myId) {
-                BottomActionBar { LammahQattahButton(lammah: current) }
-            }
+            if canChange { bottomBar }
         }
         .alert("Confirm everything for \(current.title)?", isPresented: $confirmAll) {
             Button("Confirm everything") { Task { await confirmEverything() } }
@@ -69,7 +61,6 @@ struct LammahAttendanceStatusView: View {
                  ? "Attendance will be fixed and everyone will see their share of the costs."
                  : "Attendance will be fixed and everyone will be told it's all set.")
         }
-        .task { await listen() }
     }
 
     // MARK: - Who answered
@@ -132,7 +123,7 @@ struct LammahAttendanceStatusView: View {
             .accessibilityElement(children: .combine)
             // My own answer is changed where it is shown, lined up with my name.
             if id == myId && canChange {
-                Button { dismiss() } label: {
+                Button { onChangeAttendance() } label: {
                     HStack(spacing: Space.s4) {
                         BenahIconView(.edit, size: 14)
                         Text("Change my attendance").benahFont(.labelM)
@@ -185,17 +176,6 @@ struct LammahAttendanceStatusView: View {
             toasts.show("Everything is confirmed. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func listen() async {
-        guard let me = session.currentUser else { return }
-        do {
-            for try await latest in LammahService(store: session.store, me: me).watch(lammah.id) {
-                if let latest { live = latest }
-            }
-        } catch {
-            print("⚠️ Lammah attendance: \(error)")
         }
     }
 }

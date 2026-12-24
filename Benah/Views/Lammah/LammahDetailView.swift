@@ -26,8 +26,17 @@ struct LammahDetailView: View {
     @State private var isGone = false
     @State private var confirmDelete = false
     @State private var busy = false
+    /// The host's "Who's coming" page. It takes the plan page's place (instead of being pushed
+    /// on top), so the back arrow goes straight to the list.
+    @State private var showStatus = false
 
     private var myId: String? { session.currentUser?.id }
+
+    /// Closes by itself once the host confirmed everything, leaving the fully confirmed page.
+    private var showsStatus: Bool {
+        guard let lammah else { return false }
+        return showStatus && lammah.isHost(myId) && lammah.stage == .confirmed && !lammah.isFinalised
+    }
 
     var body: some View {
         Group {
@@ -46,7 +55,7 @@ struct LammahDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
         .toolbar {
-            if let lammah, let day = lammah.confirmedDate {
+            if !showsStatus, let lammah, let day = lammah.confirmedDate {
                 ToolbarItem(placement: .topBarTrailing) {
                     AddToCalendarButton(
                         draft: .lammahGathering(title: lammah.title, day: day, parts: lammah.confirmedParts))
@@ -54,7 +63,7 @@ struct LammahDetailView: View {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if let lammah, !lammah.invitedIds.contains(myId ?? "") {
+                if !showsStatus, let lammah, !lammah.invitedIds.contains(myId ?? "") {
                     NavigationLink {
                         LammahParticipantsView(lammah: lammah)
                     } label: {
@@ -62,7 +71,7 @@ struct LammahDetailView: View {
                     }
                     .accessibilityLabel("Participants")
                 }
-                if let lammah, lammah.isHost(myId) {
+                if !showsStatus, let lammah, lammah.isHost(myId) {
                     Menu {
                         // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
                         if lammah.stage != .completed {
@@ -103,7 +112,12 @@ struct LammahDetailView: View {
             case .collectingAvailability: LammahAvailabilityView(lammah: lammah)
             case .dateVote: LammahDateVoteView(lammah: lammah)
             case .venueVote: LammahVenueView(lammah: lammah)
-            case .confirmed, .completed: LammahPlanView(lammah: lammah)
+            case .confirmed, .completed:
+                if showsStatus {
+                    LammahAttendanceStatusView(lammah: lammah) { showStatus = false }
+                } else {
+                    LammahPlanView(lammah: lammah) { showStatus = true }
+                }
             }
         }
     }

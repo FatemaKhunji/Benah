@@ -8,14 +8,17 @@
 //   • when and where (the Lammah's details)
 //   • the costs, only when the place costs money (above the attendance question)
 //   • "Are you coming?" with the children count
-// The host then taps "Confirm my attendance" and lands on LammahAttendanceStatusView, the
+// The host then taps "Confirm my attendance" and gets LammahAttendanceStatusView, the
 // host-only page that shows who has answered and where the host confirms everything.
+// Once everything is confirmed this is the full details page, with no button at the bottom.
 // A Lammah counts as completed only once its date and time are over (Lammah.isOver).
 
 import SwiftUI
 
 struct LammahPlanView: View {
     let lammah: Lammah
+    /// Host: show who is coming.
+    let onShowStatus: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -23,8 +26,6 @@ struct LammahPlanView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var busy = false
-    /// The host-only "who is coming" page.
-    @State private var showStatus = false
     /// My answer while I'm choosing: starts as my saved answer, or "coming" before I answer.
     @State private var coming = true
     @State private var children = 0
@@ -68,9 +69,6 @@ struct LammahPlanView: View {
         .benahScreenBackground()
         .safeAreaInset(edge: .bottom) {
             if !isCompleted { bottomBar }
-        }
-        .navigationDestination(isPresented: $showStatus) {
-            LammahAttendanceStatusView(lammah: lammah)
         }
         .onAppear {
             guard !didLoad else { return }
@@ -288,7 +286,8 @@ struct LammahPlanView: View {
 
     @ViewBuilder
     private var bottomBar: some View {
-        if isMember {
+        // Nothing left to do once everything is confirmed.
+        if isMember && !lammah.isFinalised {
             BottomActionBar {
                 if isHost {
                     // The host answers like everyone else, then sees who has answered.
@@ -303,7 +302,7 @@ struct LammahPlanView: View {
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(busy)
-                } else if !lammah.isFinalised {
+                } else {
                     Button {
                         // Members go back to the list after answering; reopening shows their answer.
                         Task { if await saveAttendance() { dismiss() } }
@@ -322,7 +321,7 @@ struct LammahPlanView: View {
     }
 
     private var hostButtonTitle: String {
-        if lammah.isFinalised || isUnchanged { return "See who's coming" }
+        if isUnchanged { return "See who's coming" }
         return savedAnswer == nil ? "Confirm my attendance" : "Update my attendance"
     }
 
@@ -347,10 +346,10 @@ struct LammahPlanView: View {
 
     /// Host: save my answer if it changed, then open the page that shows who is coming.
     private func hostContinue() async {
-        if !lammah.isFinalised && !isUnchanged {
+        if !isUnchanged {
             guard await saveAttendance() else { return }
         }
-        showStatus = true
+        onShowStatus()
     }
 
     /// "maps.app.goo.gl/abc" → https URL. Nil when empty or not a web address.

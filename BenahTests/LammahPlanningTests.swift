@@ -119,6 +119,43 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.stage, .collectingAvailability)
     }
 
+    // MARK: - Never leaving someone out without a decision
+
+    func testTheHostDecidesWhenSomeoneCannotMakeAnyDay() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([2]), "c": []])
+        l.unavailableIds = ["c"]
+        XCTAssertTrue(l.needsHostDayDecision)
+        l.applyDatePlan()
+        XCTAssertEqual(l.stage, .collectingAvailability)
+        l.applyDatePlan(leavingOutUnavailable: true)
+        XCTAssertEqual(l.confirmedDate, day(2))
+    }
+
+    func testATiedDayThatSuitsEveryoneIsConfirmedAtOnce() {
+        var l = dateVote(votes: ["a": 1, "b": 2, "c": 3])
+        l.settleDateVote()
+        l.chooseTiedDay(day(2))
+        XCTAssertEqual(l.confirmedDate, day(2))
+        XCTAssertNil(l.proposedDate)
+    }
+
+    func testATiedDayThatLeavesSomeoneOutNeedsEveryoneToAgree() {
+        var l = dateVote(votes: ["a": 1, "b": 2, "c": 3])
+        l.availability["c"] = times([1, 3])
+        l.settleDateVote()
+        l.chooseTiedDay(day(2))
+        XCTAssertNil(l.confirmedDate)
+        XCTAssertEqual(l.waitingForAgreement, ["b", "c"])
+        l.goAheadAnswers?["b"] = "agree"
+        l.goAheadAnswers?["c"] = "disagree"
+        l.settleProposal()
+        XCTAssertTrue(l.isProposalRejected)
+        XCTAssertNil(l.confirmedDate)
+        l.goAheadAnswers?["c"] = "agree"
+        l.settleProposal()
+        XCTAssertEqual(l.confirmedDate, day(2))
+    }
+
     // MARK: - Times that can be picked
 
     func testADayOfferedAtOneTimeOffersOnlyThatTime() {
@@ -210,13 +247,6 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertNil(l.confirmedDate)
         XCTAssertFalse(l.isDateVoteClosed)
         XCTAssertTrue(l.dateVoteTieDays.isEmpty)
-    }
-
-    func testPickNewDatesIsNotNeededWhenEveryDayWorksForEveryone() {
-        XCTAssertTrue(dateVote(votes: [:]).everyDateOnVoteWorksForEveryone)
-        var l = dateVote(votes: [:])
-        l.availability["c"] = times([1, 2])
-        XCTAssertFalse(l.everyDateOnVoteWorksForEveryone)
     }
 
     func testNothingIsDecidedWhileSomeoneInvitedHasNotJoined() {

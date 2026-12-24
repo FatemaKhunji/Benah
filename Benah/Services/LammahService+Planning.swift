@@ -8,9 +8,10 @@
 //                 (the place is chosen when it is created)
 //
 //   L3  members share their free days              saveAvailability
-//   L4  host opens the vote on a few days          startDateVote   (also "pick new dates")
+//   L4  host opens the vote on a few days          startDateVote
+//       or changes the offered days                editDates       (everyone answers again)
 //   L5  members vote, results show                 voteDate (the app confirms a clear winner)
-//   L6  host confirms the date                     confirmDate
+//   L6  host picks a tied day                      chooseTiedDay, then answerGoAhead if needed
 //   L7  places: host adds, members suggest + vote  addVenue / openVenueVote / voteVenue / confirmVenue
 //   L8  attendance, children, costs                setAttendance / saveCosts / optIn
 //   L9  finish or cancel                           complete  (delete is in LammahService.swift)
@@ -221,33 +222,68 @@ extension LammahService {
         return others.count
     }
 
-    /// Host: no day suits everyone, so the host adds more days. Everyone else is asked to look at
-    /// their days again (their earlier picks stay; they just add the new days they can make).
-    func addCandidateDays(_ lammahId: String, days: [DayTimes]) async throws {
+    /// Host: goes on without the people the dates don't work for. The one day left is confirmed,
+    /// several days go to a vote (which includes everyone who has any free day).
+    func continueWithoutMissing(_ lammahId: String) async throws {
         let myId = me.id
-        let offered = Dictionary(days.map { (BenahTime.startOfDay($0.day), $0.parts) }, uniquingKeysWith: { first, _ in first })
-        let newDays = offered.keys.filter { $0 >= BenahTime.today }.sorted()
-        guard !newDays.isEmpty else { throw LammahError.invalid("Pick at least one new day") }
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
-            guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
-            let existing = Set(lammah.candidateDates.map(BenahTime.startOfDay))
-            let fresh = newDays.filter { !existing.contains($0) }
-            guard !fresh.isEmpty else { throw LammahError.invalid("Those days are already offered") }
-            lammah.candidateDates = (lammah.candidateDates.map(BenahTime.startOfDay) + fresh).sorted()
-            lammah.placeTimes += fresh.map { DayTimes(day: $0, parts: offered[$0] ?? DayPart.allCases) }
-            lammah.placeTimes.sort { $0.day < $1.day }
-            // Someone who couldn't make any day (the host too) is asked again about the new ones.
-            let again = lammah.participantIds.filter {
-                lammah.availability[$0] != nil && ($0 != myId || lammah.unavailable.contains($0))
+            guard lammah.needsHostDayDecision else { throw LammahError.wrongStage }
+            let days = lammah.suggestedVoteDays
+            guard let first = days.first else { throw LammahError.invalid("Nobody is free on these dates. Change the dates.") }
+            if days.count == 1 {
+                lammah.confirmDay(first)
+            } else {
+                lammah.placeTimes = days.map { lammah.voteTimes(on: $0) }
+                lammah.candidateDates = days
+                lammah.dateVotes = [:]
+                lammah.dateVoteClosed = nil
+                lammah.goAheadAnswers = nil
+                lammah.proposedDate = nil
+                lammah.stage = .dateVote
             }
-            lammah.staleAvailabilityIds = again.isEmpty ? nil : again
-            lammah.unavailableIds = nil
         }
-        let others = lammah.participantIds.filter { $0 != myId }
-        await notify(others, kind: .reminder, title: "More days for \(lammah.title)",
-                     body: "New days were added. Update the days you're free.", lammah: lammah,
-                     reminder: .availability)
+        if let day = lammah.confirmedDate {
+            await notifyDateSet(day, lammah: lammah)
+        } else {
+            await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
+                         body: "\(lammah.candidateDates.count) days to choose from.", lammah: lammah)
+        }
+    }
+
+    /// Host: adds or removes offered days (and says which of them they are free on). Everyone
+    /// else is asked to look again, starting from what they picked before. Votes are cleared.
+    func editDates(_ lammahId: String, offered: [DayTimes], mine: [DayTimes]) async throws {
+        let myId = me.id
+        let days = offered.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
+            .filter { $0.day >= BenahTime.today && !$0.parts.isEmpty }
+            .sorted { $0.day < $1.day }
+        guard !days.isEmpty else { throw LammahError.invalid("Pick at least one day") }
+        let kept = Set(days.map(\.day))
+        let myDays = mine.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
+            .filter { kept.contains($0.day) && !$0.parts.isEmpty }
+            .sorted { $0.day < $1.day }
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .collectingAvailability || lammah.stage == .dateVote else { throw LammahError.wrongStage }
+            lammah.candidateDates = days.map(\.day)
+            lammah.placeTimes = days
+            // Earlier picks stay for the days that are still offered.
+            lammah.availability = lammah.availability.mapValues { list in
+                list.filter { kept.contains(BenahTime.startOfDay($0.day)) }
+            }
+            lammah.availability[myId] = myDays
+            lammah.unavailableIds = myDays.isEmpty ? [myId] : nil
+            let again = lammah.participantIds.filter { $0 != myId && lammah.availability[$0] != nil }
+            lammah.staleAvailabilityIds = again.isEmpty ? nil : again
+            lammah.dateVotes = [:]
+            lammah.dateVoteClosed = nil
+            lammah.goAheadAnswers = nil
+            lammah.proposedDate = nil
+            lammah.stage = .collectingAvailability
+        }
+        await notify(lammah.participantIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
+                     body: "Check the days you're free.", lammah: lammah, reminder: .availability)
     }
 
     // MARK: - L4 · Open (or reopen) the date vote
@@ -268,6 +304,7 @@ extension LammahService {
             lammah.dateVotes = [:]
             lammah.dateVoteClosed = nil
             lammah.goAheadAnswers = nil
+            lammah.proposedDate = nil
         }
         await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
                      body: "\(days.count) \(days.count == 1 ? "day" : "days") to choose from.", lammah: lammah)
@@ -300,40 +337,50 @@ extension LammahService {
         }
     }
 
-    /// Members answer "Go ahead without Ali and Noor?" (Figma GroupVote).
+    /// Members answer whether the proposed day is fine although not everyone can make it.
     func answerGoAhead(_ lammahId: String, _ answer: GoAheadAnswer) async throws {
         let myId = me.id
-        try await change(lammahId) { lammah in
-            guard lammah.stage == .dateVote else { throw LammahError.wrongStage }
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.stage == .dateVote, lammah.proposedDate != nil, !lammah.isProposalRejected else {
+                throw LammahError.wrongStage
+            }
+            guard lammah.votingMemberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
             var answers = lammah.goAheadAnswers ?? [:]
             answers[myId] = answer.rawValue
             lammah.goAheadAnswers = answers
+            lammah.settleProposal()
+        }
+        if let day = lammah.confirmedDate, lammah.stage != .dateVote {
+            await notifyDateSet(day, lammah: lammah)
+        } else if lammah.isProposalRejected {
+            await notify([lammah.hostId], kind: .general, title: "Not everyone agreed in \(lammah.title)",
+                         body: "Change the dates and ask again.", lammah: lammah)
         }
     }
 
-    // MARK: - L6 · Confirm the date
+    // MARK: - L6 · A tie
 
-    /// Host: this is the day. People first then chooses a place; place first is done.
-    /// `parts` are the times that were agreed (defaults to the times everyone shares).
-    func confirmDate(_ lammahId: String, day: Date, parts: [DayPart]? = nil) async throws {
+    /// Host: picks one of the tied days (see Lammah.chooseTiedDay).
+    func chooseTiedDay(_ lammahId: String, day: Date) async throws {
         let myId = me.id
         let day = BenahTime.startOfDay(day)
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
-            guard lammah.stage == .dateVote else { throw LammahError.wrongStage }
-            guard lammah.candidateDates.map(BenahTime.startOfDay).contains(day) else {
-                throw LammahError.invalid("That day isn't one of the options")
-            }
-            // The host only chooses when the vote is tied (a clear winner is confirmed by the app).
-            let tied = lammah.dateVoteTieDays
-            guard lammah.isDateVoteClosed, tied.isEmpty || tied.map(BenahTime.startOfDay).contains(day) else {
-                throw LammahError.invalid("Choose one of the days with the most votes")
-            }
-            lammah.confirmDay(day, parts: parts)
+            guard lammah.stage == .dateVote, lammah.proposedDate == nil,
+                  lammah.dateVoteTieDays.map(BenahTime.startOfDay).contains(day) else { throw LammahError.wrongStage }
+            lammah.chooseTiedDay(day)
         }
-        let next = lammah.stage == .venueVote ? "Next: choose where to meet." : "See the plan."
+        if let confirmed = lammah.confirmedDate, lammah.stage != .dateVote {
+            await notifyDateSet(confirmed, lammah: lammah)
+        } else {
+            await notify(lammah.memberIds, kind: .voteOpen, title: "Are you OK with \(day.lammahShortDay)?",
+                         body: "Not everyone can make it. Say if \(lammah.title) should go ahead.", lammah: lammah)
+        }
+    }
+
+    private func notifyDateSet(_ day: Date, lammah: Lammah) async {
         await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is on \(day.lammahShortDay)",
-                     body: next, lammah: lammah)
+                     body: lammah.stage == .venueVote ? "Next: choose where to meet." : "See the plan.", lammah: lammah)
     }
 
     // MARK: - L7 · Places

@@ -193,7 +193,7 @@ struct LammahHomeView: View {
     private func detailText(_ lammah: Lammah) -> String {
         switch lammah.stage {
         case .collectingAvailability:
-            return "\(lammah.availability.count) of \(lammah.memberCount) shared their days"
+            return "\(lammah.answeredAvailabilityCount) of \(lammah.memberCount) shared their days"
         case .dateVote:
             return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted on a date"
         case .venueVote:

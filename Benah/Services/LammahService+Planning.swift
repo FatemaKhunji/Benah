@@ -153,9 +153,7 @@ extension LammahService {
                          lammah: lammah)
         case .venueVote, .confirmed:
             if let day = lammah.confirmedDate {
-                await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is on \(day.lammahShortDay)",
-                             body: lammah.stage == .venueVote ? "Everyone is free. Next: choose where to meet." : "See the plan.",
-                             lammah: lammah)
+                await notifyAgreedDate(day, lammah: lammah)
             }
         case .collectingAvailability:
             if lammah.invitedIds.isEmpty && lammah.waitingForAvailability.isEmpty {
@@ -166,6 +164,24 @@ extension LammahService {
         case .completed:
             break
         }
+    }
+
+    /// Host: takes the one day everyone agrees on. Saving the last answer does this by itself;
+    /// this covers a Lammah where the last person left without answering.
+    func selectAgreedDate(_ lammahId: String) async throws {
+        let myId = me.id
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.canSelectAgreedDate else { throw LammahError.wrongStage }
+            lammah.applyDatePlan()
+        }
+        if let day = lammah.confirmedDate { await notifyAgreedDate(day, lammah: lammah) }
+    }
+
+    private func notifyAgreedDate(_ day: Date, lammah: Lammah) async {
+        let next = lammah.stage == .venueVote ? " Next: choose where to meet." : ""
+        await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is on \(day.lammahShortDay)",
+                     body: "Everyone is free that day, so it's selected.\(next)", lammah: lammah)
     }
 
     // MARK: - Remind people who haven't shared their days

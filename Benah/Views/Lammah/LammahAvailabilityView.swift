@@ -284,9 +284,12 @@ struct LammahAvailabilityView: View {
             // The days to vote on are picked by the app (see Lammah.datePlan).
             BottomActionBar {
                 Button {
-                    Task { await startVote() }
+                    Task {
+                        if lammah.canSelectAgreedDate { await selectAgreedDate() } else { await startVote() }
+                    }
                 } label: {
-                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Start the vote") }
+                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
+                    else { Text(lammah.canSelectAgreedDate ? "Select the agreed date" : "Start the vote") }
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(lammah.suggestedVoteDays.isEmpty || isSaving)
@@ -309,6 +312,18 @@ struct LammahAvailabilityView: View {
             // Members go back to the list; reopening the Lammah shows their days. The host stays
             // here, because the host starts the vote from this page.
             if !isHost { dismiss() }
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func selectAgreedDate() async {
+        guard let me = session.currentUser else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await LammahService(store: session.store, me: me).selectAgreedDate(lammah.id)
+            toasts.show("Date selected. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

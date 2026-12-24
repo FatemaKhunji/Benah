@@ -96,7 +96,9 @@ final class LammahPlanningTests: XCTestCase {
 
     func testApplyingAgreementConfirmsTheDayAndMovesToThePlace() {
         var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([2])])
+        XCTAssertTrue(l.canSelectAgreedDate)
         l.applyDatePlan()
+        XCTAssertTrue(l.dateAgreedWithoutVote)
         XCTAssertEqual(l.stage, .venueVote)
         XCTAssertEqual(l.confirmedDate, day(2))
         XCTAssertEqual(l.isDateVoteClosed, true)

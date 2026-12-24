@@ -127,6 +127,19 @@ extension Lammah {
             .sorted { $0.free.count != $1.free.count ? $0.free.count > $1.free.count : $0.day < $1.day }
     }
 
+    /// The date was picked without a vote, because everyone who shared days is free on it.
+    var dateAgreedWithoutVote: Bool {
+        guard let confirmedDate, dateVotes.isEmpty, !membersWithDays.isEmpty else { return false }
+        return Set(membersWithDays).isSubset(of: availableMembers(on: confirmedDate))
+    }
+
+    /// Everyone has answered and one day suits them all, so there is nothing to vote on.
+    var canSelectAgreedDate: Bool {
+        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
+              case .confirm = datePlan else { return false }
+        return true
+    }
+
     // MARK: Choosing the days to vote on
 
     /// Members whose free days count: they shared days and didn't say none work.

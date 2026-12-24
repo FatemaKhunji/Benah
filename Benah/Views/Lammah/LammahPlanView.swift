@@ -50,6 +50,7 @@ struct LammahPlanView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
+                if !lammah.isFinalised && !isCompleted { LammahAgreedDateBanner(lammah: lammah) }
                 whenAndWhere
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.

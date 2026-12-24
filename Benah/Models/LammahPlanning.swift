@@ -352,7 +352,7 @@ extension Lammah {
     /// The confirmed day and time: "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm".
     var confirmedWhenText: String? {
         guard let confirmedDate else { return nil }
-        guard let parts = confirmedParts, !parts.isEmpty else { return confirmedDate.lammahShortDay }
+        guard let parts = confirmedParts, parts.isTimeSet else { return confirmedDate.lammahShortDay }
         return "\(confirmedDate.lammahShortDay) · \(parts.summary)"
     }
 

@@ -281,10 +281,12 @@ struct LammahDateVoteView: View {
             Text(day.lammahShortDay)
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text(parts.summary + hours)
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.leading)
+            if parts.isTimeSet {
+                Text(parts.summary + hours)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.leading)
+            }
         }
     }
 

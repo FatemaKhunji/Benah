@@ -132,7 +132,7 @@ struct LammahPickNewDatesView: View {
                     Text("Also in the new vote · most picked last time")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
-                    Text("\(option.day.lammahShortDay) · \(parts.summary) · \(option.votes) of \(lammah.votingMemberIds.count)")
+                    Text("\(option.day.lammahShortDay)\(parts.isTimeSet ? " · \(parts.summary)" : "") · \(option.votes) of \(lammah.votingMemberIds.count)")
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textPrimary)
                         .multilineTextAlignment(.leading)

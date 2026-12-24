@@ -100,30 +100,14 @@ extension Array where Element == DayPart {
         return result
     }
 
-    /// "Maghrib – Isha · 6:00 – 11:00 pm", "All day · 8:00 am – 11:00 pm".
+    /// "Maghrib – Isha · 6:00 – 11:00 pm".
     var summary: String {
-        guard !isEmpty else { return "No times picked" }
-        if Set(self) == Set(DayPart.allCases) {
-            return "All day · \(DayPart.range(from: DayPart.morning.startHour, to: DayPart.isha.endHour))"
-        }
+        guard isTimeSet else { return "No time set" }
         let names = runs.map { run in
             run.count == 1 ? run[0].name : "\(run[0].name) – \(run[run.count - 1].name)"
         }
         let times = runs.map { DayPart.range(from: $0[0].startHour, to: $0[$0.count - 1].endHour) }
         return "\(names.joined(separator: ", ")) · \(times.joined(separator: ", "))"
-    }
-
-    /// Short label inside a calendar day: "6–11pm", "All day", "2 times".
-    var shortLabel: String {
-        if Set(self) == Set(DayPart.allCases) { return "All day" }
-        guard runs.count == 1, let first = runs.first?.first, let last = runs.first?.last else {
-            return "\(runs.count) times"
-        }
-        let s = first.startHour % 12 == 0 ? 12 : first.startHour % 12
-        let e = last.endHour % 12 == 0 ? 12 : last.endHour % 12
-        return DayPart.suffix(first.startHour) == DayPart.suffix(last.endHour)
-            ? "\(s)–\(e)\(DayPart.suffix(last.endHour))"
-            : "\(s)\(DayPart.suffix(first.startHour))–\(e)\(DayPart.suffix(last.endHour))"
     }
 }
 
@@ -249,8 +233,6 @@ struct LammahCalendar: View {
     var showsWeekBoxes: Bool = false
     let isEnabled: (Date) -> Bool
     let isSelected: (Date) -> Bool
-    /// Small text under the number, e.g. "6–11pm".
-    var detail: (Date) -> String? = { _ in nil }
     let onTap: (Date) -> Void
     /// Called with every tappable day of the week and whether it should now be picked.
     var onToggleWeek: ([Date], Bool) -> Void = { _, _ in }
@@ -358,18 +340,9 @@ struct LammahCalendar: View {
     private func cell(_ day: Date) -> some View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
-        let small = detail(day)
         return Button { onTap(day) } label: {
-            VStack(spacing: 0) {
-                Text("\(calendar.component(.day, from: day))")
-                    .benahFont(.bodyMStrong)
-                if let small {
-                    Text(small)
-                        .font(.system(size: 9, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-            }
+            Text("\(calendar.component(.day, from: day))")
+                .benahFont(.bodyMStrong)
             .foregroundStyle(selected ? Color.benah.textOnBrand
                              : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -384,7 +357,7 @@ struct LammahCalendar: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel(day.lammahLongDay + (small.map { ", \($0)" } ?? ""))
+        .accessibilityLabel(day.lammahLongDay)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -407,12 +380,13 @@ struct LammahCalendar: View {
 
 // MARK: - Times for one day
 
-/// Bottom sheet: all day, or the parts of the day that work (Figma TimeRangeForADay).
+/// Bottom sheet: add a time to a day, if you want to (Figma TimeRangeForADay). Picking nothing
+/// leaves the day as it was: no time, or the times that were offered.
 struct DayTimesSheet: View {
     let day: Date
     let initial: [DayPart]
     /// The parts of this day that can be picked. Anything else is not shown at all
-    /// (a day offered only at Asr never lists Isha or "All day").
+    /// (a day offered only at Asr never lists Isha).
     var allowed: [DayPart] = DayPart.allCases
     let onSave: ([DayPart]) -> Void
     let onRemove: () -> Void
@@ -421,21 +395,18 @@ struct DayTimesSheet: View {
     @State private var parts: Set<DayPart> = []
 
     private var allowedSet: Set<DayPart> { Set(allowed) }
-    /// "All day" is only offered when every part of the day can be picked.
-    private var offersAllDay: Bool { allowedSet == Set(DayPart.allCases) }
-
-    private var allDay: Binding<Bool> {
-        Binding(get: { parts == Set(DayPart.allCases) },
-                set: { parts = $0 ? Set(DayPart.allCases) : [] })
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             HStack {
-                Text(day.lammahLongDay)
-                    .benahFont(.title2)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add a time (optional)")
+                        .benahFont(.title2)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(day.lammahLongDay)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 Spacer()
                 Button { dismiss() } label: {
                     BenahIconView(.close, size: 16)
@@ -447,16 +418,10 @@ struct DayTimesSheet: View {
                 .accessibilityLabel("Close")
             }
 
-            if offersAllDay {
-                Toggle(isOn: allDay) {
-                    Text("All day").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                }
-                .toggleStyle(.benah)
-            }
-
             VStack(alignment: .leading, spacing: 2) {
-                Text("Selected times").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                Text(parts.isEmpty ? "Pick at least one time" : selectedText)
+                Text(parts.isEmpty ? noPickTitle : "Selected time")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                Text(parts.isEmpty ? noPickText : selectedText)
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
             }
@@ -489,23 +454,32 @@ struct DayTimesSheet: View {
                 }
                 .buttonStyle(.benah(.destructive))
                 Button("Save") {
-                    onSave(Array(parts).sorted())
+                    // Nothing picked = no change to what was offered.
+                    onSave((parts.isEmpty ? allowedSet : parts).sorted())
                     dismiss()
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled(parts.isEmpty)
             }
         }
         .padding(Space.s20)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onAppear { parts = Set(initial).intersection(allowedSet) }
+        .onAppear {
+            // Only a time that was actually chosen starts selected.
+            let chosen = Set(initial).intersection(allowedSet)
+            parts = chosen == allowedSet ? [] : chosen
+        }
     }
+
+    /// Some times were offered for this day (so picking nothing keeps those).
+    private var hasOfferedTimes: Bool { allowed.isTimeSet }
+    private var noPickTitle: String { hasOfferedTimes ? "Offered time" : "Time" }
+    private var noPickText: String { hasOfferedTimes ? allowed.summary : "No time set" }
 
     /// "Maghrib + Isha · 6:00 – 11:00 pm"
     private var selectedText: String {
         let sorted = Array(parts).sorted()
-        if parts == Set(DayPart.allCases) { return sorted.summary }
+        if parts == Set(DayPart.allCases) { return "Any time" }
         let times = sorted.summary.components(separatedBy: " · ").last ?? ""
         return "\(sorted.map(\.name).joined(separator: " + ")) · \(times)"
     }
@@ -550,11 +524,10 @@ struct ChipFlow: Layout {
 
 // MARK: - List of picked days
 
-/// "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm  ✎" rows in a card.
+/// "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm  ✎" rows in a card. A day without a time
+/// gets an "Add time" button.
 struct DayTimesList: View {
     let items: [DayTimes]
-    /// People first shows "All day" alone; place first also shows the hours.
-    var showsAllDayHours: Bool = false
     /// false = nothing to choose on that day (only one time was offered), so no pencil.
     var canEdit: (DayTimes) -> Bool = { _ in true }
     let onEdit: (DayTimes) -> Void
@@ -568,12 +541,18 @@ struct DayTimesList: View {
                         Text(item.day.lammahShortDay)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(item.isAllDay && !showsAllDayHours ? "All day" : item.parts.summary)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
+                        if item.parts.isTimeSet {
+                            Text(item.parts.summary)
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
                     }
                     Spacer(minLength: Space.s8)
-                    if canEdit(item) {
+                    if canEdit(item) && !item.parts.isTimeSet {
+                        Button("Add time") { onEdit(item) }
+                            .buttonStyle(.benah(.secondary, size: .small))
+                            .accessibilityLabel("Add a time for \(item.day.lammahLongDay), optional")
+                    } else if canEdit(item) {
                         Button { onEdit(item) } label: {
                             BenahIconView(.edit, size: 16)
                                 .foregroundStyle(Color.benah.textPrimary)

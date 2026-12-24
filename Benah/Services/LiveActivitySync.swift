@@ -47,8 +47,9 @@ enum LiveActivityPicker {
               let date = lammah.confirmedDate, BenahTime.days(from: now, to: date) == 0 else { return nil }
         let day = BenahTime.startOfDay(date)
         func hour(_ hour: Int) -> Date { day.addingTimeInterval(Double(hour) * 3600) }
-        let start = lammah.confirmedParts?.min().map { hour($0.startHour) } ?? date
-        let end = lammah.confirmedParts?.max().map { hour($0.endHour) }
+        let parts = lammah.confirmedParts.flatMap { $0.isTimeSet ? $0 : nil }
+        let start = parts?.min().map { hour($0.startHour) } ?? date
+        let end = parts?.max().map { hour($0.endHour) }
         let hasTime = start > day
         // No time chosen: it stays until the end of the day.
         let deadline = hasTime ? start : day.addingTimeInterval(86_399)

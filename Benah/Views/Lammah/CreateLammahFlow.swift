@@ -208,7 +208,6 @@ struct CreateLammahFlow: View {
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { pickedTimes[$0] != nil },
-                           detail: { pickedTimes[$0]?.shortLabel },
                            onTap: { day in
                                if pickedTimes[day] != nil { pickedTimes[day] = nil } else { pickedTimes[day] = DayPart.allCases }
                            },
@@ -253,7 +252,6 @@ struct CreateLammahFlow: View {
             LammahCalendar(month: $month,
                            isEnabled: { offeredTimes[$0] != nil },
                            isSelected: { !noneWork && myTimes[$0] != nil },
-                           detail: { noneWork ? nil : myTimes[$0]?.shortLabel },
                            onTap: { day in
                                // Tapping a day unticks the box and starts from that day.
                                if noneWork { noneWork = false; myTimes = [:] }
@@ -374,11 +372,10 @@ struct CreateLammahFlow: View {
     private var placeTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("When is the place free?",
-                  "Tap the days the place is available. Each day starts as all day; tap the pencil below to set the time. Members can only choose from these.")
+                  "Tap the days the place is available. Adding a time is optional. Members can only choose from these.")
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { placeTimes[$0] != nil },
-                           detail: { placeTimes[$0]?.shortLabel },
                            onTap: { day in
                                if placeTimes[day] != nil { placeTimes[day] = nil } else { placeTimes[day] = DayPart.allCases }
                            },
@@ -388,7 +385,7 @@ struct CreateLammahFlow: View {
                                }
                            })
             if !placeTimes.isEmpty {
-                DayTimesList(items: sorted(placeTimes), showsAllDayHours: true) { editingDay = EditingDay(day: $0.day) }
+                DayTimesList(items: sorted(placeTimes)) { editingDay = EditingDay(day: $0.day) }
             }
         }
     }

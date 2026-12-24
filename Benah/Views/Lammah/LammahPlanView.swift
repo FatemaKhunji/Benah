@@ -127,7 +127,7 @@ struct LammahPlanView: View {
                         Text(day.lammahLongDay)
                             .benahFont(.title3)
                             .foregroundStyle(Color.benah.textPrimary)
-                        if let parts = lammah.confirmedParts, !parts.isEmpty {
+                        if let parts = lammah.confirmedParts, parts.isTimeSet {
                             Text(parts.summary)
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)

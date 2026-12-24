@@ -107,14 +107,13 @@ struct LammahAvailabilityView: View {
             LammahCalendar(month: $month,
                            isEnabled: { offered.contains(BenahTime.startOfDay($0)) },
                            isSelected: { !noneWork && days[$0] != nil },
-                           detail: { noneWork ? nil : days[$0]?.shortLabel },
                            onTap: { day in toggle(day) },
                            selectedLegend: "Your availability",
                            availableLegend: "Offered days")
             LammahNoneWorkBox(isOn: $noneWork)
                 .disabled(isSaving)
             if !noneWork && !days.isEmpty {
-                Text("Check your times")
+                Text("Your days")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
@@ -525,7 +524,6 @@ struct LammahAddDaysSheet: View {
                     LammahCalendar(month: $month,
                                    isEnabled: { $0 >= BenahTime.today && !existing.contains($0) },
                                    isSelected: { picked[$0] != nil },
-                                   detail: { picked[$0]?.shortLabel },
                                    onTap: { day in
                                        if picked[day] != nil { picked[day] = nil } else { picked[day] = DayPart.allCases }
                                    })

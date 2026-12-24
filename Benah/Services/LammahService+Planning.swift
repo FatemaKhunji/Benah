@@ -9,7 +9,7 @@
 //
 //   L3  members share their free days              saveAvailability
 //   L4  host opens the vote on a few days          startDateVote
-//       or changes the offered days                editDates       (everyone answers again)
+//       or changes the days and votes again        editDates
 //   L5  members vote, results show                 voteDate (the app confirms a clear winner)
 //   L6  host picks a tied day                      chooseTiedDay, then answerGoAhead if needed
 //   L7  places: host adds, members suggest + vote  addVenue / openVenueVote / voteVenue / confirmVenue
@@ -251,39 +251,34 @@ extension LammahService {
         }
     }
 
-    /// Host: adds or removes offered days (and says which of them they are free on). Everyone
-    /// else is asked to look again, starting from what they picked before. Votes are cleared.
-    func editDates(_ lammahId: String, offered: [DayTimes], mine: [DayTimes]) async throws {
+    /// Host: adds or removes days and the vote starts again with them. Old votes are cleared,
+    /// and everyone can vote, including people who couldn't make any of the earlier days.
+    func editDates(_ lammahId: String, days: [DayTimes]) async throws {
         let myId = me.id
-        let days = offered.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
+        let new = days.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
             .filter { $0.day >= BenahTime.today && !$0.parts.isEmpty }
             .sorted { $0.day < $1.day }
-        guard !days.isEmpty else { throw LammahError.invalid("Pick at least one day") }
-        let kept = Set(days.map(\.day))
-        let myDays = mine.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
-            .filter { kept.contains($0.day) && !$0.parts.isEmpty }
-            .sorted { $0.day < $1.day }
+        guard (2...10).contains(new.count) else { throw LammahError.invalid("Pick 2 to 10 days to vote on") }
+        let kept = Set(new.map(\.day))
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability || lammah.stage == .dateVote else { throw LammahError.wrongStage }
-            lammah.candidateDates = days.map(\.day)
-            lammah.placeTimes = days
-            // Earlier picks stay for the days that are still offered.
+            lammah.candidateDates = new.map(\.day)
+            lammah.placeTimes = new
+            // What people said about the days that stay is still true.
             lammah.availability = lammah.availability.mapValues { list in
                 list.filter { kept.contains(BenahTime.startOfDay($0.day)) }
             }
-            lammah.availability[myId] = myDays
-            lammah.unavailableIds = myDays.isEmpty ? [myId] : nil
-            let again = lammah.participantIds.filter { $0 != myId && lammah.availability[$0] != nil }
-            lammah.staleAvailabilityIds = again.isEmpty ? nil : again
+            lammah.unavailableIds = nil
+            lammah.staleAvailabilityIds = nil
             lammah.dateVotes = [:]
             lammah.dateVoteClosed = nil
             lammah.goAheadAnswers = nil
             lammah.proposedDate = nil
-            lammah.stage = .collectingAvailability
+            lammah.stage = .dateVote
         }
-        await notify(lammah.participantIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
-                     body: "Check the days you're free.", lammah: lammah, reminder: .availability)
+        await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",
+                     body: "Vote again: \(new.count) days to choose from.", lammah: lammah)
     }
 
     // MARK: - L4 · Open (or reopen) the date vote
@@ -354,7 +349,7 @@ extension LammahService {
             await notifyDateSet(day, lammah: lammah)
         } else if lammah.isProposalRejected {
             await notify([lammah.hostId], kind: .general, title: "Not everyone agreed in \(lammah.title)",
-                         body: "Change the dates and ask again.", lammah: lammah)
+                         body: "Change the dates to vote again.", lammah: lammah)
         }
     }
 

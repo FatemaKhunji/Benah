@@ -193,7 +193,7 @@ struct LammahAvailabilityView: View {
         let dayNames = days.map(\.lammahShortDay).joined(separator: ", ")
         LammahPopupHeader(
             title: out.isEmpty ? "No date suits everyone" : "\(outNames) can't make any date",
-            message: days.isEmpty ? "Nobody is free on these dates. Change them and ask again."
+            message: days.isEmpty ? "Nobody is free on these dates. Change them to start a vote."
                 : days.count == 1 ? "Continue with \(dayNames), or change the dates."
                 : "Continue to a vote on \(dayNames), or change the dates.")
         if !days.isEmpty {

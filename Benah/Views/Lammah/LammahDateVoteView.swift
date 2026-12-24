@@ -167,7 +167,7 @@ struct LammahDateVoteView: View {
                 LammahPlanBanner(
                     title: "Go ahead on \(proposed.lammahShortDay)?",
                     message: lammah.isProposalRejected
-                        ? (isHost ? "Change the dates and ask again." : "\(names.name(lammah.hostId)) will change the dates.")
+                        ? (isHost ? "Change the dates to vote again." : "\(names.name(lammah.hostId)) will change the dates.")
                         : "It's set once everyone agrees.",
                     tone: .warning)
                 agreementCard
@@ -241,7 +241,7 @@ struct LammahDateVoteView: View {
             agreePopup(day)
         } else if lammah.isProposalRejected {
             LammahPopupHeader(title: "Not everyone agreed",
-                              message: "Add or remove dates, then everyone picks their days again.")
+                              message: "Add or remove dates and the vote starts again.")
             Button("Change the dates") { changeDates() }
                 .buttonStyle(.benah(.primary))
         } else if lammah.proposedDate == nil {
@@ -261,7 +261,7 @@ struct LammahDateVoteView: View {
                         Text(day.lammahShortDay)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(out.isEmpty ? "Suits everyone" : "\(names.list(out, firstNamesOnly: true)) can't make it")
+                        Text(out.isEmpty ? "Suits everyone" : "Not confirmed by \(names.list(out, firstNamesOnly: true))")
                             .benahFont(.caption)
                             .foregroundStyle(out.isEmpty ? Color.benah.success : Color.benah.warning)
                             .multilineTextAlignment(.leading)
@@ -297,8 +297,8 @@ struct LammahDateVoteView: View {
         let iAmMissing = myId.map { missing.contains($0) } ?? false
         LammahPopupHeader(
             title: "Go ahead on \(day.lammahShortDay)?",
-            message: iAmMissing ? "You're not free that day. If you agree, it goes ahead on that date."
-                : "\(names.list(missing, firstNamesOnly: true)) can't make it.")
+            message: iAmMissing ? "You haven't said you're free that day. If you agree, it goes ahead on that date."
+                : "Not confirmed by \(names.list(missing, firstNamesOnly: true)).")
         Button("Yes, I agree") { Task { await answer(.agree) } }
             .buttonStyle(.benah(.primary))
             .disabled(isWorking)

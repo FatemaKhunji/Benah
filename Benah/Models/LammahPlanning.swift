@@ -232,9 +232,11 @@ extension Lammah {
 
     // MARK: A day that doesn't suit everyone
 
-    /// Members (still taking part) who didn't say they are free on `day`.
+    /// Members (still taking part) who haven't said they are free on `day`, either when picking
+    /// their days or by voting for it.
     func membersMissing(on day: Date) -> [String] {
-        let free = Set(availableMembers(on: day))
+        let voted = dateVotes.filter { BenahTime.startOfDay($0.value) == BenahTime.startOfDay(day) }.map(\.key)
+        let free = Set(availableMembers(on: day) + voted)
         return votingMemberIds.filter { !free.contains($0) }
     }
 

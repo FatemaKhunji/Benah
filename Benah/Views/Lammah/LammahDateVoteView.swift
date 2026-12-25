@@ -264,17 +264,16 @@ struct LammahDateVoteView: View {
         .accessibilityHidden(true)
     }
 
-    /// "Fri 11 Dec" over "Maghrib – Isha · 6:00 – 11:00 pm · 5 hours".
+    /// "Fri 11 Dec" over its time, e.g. "Night".
     private func optionText(_ day: Date) -> some View {
         let shared = lammah.sharedParts(on: day)
         let parts = shared.isEmpty ? lammah.offeredParts(on: day) : shared
-        let hours = Lammah.hoursText(parts).map { " · \($0)" } ?? ""
         return VStack(alignment: .leading, spacing: 2) {
             Text(day.lammahShortDay)
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
             if parts.isTimeSet {
-                Text(parts.summary + hours)
+                Text(parts.summary)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
                     .multilineTextAlignment(.leading)

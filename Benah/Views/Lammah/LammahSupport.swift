@@ -1,7 +1,7 @@
 // LammahSupport.swift
 // Small helpers and shared pieces for the Lammah screens:
 //   • how a Lammah is grouped on the Lammah tab, and its text for cards
-//   • how a day's times are written ("Maghrib – Isha · 6:00 – 11:00 pm")
+//   • how a day's times are written ("Night", "Asr – Maghrib"), without clock hours
 //   • LammahCalendar: the month grid used to pick days (Figma Create-PickDates,
 //     AvailabilityCalendar, PlaceFirst-VenueSlots)
 //   • DayTimesSheet: pick the parts of one day (Figma TimeRangeForADay)
@@ -61,29 +61,9 @@ extension Lammah {
 // MARK: - Writing times
 
 extension DayPart {
-    /// "6:00 pm" style, for the start or end hour.
-    static func clock(_ hour: Int) -> String {
-        let h = hour % 12 == 0 ? 12 : hour % 12
-        return "\(h):00"
-    }
-
-    static func suffix(_ hour: Int) -> String { hour < 12 || hour == 24 ? "am" : "pm" }
-
-    /// "6:00 – 11:00 pm", or "8:00 am – 3:00 pm" when it crosses noon.
-    static func range(from start: Int, to end: Int) -> String {
-        suffix(start) == suffix(end)
-            ? "\(clock(start)) – \(clock(end)) \(suffix(end))"
-            : "\(clock(start)) \(suffix(start)) – \(clock(end)) \(suffix(end))"
-    }
-
-    /// "Maghrib 6 – 8 pm"
-    var hint: String {
-        let s = startHour % 12 == 0 ? 12 : startHour % 12
-        let e = endHour % 12 == 0 ? 12 : endHour % 12
-        return DayPart.suffix(startHour) == DayPart.suffix(endHour)
-            ? "\(name) \(s) – \(e) \(DayPart.suffix(endHour))"
-            : "\(name) \(s) \(DayPart.suffix(startHour)) – \(e) \(DayPart.suffix(endHour))"
-    }
+    /// The two general times that are made of two prayer times each.
+    static let afternoon: Set<DayPart> = [.dhuhr, .asr]
+    static let night: Set<DayPart> = [.maghrib, .isha]
 }
 
 extension Array where Element == DayPart {
@@ -100,14 +80,15 @@ extension Array where Element == DayPart {
         return result
     }
 
-    /// "Maghrib – Isha · 6:00 – 11:00 pm".
+    /// "Night", "Afternoon", or the prayer times, e.g. "Asr – Maghrib".
     var summary: String {
         guard isTimeSet else { return "No time set" }
+        if Set(self) == DayPart.afternoon { return "Afternoon" }
+        if Set(self) == DayPart.night { return "Night" }
         let names = runs.map { run in
             run.count == 1 ? run[0].name : "\(run[0].name) – \(run[run.count - 1].name)"
         }
-        let times = runs.map { DayPart.range(from: $0[0].startHour, to: $0[$0.count - 1].endHour) }
-        return "\(names.joined(separator: ", ")) · \(times.joined(separator: ", "))"
+        return names.joined(separator: ", ")
     }
 }
 
@@ -393,7 +374,7 @@ struct DayTimesSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var parts: Set<DayPart> = []
-    /// The time was picked from the lower row (Morning or Night), not the prayer times.
+    /// The time was picked from the lower row (Morning, Afternoon or Night), not the prayer times.
     @State private var isGeneral = false
 
     private var allowedSet: Set<DayPart> { Set(allowed) }
@@ -440,18 +421,15 @@ struct DayTimesSheet: View {
                 }
             }
 
-            // Morning and Night sit on their own row, apart from the prayer times.
-            if hasMorning || hasNight {
+            // Morning, Afternoon and Night sit on their own row, apart from the prayer times.
+            if hasMorning || hasAfternoon || hasNight {
                 if !prayerParts.isEmpty { orDivider }
                 ChipFlow(spacing: Space.s8) {
                     if hasMorning { generalChip(DayPart.morning.name, parts: [.morning]) }
-                    if hasNight { generalChip("Night", parts: nightParts) }
+                    if hasAfternoon { generalChip("Afternoon", parts: DayPart.afternoon) }
+                    if hasNight { generalChip("Night", parts: DayPart.night) }
                 }
             }
-
-            Text(allowed.sorted().map(\.hint).joined(separator: " · "))
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
 
             HStack(spacing: Space.s12) {
                 Button("Remove day") {
@@ -474,15 +452,15 @@ struct DayTimesSheet: View {
             // Only a time that was actually chosen starts selected.
             let chosen = Set(initial).intersection(allowedSet)
             parts = chosen == allowedSet ? [] : chosen
-            isGeneral = parts == [.morning] || parts == nightParts
+            isGeneral = parts == [.morning] || parts == DayPart.afternoon || parts == DayPart.night
         }
     }
 
     private var prayerParts: [DayPart] { allowed.filter { $0 != .morning }.sorted() }
     private var hasMorning: Bool { allowedSet.contains(.morning) }
-    /// Night is Maghrib and Isha together, so it is only offered when both are.
-    private var nightParts: Set<DayPart> { [.maghrib, .isha] }
-    private var hasNight: Bool { nightParts.isSubset(of: allowedSet) }
+    /// Afternoon and Night are two prayer times each, so both of them must be offered.
+    private var hasAfternoon: Bool { DayPart.afternoon.isSubset(of: allowedSet) }
+    private var hasNight: Bool { DayPart.night.isSubset(of: allowedSet) }
 
     // The two rows never mix: picking from one clears the other.
 
@@ -502,7 +480,7 @@ struct DayTimesSheet: View {
         }
     }
 
-    /// Morning or Night: one at a time.
+    /// Morning, Afternoon or Night: one at a time.
     private func generalChip(_ title: String, parts chipParts: Set<DayPart>) -> some View {
         let isOn = isGeneral && parts == chipParts
         return BenahChip(title, isSelected: isOn) {
@@ -528,13 +506,12 @@ struct DayTimesSheet: View {
     private var noPickTitle: String { hasOfferedTimes ? "Offered time" : "Time" }
     private var noPickText: String { hasOfferedTimes ? allowed.summary : "No time set" }
 
-    /// "Maghrib + Isha · 6:00 – 11:00 pm"
+    /// "Night", or "Maghrib + Isha" when they were picked from the top row.
     private var selectedText: String {
         let sorted = Array(parts).sorted()
         if parts == Set(DayPart.allCases) { return "Any time" }
-        let times = sorted.summary.components(separatedBy: " · ").last ?? ""
-        if isGeneral && parts == nightParts { return "Night · \(times)" }
-        return "\(sorted.map(\.name).joined(separator: " + ")) · \(times)"
+        if isGeneral { return sorted.summary }
+        return sorted.map(\.name).joined(separator: " + ")
     }
 }
 
@@ -577,7 +554,7 @@ struct ChipFlow: Layout {
 
 // MARK: - List of picked days
 
-/// "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm  ✎" rows in a card. A day without a time
+/// "Fri 11 Dec · Night  ✎" rows in a card. A day without a time
 /// gets an "Add time" button.
 struct DayTimesList: View {
     let items: [DayTimes]

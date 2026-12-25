@@ -336,14 +336,7 @@ extension Lammah {
         return top.day
     }
 
-    /// "5 hours" for the parts of a day, from the first start to the last end.
-    static func hoursText(_ parts: [DayPart]) -> String? {
-        guard !parts.isEmpty else { return nil }
-        let hours = Set(parts).reduce(0) { $0 + ($1.endHour - $1.startHour) }
-        return "\(hours) \(hours == 1 ? "hour" : "hours")"
-    }
-
-    /// The confirmed day and time: "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm".
+    /// The confirmed day and time: "Fri 11 Dec · Night".
     var confirmedWhenText: String? {
         guard let confirmedDate else { return nil }
         guard let parts = confirmedParts, parts.isTimeSet else { return confirmedDate.lammahShortDay }

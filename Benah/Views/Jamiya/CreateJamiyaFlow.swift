@@ -31,7 +31,11 @@ struct CreateJamiyaFlow: View {
     @State private var name = ""
     @State private var details = ""
     @State private var memberCount = 8
+    /// Which amount the host types: the monthly contribution or the payout.
+    @State private var amountMode: AmountMode = .monthly
     @State private var amountText = "50"
+    /// The last payout typed, so switching there and back shows the same number.
+    @State private var lastPayoutText: String?
     @FocusState private var amountFocused: Bool
     @State private var showErrors = false
     @State private var isSaving = false
@@ -51,10 +55,62 @@ struct CreateJamiyaFlow: View {
 
     // MARK: Calculator
 
+    /// The calculator works both ways: monthly → payout, or payout → monthly.
+    enum AmountMode: CaseIterable {
+        case monthly, payout
+        var title: String { self == .monthly ? "Monthly amount" : "Payout amount" }
+        var quickPicks: [Int] { self == .monthly ? [50, 100, 250, 500] : [500, 1000, 2000, 5000] }
+    }
+
     private var typedAmount: Money? { Money.parse(amountText) }
 
-    /// What each member pays a month (what was typed).
-    private var monthly: Money? { typedAmount }
+    /// What each member pays a month: typed, or worked out from the payout.
+    private var monthly: Money? {
+        switch amountMode {
+        case .monthly: typedAmount
+        case .payout: typedAmount.map { JamiyaRules.monthly(forPayout: $0, members: memberCount) }
+        }
+    }
+
+    /// The least and most that can be typed. For a payout it follows the number of members.
+    private var amountLimits: (least: Money, most: Money) {
+        let times = amountMode == .monthly ? 1 : memberCount
+        return (JamiyaRules.minMonthly * times, JamiyaRules.maxMonthly * times)
+    }
+
+    /// "BHD 10,000": the limits are always whole dinars.
+    private func wholeDinars(_ amount: Money) -> String { "BHD \((amount.fils / 1000).formatted())" }
+
+    /// "Per member · BHD 10 to 10,000"
+    private var limitsNote: String {
+        let who = amountMode == .monthly ? "Per member" : "Each member gets this once"
+        let most = (amountLimits.most.fils / 1000).formatted()
+        return "\(who) · \(wholeDinars(amountLimits.least)) to \(most)"
+    }
+
+    /// Switches what is typed and converts the number, so the Jam'iya itself stays the same.
+    private func switchMode(to mode: AmountMode) {
+        guard mode != amountMode else { return }
+        let currentMonthly = monthly
+        if amountMode == .payout { lastPayoutText = amountText }
+        if let currentMonthly {
+            if mode == .monthly {
+                amountText = Self.fieldText(currentMonthly)
+            } else if let last = lastPayoutText, let lastPayout = Money.parse(last),
+                      JamiyaRules.monthly(forPayout: lastPayout, members: memberCount) == currentMonthly {
+                amountText = last
+            } else {
+                amountText = Self.fieldText(currentMonthly * memberCount)
+            }
+        }
+        amountMode = mode
+        showErrors = false
+    }
+
+    /// "300", or "333.334" when there are fils.
+    private static func fieldText(_ amount: Money) -> String {
+        amount.fils % 1000 == 0 ? String(amount.fils / 1000) : amount.jamiyaFieldText
+    }
 
     /// Only for a valid amount, so BHD 1 never shows a payout.
     private var payout: Money? { amountProblem == nil ? monthly.map { $0 * memberCount } : nil }
@@ -72,19 +128,21 @@ struct CreateJamiyaFlow: View {
 
     enum AmountIssue: Equatable {
         case empty, tooLow, tooHigh
-        var message: String {
-            switch self {
-            case .empty: "Enter an amount"
-            case .tooLow: "Too low. The least is BHD 10."
-            case .tooHigh: "Too high. The most is BHD 10,000."
-            }
+    }
+
+    private func message(for issue: AmountIssue) -> String {
+        switch issue {
+        case .empty: "Enter an amount"
+        case .tooLow: "Too low. The least is \(wholeDinars(amountLimits.least))."
+        case .tooHigh: "Too high. The most is \(wholeDinars(amountLimits.most))."
         }
-        var fix: Money? {
-            switch self {
-            case .empty: nil
-            case .tooLow: JamiyaRules.minMonthly
-            case .tooHigh: JamiyaRules.maxMonthly
-            }
+    }
+
+    private func fix(for issue: AmountIssue) -> Money? {
+        switch issue {
+        case .empty: nil
+        case .tooLow: amountLimits.least
+        case .tooHigh: amountLimits.most
         }
     }
 
@@ -192,7 +250,9 @@ struct CreateJamiyaFlow: View {
     /// One question, one big number, a quiet members row and a one-line result.
     private var calculator: some View {
         VStack(alignment: .leading, spacing: Space.s20) {
-            Text("Monthly contribution")
+            amountModePicker
+
+            Text(amountMode == .monthly ? "Monthly contribution" : "Payout")
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -203,13 +263,15 @@ struct CreateJamiyaFlow: View {
                     Text("BHD")
                         .benahFont(.title3)
                         .foregroundStyle(Color.benah.textSecondary)
-                    TextField("50", text: $amountText)
+                    TextField(amountMode == .monthly ? "50" : "1000", text: $amountText)
                         .keyboardType(.decimalPad)
                         .focused($amountFocused)
                         .benahFont(.amountL)
                         .foregroundStyle(Color.benah.textPrimary)
                         .tint(Color.benah.jamiyaSolid)
-                        .accessibilityLabel("Monthly amount per member in Bahraini dinars")
+                        .accessibilityLabel(amountMode == .monthly
+                                            ? "Monthly amount per member in Bahraini dinars"
+                                            : "Payout for each member in Bahraini dinars")
                         .onChange(of: amountText) { _, newValue in
                             let cleaned = Self.cleanAmount(newValue)
                             if cleaned != newValue { amountText = cleaned }
@@ -229,12 +291,12 @@ struct CreateJamiyaFlow: View {
                 .onTapGesture { amountFocused = true }
 
                 if let issue = amountIssue {
-                    Label(issue.message, systemImage: "exclamationmark.circle.fill")
+                    Label(message(for: issue), systemImage: "exclamationmark.circle.fill")
                         .benahFont(.captionStrong)
                         .foregroundStyle(Color.benah.danger)
-                    if let fix = issue.fix {
-                        Button("Use BHD \((fix.fils / 1000).formatted())") {
-                            amountText = String(fix.fils / 1000)
+                    if let limit = fix(for: issue) {
+                        Button("Use \(wholeDinars(limit))") {
+                            amountText = String(limit.fils / 1000)
                             amountFocused = false
                         }
                         .benahFont(.labelM)
@@ -244,14 +306,14 @@ struct CreateJamiyaFlow: View {
                         .background(Color.benah.brandNavyTint, in: Capsule())
                     }
                 } else {
-                    Text("Per member · BHD 10 to 10,000")
+                    Text(limitsNote)
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textTertiary)
                 }
 
                 // Quick picks
                 HStack(spacing: Space.s8) {
-                    ForEach([50, 100, 250, 500], id: \.self) { value in
+                    ForEach(amountMode.quickPicks, id: \.self) { value in
                         let isPicked = typedAmount == Money(dinars: value)
                         Button("\(value)") {
                             amountText = String(value)
@@ -291,15 +353,15 @@ struct CreateJamiyaFlow: View {
                         .frame(width: 44, height: 44)
                         .background(Color.benah.bgSurface, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Each member gets")
+                        Text(amountMode == .monthly ? "Each member gets" : "Each member pays")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
-                        Text(payout.formatted())
+                        Text(amountMode == .monthly ? payout.formatted() : (monthly ?? .zero).formatted())
                             .benahFont(.amountM)
                             .foregroundStyle(Color.benah.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text("on their turn")
+                        Text(resultNote(payout: payout))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -310,6 +372,37 @@ struct CreateJamiyaFlow: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+
+    /// Under the result. When the payout doesn't divide evenly, it says the exact payout.
+    private func resultNote(payout: Money) -> String {
+        if amountMode == .monthly { return "on their turn" }
+        return payout == typedAmount ? "every month" : "every month · payout \(payout.formatted())"
+    }
+
+    /// "Monthly amount | Payout amount"
+    private var amountModePicker: some View {
+        HStack(spacing: 0) {
+            ForEach(AmountMode.allCases, id: \.self) { mode in
+                let isSelected = amountMode == mode
+                Button { switchMode(to: mode) } label: {
+                    Text(mode.title)
+                        .benahFont(.labelM)
+                        .foregroundStyle(isSelected ? Color.benah.textOnBrand : Color.benah.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(isSelected ? Color.benah.jamiyaSolid : Color.clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(Space.s4)
+        .background(Color.benah.bgSunken, in: Capsule())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: amountMode)
     }
 
     /// Keeps only digits and one decimal point with at most 3 decimals.

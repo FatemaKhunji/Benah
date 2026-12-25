@@ -28,6 +28,7 @@ enum LammahRules {
     static let nameLimit = 40
     static let descriptionLimit = 120
     static let placeNameLimit = 60
+    static let areaLimit = 40
     /// Fewest people a Lammah must invite when it is created (the host not counted).
     static let minInvites = 3
     /// Most people one Lammah can invite (the host not counted).
@@ -45,8 +46,8 @@ struct LammahService {
 
     // MARK: - L2 · Create
 
-    /// What the create flow collected. People first fills `candidateDates` and
-    /// `myAvailability`; place first fills `venue` and `placeTimes`.
+    /// What the create flow collected. People first fills `candidateDates`; place first fills
+    /// `venue` and `placeTimes`. Both fill `myAvailability` (empty = none of the days work).
     struct NewLammah {
         var title: String
         var description: String
@@ -61,8 +62,8 @@ struct LammahService {
     }
 
     /// Saves the new Lammah, its join code and the invitations.
-    /// People first starts by collecting everyone's free days (the host's are already in);
-    /// place first goes straight to voting on one of the place's free times.
+    /// Both ways start by collecting everyone's free days (the host's are already in).
+    /// Place first offers the days the place is free, and the place is already chosen.
     func create(_ new: NewLammah) async throws -> Lammah {
         var seen: Set<String> = [me.id] // never the host, never the same person twice
         let invitees = new.invitees.filter { seen.insert($0).inserted }
@@ -75,14 +76,13 @@ struct LammahService {
         var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())
+        lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
+        if new.myAvailability.isEmpty { lammah.unavailableIds = [me.id] }
         switch new.approach {
         case .dateFirst:
-            lammah.stage = .collectingAvailability
             lammah.candidateDates = new.candidateDates.map(BenahTime.startOfDay).sorted()
             lammah.placeTimes = new.candidateTimes.sorted { $0.day < $1.day }
-            lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
         case .placeFirst:
-            lammah.stage = .dateVote
             let times = new.placeTimes.sorted { $0.day < $1.day }
             lammah.placeTimes = times
             lammah.candidateDates = times.map(\.day)
@@ -98,6 +98,31 @@ struct LammahService {
         try await store.set(lookup, at: FirestorePath.joinCode(lookup.id))
         await notifyInvited(invitees, lammah: lammah)
         return lammah
+    }
+
+    // MARK: - Invite more
+
+    /// Host: adds people while days are still being collected. Returns how many were new.
+    @discardableResult
+    func invite(_ userIds: [String], to lammahId: String) async throws -> Int {
+        let myId = me.id
+        guard let before = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
+        let new = Set(userIds).subtracting(before.participantIds).sorted()
+        guard !new.isEmpty else { throw LammahError.invalid("Choose someone who isn't in this Lammah yet") }
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .collectingAvailability else {
+                throw LammahError.invalid("The vote has started, so no one else can be invited")
+            }
+            let adding = new.filter { !lammah.participantIds.contains($0) }
+            guard lammah.participantIds.count - 1 + adding.count <= LammahRules.maxInvites else {
+                throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
+            }
+            lammah.participantIds += adding
+            lammah.invitedIds += adding
+        }
+        await notifyInvited(new, lammah: lammah)
+        return new.count
     }
 
     /// e.g. "L-7K2Q9": L for Lammah, then 5 letters and numbers (no O/0, I/1).
@@ -132,9 +157,10 @@ struct LammahService {
     /// A failed notification never undoes the Lammah itself, so errors are ignored.
     private func notifyInvited(_ userIds: [String], lammah: Lammah) async {
         guard !userIds.isEmpty else { return }
-        let body = lammah.approach == .dateFirst
-            ? "Pick the days you're free\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
-            : "Vote on a date\(lammah.confirmedVenue.map { " at \($0.name)" } ?? "")."
+        let place = lammah.confirmedVenue.map { " at \($0.name)" } ?? ""
+        let ask = "Pick the days you're free\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
+        // What the Lammah is about comes first, when the host wrote something.
+        let body = lammah.description.isEmpty ? ask : "\(lammah.description)\n\(ask)"
         try? await NotificationService(store: store)
             .send(to: userIds, kind: .invitation, module: .lammah,
                   title: "\(me.fullName) invited you to \(lammah.title)", body: body,

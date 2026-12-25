@@ -35,10 +35,7 @@ struct LammahPlaceDetailsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
-                if let url = venue.lammahMapURL { mapCard(url) }
-                if !venue.notes.isEmpty { notesCard }
-                costCard
-                if lammah.isVenueVoteOpen || lammah.confirmedVenueId == venue.id { votesCard }
+                detailsCard
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
@@ -79,7 +76,27 @@ struct LammahPlaceDetailsView: View {
         }
     }
 
-    private func mapCard(_ url: URL) -> some View {
+    /// Everything about the place in one box, with a line between the parts.
+    private var detailsCard: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            if let url = venue.lammahMapURL {
+                mapRow(url)
+                Divider()
+            }
+            if !venue.notes.isEmpty {
+                notesSection
+                Divider()
+            }
+            costSection
+            if lammah.isVenueVoteOpen || lammah.confirmedVenueId == venue.id {
+                Divider()
+                votesSection
+            }
+        }
+        .benahCard()
+    }
+
+    private func mapRow(_ url: URL) -> some View {
         Link(destination: url) {
             HStack(spacing: Space.s12) {
                 BenahIconView(.link, size: 18).foregroundStyle(Color.benah.brandNavy)
@@ -90,20 +107,19 @@ struct LammahPlaceDetailsView: View {
                 Spacer(minLength: 0)
                 BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
             }
-            .benahCard()
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Open \(venue.name) in maps")
     }
 
-    private var notesCard: some View {
+    private var notesSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             Text("About this place").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
             Text(venue.notes).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
         }
-        .benahCard()
     }
 
-    private var costCard: some View {
+    private var costSection: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             Text("Cost").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
             if let cost = venue.cost {
@@ -119,13 +135,12 @@ struct LammahPlaceDetailsView: View {
                 }
                 InfoRow(label: "Split", value: cost.split == .equal ? "Equal shares" : "Adult 1.0 · Child 0.5")
             } else {
-                Text("This place is free.").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                Text("No shared cost").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             }
         }
-        .benahCard()
     }
 
-    private var votesCard: some View {
+    private var votesSection: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             Text("\(voters.count) \(voters.count == 1 ? "vote" : "votes")")
                 .benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
@@ -141,6 +156,5 @@ struct LammahPlaceDetailsView: View {
                 }
             }
         }
-        .benahCard()
     }
 }

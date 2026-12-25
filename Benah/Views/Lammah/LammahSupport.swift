@@ -1,7 +1,7 @@
 // LammahSupport.swift
 // Small helpers and shared pieces for the Lammah screens:
 //   • how a Lammah is grouped on the Lammah tab, and its text for cards
-//   • how a day's times are written ("Maghrib – Isha · 6:00 – 11:00 pm")
+//   • how a day's times are written ("Night", "Asr – Maghrib"), without clock hours
 //   • LammahCalendar: the month grid used to pick days (Figma Create-PickDates,
 //     AvailabilityCalendar, PlaceFirst-VenueSlots)
 //   • DayTimesSheet: pick the parts of one day (Figma TimeRangeForADay)
@@ -22,8 +22,8 @@ extension Lammah {
         if let uid, invitedIds.contains(uid) { return .invitation }
         switch stage {
         case .collectingAvailability, .dateVote, .venueVote: return .planning
-        // Confirmed Lammahs stay "upcoming" until their date and time are over.
-        case .confirmed, .completed: return isOver ? .completed : .upcoming
+        // Still planning until the host confirms everything; then "upcoming" until it is over.
+        case .confirmed, .completed: return isOver ? .completed : (isFinalised || stage == .completed ? .upcoming : .planning)
         }
     }
 
@@ -46,7 +46,7 @@ extension Lammah {
         case .collectingAvailability: "Picking days"
         case .dateVote: "Date vote"
         case .venueVote: "Choosing place"
-        case .confirmed, .completed: isOver ? "Completed" : (isFinalised ? "Fully confirmed" : "Confirmed")
+        case .confirmed, .completed: isOver ? "Completed" : (isFinalised ? "Fully confirmed" : "Confirming")
         }
     }
 
@@ -61,29 +61,9 @@ extension Lammah {
 // MARK: - Writing times
 
 extension DayPart {
-    /// "6:00 pm" style, for the start or end hour.
-    static func clock(_ hour: Int) -> String {
-        let h = hour % 12 == 0 ? 12 : hour % 12
-        return "\(h):00"
-    }
-
-    static func suffix(_ hour: Int) -> String { hour < 12 || hour == 24 ? "am" : "pm" }
-
-    /// "6:00 – 11:00 pm", or "8:00 am – 3:00 pm" when it crosses noon.
-    static func range(from start: Int, to end: Int) -> String {
-        suffix(start) == suffix(end)
-            ? "\(clock(start)) – \(clock(end)) \(suffix(end))"
-            : "\(clock(start)) \(suffix(start)) – \(clock(end)) \(suffix(end))"
-    }
-
-    /// "Maghrib 6 – 8 pm"
-    var hint: String {
-        let s = startHour % 12 == 0 ? 12 : startHour % 12
-        let e = endHour % 12 == 0 ? 12 : endHour % 12
-        return DayPart.suffix(startHour) == DayPart.suffix(endHour)
-            ? "\(name) \(s) – \(e) \(DayPart.suffix(endHour))"
-            : "\(name) \(s) \(DayPart.suffix(startHour)) – \(e) \(DayPart.suffix(endHour))"
-    }
+    /// The two general times that are made of two prayer times each.
+    static let afternoon: Set<DayPart> = [.dhuhr, .asr]
+    static let night: Set<DayPart> = [.maghrib, .isha]
 }
 
 extension Array where Element == DayPart {
@@ -100,30 +80,15 @@ extension Array where Element == DayPart {
         return result
     }
 
-    /// "Maghrib – Isha · 6:00 – 11:00 pm", "All day · 8:00 am – 11:00 pm".
+    /// "Night", "Afternoon", or the prayer times, e.g. "Asr – Maghrib".
     var summary: String {
-        guard !isEmpty else { return "No times picked" }
-        if Set(self) == Set(DayPart.allCases) {
-            return "All day · \(DayPart.range(from: DayPart.morning.startHour, to: DayPart.isha.endHour))"
-        }
+        guard isTimeSet else { return "No time set" }
+        if Set(self) == DayPart.afternoon { return "Afternoon" }
+        if Set(self) == DayPart.night { return "Night" }
         let names = runs.map { run in
             run.count == 1 ? run[0].name : "\(run[0].name) – \(run[run.count - 1].name)"
         }
-        let times = runs.map { DayPart.range(from: $0[0].startHour, to: $0[$0.count - 1].endHour) }
-        return "\(names.joined(separator: ", ")) · \(times.joined(separator: ", "))"
-    }
-
-    /// Short label inside a calendar day: "6–11pm", "All day", "2 times".
-    var shortLabel: String {
-        if Set(self) == Set(DayPart.allCases) { return "All day" }
-        guard runs.count == 1, let first = runs.first?.first, let last = runs.first?.last else {
-            return "\(runs.count) times"
-        }
-        let s = first.startHour % 12 == 0 ? 12 : first.startHour % 12
-        let e = last.endHour % 12 == 0 ? 12 : last.endHour % 12
-        return DayPart.suffix(first.startHour) == DayPart.suffix(last.endHour)
-            ? "\(s)–\(e)\(DayPart.suffix(last.endHour))"
-            : "\(s)\(DayPart.suffix(first.startHour))–\(e)\(DayPart.suffix(last.endHour))"
+        return names.joined(separator: ", ")
     }
 }
 
@@ -153,6 +118,91 @@ struct LammahIconTile: View {
     }
 }
 
+// MARK: - "None of these days work"
+
+/// A select box under the calendar for someone who can't make any of the offered days.
+/// Ticking it doesn't send anything: the main button at the bottom does.
+struct LammahNoneWorkBox: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button { isOn.toggle() } label: {
+            HStack(spacing: Space.s8) {
+                // Drawn by the shared checkbox; the whole row is what's tapped.
+                CheckboxView(isChecked: $isOn)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                Text("None of these days work for me")
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.s8)
+            .padding(.vertical, Space.s4)
+            .background(isOn ? Color.benah.lammahTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: - How the cost is shared
+
+/// "How should it be split?": two cards side by side, each saying what it means,
+/// so the choice can be made at a glance with one tap.
+struct LammahSplitPicker: View {
+    @Binding var split: VenueCost.Split
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("How should it be split?")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: Space.s12) {
+                option(.equal, icon: .users, title: "Equal", text: "Everyone pays the same")
+                option(.weighted, icon: .child, title: "Weighted", text: "Children under 12 pay half")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func option(_ value: VenueCost.Split, icon: BenahIcon, title: String, text: String) -> some View {
+        let isSelected = split == value
+        return Button { split = value } label: {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    BenahIconView(icon, size: 20).foregroundStyle(Color.benah.lammah)
+                    Spacer()
+                    RadioView(isSelected: isSelected)
+                }
+                Text(title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                Text(text)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(isSelected ? Color.benah.lammahTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                    .strokeBorder(isSelected ? Color.benah.lammahSolid : Color.benah.borderDefault,
+                                  lineWidth: isSelected ? 1.5 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 // MARK: - Calendar
 
 /// A month of days to tap. The screen decides which days can be tapped, which are picked
@@ -164,8 +214,6 @@ struct LammahCalendar: View {
     var showsWeekBoxes: Bool = false
     let isEnabled: (Date) -> Bool
     let isSelected: (Date) -> Bool
-    /// Small text under the number, e.g. "6–11pm".
-    var detail: (Date) -> String? = { _ in nil }
     let onTap: (Date) -> Void
     /// Called with every tappable day of the week and whether it should now be picked.
     var onToggleWeek: ([Date], Bool) -> Void = { _, _ in }
@@ -188,16 +236,18 @@ struct LammahCalendar: View {
         return firstOfMonth < limit
     }
 
-    /// Weeks of the month, Sunday first; nil fills the spaces before the 1st and after the last day.
-    private var weeks: [[Date?]] {
+    /// Full weeks (Sunday first) covering the month, so the first and last week also hold the
+    /// days that belong to the months either side.
+    private var weeks: [[Date]] {
         guard let range = calendar.range(of: .day, in: .month, for: firstOfMonth) else { return [] }
         let leading = calendar.component(.weekday, from: firstOfMonth) - 1 // Sunday = 1
-        var cells: [Date?] = Array(repeating: nil, count: leading)
-        for day in range {
-            cells.append(calendar.date(byAdding: .day, value: day - 1, to: firstOfMonth))
-        }
-        while cells.count % 7 != 0 { cells.append(nil) }
-        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+        let count = (leading + range.count + 6) / 7 * 7
+        let cells = (0..<count).compactMap { calendar.date(byAdding: .day, value: $0 - leading, to: firstOfMonth) }
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+    }
+
+    private func isInShownMonth(_ day: Date) -> Bool {
+        calendar.isDate(day, equalTo: firstOfMonth, toGranularity: .month)
     }
 
     private let weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"]
@@ -221,8 +271,16 @@ struct LammahCalendar: View {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     HStack(spacing: 4) {
                         if showsWeekBoxes { weekBox(week) }
-                        ForEach(0..<7, id: \.self) { index in
-                            if let day = week[index] { cell(day) } else { Color.clear.frame(maxWidth: .infinity, minHeight: 44) }
+                        ForEach(week, id: \.self) { day in
+                            if isInShownMonth(day) {
+                                cell(day)
+                            } else if showsWeekBoxes {
+                                // A whole week can run into the next month: show those days,
+                                // faded, so it's clear they are picked too.
+                                cell(day).opacity(isSelected(day) ? 0.7 : 0.45)
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, minHeight: 44)
+                            }
                         }
                     }
                 }
@@ -260,8 +318,8 @@ struct LammahCalendar: View {
         .accessibilityLabel(label)
     }
 
-    private func weekBox(_ week: [Date?]) -> some View {
-        let days = week.compactMap { $0 }.filter(isEnabled)
+    private func weekBox(_ week: [Date]) -> some View {
+        let days = week.filter(isEnabled)
         let allPicked = !days.isEmpty && days.allSatisfy(isSelected)
         return CheckboxView(isChecked: Binding(get: { allPicked }, set: { onToggleWeek(days, $0) }))
             .frame(width: 32, height: 44)
@@ -273,18 +331,9 @@ struct LammahCalendar: View {
     private func cell(_ day: Date) -> some View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
-        let small = detail(day)
         return Button { onTap(day) } label: {
-            VStack(spacing: 0) {
-                Text("\(calendar.component(.day, from: day))")
-                    .benahFont(.bodyMStrong)
-                if let small {
-                    Text(small)
-                        .font(.system(size: 9, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-            }
+            Text("\(calendar.component(.day, from: day))")
+                .benahFont(.bodyMStrong)
             .foregroundStyle(selected ? Color.benah.textOnBrand
                              : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -299,7 +348,7 @@ struct LammahCalendar: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel(day.lammahLongDay + (small.map { ", \($0)" } ?? ""))
+        .accessibilityLabel(day.lammahLongDay)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -322,35 +371,35 @@ struct LammahCalendar: View {
 
 // MARK: - Times for one day
 
-/// Bottom sheet: all day, or the parts of the day that work (Figma TimeRangeForADay).
+/// Bottom sheet: add a time to a day, if you want to (Figma TimeRangeForADay). Picking nothing
+/// leaves the day as it was: no time, or the times that were offered.
 struct DayTimesSheet: View {
     let day: Date
     let initial: [DayPart]
     /// The parts of this day that can be picked. Anything else is not shown at all
-    /// (a day offered only at Asr never lists Isha or "All day").
+    /// (a day offered only at Asr never lists Isha).
     var allowed: [DayPart] = DayPart.allCases
     let onSave: ([DayPart]) -> Void
     let onRemove: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var parts: Set<DayPart> = []
+    /// The time was picked from the lower row (Morning, Afternoon or Night), not the prayer times.
+    @State private var isGeneral = false
 
     private var allowedSet: Set<DayPart> { Set(allowed) }
-    /// "All day" is only offered when every part of the day can be picked.
-    private var offersAllDay: Bool { allowedSet == Set(DayPart.allCases) }
-
-    private var allDay: Binding<Bool> {
-        Binding(get: { parts == Set(DayPart.allCases) },
-                set: { parts = $0 ? Set(DayPart.allCases) : [] })
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             HStack {
-                Text(day.lammahLongDay)
-                    .benahFont(.title2)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add a time (optional)")
+                        .benahFont(.title2)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(day.lammahLongDay)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 Spacer()
                 Button { dismiss() } label: {
                     BenahIconView(.close, size: 16)
@@ -362,16 +411,10 @@ struct DayTimesSheet: View {
                 .accessibilityLabel("Close")
             }
 
-            if offersAllDay {
-                Toggle(isOn: allDay) {
-                    Text("All day").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                }
-                .toggleStyle(.benah)
-            }
-
             VStack(alignment: .leading, spacing: 2) {
-                Text("Selected times").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                Text(parts.isEmpty ? "Pick at least one time" : selectedText)
+                Text(parts.isEmpty ? noPickTitle : "Selected time")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                Text(parts.isEmpty ? noPickText : selectedText)
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
             }
@@ -380,22 +423,23 @@ struct DayTimesSheet: View {
             .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .accessibilityElement(children: .combine)
 
-            ChipFlow(spacing: Space.s8) {
-                ForEach(allowed.sorted(), id: \.self) { part in
-                    BenahChip(part.name, isSelected: parts.contains(part)) {
-                        if parts.contains(part) {
-                            parts.remove(part)
-                        } else {
-                            parts.insert(part)
-                        }
-                        return
+            if !prayerParts.isEmpty {
+                ChipFlow(spacing: Space.s8) {
+                    ForEach(prayerParts, id: \.self) { part in
+                        prayerChip(part)
                     }
                 }
             }
 
-            Text(allowed.sorted().map(\.hint).joined(separator: " · "))
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
+            // Morning, Afternoon and Night sit on their own row, apart from the prayer times.
+            if hasMorning || hasAfternoon || hasNight {
+                if !prayerParts.isEmpty { orDivider }
+                ChipFlow(spacing: Space.s8) {
+                    if hasMorning { generalChip(DayPart.morning.name, parts: [.morning]) }
+                    if hasAfternoon { generalChip("Afternoon", parts: DayPart.afternoon) }
+                    if hasNight { generalChip("Night", parts: DayPart.night) }
+                }
+            }
 
             HStack(spacing: Space.s12) {
                 Button("Remove day") {
@@ -404,25 +448,80 @@ struct DayTimesSheet: View {
                 }
                 .buttonStyle(.benah(.destructive))
                 Button("Save") {
-                    onSave(Array(parts).sorted())
+                    // Nothing picked = no change to what was offered.
+                    onSave((parts.isEmpty ? allowedSet : parts).sorted())
                     dismiss()
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled(parts.isEmpty)
             }
         }
         .padding(Space.s20)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onAppear { parts = Set(initial).intersection(allowedSet) }
+        .onAppear {
+            // Only a time that was actually chosen starts selected.
+            let chosen = Set(initial).intersection(allowedSet)
+            parts = chosen == allowedSet ? [] : chosen
+            isGeneral = parts == [.morning] || parts == DayPart.afternoon || parts == DayPart.night
+        }
     }
 
-    /// "Maghrib + Isha · 6:00 – 11:00 pm"
+    private var prayerParts: [DayPart] { allowed.filter { $0 != .morning }.sorted() }
+    private var hasMorning: Bool { allowedSet.contains(.morning) }
+    /// Afternoon and Night are two prayer times each, so both of them must be offered.
+    private var hasAfternoon: Bool { DayPart.afternoon.isSubset(of: allowedSet) }
+    private var hasNight: Bool { DayPart.night.isSubset(of: allowedSet) }
+
+    // The two rows never mix: picking from one clears the other.
+
+    /// Prayer times can be combined with each other.
+    private func prayerChip(_ part: DayPart) -> some View {
+        BenahChip(part.name, isSelected: !isGeneral && parts.contains(part)) {
+            if isGeneral {
+                parts = []
+                isGeneral = false
+            }
+            if parts.contains(part) {
+                parts.remove(part)
+            } else {
+                parts.insert(part)
+            }
+            return
+        }
+    }
+
+    /// Morning, Afternoon or Night: one at a time.
+    private func generalChip(_ title: String, parts chipParts: Set<DayPart>) -> some View {
+        let isOn = isGeneral && parts == chipParts
+        return BenahChip(title, isSelected: isOn) {
+            parts = isOn ? [] : chipParts
+            isGeneral = !isOn
+            return
+        }
+    }
+
+    private var orDivider: some View {
+        HStack(spacing: Space.s8) {
+            Rectangle().fill(Color.benah.borderDefault).frame(height: 1)
+            Text("or")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+            Rectangle().fill(Color.benah.borderDefault).frame(height: 1)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Some times were offered for this day (so picking nothing keeps those).
+    private var hasOfferedTimes: Bool { allowed.isTimeSet }
+    private var noPickTitle: String { hasOfferedTimes ? "Offered time" : "Time" }
+    private var noPickText: String { hasOfferedTimes ? allowed.summary : "No time set" }
+
+    /// "Night", or "Maghrib + Isha" when they were picked from the top row.
     private var selectedText: String {
         let sorted = Array(parts).sorted()
-        if parts == Set(DayPart.allCases) { return sorted.summary }
-        let times = sorted.summary.components(separatedBy: " · ").last ?? ""
-        return "\(sorted.map(\.name).joined(separator: " + ")) · \(times)"
+        if parts == Set(DayPart.allCases) { return "Any time" }
+        if isGeneral { return sorted.summary }
+        return sorted.map(\.name).joined(separator: " + ")
     }
 }
 
@@ -465,11 +564,10 @@ struct ChipFlow: Layout {
 
 // MARK: - List of picked days
 
-/// "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm  ✎" rows in a card.
+/// "Fri 11 Dec · Night  ✎" rows in a card. A day without a time
+/// gets an "Add time" button.
 struct DayTimesList: View {
     let items: [DayTimes]
-    /// People first shows "All day" alone; place first also shows the hours.
-    var showsAllDayHours: Bool = false
     /// false = nothing to choose on that day (only one time was offered), so no pencil.
     var canEdit: (DayTimes) -> Bool = { _ in true }
     let onEdit: (DayTimes) -> Void
@@ -483,12 +581,18 @@ struct DayTimesList: View {
                         Text(item.day.lammahShortDay)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(item.isAllDay && !showsAllDayHours ? "All day" : item.parts.summary)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
+                        if item.parts.isTimeSet {
+                            Text(item.parts.summary)
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
                     }
                     Spacer(minLength: Space.s8)
-                    if canEdit(item) {
+                    if canEdit(item) && !item.parts.isTimeSet {
+                        Button("Add time") { onEdit(item) }
+                            .buttonStyle(.benah(.secondary, size: .small))
+                            .accessibilityLabel("Add a time for \(item.day.lammahLongDay), optional")
+                    } else if canEdit(item) {
                         Button { onEdit(item) } label: {
                             BenahIconView(.edit, size: 16)
                                 .foregroundStyle(Color.benah.textPrimary)

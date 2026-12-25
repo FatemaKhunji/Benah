@@ -49,6 +49,7 @@ struct LammahVenueView: View {
                     .benahFont(.title1)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
+                LammahAgreedDateBanner(lammah: lammah)
                 if lammah.isVenueVoteOpen { voteSection } else { placesSection }
             }
             .padding(.horizontal, Space.s20)
@@ -100,8 +101,14 @@ struct LammahVenueView: View {
             // Members don't see the host adding places.
             VStack(spacing: Space.s12) {
                 LammahIconTile(icon: .pin, size: 64)
-                Text("Choosing a place").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                Text("Waiting for location voting to start")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text("\(names.name(lammah.hostId)) is adding places. You'll be told when you can vote.")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Space.s32)
         }

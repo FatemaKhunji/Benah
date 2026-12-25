@@ -189,7 +189,7 @@ enum UpNextBuilder {
             guard let date = lammah.confirmedDate, date >= BenahTime.startOfDay(now) else { return nil }
             let detail = lammah.confirmedVenue?.name ?? "\(lammah.participantIds.count) going"
             // The date alone is midnight; the start time comes from the chosen parts of the day.
-            let start = lammah.confirmedParts?.min().map {
+            let start = lammah.confirmedParts.flatMap { $0.isTimeSet ? $0.min() : nil }.map {
                 BenahTime.startOfDay(date).addingTimeInterval(Double($0.startHour) * 3600)
             }
             return UpNextItem(id: id, module: .lammah, step: .lammahOuting,

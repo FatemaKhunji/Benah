@@ -11,8 +11,8 @@
 // People first: basics → pick the days it could happen → invite → your own free times
 //               → Create Lammah (members then mark their days).
 // Place first:  basics → choose the place (name, map link, does it cost money?)
-//               → the days and times the place is free → invite → Create Lammah
-//               (members then vote on one of those times).
+//               → the days and times the place is free → invite → your own free times
+//               → Create Lammah (members then mark their days, as in people first).
 
 import SwiftUI
 
@@ -41,10 +41,16 @@ struct CreateLammahFlow: View {
     @State private var pickedTimes: [Date: [DayPart]] = [:]
     private var pickedDays: Set<Date> { Set(pickedTimes.keys) }
     @State private var myTimes: [Date: [DayPart]] = [:]
+    /// I ticked "None of these days work for me" on the last step.
+    @State private var noneWork = false
+    /// The days my own times can be picked from: the days I offered, or the place's free days.
+    private var offeredTimes: [Date: [DayPart]] { approach == .dateFirst ? pickedTimes : placeTimes }
 
     // Place first
     @State private var placeName = ""
     @State private var mapLink = ""
+    @State private var area = ""
+    @State private var notes = ""
     @State private var costsMoney = false
     @State private var priceText = ""
     @State private var depositText = ""
@@ -69,7 +75,7 @@ struct CreateLammahFlow: View {
     private var steps: [Step] {
         approach == .dateFirst
             ? [.basics, .pickDates, .invite, .myTimes]
-            : [.basics, .place, .placeTimes, .invite]
+            : [.basics, .place, .placeTimes, .invite, .myTimes]
     }
 
     private var isLastStep: Bool { step == steps.last }
@@ -131,7 +137,7 @@ struct CreateLammahFlow: View {
         case .basics: approach == .dateFirst ? "Choose dates" : "Choose the place"
         case .pickDates, .placeTimes: "Invite people"
         case .place: "Add free dates"
-        case .invite: approach == .dateFirst ? "Your availability" : "Create Lammah"
+        case .invite: "Your availability"
         case .myTimes: "Create Lammah"
         }
     }
@@ -145,11 +151,10 @@ struct CreateLammahFlow: View {
     private var basics: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("What are you planning?")
-            BenahTextArea(label: "Lammah name", text: $name, placeholder: "e.g. Family Winter Camp",
+            BenahTextArea(label: "Lammah name", text: $name,
                           isRequired: true, error: nameError, maxLength: LammahRules.nameLimit,
                           showsCounter: false, singleLine: true)
             BenahTextArea(label: "Description (optional)", text: $details,
-                          placeholder: "e.g. A relaxed evening with the whole family.",
                           maxLength: LammahRules.descriptionLimit, showsCounter: false)
             Text("How would you like to plan?")
                 .benahFont(.title3)
@@ -203,7 +208,6 @@ struct CreateLammahFlow: View {
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { pickedTimes[$0] != nil },
-                           detail: { pickedTimes[$0]?.shortLabel },
                            onTap: { day in
                                if pickedTimes[day] != nil { pickedTimes[day] = nil } else { pickedTimes[day] = DayPart.allCases }
                            },
@@ -246,15 +250,18 @@ struct CreateLammahFlow: View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("When are you free?")
             LammahCalendar(month: $month,
-                           isEnabled: { pickedDays.contains($0) },
-                           isSelected: { myTimes[$0] != nil },
-                           detail: { myTimes[$0]?.shortLabel },
+                           isEnabled: { offeredTimes[$0] != nil },
+                           isSelected: { !noneWork && myTimes[$0] != nil },
                            onTap: { day in
-                               if myTimes[day] != nil { myTimes[day] = nil } else { myTimes[day] = pickedTimes[day] ?? DayPart.allCases }
+                               // Tapping a day unticks the box and starts from that day.
+                               if noneWork { noneWork = false; myTimes = [:] }
+                               if myTimes[day] != nil { myTimes[day] = nil } else { myTimes[day] = offeredParts(on: day) }
                            },
                            selectedLegend: "Your availability",
-                           availableLegend: "Picked days")
-            if !myTimes.isEmpty {
+                           availableLegend: approach == .dateFirst ? "Picked days" : "Place is free")
+            LammahNoneWorkBox(isOn: $noneWork)
+                .disabled(isSaving)
+            if !noneWork && !myTimes.isEmpty {
                 DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
                     editingDay = EditingDay(day: $0.day)
                 }
@@ -264,7 +271,7 @@ struct CreateLammahFlow: View {
 
     /// The parts of `day` I may pick for myself: only what was offered when the days were picked.
     private func offeredParts(on day: Date) -> [DayPart] {
-        (pickedTimes[day] ?? DayPart.allCases).sorted()
+        (offeredTimes[day] ?? DayPart.allCases).sorted()
     }
 
     /// A day offered at a single time has nothing to choose.
@@ -300,13 +307,17 @@ struct CreateLammahFlow: View {
     private var placeStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("Choose the place")
-            BenahTextArea(label: "Place name", text: $placeName, placeholder: "e.g. Grandpa's farm",
+            BenahTextArea(label: "Place name", text: $placeName,
                           isRequired: true, error: placeNameError, maxLength: LammahRules.placeNameLimit,
                           showsCounter: false, singleLine: true)
-            BenahTextField(label: "Map link (optional)", text: $mapLink, placeholder: "maps.app.goo.gl/…",
+            BenahTextField(label: "Map link (optional)", text: $mapLink,
                            keyboard: .URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+            BenahTextArea(label: "Area (optional)", text: $area, maxLength: LammahRules.areaLimit,
+                          showsCounter: false, singleLine: true)
+            BenahTextArea(label: "Notes (optional)", text: $notes,
+                          maxLength: LammahRules.descriptionLimit, showsCounter: false)
 
             Toggle(isOn: $costsMoney.animation()) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -342,34 +353,13 @@ struct CreateLammahFlow: View {
             moneyField("Insurance (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
-            Text("How should it be split?")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-            Picker("How should it be split?", selection: $split) {
-                Text("Equal").tag(VenueCost.Split.equal)
-                Text("Weighted").tag(VenueCost.Split.weighted)
-            }
-            .pickerStyle(.segmented)
-            VStack(alignment: .leading, spacing: Space.s8) {
-                if split == .equal {
-                    Text("Everyone attending pays the same share.")
-                        .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                } else {
-                    InfoRow(label: "Adult", value: "1.0 share")
-                    InfoRow(label: "Child (under 12)", value: "0.5 share")
-                    Text("Weights apply per person attending.")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-            }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            LammahSplitPicker(split: $split)
         }
     }
 
     private func moneyField(_ label: String, text: Binding<String>, isRequired: Bool = false,
                             error: String?, helper: String? = nil) -> some View {
-        BenahTextField(label: label, text: text, placeholder: "0.000", prefix: "BHD", helper: helper,
+        BenahTextField(label: label, text: text, prefix: "BHD", helper: helper,
                        isRequired: isRequired, error: error, keyboard: .decimalPad)
             .onChange(of: text.wrappedValue) { _, newValue in
                 let cleaned = CreateJamiyaFlow.cleanAmount(newValue)
@@ -382,11 +372,10 @@ struct CreateLammahFlow: View {
     private var placeTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("When is the place free?",
-                  "Tap the days the place is available. Each day starts as all day; tap the pencil below to set the time. Members can only choose from these.")
+                  "Tap the days the place is available. Adding a time is optional. Members can only choose from these.")
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { placeTimes[$0] != nil },
-                           detail: { placeTimes[$0]?.shortLabel },
                            onTap: { day in
                                if placeTimes[day] != nil { placeTimes[day] = nil } else { placeTimes[day] = DayPart.allCases }
                            },
@@ -396,7 +385,7 @@ struct CreateLammahFlow: View {
                                }
                            })
             if !placeTimes.isEmpty {
-                DayTimesList(items: sorted(placeTimes), showsAllDayHours: true) { editingDay = EditingDay(day: $0.day) }
+                DayTimesList(items: sorted(placeTimes)) { editingDay = EditingDay(day: $0.day) }
             }
         }
     }
@@ -426,7 +415,7 @@ struct CreateLammahFlow: View {
     @ViewBuilder
     private func timesSheet(for day: Date) -> some View {
         // Which list the pencil belongs to depends on the step it was tapped on.
-        let list: TimesList = approach == .placeFirst ? .place : (step == .pickDates ? .picked : .mine)
+        let list: TimesList = step == .pickDates ? .picked : (step == .placeTimes ? .place : .mine)
         DayTimesSheet(day: day,
                       initial: times(in: list)[day] ?? [],
                       allowed: list == .mine ? offeredParts(on: day) : DayPart.allCases,
@@ -479,9 +468,18 @@ struct CreateLammahFlow: View {
         let target = index + offset
         guard steps.indices.contains(target) else { return }
         showErrors = false
+        if steps[target] == .myTimes { keepOnlyOfferedTimes() }
         withAnimation { step = steps[target] }
-        // Open the calendar on the first picked day's month.
-        if step == .myTimes, let first = pickedDays.min() { month = first }
+        // Open the calendar on the first offered day's month.
+        if step == .myTimes, let first = offeredTimes.keys.min() { month = first }
+    }
+
+    /// Days removed, or parts of a day taken away, can't stay in my own times.
+    private func keepOnlyOfferedTimes() {
+        for (day, mine) in myTimes {
+            let kept = mine.filter { offeredTimes[day]?.contains($0) ?? false }
+            myTimes[day] = kept.isEmpty ? nil : kept
+        }
     }
 
     private func fail(_ message: String) -> Bool {
@@ -514,7 +512,7 @@ struct CreateLammahFlow: View {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")
             }
         case .myTimes:
-            guard !myTimes.isEmpty else { return fail("Mark at least one day you're free") }
+            guard noneWork || !myTimes.isEmpty else { return fail("Mark at least one day you're free") }
         }
         showErrors = false
         return true
@@ -525,14 +523,6 @@ struct CreateLammahFlow: View {
         if isLastStep {
             await save()
         } else {
-            // Days removed on the calendar can't keep their times.
-            if step == .pickDates {
-                // Days removed, or parts of a day taken away, can't stay in your own times.
-                for (day, mine) in myTimes {
-                    let kept = mine.filter { pickedTimes[day]?.contains($0) ?? false }
-                    myTimes[day] = kept.isEmpty ? nil : kept
-                }
-            }
             go(by: 1)
         }
     }
@@ -554,11 +544,11 @@ struct CreateLammahFlow: View {
             description: details.trimmingCharacters(in: .whitespacesAndNewlines),
             approach: approach,
             invitees: Array(invitees))
+        new.myAvailability = noneWork ? [] : sorted(myTimes)
         switch approach {
         case .dateFirst:
             new.candidateDates = Array(pickedDays)
             new.candidateTimes = sorted(pickedTimes)
-            new.myAvailability = sorted(myTimes)
         case .placeFirst:
             new.placeTimes = sorted(placeTimes)
             var cost: VenueCost?
@@ -570,6 +560,8 @@ struct CreateLammahFlow: View {
             new.venue = Venue(id: session.store.newId(),
                               name: placeName.trimmingCharacters(in: .whitespaces),
                               mapLink: mapLink.trimmingCharacters(in: .whitespaces),
+                              area: area.trimmingCharacters(in: .whitespaces),
+                              notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                               suggestedBy: me.id, cost: cost)
         }
 

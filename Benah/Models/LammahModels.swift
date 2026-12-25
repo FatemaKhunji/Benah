@@ -72,8 +72,6 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var unavailableIds: [String]?
     /// Members who must look at their days again because the host added more days.
     var staleAvailabilityIds: [String]?
-    /// userId → "agree" or "disagree" to "Go ahead without …?" (GroupVote).
-    var goAheadAnswers: [String: String]?
     /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).
@@ -91,7 +89,6 @@ struct DayTimes: Codable, Hashable, Sendable {
     var day: Date
     var parts: [DayPart]
 
-    var isAllDay: Bool { Set(parts) == Set(DayPart.allCases) }
 }
 
 /// The parts of a day people plan around in Bahrain (Figma TimeRangeForADay).
@@ -132,6 +129,12 @@ enum DayPart: String, Codable, CaseIterable, Comparable, Sendable {
 
     private var order: Int { DayPart.allCases.firstIndex(of: self) ?? 0 }
     static func < (a: DayPart, b: DayPart) -> Bool { a.order < b.order }
+}
+
+extension Array where Element == DayPart {
+    /// A time was actually chosen. Times are optional: a day nobody added one to is stored with
+    /// every part (so it doesn't limit anyone when matching days), and no time is shown for it.
+    var isTimeSet: Bool { !isEmpty && Set(self) != Set(DayPart.allCases) }
 }
 
 struct Venue: Codable, Identifiable, Hashable, Sendable {

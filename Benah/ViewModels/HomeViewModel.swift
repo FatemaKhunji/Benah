@@ -324,8 +324,8 @@ struct HomeActivity: Identifiable, Hashable {
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"
-            badge = "Confirmed"
-            badgeTone = .success
+            badge = lammah.isFinalised ? "Confirmed" : "Confirming"
+            badgeTone = lammah.isFinalised ? .success : .lammah
         }
     }
 

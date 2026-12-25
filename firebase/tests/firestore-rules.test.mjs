@@ -151,6 +151,7 @@ const lam = { title: 'Family Winter Camp', description: '', hostId: 'alice', par
   childrenCount: {}, optionalCosts: [], createdAt: serverTimestamp() };
 await t('Alice creates a people-first Lammah and invites Bob', 'allow', () => setDoc(doc(A, 'lammahs/l1'), lam));
 await t('Alice creates a place-first Lammah (date vote open)', 'allow', () => setDoc(doc(A, 'lammahs/l2'), { ...lam, approach: 'placeFirst', stage: 'dateVote', availability: {} }));
+await t('Alice creates a place-first Lammah (collecting days)', 'allow', () => setDoc(doc(A, 'lammahs/l2b'), { ...lam, approach: 'placeFirst', availability: { alice: [] } }));
 await t('Alice creates a Lammah with nobody invited', 'allow', () => setDoc(doc(A, 'lammahs/l3'), { ...lam, participantIds: ['alice'], invitedIds: [] }));
 await t('Alice creates a Lammah hosted by Bob', 'deny', () => setDoc(doc(A, 'lammahs/l4'), { ...lam, hostId: 'bob' }));
 await t('Alice adds Bob as a member without inviting him', 'deny', () => setDoc(doc(A, 'lammahs/l5'), { ...lam, invitedIds: [] }));

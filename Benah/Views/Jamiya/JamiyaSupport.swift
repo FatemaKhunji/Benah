@@ -16,6 +16,13 @@ enum JamiyaRules {
     static let maxMonthly = Money(dinars: 10_000)
     static let descriptionLimit = 120
     static let nameLimit = 40
+
+    /// What each member pays a month so that everyone's turn pays out at least `payout`.
+    /// Rounded up to a whole fils when it doesn't divide evenly: 1,000 for 3 members = 333.334.
+    static func monthly(forPayout payout: Money, members: Int) -> Money {
+        guard members > 0 else { return .zero }
+        return Money(fils: (payout.fils + members - 1) / members)
+    }
 }
 
 // MARK: - Jamiya helpers

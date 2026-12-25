@@ -11,7 +11,7 @@
 //   L4  host opens the vote on a few days          startDateVote
 //       or changes the days and votes again        editDates
 //   L5  members vote, results show                 voteDate (the app confirms a clear winner)
-//   L6  host picks a tied day                      chooseTiedDay, then answerGoAhead if needed
+//   L6  host picks a tied day                      chooseTiedDay
 //   L7  places: host adds, members suggest + vote  addVenue / openVenueVote / voteVenue / confirmVenue
 //   L8  attendance, children, costs                setAttendance / saveCosts / optIn
 //   L9  finish or cancel                           complete  (delete is in LammahService.swift)
@@ -115,7 +115,6 @@ extension LammahService {
             lammah.venueVotes[myId] = nil
             lammah.childrenCount[myId] = nil
             lammah.attendance?[myId] = nil
-            lammah.goAheadAnswers?[myId] = nil
             lammah.unavailableIds?.removeAll { $0 == myId }
             for index in lammah.optionalCosts.indices { lammah.optionalCosts[index].optedIn.removeAll { $0 == myId } }
         }
@@ -238,8 +237,6 @@ extension LammahService {
                 lammah.candidateDates = days
                 lammah.dateVotes = [:]
                 lammah.dateVoteClosed = nil
-                lammah.goAheadAnswers = nil
-                lammah.proposedDate = nil
                 lammah.stage = .dateVote
             }
         }
@@ -273,8 +270,6 @@ extension LammahService {
             lammah.staleAvailabilityIds = nil
             lammah.dateVotes = [:]
             lammah.dateVoteClosed = nil
-            lammah.goAheadAnswers = nil
-            lammah.proposedDate = nil
             lammah.stage = .dateVote
         }
         await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",
@@ -298,8 +293,6 @@ extension LammahService {
             if !times.isEmpty { lammah.placeTimes = times.sorted { $0.day < $1.day } }
             lammah.dateVotes = [:]
             lammah.dateVoteClosed = nil
-            lammah.goAheadAnswers = nil
-            lammah.proposedDate = nil
         }
         await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
                      body: "\(days.count) \(days.count == 1 ? "day" : "days") to choose from.", lammah: lammah)
@@ -332,45 +325,19 @@ extension LammahService {
         }
     }
 
-    /// Members answer whether the proposed day is fine although not everyone can make it.
-    func answerGoAhead(_ lammahId: String, _ answer: GoAheadAnswer) async throws {
-        let myId = me.id
-        let lammah = try await change(lammahId) { lammah in
-            guard lammah.stage == .dateVote, lammah.proposedDate != nil, !lammah.isProposalRejected else {
-                throw LammahError.wrongStage
-            }
-            guard lammah.votingMemberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
-            var answers = lammah.goAheadAnswers ?? [:]
-            answers[myId] = answer.rawValue
-            lammah.goAheadAnswers = answers
-            lammah.settleProposal()
-        }
-        if let day = lammah.confirmedDate, lammah.stage != .dateVote {
-            await notifyDateSet(day, lammah: lammah)
-        } else if lammah.isProposalRejected {
-            await notify([lammah.hostId], kind: .general, title: "Not everyone agreed in \(lammah.title)",
-                         body: "Change the dates to vote again.", lammah: lammah)
-        }
-    }
-
     // MARK: - L6 · A tie
 
-    /// Host: picks one of the tied days (see Lammah.chooseTiedDay).
+    /// Host: picks one of the tied days. The host's choice is final, even if not everyone can make it.
     func chooseTiedDay(_ lammahId: String, day: Date) async throws {
         let myId = me.id
         let day = BenahTime.startOfDay(day)
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
-            guard lammah.stage == .dateVote, lammah.proposedDate == nil,
+            guard lammah.stage == .dateVote,
                   lammah.dateVoteTieDays.map(BenahTime.startOfDay).contains(day) else { throw LammahError.wrongStage }
-            lammah.chooseTiedDay(day)
+            lammah.confirmDay(day)
         }
-        if let confirmed = lammah.confirmedDate, lammah.stage != .dateVote {
-            await notifyDateSet(confirmed, lammah: lammah)
-        } else {
-            await notify(lammah.memberIds, kind: .voteOpen, title: "Are you OK with \(day.lammahShortDay)?",
-                         body: "Not everyone can make it. Say if \(lammah.title) should go ahead.", lammah: lammah)
-        }
+        await notifyDateSet(day, lammah: lammah)
     }
 
     private func notifyDateSet(_ day: Date, lammah: Lammah) async {

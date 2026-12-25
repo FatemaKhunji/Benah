@@ -72,11 +72,6 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var unavailableIds: [String]?
     /// Members who must look at their days again because the host added more days.
     var staleAvailabilityIds: [String]?
-    /// userId → "agree" or "disagree" to "Go ahead without …?" (GroupVote).
-    var goAheadAnswers: [String: String]?
-    /// The tied day the host wants to go with although not everyone can make it. It waits for
-    /// everyone to agree (goAheadAnswers).
-    var proposedDate: Date?
     /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).

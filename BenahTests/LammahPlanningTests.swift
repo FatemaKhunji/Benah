@@ -131,28 +131,12 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.confirmedDate, day(2))
     }
 
-    func testATiedDayThatSuitsEveryoneIsConfirmedAtOnce() {
-        var l = dateVote(votes: ["a": 1, "b": 2, "c": 3])
-        l.settleDateVote()
-        l.chooseTiedDay(day(2))
-        XCTAssertEqual(l.confirmedDate, day(2))
-        XCTAssertNil(l.proposedDate)
-    }
-
-    func testATiedDayThatLeavesSomeoneOutNeedsEveryoneToAgree() {
+    func testTheHostsTiePickIsFinalEvenWhenItLeavesSomeoneOut() {
         var l = dateVote(votes: ["a": 1, "b": 2, "c": 3])
         l.availability["c"] = times([1, 3])
         l.settleDateVote()
-        l.chooseTiedDay(day(2))
-        XCTAssertNil(l.confirmedDate)
-        XCTAssertEqual(l.waitingForAgreement, ["b", "c"])
-        l.goAheadAnswers?["b"] = "agree"
-        l.goAheadAnswers?["c"] = "disagree"
-        l.settleProposal()
-        XCTAssertTrue(l.isProposalRejected)
-        XCTAssertNil(l.confirmedDate)
-        l.goAheadAnswers?["c"] = "agree"
-        l.settleProposal()
+        XCTAssertEqual(l.membersMissing(on: day(2)), ["c"])
+        l.confirmDay(day(2))
         XCTAssertEqual(l.confirmedDate, day(2))
     }
 

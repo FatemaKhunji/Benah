@@ -5,9 +5,6 @@
 
 import Foundation
 
-/// The answer to "Go ahead without Ali and Noor?" (Figma GroupVote).
-enum GoAheadAnswer: String, Codable, Sendable { case agree, disagree }
-
 /// What happens with everyone's free days (see `Lammah.datePlan`).
 enum DatePlan: Equatable, Sendable {
     /// Nobody is free on any day yet.
@@ -35,10 +32,6 @@ extension Lammah {
     var isDateVoteClosed: Bool { dateVoteClosed ?? false }
     var isVenueVoteOpen: Bool { venueVoteOpen ?? false }
     var unavailable: [String] { unavailableIds ?? [] }
-
-    var goAhead: [String: GoAheadAnswer] {
-        (goAheadAnswers ?? [:]).compactMapValues(GoAheadAnswer.init(rawValue:))
-    }
 
     // MARK: People
 
@@ -230,7 +223,7 @@ extension Lammah {
         }
     }
 
-    // MARK: A day that doesn't suit everyone
+    // MARK: A day that doesn't suit everyone (the host decides)
 
     /// Members (still taking part) who haven't said they are free on `day`, either when picking
     /// their days or by voting for it.
@@ -238,32 +231,6 @@ extension Lammah {
         let voted = dateVotes.filter { BenahTime.startOfDay($0.value) == BenahTime.startOfDay(day) }.map(\.key)
         let free = Set(availableMembers(on: day) + voted)
         return votingMemberIds.filter { !free.contains($0) }
-    }
-
-    var waitingForAgreement: [String] { votingMemberIds.filter { goAhead[$0] == nil } }
-
-    /// Someone said no to the proposed day, so the host has to change the dates.
-    var isProposalRejected: Bool {
-        proposedDate != nil && votingMemberIds.contains { goAhead[$0] == .disagree }
-    }
-
-    /// The host picks a tied day: one that suits everyone is confirmed, any other one is put
-    /// to everybody first.
-    mutating func chooseTiedDay(_ day: Date) {
-        if membersMissing(on: day).isEmpty {
-            confirmDay(day)
-        } else {
-            proposedDate = BenahTime.startOfDay(day)
-            goAheadAnswers = [hostId: GoAheadAnswer.agree.rawValue]
-            settleProposal()
-        }
-    }
-
-    /// Everyone agreed: the proposed day is confirmed.
-    mutating func settleProposal() {
-        guard stage == .dateVote, let proposedDate, invitedIds.isEmpty, !isProposalRejected,
-              waitingForAgreement.isEmpty else { return }
-        confirmDay(proposedDate)
     }
 
     /// The days `datePlan` puts forward (one day when it is already decided).
@@ -304,8 +271,6 @@ extension Lammah {
             candidateDates = days
             dateVotes = [:]
             dateVoteClosed = nil
-            goAheadAnswers = nil
-            proposedDate = nil
             stage = .dateVote
         }
         return plan
@@ -339,7 +304,6 @@ extension Lammah {
         confirmedDate = day
         confirmedParts = (agreed.isEmpty ? offeredParts(on: day) : agreed).sorted()
         dateVoteClosed = true
-        proposedDate = nil
         stage = confirmedVenueId == nil ? .venueVote : .confirmed
     }
 

@@ -78,18 +78,12 @@ struct AdminAccountsView: View {
     }
 }
 
-/// Initials, name, number and Active / Restricted / Admin.
+/// Initials, name, number and Active / Restricted / Deactivated / Admin.
 struct AdminPersonRow: View {
     let user: AppUser
 
     private var status: String { AdminAccountsViewModel.statusText(for: user) }
-    private var tone: BadgeTone {
-        switch status {
-        case "Admin": .brand
-        case "Restricted": .danger
-        default: .success
-        }
-    }
+    private var tone: BadgeTone { AdminAccountsViewModel.statusTone(for: user) }
 
     var body: some View {
         HStack(spacing: Space.s12) {

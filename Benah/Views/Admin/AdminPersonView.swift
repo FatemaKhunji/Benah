@@ -5,6 +5,7 @@
 //   Numbers: groups (how many they host), reports about them, reports by them
 //   Their groups (→ the group's admin page) and the reports about them
 //   Restrict account (7 days / 30 days / until lifted, with Face ID) or Lift restriction
+//   Deactivate account (can't use the app at all, with Face ID) or Reactivate account
 //
 // Key facts only, never their messages or other private details.
 
@@ -21,6 +22,10 @@ struct AdminPersonView: View {
     @State private var staffLog: [AdminAction]?
     @State private var showRestrict = false
     @State private var confirmLift = false
+    @State private var confirmDeactivate = false
+    @State private var confirmReactivate = false
+    /// The optional reason typed in the Deactivate alert.
+    @State private var deactivateNote = ""
     @State private var isWorking = false
     @State private var error: String?
     /// "Sarah is restricted until Sat 26 Dec." after it was saved.
@@ -69,6 +74,19 @@ struct AdminPersonView: View {
                 await restrict(for: length, note: note)
             }
         }
+        .alert("Deactivate \(user.firstName)'s account?", isPresented: $confirmDeactivate) {
+            TextField("Reason (optional)", text: $deactivateNote)
+            Button("Deactivate", role: .destructive) { Task { await deactivate() } }
+            Button("Cancel", role: .cancel) { deactivateNote = "" }
+        } message: {
+            Text("\(user.firstName) can't use Benah at all until you reactivate the account. Their groups and payments are kept. They see the reason you write.")
+        }
+        .alert("Reactivate \(user.firstName)'s account?", isPresented: $confirmReactivate) {
+            Button("Reactivate") { Task { await reactivate() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(user.firstName) can use Benah again straight away, and is told by a notification.")
+        }
         .alert("Lift the restriction on \(user.firstName)?", isPresented: $confirmLift) {
             Button("Lift restriction") { Task { await lift() } }
             Button("Cancel", role: .cancel) {}
@@ -92,8 +110,14 @@ struct AdminPersonView: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .multilineTextAlignment(.center)
                 HStack(spacing: Space.s8) {
-                    let status = AdminAccountsViewModel.statusText(for: user)
-                    StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
+                    StatusBadge(AdminAccountsViewModel.statusText(for: user),
+                                tone: AdminAccountsViewModel.statusTone(for: user))
+                }
+                if let text = AdminAccountsViewModel.deactivationText(for: user) {
+                    Text(text + (user.deactivationNote.map { ". Reason: \($0)" } ?? ""))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.center)
                 }
                 if let text = AdminAccountsViewModel.restrictionText(for: user) {
                     Text(text + (user.restrictionNote.map { ". Reason: \($0)" } ?? ""))
@@ -217,14 +241,26 @@ struct AdminPersonView: View {
             }
         } else {
             Section {
-                if user.isLimited {
-                    Button { confirmLift = true } label: {
-                        actionLabel("Lift restriction", icon: .check)
+                if user.isDeactivated {
+                    // Switched off: the only thing to do is switch it back on.
+                    Button { confirmReactivate = true } label: {
+                        actionLabel("Reactivate account", icon: .check)
                     }
                     .disabled(isWorking)
                 } else {
-                    Button(role: .destructive) { showRestrict = true } label: {
-                        actionLabel("Restrict account", icon: .ban)
+                    if user.isLimited {
+                        Button { confirmLift = true } label: {
+                            actionLabel("Lift restriction", icon: .check)
+                        }
+                        .disabled(isWorking)
+                    } else {
+                        Button(role: .destructive) { showRestrict = true } label: {
+                            actionLabel("Restrict account", icon: .ban)
+                        }
+                        .disabled(isWorking)
+                    }
+                    Button(role: .destructive) { confirmDeactivate = true } label: {
+                        actionLabel("Deactivate account", icon: .shield)
                     }
                     .disabled(isWorking)
                 }
@@ -272,6 +308,46 @@ struct AdminPersonView: View {
         } catch {
             self.error = error.localizedDescription
             return false
+        }
+    }
+
+    private func deactivate() async {
+        guard let service = session.adminService else { return }
+        let note = deactivateNote
+        deactivateNote = ""
+        guard await AdminService.confirmWithFaceID("Deactivate \(user.fullName)") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            user = try await service.deactivate(user, note: note)
+            onChange(user)
+            error = nil
+            done = "\(user.firstName)'s account is deactivated. They were told by a notification."
+            doneIsGood = false
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func reactivate() async {
+        guard let service = session.adminService else { return }
+        guard await AdminService.confirmWithFaceID("Reactivate \(user.fullName)") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            user = try await service.reactivate(user)
+            onChange(user)
+            error = nil
+            done = "\(user.firstName)'s account is active again. They were told by a notification."
+            doneIsGood = true
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 

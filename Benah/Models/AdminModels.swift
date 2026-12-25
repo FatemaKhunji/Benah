@@ -15,6 +15,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case restrict, unrestrict, removeMember, closeGroup, deleteGroup
         /// Reports (X2) and Manage (X5)
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
+        /// Accounts (X3): switched off completely / switched back on.
+        case deactivate, reactivate
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -312,6 +314,8 @@ extension AdminAction {
         case .resumeFeature: "Turned a feature back on"
         case .announce: "Posted an announcement"
         case .endAnnouncement: "Ended an announcement"
+        case .deactivate: "Deactivated an account"
+        case .reactivate: "Reactivated an account"
         }
     }
 }

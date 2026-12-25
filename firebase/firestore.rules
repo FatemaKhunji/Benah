@@ -27,14 +27,17 @@ service cloud.firestore {
     function isAdmin() {
       return signedIn() && exists(/databases/$(database)/documents/admins/$(uid()));
     }
-    // Restricted accounts (the Khalid flow) cannot create or join groups.
+    // Restricted accounts (the Khalid flow) cannot create or join groups, and neither can
+    // deactivated ones (task X3: deactivatedAt is set by an admin).
     // A signed-in user whose profile is not saved yet counts as not limited.
     // A timed restriction (task X3: 7 or 30 days) ends by itself at restrictedUntil.
     function notLimited() {
       let path = /databases/$(database)/documents/users/$(uid());
-      return !exists(path) || get(path).data.get('status', 'active') != 'limited'
-        || (get(path).data.get('restrictedUntil', null) != null
-            && get(path).data.restrictedUntil <= request.time);
+      return !exists(path) || (
+        get(path).data.get('deactivatedAt', null) == null
+        && (get(path).data.get('status', 'active') != 'limited'
+            || (get(path).data.get('restrictedUntil', null) != null
+                && get(path).data.restrictedUntil <= request.time)));
     }
     // Manage → Feature status (X5): an admin paused creating and joining in this feature.
     function paused(module) {
@@ -75,11 +78,14 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isMe(userId)
         && request.resource.data.role == 'member'
-        && request.resource.data.status == 'active';
-      // You edit your own profile, but never your role or a restriction. Admins restrict
-      // and unrestrict (X3) but can't make anyone an admin: that's only in the console.
+        && request.resource.data.status == 'active'
+        && request.resource.data.get('deactivatedAt', null) == null;
+      // You edit your own profile, but never your role, a restriction or a deactivation.
+      // Admins restrict / unrestrict and deactivate / reactivate (X3) but can't make
+      // anyone an admin: that's only in the console.
       allow update: if (isMe(userId) && unchanged('role') && unchanged('status')
-                         && unchanged('restrictedUntil') && unchanged('restrictionNote'))
+                         && unchanged('restrictedUntil') && unchanged('restrictionNote')
+                         && unchanged('deactivatedAt') && unchanged('deactivationNote'))
                     || (isAdmin() && unchanged('role'));
       allow delete: if false;
 

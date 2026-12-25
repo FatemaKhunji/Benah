@@ -285,6 +285,15 @@ await t('Erin creates a Jamiya after her 7 days ended', 'allow', () => setDoc(do
 await t('Dave (admin) lifts the restriction', 'allow', () => updateDoc(doc(D, 'users/erin'), { status: 'active', restrictedUntil: deleteField(), restrictionNote: deleteField() }));
 await t('Dave (admin) makes Erin an admin from the app', 'deny', () => updateDoc(doc(D, 'users/erin'), { role: 'admin' }));
 await t('Bob restricts Erin', 'deny', () => updateDoc(doc(B, 'users/erin'), { status: 'limited' }));
+// Deactivate / reactivate (X3)
+await t('Dave (admin) deactivates Erin', 'allow', () => updateDoc(doc(D, 'users/erin'), { deactivatedAt: serverTimestamp(), deactivationNote: 'Fake groups' }));
+await t('Erin (deactivated) creates a Jamiya', 'deny', () => setDoc(doc(E, 'jamiyas/e3'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
+await t('Erin reactivates herself', 'deny', () => updateDoc(doc(E, 'users/erin'), { deactivatedAt: deleteField() }));
+await t('Erin removes the deactivation reason', 'deny', () => updateDoc(doc(E, 'users/erin'), { deactivationNote: deleteField() }));
+await t('Bob deactivates Erin', 'deny', () => updateDoc(doc(B, 'users/erin'), { deactivatedAt: serverTimestamp() }));
+await t('Dave (admin) reactivates Erin', 'allow', () => updateDoc(doc(D, 'users/erin'), { deactivatedAt: deleteField(), deactivationNote: deleteField() }));
+await t('Erin creates a Jamiya after being reactivated', 'allow', () => setDoc(doc(E, 'jamiyas/e3'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
+await t('A new profile that starts deactivated', 'deny', () => setDoc(doc(db('fay'), 'users/fay'), { ...profile('fay'), deactivatedAt: serverTimestamp() }));
 await t('Dave (admin) removes Bob from Erin\'s Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/fake1'), { memberIds: ['erin'] }));
 await t('Dave (admin) closes Erin\'s Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/fake1'), { status: 'completed' }));
 await t('Dave (admin) tells Bob he was removed (no shared group)', 'allow', () => setDoc(doc(D, 'users/bob/notifications/adm1'), { title: 'Removed', isRead: false, kind: 'general', module: 'jamiya', groupId: 'fake1', fromUserId: 'dave' }));

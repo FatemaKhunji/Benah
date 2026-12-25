@@ -44,6 +44,13 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     var restrictedUntil: Date?
     /// The administrator's short reason (also sent to the member in their notification).
     var restrictionNote: String?
+    /// Set by an administrator with "Deactivate account" (task X3): from then on the person
+    /// can't use Benah at all (they only see AccountDeactivatedView) until an admin
+    /// reactivates them. Stronger than a restriction. nil = not deactivated.
+    /// Optional so profiles saved before this field still load.
+    var deactivatedAt: Date?
+    /// The administrator's short reason, shown to the person on the deactivated screen.
+    var deactivationNote: String?
 
     var fullName: String { "\(firstName) \(surname)" }
 
@@ -58,6 +65,8 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
         guard let restrictedUntil else { return true }
         return date < restrictedUntil
     }
+    /// Deactivated by an administrator: can't use the app until reactivated.
+    var isDeactivated: Bool { deactivatedAt != nil }
     /// True when this person muted the group with this id.
     func hasMuted(_ groupId: String) -> Bool {
         (mutedGroupIds ?? []).contains(groupId)

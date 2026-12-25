@@ -85,6 +85,47 @@ final class AdminService {
         return saved
     }
 
+    /// Switches the account off completely: the person only sees "Your account is
+    /// deactivated" until an administrator reactivates it. A restriction they had stays
+    /// as it was (it can still end by itself meanwhile).
+    @discardableResult
+    func deactivate(_ user: AppUser, note: String, now: Date = .now) async throws -> AppUser {
+        guard user.role != .admin else { throw AdminError.isAdmin }
+        let cleanNote = Self.clean(note)
+        let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
+            Self.deactivating(&person, at: now, note: cleanNote)
+        }
+        let reason = cleanNote.map { " Reason: \($0)" } ?? ""
+        try? await notifications.send(to: [user.id], kind: .accountLimited, module: nil,
+                                      title: "Your account is deactivated",
+                                      body: "You can't use Benah until an administrator reactivates your account.\(reason)",
+                                      from: admin.id)
+        await log(.deactivate, target: .user, id: user.id, name: user.fullName, note: cleanNote)
+        return saved
+    }
+
+    @discardableResult
+    func reactivate(_ user: AppUser) async throws -> AppUser {
+        let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
+            Self.reactivating(&person)
+        }
+        try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
+                                      title: "Your account is active again",
+                                      body: "Welcome back. You can use Benah again.", from: admin.id)
+        await log(.reactivate, target: .user, id: user.id, name: user.fullName, note: nil)
+        return saved
+    }
+
+    nonisolated static func deactivating(_ user: inout AppUser, at date: Date, note: String?) {
+        user.deactivatedAt = date
+        user.deactivationNote = note
+    }
+
+    nonisolated static func reactivating(_ user: inout AppUser) {
+        user.deactivatedAt = nil
+        user.deactivationNote = nil
+    }
+
     nonisolated static func restricting(_ user: inout AppUser, until: Date?, note: String?) {
         user.status = .limited
         user.restrictedUntil = until

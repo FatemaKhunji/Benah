@@ -8,6 +8,8 @@
 //                                   before giving their name)
 //   signed in, Face ID never asked-> "Log in with Face ID next time?" (once per phone,
 //                                   after a password log in or sign-up)
+//   signed in, deactivated       -> AccountDeactivatedView (an admin switched the account
+//                                   off, task X3; nothing else until they reactivate it)
 //   signed in, admin             -> AdminRootView (tasks X1–X4)
 //   just signed up               -> Contacts + Notifications explainer (sign-up only)
 //   signed in, member            -> main tabs
@@ -46,6 +48,8 @@ struct RootView: View {
                                  phone: session.auth.currentPhoneNumber ?? "",
                                  session: session)
                     }
+                case .signedIn where session.isDeactivated:
+                    AccountDeactivatedView()
                 case .signedIn where !faceIDAsked && BiometricService.isAvailable && SavedLogin.phone != nil:
                     FaceIDSetupView { enabled in
                         faceIDEnabled = enabled
@@ -69,9 +73,14 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
         .animation(.easeInOut(duration: 0.3), value: faceIDAsked)
         .animation(.easeInOut(duration: 0.3), value: permissionsAsked)
+        .animation(.easeInOut(duration: 0.3), value: session.isDeactivated)
         .task {
             try? await Task.sleep(for: .seconds(1.6))
             splashMinimumElapsed = true
+        }
+        // Follows the profile live, so an admin's Deactivate / Reactivate shows at once.
+        .task(id: widgetUserId) {
+            if let widgetUserId { await session.watchProfile(uid: widgetUserId) }
         }
         // Keeps the Up next widget current while signed in; empties it after Sign out.
         .task(id: widgetUserId) {

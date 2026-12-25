@@ -190,6 +190,20 @@ final class AppSession {
         currentUser = fresh
     }
 
+    /// Keeps `currentUser` in step with users/{uid} while signed in, so an administrator's
+    /// Deactivate / Reactivate (task X3) shows at once, without signing out. Runs until the
+    /// task is cancelled (RootView restarts it when the signed-in account changes).
+    func watchProfile(uid: String) async {
+        do {
+            for try await fresh in store.listen(AppUser.self, at: FirestorePath.user(uid)) {
+                guard let fresh, fresh.id == userId else { continue }
+                if fresh != currentUser { currentUser = fresh }
+            }
+        } catch {
+            // Signed out or offline: keep the copy we have. The next sign-in starts it again.
+        }
+    }
+
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
@@ -236,4 +250,7 @@ final class AppSession {
 
     /// Restricted members can browse but not create (task X4).
     var isLimited: Bool { currentUser?.isLimited ?? false }
+
+    /// Deactivated by an administrator (task X3): RootView shows AccountDeactivatedView only.
+    var isDeactivated: Bool { currentUser?.isDeactivated ?? false }
 }

@@ -64,6 +64,34 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertNil(user.restrictionNote)
     }
 
+    func testDeactivateThenReactivate() {
+        var user = person("e", "Erin")
+        XCTAssertFalse(user.isDeactivated)
+        AdminService.deactivating(&user, at: now, note: "Fake groups")
+        XCTAssertTrue(user.isDeactivated)
+        XCTAssertEqual(user.deactivationNote, "Fake groups")
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: user, now: now), "Deactivated")
+        XCTAssertEqual(AdminAccountsViewModel.statusTone(for: user, now: now), .neutral)
+        XCTAssertNotNil(AdminAccountsViewModel.deactivationText(for: user))
+        AdminService.reactivating(&user)
+        XCTAssertFalse(user.isDeactivated)
+        XCTAssertNil(user.deactivationNote)
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: user, now: now), "Active")
+        XCTAssertNil(AdminAccountsViewModel.deactivationText(for: user))
+    }
+
+    func testDeactivatedWinsOverRestrictedButAdminWinsOverBoth() {
+        var restricted = person("r", "Reem", limitedUntil: .some(nil))
+        AdminService.deactivating(&restricted, at: now, note: nil)
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: restricted, now: now), "Deactivated")
+        // Reactivating keeps the restriction: the two are separate.
+        AdminService.reactivating(&restricted)
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: restricted, now: now), "Restricted")
+        var staff = person("s", "Sara", role: .admin)
+        AdminService.deactivating(&staff, at: now, note: nil)
+        XCTAssertEqual(AdminAccountsViewModel.statusText(for: staff, now: now), "Admin")
+    }
+
     func testNotesAreTrimmedAndEmptyIsNil() {
         XCTAssertNil(AdminService.clean("   \n"))
         XCTAssertEqual(AdminService.clean("  Spam  "), "Spam")

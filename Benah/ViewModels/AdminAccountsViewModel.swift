@@ -77,10 +77,27 @@ final class AdminAccountsViewModel {
             .sorted { $0.fullName.localizedCaseInsensitiveCompare($1.fullName) == .orderedAscending }
     }
 
-    /// "Admin", "Restricted", "Active": the badge on each row.
+    /// "Admin", "Deactivated", "Restricted", "Active": the badge on each row.
     nonisolated static func statusText(for user: AppUser, now: Date = .now) -> String {
         if user.role == .admin { return "Admin" }
+        if user.isDeactivated { return "Deactivated" }
         return user.isLimited(at: now) ? "Restricted" : "Active"
+    }
+
+    /// The badge colour for `statusText`: deactivated is grey (switched off).
+    nonisolated static func statusTone(for user: AppUser, now: Date = .now) -> BadgeTone {
+        switch statusText(for: user, now: now) {
+        case "Admin": .brand
+        case "Deactivated": .neutral
+        case "Restricted": .danger
+        default: .success
+        }
+    }
+
+    /// "Deactivated on Fri 25 Dec", or nil when the account isn't deactivated.
+    nonisolated static func deactivationText(for user: AppUser) -> String? {
+        guard let date = user.deactivatedAt else { return nil }
+        return "Deactivated on \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
     }
 
     /// "Restricted until Wed 23 Dec" / "Restricted until an admin lifts it".

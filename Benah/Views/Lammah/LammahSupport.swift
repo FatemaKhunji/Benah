@@ -393,6 +393,8 @@ struct DayTimesSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var parts: Set<DayPart> = []
+    /// The time was picked from the lower row (Morning or Night), not the prayer times.
+    @State private var isGeneral = false
 
     private var allowedSet: Set<DayPart> { Set(allowed) }
     var body: some View {
@@ -433,7 +435,7 @@ struct DayTimesSheet: View {
             if !prayerParts.isEmpty {
                 ChipFlow(spacing: Space.s8) {
                     ForEach(prayerParts, id: \.self) { part in
-                        chip(part.name, parts: [part])
+                        prayerChip(part)
                     }
                 }
             }
@@ -442,8 +444,8 @@ struct DayTimesSheet: View {
             if hasMorning || hasNight {
                 if !prayerParts.isEmpty { orDivider }
                 ChipFlow(spacing: Space.s8) {
-                    if hasMorning { chip(DayPart.morning.name, parts: [.morning]) }
-                    if hasNight { chip("Night", parts: nightParts) }
+                    if hasMorning { generalChip(DayPart.morning.name, parts: [.morning]) }
+                    if hasNight { generalChip("Night", parts: nightParts) }
                 }
             }
 
@@ -472,6 +474,7 @@ struct DayTimesSheet: View {
             // Only a time that was actually chosen starts selected.
             let chosen = Set(initial).intersection(allowedSet)
             parts = chosen == allowedSet ? [] : chosen
+            isGeneral = parts == [.morning] || parts == nightParts
         }
     }
 
@@ -481,14 +484,30 @@ struct DayTimesSheet: View {
     private var nightParts: Set<DayPart> { [.maghrib, .isha] }
     private var hasNight: Bool { nightParts.isSubset(of: allowedSet) }
 
-    /// Lit when all its parts are picked; tapping it again takes them off.
-    private func chip(_ title: String, parts chipParts: Set<DayPart>) -> some View {
-        BenahChip(title, isSelected: chipParts.isSubset(of: parts)) {
-            if chipParts.isSubset(of: parts) {
-                parts.subtract(chipParts)
-            } else {
-                parts.formUnion(chipParts)
+    // The two rows never mix: picking from one clears the other.
+
+    /// Prayer times can be combined with each other.
+    private func prayerChip(_ part: DayPart) -> some View {
+        BenahChip(part.name, isSelected: !isGeneral && parts.contains(part)) {
+            if isGeneral {
+                parts = []
+                isGeneral = false
             }
+            if parts.contains(part) {
+                parts.remove(part)
+            } else {
+                parts.insert(part)
+            }
+            return
+        }
+    }
+
+    /// Morning or Night: one at a time.
+    private func generalChip(_ title: String, parts chipParts: Set<DayPart>) -> some View {
+        let isOn = isGeneral && parts == chipParts
+        return BenahChip(title, isSelected: isOn) {
+            parts = isOn ? [] : chipParts
+            isGeneral = !isOn
             return
         }
     }
@@ -514,6 +533,7 @@ struct DayTimesSheet: View {
         let sorted = Array(parts).sorted()
         if parts == Set(DayPart.allCases) { return "Any time" }
         let times = sorted.summary.components(separatedBy: " · ").last ?? ""
+        if isGeneral && parts == nightParts { return "Night · \(times)" }
         return "\(sorted.map(\.name).joined(separator: " + ")) · \(times)"
     }
 }

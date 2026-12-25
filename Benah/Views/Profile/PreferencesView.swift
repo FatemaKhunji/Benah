@@ -50,21 +50,6 @@ struct PreferencesView: View {
                 }
                 }
 
-                Section {
-                    LabeledContent {
-                        Text("System")
-                    } label: {
-                        rowLabel("Motion", "Follows your iPhone")
-                    }
-                    LabeledContent {
-                        Text("System")
-                    } label: {
-                        rowLabel("Text size", "Follows your iPhone")
-                    }
-                } header: {
-                    Text("Accessibility")
-                }
-
                 if let error = viewModel.errorMessage {
                     Section {
                         Text(error).foregroundStyle(Color.benah.danger)
@@ -83,12 +68,6 @@ struct PreferencesView: View {
         }
     }
 
-    private func rowLabel(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-            Text(subtitle).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-        }
-    }
 
     // 📘 Learning note: a custom Binding
     // A Toggle needs a Binding (get + set). Here "set" saves to the profile instead of

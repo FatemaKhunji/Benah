@@ -236,16 +236,18 @@ struct LammahCalendar: View {
         return firstOfMonth < limit
     }
 
-    /// Weeks of the month, Sunday first; nil fills the spaces before the 1st and after the last day.
-    private var weeks: [[Date?]] {
+    /// Full weeks (Sunday first) covering the month, so the first and last week also hold the
+    /// days that belong to the months either side.
+    private var weeks: [[Date]] {
         guard let range = calendar.range(of: .day, in: .month, for: firstOfMonth) else { return [] }
         let leading = calendar.component(.weekday, from: firstOfMonth) - 1 // Sunday = 1
-        var cells: [Date?] = Array(repeating: nil, count: leading)
-        for day in range {
-            cells.append(calendar.date(byAdding: .day, value: day - 1, to: firstOfMonth))
-        }
-        while cells.count % 7 != 0 { cells.append(nil) }
-        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
+        let count = (leading + range.count + 6) / 7 * 7
+        let cells = (0..<count).compactMap { calendar.date(byAdding: .day, value: $0 - leading, to: firstOfMonth) }
+        return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<min($0 + 7, cells.count)]) }
+    }
+
+    private func isInShownMonth(_ day: Date) -> Bool {
+        calendar.isDate(day, equalTo: firstOfMonth, toGranularity: .month)
     }
 
     private let weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"]
@@ -269,8 +271,16 @@ struct LammahCalendar: View {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     HStack(spacing: 4) {
                         if showsWeekBoxes { weekBox(week) }
-                        ForEach(0..<7, id: \.self) { index in
-                            if let day = week[index] { cell(day) } else { Color.clear.frame(maxWidth: .infinity, minHeight: 44) }
+                        ForEach(week, id: \.self) { day in
+                            if isInShownMonth(day) {
+                                cell(day)
+                            } else if showsWeekBoxes {
+                                // A whole week can run into the next month: show those days,
+                                // faded, so it's clear they are picked too.
+                                cell(day).opacity(isSelected(day) ? 0.7 : 0.45)
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, minHeight: 44)
+                            }
                         }
                     }
                 }
@@ -308,8 +318,8 @@ struct LammahCalendar: View {
         .accessibilityLabel(label)
     }
 
-    private func weekBox(_ week: [Date?]) -> some View {
-        let days = week.compactMap { $0 }.filter(isEnabled)
+    private func weekBox(_ week: [Date]) -> some View {
+        let days = week.filter(isEnabled)
         let allPicked = !days.isEmpty && days.allSatisfy(isSelected)
         return CheckboxView(isChecked: Binding(get: { allPicked }, set: { onToggleWeek(days, $0) }))
             .frame(width: 32, height: 44)

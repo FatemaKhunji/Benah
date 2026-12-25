@@ -158,7 +158,9 @@ struct LammahService {
     private func notifyInvited(_ userIds: [String], lammah: Lammah) async {
         guard !userIds.isEmpty else { return }
         let place = lammah.confirmedVenue.map { " at \($0.name)" } ?? ""
-        let body = "Pick the days you're free\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
+        let ask = "Pick the days you're free\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
+        // What the Lammah is about comes first, when the host wrote something.
+        let body = lammah.description.isEmpty ? ask : "\(lammah.description)\n\(ask)"
         try? await NotificationService(store: store)
             .send(to: userIds, kind: .invitation, module: .lammah,
                   title: "\(me.fullName) invited you to \(lammah.title)", body: body,

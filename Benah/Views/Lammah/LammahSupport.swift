@@ -430,16 +430,20 @@ struct DayTimesSheet: View {
             .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .accessibilityElement(children: .combine)
 
-            ChipFlow(spacing: Space.s8) {
-                ForEach(allowed.sorted(), id: \.self) { part in
-                    BenahChip(part.name, isSelected: parts.contains(part)) {
-                        if parts.contains(part) {
-                            parts.remove(part)
-                        } else {
-                            parts.insert(part)
-                        }
-                        return
+            if !prayerParts.isEmpty {
+                ChipFlow(spacing: Space.s8) {
+                    ForEach(prayerParts, id: \.self) { part in
+                        chip(part.name, parts: [part])
                     }
+                }
+            }
+
+            // Morning and Night sit on their own row, apart from the prayer times.
+            if hasMorning || hasNight {
+                if !prayerParts.isEmpty { orDivider }
+                ChipFlow(spacing: Space.s8) {
+                    if hasMorning { chip(DayPart.morning.name, parts: [.morning]) }
+                    if hasNight { chip("Night", parts: nightParts) }
                 }
             }
 
@@ -469,6 +473,35 @@ struct DayTimesSheet: View {
             let chosen = Set(initial).intersection(allowedSet)
             parts = chosen == allowedSet ? [] : chosen
         }
+    }
+
+    private var prayerParts: [DayPart] { allowed.filter { $0 != .morning }.sorted() }
+    private var hasMorning: Bool { allowedSet.contains(.morning) }
+    /// Night is Maghrib and Isha together, so it is only offered when both are.
+    private var nightParts: Set<DayPart> { [.maghrib, .isha] }
+    private var hasNight: Bool { nightParts.isSubset(of: allowedSet) }
+
+    /// Lit when all its parts are picked; tapping it again takes them off.
+    private func chip(_ title: String, parts chipParts: Set<DayPart>) -> some View {
+        BenahChip(title, isSelected: chipParts.isSubset(of: parts)) {
+            if chipParts.isSubset(of: parts) {
+                parts.subtract(chipParts)
+            } else {
+                parts.formUnion(chipParts)
+            }
+            return
+        }
+    }
+
+    private var orDivider: some View {
+        HStack(spacing: Space.s8) {
+            Rectangle().fill(Color.benah.borderDefault).frame(height: 1)
+            Text("or")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+            Rectangle().fill(Color.benah.borderDefault).frame(height: 1)
+        }
+        .accessibilityHidden(true)
     }
 
     /// Some times were offered for this day (so picking nothing keeps those).

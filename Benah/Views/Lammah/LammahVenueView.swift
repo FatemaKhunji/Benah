@@ -6,8 +6,8 @@
 // The "choose the place" step of a people-first Lammah (stage .venueVote). It works like the date
 // vote (LammahDateVoteView):
 //   Before the vote opens: only the host sees the places page (add / remove, then "Open the vote").
-//   Vote open:             everyone picks one place, with the votes shown next to each. After
-//                          submitting you go back to the list; open the Lammah again to change it.
+//   Vote open:             everyone picks one place, with the votes shown next to each. You stay
+//                          on the page after submitting and can change your vote.
 //                          The host also sees who has voted and can remind the rest.
 //   When everyone has voted the place with the most votes is confirmed by the app. Only on a tie
 //   does the host choose between the tied places ("Confirm") or add a new place.
@@ -27,7 +27,6 @@ struct LammahVenueView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showAdd = false
@@ -338,12 +337,10 @@ struct LammahVenueView: View {
         await run { try await $0.openVenueVote(lammah.id) }
     }
 
-    /// Saves my vote and goes back to the list; opening the Lammah again lets me change it.
+    /// Saves my vote. I stay on the page and can change it until voting is over.
     private func vote() async {
         guard let selectedId else { return }
-        if await run(success: "Your vote is in.", { try await $0.voteVenue(lammah.id, venueId: selectedId) }) {
-            dismiss()
-        }
+        await run(success: "Your vote is in.") { try await $0.voteVenue(lammah.id, venueId: selectedId) }
     }
 
     private func confirm() async {

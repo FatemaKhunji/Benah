@@ -21,7 +21,6 @@ struct LammahPlanView: View {
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
 
     @State private var busy = false
     /// My answer while I'm choosing: starts as my saved answer, or "coming" before I answer.
@@ -318,9 +317,9 @@ struct LammahPlanView: View {
                 } else {
                     Button {
                         Task {
+                            // Everyone stays on the plan after answering.
                             guard await saveAttendance() else { return }
-                            // Members go back to the list; the host stays to confirm everything.
-                            if isHost { isChanging = false } else { dismiss() }
+                            isChanging = false
                         }
                     } label: {
                         if busy {

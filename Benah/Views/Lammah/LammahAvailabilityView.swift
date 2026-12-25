@@ -6,9 +6,9 @@
 // Shown inside LammahDetailView while the Lammah is collecting availability.
 //   Member: tap the days I can make on the calendar (only the days the host offered), change the
 //           parts of a day with the pencil, then "Save my days" (or tick "None of these days
-//           work for me" and send that). Saving takes me back to the list;
-//           opening the Lammah again shows my days and "Change my days".
-//   Host:   the same, but after saving the host stays here: who has shared, "Send a reminder",
+//           work for me" and send that). After saving I stay on the page,
+//           which shows my days and "Change my days".
+//   Host:   the same, and the host also sees who has shared, "Send a reminder",
 //           "My free days", and "Start the vote". The days to vote on are picked by the app
 //           (Lammah.datePlan), not by the host.
 
@@ -20,7 +20,6 @@ struct LammahAvailabilityView: View {
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
 
     /// My picks while editing: day → parts of the day.
     @State private var days: [Date: [DayPart]] = [:]
@@ -318,9 +317,6 @@ struct LammahAvailabilityView: View {
             toasts.show(list.isEmpty ? "Got it. None of these days work for you." : "Your days are saved.",
                         tone: .success, reduceMotion: reduceMotion)
             days = Dictionary(uniqueKeysWithValues: list.map { ($0.day, $0.parts) })
-            // Members go back to the list; reopening the Lammah shows their days. The host stays
-            // here, because the host starts the vote from this page.
-            if !isHost { dismiss() }
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

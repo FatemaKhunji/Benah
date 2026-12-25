@@ -5,8 +5,8 @@
 //
 // Shown inside LammahDetailView while the Lammah is in the date vote. The place vote
 // (LammahVenueView) works the same way.
-//   Everyone: pick one day; the number of votes sits next to each day. After submitting you are
-//             taken back to the list; open the Lammah again to change your vote.
+//   Everyone: pick one day; the number of votes sits next to each day. You stay on the page
+//             after submitting and can change your vote until voting is over.
 //   Host:     also sees who has voted, and can remind people who haven't.
 //   When everyone has voted the day with the most votes is confirmed by the app. On a tie a
 //   pop-up asks the host to go with one of the tied days or change the dates. That is the
@@ -19,7 +19,6 @@ struct LammahDateVoteView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The day I tapped but haven't submitted yet.
@@ -317,8 +316,7 @@ struct LammahDateVoteView: View {
         session.currentUser.map { LammahService(store: session.store, me: $0) }
     }
 
-    /// Saves my vote and takes me back to the list. Opening the Lammah again shows my vote,
-    /// and I can change it there until voting is over.
+    /// Saves my vote. I stay on the page and can change it until voting is over.
     private func submit() async {
         guard let service = makeService(), let day = pending else { return }
         isWorking = true
@@ -327,7 +325,6 @@ struct LammahDateVoteView: View {
             try await service.voteDate(lammah.id, day: day)
             selected = nil
             toasts.show("Your vote is in.", tone: .success, reduceMotion: reduceMotion)
-            dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

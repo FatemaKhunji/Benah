@@ -83,6 +83,19 @@ final class NotificationService {
         }
     }
 
+    /// Removes these notifications from the person's list for good.
+    func delete(_ ids: [String], for userId: String) async throws {
+        let store = store
+        let paths = ids.map { path(userId, $0) }
+        // Together, so deleting a long list doesn't wait for one at a time.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for path in paths {
+                group.addTask { try await store.delete(at: path) }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     private func path(_ userId: String, _ id: String) -> String {
         "\(FirestorePath.notifications(of: userId))/\(id)"
     }

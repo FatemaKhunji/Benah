@@ -7,6 +7,7 @@
 //   • segmented control to filter by module
 //   • "Today" / "Earlier" sections, with "Mark all as read"
 //   • unread notifications have a navy dot and a bold title
+//   • the bin button: pick notifications to delete, or delete all of them (asks first)
 //   • tapping one marks it read and opens its group ON TOP of this list, so Back
 //     comes back here (a Jam'iya, Lammah or Qattah); otherwise it opens the module's tab
 //   • a Lammah reminder that no longer needs anything (already done, Lammah deleted)
@@ -40,6 +41,13 @@ struct NotificationsView: View {
     }
     /// "Your account is restricted / active again" opens what it means (task X3).
     @State private var showAccountStatus = false
+    /// Picking notifications to delete.
+    @State private var isSelecting = false
+    @State private var selectedIds: Set<String> = []
+    /// What the "are you sure?" pop-up is about to delete.
+    @State private var idsToDelete: Set<String> = []
+    @State private var confirmDelete = false
+    @State private var isDeleting = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,6 +68,19 @@ struct NotificationsView: View {
         }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting { deleteBar }
+        }
+        .alert(idsToDelete.count == 1 ? "Delete this notification?" : "Delete \(idsToDelete.count) notifications?",
+               isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { Task { await delete() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This can't be undone.")
+        }
+        // Another tab shows other notifications, so nothing hidden stays selected.
+        .onChange(of: viewModel?.filter) { selectedIds = [] }
+        .onChange(of: visibleIds.isEmpty) { _, isEmpty in if isEmpty { stopSelecting() } }
         // Pushed on top of this list, so Back returns to the notifications.
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openQattahId) { id in QattahDetailView(qattahId: id, title: "Qattah") }
@@ -103,10 +124,94 @@ struct NotificationsView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 Spacer()
+                if isSelecting {
+                    Button("Cancel") { stopSelecting() }
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .disabled(isDeleting)
+                } else if !visibleIds.isEmpty {
+                    deleteMenu
+                }
             }
         }
         .frame(height: 52)
         .padding(.horizontal, Space.s12)
+    }
+
+    // MARK: - Deleting
+
+    /// The notifications on screen (the current tab).
+    private var visibleIds: Set<String> { Set(viewModel?.filtered.map(\.id) ?? []) }
+
+    private var deleteMenu: some View {
+        Menu {
+            Button("Select notifications") { isSelecting = true }
+            Button(viewModel?.filter.map { "Delete all \($0.displayName)" } ?? "Delete all", role: .destructive) {
+                ask(toDelete: visibleIds)
+            }
+        } label: {
+            BenahIconView(.trash, size: 20)
+                .foregroundStyle(Color.benah.textPrimary)
+                .frame(width: 44, height: 44)
+                .background(Color.benah.bgSurface, in: Circle())
+                .elevation(.card)
+        }
+        .accessibilityLabel("Delete notifications")
+    }
+
+    private var deleteBar: some View {
+        let count = selectedIds.intersection(visibleIds).count
+        return BottomActionBar {
+            Button {
+                ask(toDelete: selectedIds.intersection(visibleIds))
+            } label: {
+                if isDeleting { ProgressView() }
+                else { Text(count == 0 ? "Select notifications to delete" : "Delete (\(count))") }
+            }
+            .buttonStyle(.benah(.destructive))
+            .disabled(count == 0 || isDeleting)
+        }
+        // The bar takes the tab bar's place while selecting.
+        .hidesBenahTabBar()
+    }
+
+    private func selectableRow(_ notification: AppNotification, detail: String) -> some View {
+        let isSelected = selectedIds.contains(notification.id)
+        return HStack(spacing: Space.s8) {
+            CheckboxView(isChecked: .constant(isSelected))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            NotificationRow(notification: notification, detail: detail, showsChevron: false) {
+                if isSelected { selectedIds.remove(notification.id) }
+                else { selectedIds.insert(notification.id) }
+            }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+
+    private func ask(toDelete ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        idsToDelete = ids
+        confirmDelete = true
+    }
+
+    private func stopSelecting() {
+        isSelecting = false
+        selectedIds = []
+    }
+
+    private func delete() async {
+        guard let viewModel else { return }
+        let count = idsToDelete.count
+        isDeleting = true
+        defer { isDeleting = false }
+        if await viewModel.delete(idsToDelete) {
+            stopSelecting()
+            toasts.show(count == 1 ? "Notification deleted" : "\(count) notifications deleted", tone: .success)
+        } else {
+            toasts.show("Couldn't delete. Check your connection and try again.", tone: .danger)
+        }
     }
 
     // MARK: - Content
@@ -136,18 +241,23 @@ struct NotificationsView: View {
                 ForEach(Array(viewModel.sections.enumerated()), id: \.element.id) { index, section in
                     VStack(alignment: .leading, spacing: Space.s8) {
                         sectionHeader(section.title,
-                                      showsMarkAll: index == 0 && viewModel.unreadCount > 0,
+                                      showsMarkAll: index == 0 && !isSelecting && viewModel.unreadCount > 0,
+                                      showsSelectAll: index == 0 && isSelecting,
                                       viewModel: viewModel)
                         ForEach(section.items) { notification in
-                            NotificationRow(
-                                notification: notification,
-                                detail: viewModel.detailLine(for: notification),
-                                onOpen: {
-                                    Task {
-                                        await viewModel.open(notification)
-                                        open(notification)
-                                    }
-                                })
+                            if isSelecting {
+                                selectableRow(notification, detail: viewModel.detailLine(for: notification))
+                            } else {
+                                NotificationRow(
+                                    notification: notification,
+                                    detail: viewModel.detailLine(for: notification),
+                                    onOpen: {
+                                        Task {
+                                            await viewModel.open(notification)
+                                            open(notification)
+                                        }
+                                    })
+                            }
                         }
                     }
                     .padding(.horizontal, Space.s20)
@@ -192,7 +302,7 @@ struct NotificationsView: View {
         }
     }
 
-    private func sectionHeader(_ title: String, showsMarkAll: Bool,
+    private func sectionHeader(_ title: String, showsMarkAll: Bool, showsSelectAll: Bool,
                                viewModel: NotificationsViewModel) -> some View {
         HStack {
             Text(title)
@@ -200,6 +310,14 @@ struct NotificationsView: View {
                 .foregroundStyle(Color.benah.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
+            if showsSelectAll {
+                let allSelected = visibleIds.isSubset(of: selectedIds)
+                Button(allSelected ? "Deselect all" : "Select all") {
+                    selectedIds = allSelected ? [] : visibleIds
+                }
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.brandNavy)
+            }
             if showsMarkAll {
                 Button("Mark all as read") {
                     Task {

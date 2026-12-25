@@ -142,6 +142,8 @@ struct ActivityRow: View {
 struct NotificationRow: View {
     let notification: AppNotification
     let detail: String
+    /// Off while picking notifications to delete: tapping selects instead of opening.
+    var showsChevron = true
     let onOpen: () -> Void
 
     /// "<full name> wants to join…" → their initials. Only for notifications about a person.
@@ -191,8 +193,10 @@ struct NotificationRow: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                BenahIconView(.chevron, size: 18)
-                    .foregroundStyle(Color.benah.textSecondary)
+                if showsChevron {
+                    BenahIconView(.chevron, size: 18)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
             }
             .benahCard()
             .contentShape(Rectangle())

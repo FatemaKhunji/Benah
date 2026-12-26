@@ -23,7 +23,7 @@ struct AdminManageView: View {
     @State private var done: String?
 
     private var active: [Announcement] {
-        announcements.filter(\.isActive).sorted { $0.createdAt > $1.createdAt }
+        announcements.filter { $0.isShowing() }.sorted { $0.createdAt > $1.createdAt }
     }
 
     var body: some View {
@@ -75,7 +75,7 @@ struct AdminManageView: View {
             }
         }
         .sheet(isPresented: $showCompose) {
-            AdminAnnouncementSheet { title, body in await post(title: title, body: body) }
+            AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
         }
         .alert("Pause \(pauseTarget?.displayName ?? "")?", isPresented: Binding(
             get: { pauseTarget != nil }, set: { if !$0 { pauseTarget = nil } })) {
@@ -170,7 +170,8 @@ struct AdminManageView: View {
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        Text("By \(item.adminName) · \(item.createdAt.formatted(.relative(presentation: .named)))")
+                        Text("By \(item.adminName) · \(item.createdAt.formatted(.relative(presentation: .named)))"
+                             + (item.endsAt.map { " · Ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))" } ?? ""))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textTertiary)
                     }
@@ -183,7 +184,7 @@ struct AdminManageView: View {
         } header: {
             Text("Announcements")
         } footer: {
-            Text("Shows at the top of every member's Home until you end it.")
+            Text("Shows at the top of every member's Home until its end time, or until you end it.")
         }
     }
 
@@ -206,13 +207,15 @@ struct AdminManageView: View {
         }
     }
 
-    private func post(title: String, body: String) async -> Bool {
+    private func post(title: String, body: String, length: AnnouncementLength) async -> Bool {
         guard let service = session.adminService else { return false }
         isWorking = true
         defer { isWorking = false }
         do {
-            try await service.announce(title: title, body: body)
-            done = "Posted. Members see it at the top of Home."
+            let ends = length.end(from: .now)
+            try await service.announce(title: title, body: body, endsAt: ends)
+            done = "Posted. Members see it at the top of Home"
+                + (ends.map { " until \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))." } ?? ".")
             error = nil
             return true
         } catch {
@@ -234,10 +237,11 @@ struct AdminManageView: View {
 
 /// Title + message, with a preview of how members will see it.
 struct AdminAnnouncementSheet: View {
-    let onPost: (String, String) async -> Bool
+    let onPost: (String, String, AnnouncementLength) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var message = ""
+    @State private var length: AnnouncementLength = .untilEnded
     @State private var isWorking = false
 
     var body: some View {
@@ -251,6 +255,14 @@ struct AdminAnnouncementSheet: View {
                         .lineLimit(2...5)
                 } header: {
                     Text("Message (optional)")
+                }
+                Section {
+                    Picker("Show for", selection: $length) {
+                        ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text(length == .untilEnded ? "It shows until you end it in Manage."
+                                               : "It disappears by itself after \(length.title). You can still end it sooner.")
                 }
                 if !title.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Members will see") {
@@ -269,7 +281,7 @@ struct AdminAnnouncementSheet: View {
                     Button(isWorking ? "Posting…" : "Post") {
                         Task {
                             isWorking = true
-                            let posted = await onPost(title, message)
+                            let posted = await onPost(title, message, length)
                             isWorking = false
                             if posted { dismiss() }
                         }
@@ -321,7 +333,7 @@ struct AdminActionLogView: View {
             }
             Section {
                 if isLoading {
-                    ProgressView().frame(maxWidth: .infinity)
+                    AdminSkeletonRows()
                 } else if shown.isEmpty {
                     Text("Nothing yet. Each restrict, removal, report and announcement is listed here.")
                         .foregroundStyle(Color.benah.textSecondary)

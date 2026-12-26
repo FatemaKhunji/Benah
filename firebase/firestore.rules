@@ -234,9 +234,10 @@ service cloud.firestore {
           && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
       }
 
-      // Invited member accepts: removes only themselves from invitedIds.
+      // Invited member accepts: removes only themselves from invitedIds. A restricted
+      // account can't (it would be joining a new group); declining still works.
       function acceptsInvitation() {
-        return isMember() && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
+        return isMember() && notLimited() && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
           && removesOnlyMe('invitedIds');
       }
 
@@ -474,8 +475,16 @@ service cloud.firestore {
         && ((request.resource.data.approach in ['dateFirst', 'placeFirst']
               && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && (uid() in resource.data.participantIds || isAdmin() || joinsLammahWithCode());
+      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || notLimited()))
+                                      || isAdmin() || joinsLammahWithCode());
       allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
+      // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
+      // account can't (declining removes me from participantIds too, so it still works).
+      function acceptsLammahInvite() {
+        return uid() in resource.data.get('invitedIds', [])
+          && !(uid() in request.resource.data.get('invitedIds', []))
+          && uid() in request.resource.data.participantIds;
+      }
     }
 
     // ---------- Qattah ----------

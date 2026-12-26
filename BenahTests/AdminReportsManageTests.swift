@@ -117,4 +117,51 @@ final class AdminReportsManageTests: XCTestCase {
                        "A Lammah has no money in it")
         XCTAssertTrue(ReportReason.choices(for: .qattah).contains(ReportReason.paidNotConfirmed))
     }
+
+    // MARK: Needs you · bell · appeals · announcement end time
+
+    func testNeedsYouListsNewMineAppealsAndTheAnnouncement() {
+        var mine = report("m"); mine.handlerId = "sarah"
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        let money = report("p")   // "A payment problem", nobody took it
+        let showing = Announcement(id: "x", title: "Payments are slow", body: "", adminId: "s", adminName: "S",
+                                   endsAt: base.addingTimeInterval(3600))
+        let todos = AdminNeedsYou.todos(reports: [mine, appeal, money], announcements: [showing], me: "sarah", now: base)
+        XCTAssertEqual(todos.map(\.kind), [.newReports, .appeals, .mine, .announcement])
+        XCTAssertEqual(todos.first?.detail, "Nobody has taken them yet · 1 about money")
+        XCTAssertEqual(todos.first(where: { $0.kind == .mine })?.goal, .reports(.mine))
+        XCTAssertTrue(AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base).isEmpty)
+    }
+
+    func testAnnouncementStopsShowingAtItsEndTime() {
+        var a = Announcement(id: "x", title: "T", body: "", adminId: "s", adminName: "S",
+                             endsAt: base.addingTimeInterval(60))
+        XCTAssertTrue(a.isShowing(at: base))
+        XCTAssertFalse(a.isShowing(at: base.addingTimeInterval(120)))
+        a.endsAt = nil
+        XCTAssertTrue(a.isShowing(at: base.addingTimeInterval(1_000_000)), "No end time: until an admin ends it")
+        XCTAssertNotNil(AnnouncementLength.day.end(from: base))
+        XCTAssertNil(AnnouncementLength.untilEnded.end(from: base))
+    }
+
+    func testBellShowsOthersDecisionsAndCountsOnlyNewOnes() {
+        var done = report("d", open: false, hoursAgo: 5, resolvedHoursAgo: 1)
+        done.resolvedById = "fatima"; done.resolvedByName = "Fatima Ahmed"
+        var mineDone = report("me", open: false, hoursAgo: 5, resolvedHoursAgo: 2)
+        mineDone.resolvedById = "sarah"
+        let fresh = report("n", hoursAgo: 0.5)
+        let notices = AdminNeedsYou.notices(reports: [done, mineDone, fresh], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(notices.first?.reportId, "n", "Newest first")
+        XCTAssertTrue(notices.contains { $0.kind == .resolved && $0.title == "Fatima Ahmed resolved a report" })
+        XCTAssertFalse(notices.contains { $0.kind == .resolved && $0.reportId == "me" }, "Not my own decisions")
+        XCTAssertEqual(AdminNeedsYou.unseenCount(notices, seenAt: base.addingTimeInterval(-3600)), 1)
+    }
+
+    func testAppealsHaveTheirOwnFilterAndReason() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        XCTAssertTrue(appeal.isAppeal)
+        XCTAssertEqual(AdminReportsView.shown([appeal, report("b")], tab: .all, topic: .appeal, me: "").map(\.id), ["a"])
+        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Reason: Didn't pay twice")
+        XCTAssertEqual(AdminService.appealReason("Restriction kept"), "")
+    }
 }

@@ -66,7 +66,7 @@ struct AdminAccountsView: View {
             let people = model?.shown(listFilter, search: search) ?? []
             Section {
                 if model?.isLoading ?? true {
-                    ProgressView().frame(maxWidth: .infinity)
+                    AdminSkeletonRows()
                 } else if people.isEmpty {
                     Text(search.isEmpty ? "Nobody here yet." : "No one matches \"\(search)\".")
                         .benahFont(.bodyM)

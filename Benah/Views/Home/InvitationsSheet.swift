@@ -136,6 +136,7 @@ private struct InvitationCardLayout: View {
     let busy: Bool
     let onDecline: () -> Void
     let onAccept: () -> Void
+    @Environment(AppSession.self) private var session
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -166,8 +167,15 @@ private struct InvitationCardLayout: View {
                 Button("Accept", action: onAccept)
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
+                    // A restricted account can't join new groups (task X3); declining still works.
+                    .disabled(session.isLimited)
             }
             .disabled(busy)
+            if session.isLimited {
+                Text("Your account is restricted, so you can't accept invitations for now.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            }
         }
         .benahCard()
     }

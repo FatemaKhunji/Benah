@@ -329,6 +329,7 @@ struct JamiyaService {
     private static let newDateNeeded = "Everyone's in, but the start date has passed. Pick a new one so it can start."
 
     func acceptInvitation(_ jamiyaId: String) async throws {
+        guard !me.isLimited else { throw AccountLimitError.restricted }
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }

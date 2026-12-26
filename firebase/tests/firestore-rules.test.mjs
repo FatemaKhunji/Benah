@@ -462,6 +462,14 @@ await t('Erin deletes her reason', 'deny', () => del(E, 'restrictions/erin'));
 await t('Erin (restricted) creates a Jamiya', 'deny', () => setDoc(doc(E, 'jamiyas/e1'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
 await t('Erin shortens her own restriction', 'deny', () => updateDoc(doc(E, 'users/erin'), { restrictedUntil: past }));
 await t('Erin still edits her name', 'allow', () => updateDoc(doc(E, 'users/erin'), { firstName: 'Erin' }));
+// A restricted account can't accept an invitation (that's joining a new group), but can decline
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'jamiyas/inv1'), { ...jam, status: 'waiting', memberIds: ['alice', 'erin'], invitedIds: ['erin'] });
+  await setDoc(doc(ctx.firestore(), 'lammahs/inv2'), { ...lam, participantIds: ['alice', 'erin'], invitedIds: ['erin'] });
+});
+await t('Erin (restricted) accepts a Jamiya invitation', 'deny', () => updateDoc(doc(E, 'jamiyas/inv1'), { invitedIds: [] }));
+await t('Erin (restricted) accepts a Lammah invitation', 'deny', () => updateDoc(doc(E, 'lammahs/inv2'), { invitedIds: [] }));
+await t('Erin (restricted) declines the Lammah invitation', 'allow', () => updateDoc(doc(E, 'lammahs/inv2'), { invitedIds: [], participantIds: ['alice'] }));
 await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), 'users/erin'), { restrictedUntil: past }));
 await t('Erin creates a Jamiya after her 7 days ended', 'allow', () => setDoc(doc(E, 'jamiyas/e2'), { ...jam, hostId: 'erin', memberIds: ['erin'] }));
 await t('Dave (admin) lifts the restriction', 'allow', () => updateDoc(doc(D, 'users/erin'), { status: 'active', restrictedUntil: deleteField() }));

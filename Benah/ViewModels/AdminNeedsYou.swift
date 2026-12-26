@@ -1,0 +1,126 @@
+// AdminNeedsYou.swift
+// Task X1 (Sarah Aljannusani): what the Overview's "Needs you" card and the bell show.
+// Both are worked out from data the Overview already listens to (reports, announcements),
+// so nothing new is saved in Firestore. Pure functions, so the unit tests can check them.
+
+import Foundation
+
+/// One line of the "Needs you" card.
+struct AdminTodo: Identifiable, Equatable, Sendable {
+    enum Kind: String, Sendable { case newReports, mine, appeals, announcement }
+    enum Goal: Equatable, Sendable { case reports(ReportTab), manage }
+
+    let kind: Kind
+    let title: String
+    let detail: String
+    let goal: Goal
+    var id: String { kind.rawValue }
+}
+
+/// One line on the Notifications page (the bell).
+struct AdminNotice: Identifiable, Equatable, Sendable {
+    enum Kind: String, Sendable { case newReport, newAppeal, resolved, announcementEnded }
+
+    let kind: Kind
+    let date: Date
+    let title: String
+    let detail: String
+    /// The report it's about (tapping opens it).
+    var reportId: String? = nil
+    var id: String { "\(kind.rawValue)-\(reportId ?? detail)-\(date.timeIntervalSince1970)" }
+}
+
+enum AdminNeedsYou {
+    /// New reports nobody took, my reports in progress, appeals waiting, and announcements
+    /// that are still showing. Empty when nothing needs the admin.
+    static func todos(reports: [Report], announcements: [Announcement], me: String,
+                      now: Date = .now) -> [AdminTodo] {
+        var items: [AdminTodo] = []
+        let open = reports.filter { $0.status == .open }
+        let new = open.filter { $0.handlerId == nil }
+        let appeals = new.filter(\.isAppeal)
+        let newReports = new.filter { !$0.isAppeal }
+        if !newReports.isEmpty {
+            let money = newReports.filter { ReportReason.isPayment($0.reason) }.count
+            items.append(AdminTodo(kind: .newReports,
+                                   title: newReports.count == 1 ? "1 new report" : "\(newReports.count) new reports",
+                                   detail: money > 0 ? "Nobody has taken them yet · \(money) about money"
+                                                     : "Nobody has taken them yet",
+                                   goal: .reports(.new)))
+        }
+        if !appeals.isEmpty {
+            items.append(AdminTodo(kind: .appeals,
+                                   title: appeals.count == 1 ? "1 appeal waiting" : "\(appeals.count) appeals waiting",
+                                   detail: "Restricted members asking for a review",
+                                   goal: .reports(.new)))
+        }
+        let mine = open.filter { $0.handlerId == me }.count
+        if mine > 0 {
+            items.append(AdminTodo(kind: .mine,
+                                   title: mine == 1 ? "1 report you're handling" : "\(mine) reports you're handling",
+                                   detail: "Resolve them when you're done",
+                                   goal: .reports(.mine)))
+        }
+        let showing = announcements.filter { $0.isShowing(at: now) }
+        if let newest = showing.max(by: { $0.createdAt < $1.createdAt }) {
+            let ends = newest.endsAt.map { "ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" }
+                ?? "until someone ends it"
+            items.append(AdminTodo(kind: .announcement,
+                                   title: "Announcement showing",
+                                   detail: "\"\(newest.title)\" · \(ends)",
+                                   goal: .manage))
+        }
+        return items
+    }
+
+    /// The last 30 days, newest first: new reports and appeals, reports other admins
+    /// resolved, and announcements that ended by themselves.
+    static func notices(reports: [Report], announcements: [Announcement], me: String,
+                        now: Date = .now, days: Double = 30) -> [AdminNotice] {
+        let since = now.addingTimeInterval(-days * 24 * 3600)
+        var items: [AdminNotice] = []
+        for r in reports {
+            if r.createdAt >= since {
+                let place = r.groupName ?? "From \(r.reporterName)"
+                items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
+                                         title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
+                                         detail: r.isAppeal ? "Please review my restriction" : place,
+                                         reportId: r.id))
+            }
+            if r.status == .resolved, let done = r.resolvedAt, done >= since,
+               let by = r.resolvedById, by != me {
+                items.append(AdminNotice(kind: .resolved, date: done,
+                                         title: "\(r.resolvedByName ?? "An admin") resolved a report",
+                                         detail: r.reason, reportId: r.id))
+            }
+        }
+        for a in announcements where a.isActive {
+            if let end = a.endsAt, end <= now, end >= since {
+                items.append(AdminNotice(kind: .announcementEnded, date: end,
+                                         title: "An announcement ended by itself",
+                                         detail: a.title))
+            }
+        }
+        return items.sorted { $0.date > $1.date }
+    }
+
+    /// How many notices are newer than the last time this admin opened the page.
+    static func unseenCount(_ notices: [AdminNotice], seenAt: Date?) -> Int {
+        guard let seenAt else { return notices.count }
+        return notices.filter { $0.date > seenAt }.count
+    }
+}
+
+/// When this admin last opened Notifications, kept on this phone only.
+enum AdminNoticesSeen {
+    private static func key(_ adminId: String) -> String { "adminNoticesSeenAt.\(adminId)" }
+
+    static func get(_ adminId: String, defaults: UserDefaults = .standard) -> Date? {
+        let t = defaults.double(forKey: key(adminId))
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    static func markSeen(_ adminId: String, at date: Date = .now, defaults: UserDefaults = .standard) {
+        defaults.set(date.timeIntervalSince1970, forKey: key(adminId))
+    }
+}

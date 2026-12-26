@@ -112,3 +112,12 @@ struct SavedGroup: Codable, Identifiable, Hashable, Sendable {
     var personIds: [String]
     var createdAt: Date = .now
 }
+
+/// A restricted account (task X3) can't join new groups, also by accepting an invitation.
+/// Declining and leaving still work.
+enum AccountLimitError: LocalizedError, Equatable {
+    case restricted
+    var errorDescription: String? {
+        "Your account is restricted, so you can't join new groups right now. You can still decline the invitation."
+    }
+}

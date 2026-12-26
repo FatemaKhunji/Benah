@@ -42,8 +42,9 @@ struct AdminPersonView: View {
     var body: some View {
         List {
             header
-            // A staff account has no groups or reports: show what they did instead.
-            if isAdmin { staffActivity } else { numbers }
+            // Restrict / Lift (or Deactivate for an admin) right under the name, so a member
+            // with many groups doesn't push it to the bottom.
+            actions
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
@@ -52,11 +53,12 @@ struct AdminPersonView: View {
                 Label(done, systemImage: doneIsGood ? "checkmark.circle" : "info.circle")
                     .foregroundStyle(doneIsGood ? Color.benah.success : Color.benah.brandNavy)
             }
+            // A staff account has no groups or reports: show what they did instead.
+            if isAdmin { staffActivity } else { numbers }
             if !isAdmin {
                 groups
                 reports
             }
-            actions
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

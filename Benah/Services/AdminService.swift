@@ -255,11 +255,22 @@ final class AdminService {
             Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
                            by: me.id, name: me.name)
         }
-        try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
-                                      title: "We looked at your report",
-                                      body: "Thank you for telling us about \"\(report.reason)\""
-                                        + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it.",
-                                      groupId: report.groupId, from: admin.id)
+        if report.isAppeal {
+            // Lifted: "Your account is active again" was already sent by unrestrict.
+            if cleanNote != "Restriction lifted" {
+                try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
+                                              title: "We looked at your appeal",
+                                              body: "A Benah administrator looked at your restriction again and kept it."
+                                                + Self.appealReason(cleanNote),
+                                              groupId: nil, from: admin.id)
+            }
+        } else {
+            try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
+                                          title: "We looked at your report",
+                                          body: "Thank you for telling us about \"\(report.reason)\""
+                                            + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it.",
+                                          groupId: report.groupId, from: admin.id)
+        }
         await log(.resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
@@ -280,6 +291,12 @@ final class AdminService {
         try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
                                       title: "Benah Team replied", body: reply,
                                       groupId: nil, referenceId: "question", from: admin.id)
+    }
+
+    /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
+    nonisolated static func appealReason(_ note: String?) -> String {
+        guard let note, note.hasPrefix("Kept: ") else { return "" }
+        return " Reason: " + String(note.dropFirst(6))
     }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
@@ -365,10 +382,11 @@ final class AdminService {
                   name: module.displayName, note: paused ? cleanMessage : nil)
     }
 
-    func announce(title: String, body: String) async throws {
+    func announce(title: String, body: String, endsAt: Date? = nil) async throws {
         guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
         let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),
-                                 body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName)
+                                 body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName,
+                                 endsAt: endsAt)
         try await store.create(entry, at: "\(FirestorePath.announcements)/\(entry.id)")
         await log(.announce, target: .app, id: entry.id, name: entry.title, note: nil)
     }

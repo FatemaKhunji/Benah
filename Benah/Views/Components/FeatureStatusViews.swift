@@ -32,7 +32,7 @@ final class FeatureFlags {
             listeningAnnouncements = Task { [weak self] in
                 do {
                     for try await items in store.listen(Announcement.self, in: FirestorePath.announcements) {
-                        self?.announcement = items.filter(\.isActive).max { $0.createdAt < $1.createdAt }
+                        self?.announcement = items.filter { $0.isShowing() }.max { $0.createdAt < $1.createdAt }
                     }
                 } catch {
                     self?.listeningAnnouncements = nil
@@ -127,7 +127,7 @@ struct AnnouncementBanner: View {
     @AppStorage("hiddenAnnouncements") private var hidden = ""
 
     var body: some View {
-        if let announcement = FeatureFlags.shared.announcement,
+        if let announcement = FeatureFlags.shared.announcement, announcement.isShowing(),
            !hidden.split(separator: ",").contains(Substring(announcement.id)) {
             AnnouncementCard(title: announcement.title, message: announcement.body) {
                 hidden = (hidden.isEmpty ? "" : hidden + ",") + announcement.id

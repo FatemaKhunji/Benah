@@ -144,7 +144,41 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var decision: some View {
         handling
         if report.handlerId != nil, report.handlerId == myId {
-            outcomeSections
+            if report.isAppeal { appealDecision } else { outcomeSections }
+        }
+    }
+
+    /// An appeal: lift the restriction, or keep it (both tell the member).
+    @ViewBuilder private var appealDecision: some View {
+        Section {
+            if let person, person.isLimited {
+                Text(AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted")
+                    .foregroundStyle(Color.benah.danger)
+                Button { Task { await decideAppeal(lift: true) } } label: {
+                    Label("Lift the restriction", systemImage: "checkmark.circle")
+                }
+                .disabled(isWorking)
+                Button { Task { await decideAppeal(lift: false) } } label: {
+                    Label("Keep the restriction", systemImage: "xmark.circle")
+                }
+                .disabled(isWorking)
+            } else if person != nil {
+                Text("\(report.aboutName ?? "This member") isn't restricted any more.")
+                    .foregroundStyle(Color.benah.textSecondary)
+                Button { Task { await decideAppeal(lift: false) } } label: {
+                    Label("Close the appeal", systemImage: "checkmark")
+                }
+                .disabled(isWorking)
+            } else {
+                Text("Loading the member…").foregroundStyle(Color.benah.textSecondary)
+            }
+        } header: {
+            Text("Their appeal")
+        } footer: {
+            Text("Asks for Face ID. \(report.reporterName) is told what you decided, and it's saved in the action log.")
+        }
+        Section {
+            TextField("Note (optional)", text: $note, axis: .vertical).lineLimit(2...4)
         }
     }
 
@@ -359,6 +393,31 @@ struct AdminReportDetailView: View {
             report = try await service.release(report)
             error = nil
             done = "Given back. It's in New again for any admin."
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func decideAppeal(lift: Bool) async {
+        guard let service = session.adminService, let person else { return }
+        guard await AdminService.confirmWithFaceID(lift ? "Lift the restriction on \(person.fullName)" : "Keep the restriction") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            let keepNote = AdminService.clean(note).map { "Kept: \($0)" } ?? "Restriction kept"
+            if lift, person.isLimited {
+                _ = try await service.unrestrict(person)
+            }
+            let decision = lift ? "Restriction lifted" : keepNote
+            try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
+            AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
+                                   by: myId, name: session.currentUser?.fullName)
+            done = lift ? "Lifted. \(person.firstName) was told by a notification." : "Kept. \(person.firstName) was told."
+            error = nil
         } catch {
             self.error = error.localizedDescription
         }

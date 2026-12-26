@@ -21,7 +21,8 @@ struct AdminReportsView: View {
     @State private var reports: [Report] = []
     @State private var isLoading = true
     @State private var error: String?
-    @State private var tab: ReportTab = .new
+    /// New · Mine · All (the Overview's "Needs you" card can open Mine).
+    @Binding var tab: ReportTab
     @State private var topic: ReportTopic = .any
 
     private var myId: String { session.currentUser?.id ?? "" }
@@ -61,7 +62,7 @@ struct AdminReportsView: View {
 
             Section {
                 if isLoading {
-                    ProgressView().frame(maxWidth: .infinity)
+                    AdminSkeletonRows()
                 } else if shown.isEmpty {
                     Text(AdminReportsView.emptyText(tab: tab, topic: topic))
                         .benahFont(.bodyM)

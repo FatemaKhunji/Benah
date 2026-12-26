@@ -45,6 +45,8 @@ final class AdminOverviewViewModel {
     private(set) var isLoadingReports = true
     /// New members per week, oldest first (nil until loaded).
     private(set) var newMembersPerWeek: [Int]?
+    /// For "Needs you" and the bell: which announcements are showing.
+    private(set) var announcements: [Announcement] = []
 
     init(store: DataStore, now: @escaping () -> Date = { .now }) {
         self.store = store
@@ -104,6 +106,27 @@ final class AdminOverviewViewModel {
             result.append(n)
         }
         newMembersPerWeek = result
+    }
+
+    /// "Needs you": what this admin should look at now.
+    func todos(me: String) -> [AdminTodo] {
+        AdminNeedsYou.todos(reports: reports, announcements: announcements, me: me, now: now())
+    }
+
+    /// The bell's list.
+    func notices(me: String) -> [AdminNotice] {
+        AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now())
+    }
+
+    /// Keeps `announcements` up to date while the Overview is open (call from `.task`).
+    func listenToAnnouncements() async {
+        do {
+            for try await items in store.listen(Announcement.self, in: FirestorePath.announcements) {
+                announcements = items
+            }
+        } catch {
+            announcements = []
+        }
     }
 
     /// Keeps `reports` up to date while the Overview is open (call from `.task`).

@@ -225,6 +225,14 @@ final class AdminService {
                  note: String, now: Date = .now) async throws {
         let cleanNote = Self.clean(note)
         if outcome.needsPerson, person == nil { throw AdminError.blocked("Choose who the report is about.") }
+        // Only the admin who took it resolves it (checked on the newest copy, before anything happens).
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard current?.handlerId == admin.id else {
+            throw AdminError.blocked(current?.handlerId == nil
+                ? "Take this report first."
+                : "\(current?.handlerName ?? "Another admin") is handling this report.")
+        }
 
         switch outcome {
         case .noAction:

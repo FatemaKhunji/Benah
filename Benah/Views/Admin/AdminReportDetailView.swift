@@ -130,15 +130,22 @@ struct AdminReportDetailView: View {
             }
         } footer: {
             if report.handlerId == nil {
-                Text("It moves to your Mine list, and the other admins see that you have it.")
+                Text("Take it first to resolve it. It moves to your Mine list, and the other admins see that you have it.")
             } else if report.handlerId != myId {
-                Text("Check with them before you resolve it, so you don't both deal with it.")
+                Text("Only the admin handling a report can resolve it.")
             }
         }
     }
 
+    /// Only the admin who took the report can resolve it.
     @ViewBuilder private var decision: some View {
         handling
+        if report.handlerId != nil, report.handlerId == myId {
+            outcomeSections
+        }
+    }
+
+    @ViewBuilder private var outcomeSections: some View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
                 Button { outcome = option } label: {

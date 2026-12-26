@@ -33,6 +33,26 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .alreadyDone(.attendance))
     }
 
+    // MARK: - Choosing again after a tie
+
+    func testAnOutsiderVotingAgainBreaksTheTie() {
+        var l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3])])
+        l.participantIds = ["a", "b", "c", "d", "e"]
+        l.stage = .dateVote
+        let days = l.candidateDates.sorted()
+        l.dateVotes = ["a": days[0], "b": days[0], "c": days[1], "d": days[1], "e": days[2]]
+        l.settleDateVote()
+        XCTAssertEqual(l.dateTieOutsiders, ["e"])
+        l.revoteIds = ["e"]
+        l.dateVoteClosed = nil
+        l.settleDateVote()
+        XCTAssertFalse(l.isDateVoteClosed)
+        l.dateVotes["e"] = days[0]
+        l.revoteIds = []
+        l.settleDateVote()
+        XCTAssertEqual(l.confirmedDate, days[0])
+    }
+
     // MARK: - Going on without someone
 
     func testSomeoneLeftOutIsAskedWhileTheOthersVote() {

@@ -38,6 +38,9 @@ struct LammahVenueView: View {
     /// The tied place the host tapped in the pop-up.
     @State private var tiePick: String?
     @State private var showPopup = false
+    /// The host said no to asking people to vote again, so the choice pop-up shows.
+    @State private var declinedRevote = false
+    @State private var showPickAgain = false
     @State private var showEditPlaces = false
 
     private var myId: String? { session.currentUser?.id }
@@ -45,6 +48,15 @@ struct LammahVenueView: View {
     private var names: MemberNames { MemberNames.shared }
     private var myVote: String? { myId.flatMap { lammah.venueVotes[$0] } }
     private var tied: [Venue] { lammah.venueTie }
+    /// Members who voted outside the tie and can still be asked.
+    private var outsiders: [String] { lammah.venueTieOutsiders }
+    private var iMustRevote: Bool { lammah.stage == .venueVote && (myId.map(lammah.needsRevote) ?? false) }
+    /// Others are choosing again, so there's nothing for me to do.
+    private var waitingForRevote: Bool { !lammah.pendingRevoteIds.isEmpty && !iMustRevote }
+    /// The places I can pick from.
+    private var options: [Venue] {
+        iMustRevote ? lammah.venues.filter { (lammah.revoteVenueIds ?? []).contains($0.id) } : lammah.venues
+    }
 
     var body: some View {
         ScrollView {
@@ -55,6 +67,7 @@ struct LammahVenueView: View {
                     .accessibilityAddTraits(.isHeader)
                 LammahAgreedDateBanner(lammah: lammah)
                 if !tied.isEmpty { closedVote }
+                else if lammah.isVenueVoteOpen && waitingForRevote { revoteWaiting }
                 else if lammah.isVenueVoteOpen { voteSection }
                 else { placesSection }
             }
@@ -82,8 +95,18 @@ struct LammahVenueView: View {
         .fullScreenCover(isPresented: $showEditPlaces, onDismiss: { Task { await refresh() } }) {
             LammahEditPlacesView(lammah: lammah)
         }
-        .lammahPopup(isPresented: $showPopup) { tiePopup }
+        .lammahPopup(isPresented: $showPopup) {
+            if !outsiders.isEmpty && !declinedRevote { revotePopup } else { tiePopup }
+        }
+        .lammahPopup(isPresented: $showPickAgain) {
+            LammahPopupHeader(title: "Please choose again",
+                              message: "There's a tie. Pick one of the tied places.")
+            Button("Choose") { showPickAgain = false }
+                .buttonStyle(.benah(.primary))
+        }
+        .task(id: iMustRevote) { showPickAgain = iMustRevote }
         .task(id: tied.map(\.id)) {
+            declinedRevote = false
             tiePick = nil
             showPopup = hasDecision
         }
@@ -190,7 +213,7 @@ struct LammahVenueView: View {
     private var voteSection: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             VStack(spacing: Space.s12) {
-                ForEach(lammah.venues) { venue in voteRow(venue) }
+                ForEach(options) { venue in voteRow(venue) }
             }
             // Who has voted is for the host. Everyone else just sees the votes next to each place.
             if isHost { progressCard }
@@ -210,7 +233,7 @@ struct LammahVenueView: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 ForEach(Array(lammah.memberIds.enumerated()), id: \.element) { index, id in
-                    let voted = lammah.venueVotes[id] != nil
+                    let voted = !lammah.waitingForVenueVote.contains(id)
                     LammahPlanMemberRow(userId: id, myId: myId,
                                         badge: voted ? "Voted" : "Waiting",
                                         tone: voted ? .success : .warning)
@@ -273,6 +296,41 @@ struct LammahVenueView: View {
     /// "BHD 180.000 · Sakhir"
     private func voteSubtitle(_ venue: Venue) -> String {
         [venue.lammahCostText, venue.area].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    // MARK: - Others are choosing again
+
+    private var revoteWaiting: some View {
+        let top = lammah.venueVoteCounts.first?.voterIds.count ?? 0
+        return VStack(alignment: .leading, spacing: Space.s16) {
+            LammahPlanBanner(title: "Waiting for \(names.list(lammah.pendingRevoteIds, firstNamesOnly: true)) to choose again")
+            VStack(spacing: Space.s12) {
+                ForEach(lammah.venueVoteCounts, id: \.venue.id) { option in
+                    resultRow(option.venue, votes: option.voterIds.count, top: top)
+                }
+            }
+            if isHost { progressCard }
+        }
+    }
+
+    @ViewBuilder
+    private var revotePopup: some View {
+        LammahPopupHeader(title: "It's a tie",
+                          message: "\(names.list(outsiders, firstNamesOnly: true)) voted for other places. Ask them to choose between the tied places?")
+        Button {
+            Task {
+                if await run(success: "They've been asked to choose again.",
+                             { try await $0.askToVoteAgain(lammah.id) }) { showPopup = false }
+            }
+        } label: {
+            if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
+            else { Text("Ask them to vote again") }
+        }
+        .buttonStyle(.benah(.primary))
+        .disabled(isWorking)
+        Button("No, I'll decide") { declinedRevote = true }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isWorking)
     }
 
     // MARK: - Vote closed (only a tie reaches here: a clear winner is confirmed by the app)
@@ -374,6 +432,16 @@ struct LammahVenueView: View {
                 BottomActionBar {
                     Button("Choose what to do") { showPopup = true }
                         .buttonStyle(.benah(.primary))
+                }
+            }
+        } else if lammah.isVenueVoteOpen && waitingForRevote {
+            if isHost {
+                BottomActionBar {
+                    Button("Stop waiting and choose") {
+                        Task { await run { try await $0.stopWaitingForRevote(lammah.id) } }
+                    }
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isWorking)
                 }
             }
         } else if lammah.isVenueVoteOpen {

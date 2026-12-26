@@ -6,7 +6,7 @@ import Foundation
 
 /// What a reminder asked for. Saved in the notification's `referenceId`.
 enum LammahReminderTopic: String, Sendable {
-    case availability, dateVote, venueVote, attendance
+    case availability, dateVote, venueVote, attendance, revote
 
     /// The topic of a reminder. Reminders sent before the topic was saved are recognised
     /// by their text. Nil for any other kind of notification.
@@ -50,6 +50,12 @@ enum LammahNotificationResult: Equatable, Sendable {
         case .venueVote:
             if lammah.venueVotes[me] != nil { return .alreadyDone(topic) }
             return lammah.stage == .venueVote && lammah.isVenueVoteOpen ? .open : .closed
+        case .revote:
+            if lammah.needsRevote(me) { return .open }
+            let chosenAgain = lammah.stage == .dateVote
+                ? lammah.dateVotes[me].map { (lammah.revoteDays ?? []).contains($0) } ?? false
+                : lammah.venueVotes[me].map { (lammah.revoteVenueIds ?? []).contains($0) } ?? false
+            return chosenAgain ? .alreadyDone(topic) : .closed
         case .attendance:
             if lammah.attendance?[me] != nil { return .alreadyDone(topic) }
             return lammah.stage == .confirmed && !lammah.isFinalised && !lammah.isOver ? .open : .closed
@@ -68,6 +74,8 @@ enum LammahNotificationResult: Equatable, Sendable {
             return ("You've already done this", "You've already voted on a date for \(name).")
         case .alreadyDone(.venueVote):
             return ("You've already done this", "You've already voted on a place for \(name).")
+        case .alreadyDone(.revote):
+            return ("You've already done this", "You've already chosen again in \(name).")
         case .alreadyDone(.attendance):
             return ("You've already done this", "You've already said if you're coming to \(name).")
         case .closed:

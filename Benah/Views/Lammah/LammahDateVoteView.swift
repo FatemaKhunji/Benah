@@ -22,6 +22,9 @@ struct LammahDateVoteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The day I tapped but haven't submitted yet.
+    /// The host said no to asking people to vote again, so the choice pop-up shows.
+    @State private var declinedRevote = false
+    @State private var showPickAgain = false
     @State private var selected: Date?
     /// The tied day the host tapped in the pop-up.
     @State private var tiePick: Date?
@@ -37,6 +40,13 @@ struct LammahDateVoteView: View {
     private var pending: Date? { selected ?? myVote }
     private var iAmUnavailable: Bool { myId.map { lammah.unavailable.contains($0) } ?? false }
     private var tiedDays: [Date] { lammah.dateVoteTieDays }
+    /// Members who voted outside the tie and can still be asked.
+    private var outsiders: [String] { lammah.dateTieOutsiders }
+    private var iMustRevote: Bool { myId.map(lammah.needsRevote) ?? false }
+    /// Others are choosing again, so there's nothing for me to do.
+    private var waitingForRevote: Bool { !lammah.pendingRevoteIds.isEmpty && !iMustRevote }
+    /// The days I can pick from.
+    private var optionDays: [Date] { (iMustRevote ? lammah.revoteDays ?? [] : lammah.candidateDates).sorted() }
 
     var body: some View {
         ScrollView {
@@ -56,8 +66,20 @@ struct LammahDateVoteView: View {
         .fullScreenCover(isPresented: $showEditDates) {
             LammahEditDatesView(lammah: lammah)
         }
-        .lammahPopup(isPresented: $showPopup) { tiePopup }
-        .task(id: tiedDays) { showPopup = hasDecision }
+        .lammahPopup(isPresented: $showPopup) {
+            if !outsiders.isEmpty && !declinedRevote { revotePopup } else { tiePopup }
+        }
+        .lammahPopup(isPresented: $showPickAgain) {
+            LammahPopupHeader(title: "Please choose again",
+                              message: "There's a tie. Pick one of the tied days.")
+            Button("Choose") { showPickAgain = false }
+                .buttonStyle(.benah(.primary))
+        }
+        .task(id: tiedDays) {
+            declinedRevote = false
+            showPopup = hasDecision
+        }
+        .task(id: iMustRevote) { showPickAgain = iMustRevote }
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForDateVote.filter { $0 != myId }, action: "voted") {
                 await sendReminder()
@@ -78,9 +100,19 @@ struct LammahDateVoteView: View {
             LammahChosenPlaceCard(lammah: lammah)
             if iAmUnavailable {
                 LammahPlanBanner(title: "You told the group none of the days work", tone: .warning)
-            } else {
+            } else if waitingForRevote {
+                LammahPlanBanner(title: "Waiting for \(names.list(lammah.pendingRevoteIds, firstNamesOnly: true)) to choose again")
                 VStack(spacing: Space.s12) {
-                    ForEach(lammah.candidateDates.sorted(), id: \.self) { day in optionRow(day) }
+                    ForEach(lammah.dateVoteOptions) { option in
+                        resultRow(option, maxVotes: lammah.dateVoteOptions.first?.votes ?? 0)
+                    }
+                }
+            } else {
+                if iMustRevote {
+                    LammahPlanBanner(title: "It's a tie: choose again", tone: .warning)
+                }
+                VStack(spacing: Space.s12) {
+                    ForEach(optionDays, id: \.self) { day in optionRow(day) }
                 }
             }
             // Who has voted is for the host. Everyone else just sees the votes next to each day.
@@ -149,7 +181,7 @@ struct LammahDateVoteView: View {
 
     private func voterRow(_ id: String) -> some View {
         let isUnavailable = lammah.unavailable.contains(id)
-        let voted = lammah.dateVotes[id] != nil
+        let voted = lammah.dateVotes[id] != nil && !lammah.needsRevote(id)
         return LammahPlanMemberRow(userId: id, myId: myId,
                                    badge: isUnavailable ? "Can't make it" : (voted ? "Voted" : "Waiting"),
                                    tone: isUnavailable ? .neutral : (voted ? .success : .warning))
@@ -195,6 +227,23 @@ struct LammahDateVoteView: View {
 
     /// A tie is waiting for the host's choice.
     private var hasDecision: Bool { isHost && !tiedDays.isEmpty }
+
+    @ViewBuilder
+    private var revotePopup: some View {
+        LammahPopupHeader(title: "It's a tie",
+                          message: "\(names.list(outsiders, firstNamesOnly: true)) voted for other days. Ask them to choose between the tied days?")
+        Button {
+            Task { await askToVoteAgain() }
+        } label: {
+            if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
+            else { Text("Ask them to vote again") }
+        }
+        .buttonStyle(.benah(.primary))
+        .disabled(isWorking)
+        Button("No, I'll decide") { declinedRevote = true }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isWorking)
+    }
 
     @ViewBuilder
     private var tiePopup: some View {
@@ -286,6 +335,7 @@ struct LammahDateVoteView: View {
 
     private var showsBottomBar: Bool {
         if lammah.isDateVoteClosed { return hasDecision }
+        if waitingForRevote { return isHost }
         return !iAmUnavailable
     }
 
@@ -296,6 +346,10 @@ struct LammahDateVoteView: View {
                 // The pop-up was closed: open it again.
                 Button("Choose what to do") { showPopup = true }
                     .buttonStyle(.benah(.primary))
+            } else if waitingForRevote {
+                Button("Stop waiting and choose") { Task { await stopWaiting() } }
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isWorking)
             } else {
                 Button {
                     Task { await submit() }
@@ -327,6 +381,30 @@ struct LammahDateVoteView: View {
             try await service.voteDate(lammah.id, day: day)
             selected = nil
             toasts.show("Your vote is in.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func askToVoteAgain() async {
+        guard let service = makeService() else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.askToVoteAgain(lammah.id)
+            showPopup = false
+            toasts.show("They've been asked to choose again.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func stopWaiting() async {
+        guard let service = makeService() else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.stopWaitingForRevote(lammah.id)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

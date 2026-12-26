@@ -87,7 +87,7 @@ final class LammahPlanningTests: XCTestCase {
     // MARK: - Applying the plan
 
     func testApplyingAVoteOpensTheDateVoteOnThoseDays() {
-        var l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 3]), "c": times([3, 4])])
+        var l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2, 3]), "b": times([2, 3]), "c": times([2, 3, 4])])
         l.applyDatePlan()
         XCTAssertEqual(l.stage, .dateVote)
         XCTAssertEqual(l.candidateDates, [day(2), day(3)])
@@ -96,7 +96,9 @@ final class LammahPlanningTests: XCTestCase {
 
     func testApplyingAgreementConfirmsTheDayAndMovesToThePlace() {
         var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([2])])
+        XCTAssertTrue(l.canSelectAgreedDate)
         l.applyDatePlan()
+        XCTAssertTrue(l.dateAgreedWithoutVote)
         XCTAssertEqual(l.stage, .venueVote)
         XCTAssertEqual(l.confirmedDate, day(2))
         XCTAssertEqual(l.isDateVoteClosed, true)
@@ -115,6 +117,27 @@ final class LammahPlanningTests: XCTestCase {
         l.invitedIds = ["c"]
         l.applyDatePlan()
         XCTAssertEqual(l.stage, .collectingAvailability)
+    }
+
+    // MARK: - Never leaving someone out without a decision
+
+    func testTheHostDecidesWhenSomeoneCannotMakeAnyDay() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([2]), "c": []])
+        l.unavailableIds = ["c"]
+        XCTAssertTrue(l.needsHostDayDecision)
+        l.applyDatePlan()
+        XCTAssertEqual(l.stage, .collectingAvailability)
+        l.applyDatePlan(leavingOutUnavailable: true)
+        XCTAssertEqual(l.confirmedDate, day(2))
+    }
+
+    func testTheHostsTiePickIsFinalEvenWhenItLeavesSomeoneOut() {
+        var l = dateVote(votes: ["a": 1, "b": 2, "c": 3])
+        l.availability["c"] = times([1, 3])
+        l.settleDateVote()
+        XCTAssertEqual(l.membersMissing(on: day(2)), ["c"])
+        l.confirmDay(day(2))
+        XCTAssertEqual(l.confirmedDate, day(2))
     }
 
     // MARK: - Times that can be picked
@@ -210,13 +233,6 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertTrue(l.dateVoteTieDays.isEmpty)
     }
 
-    func testPickNewDatesIsNotNeededWhenEveryDayWorksForEveryone() {
-        XCTAssertTrue(dateVote(votes: [:]).everyDateOnVoteWorksForEveryone)
-        var l = dateVote(votes: [:])
-        l.availability["c"] = times([1, 2])
-        XCTAssertFalse(l.everyDateOnVoteWorksForEveryone)
-    }
-
     func testNothingIsDecidedWhileSomeoneInvitedHasNotJoined() {
         // Place first: the host votes while the invited people haven't accepted yet.
         var l = dateVote(votes: ["a": 2])
@@ -255,11 +271,14 @@ final class LammahPlanningTests: XCTestCase {
         BenahTime.calendar.date(from: DateComponents(year: number, month: 1, day: 1)) ?? BenahTime.today
     }
 
-    func testConfirmedLammahStaysUpcomingUntilItsDateAndTimeArePast() {
-        let future = confirmed(on: year(2099))
+    func testConfirmedLammahIsUpcomingOnlyOnceEverythingIsConfirmed() {
+        var future = confirmed(on: year(2099))
+        XCTAssertEqual(future.listGroup(for: "a"), .planning)
+        XCTAssertEqual(future.stageText, "Confirming")
+        future.finalisedAt = .now
         XCTAssertEqual(future.listGroup(for: "a"), .upcoming)
         XCTAssertFalse(future.isOver)
-        XCTAssertEqual(future.stageText, "Confirmed")
+        XCTAssertEqual(future.stageText, "Fully confirmed")
 
         let past = confirmed(on: year(2020))
         XCTAssertEqual(past.listGroup(for: "a"), .completed)
@@ -293,6 +312,39 @@ final class LammahPlanningTests: XCTestCase {
         l.attendance = ["a": true]
         XCTAssertFalse(l.sharesVisible)                     // someone has not answered
         XCTAssertEqual(l.waitingForAttendance, ["b"])
+    }
+
+    // MARK: - Tapping a reminder
+
+    func testAvailabilityReminderOpensUntilIHaveAnswered() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "b"), .open)
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "a"), .alreadyDone(.availability))
+        l.availability["b"] = []
+        l.unavailableIds = ["b"] // "none of these days work" is an answer too
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "b"), .alreadyDone(.availability))
+    }
+
+    func testAReminderForAStepThatHasPassedSaysSo() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        l.stage = .confirmed
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .availability, me: "b"), .closed)
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .dateVote, me: "b"), .closed)
+    }
+
+    func testVoteReminderIsDoneOnceIHaveVoted() {
+        var l = dateVote(votes: ["a": 1])
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .dateVote, me: "b"), .open)
+        l.dateVotes["b"] = day(2)
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .dateVote, me: "b"), .alreadyDone(.dateVote))
+    }
+
+    func testAReminderSentWithoutATopicIsRecognisedByItsText() {
+        let old = AppNotification(id: "n1", kind: .reminder, module: .lammah, title: "Huda is waiting",
+                                  body: "Vote on a place for Picnic.", groupId: "l1")
+        XCTAssertEqual(LammahReminderTopic(old), .venueVote)
     }
 
     // MARK: - Invite limits

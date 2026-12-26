@@ -37,13 +37,30 @@ final class NotificationService {
               groupId: String? = nil,
               referenceId: String? = nil,
               from senderId: String? = nil) async throws {
+        var failure: Error?
         for userId in Set(userIds) {
             let notification = AppNotification(id: store.newId(), kind: kind, module: module,
                                                title: title, body: body,
                                                groupId: groupId, referenceId: referenceId,
                                                fromUserId: senderId)
-            try await store.create(notification, at: path(userId, notification.id))
+            // One person's failure doesn't stop the others from being told.
+            do { try await create(notification, for: userId) } catch { failure = error }
         }
+        if let failure { throw failure }
+    }
+
+    /// The rules read the group to check that both people are in it. While someone else is
+    /// saving that group at the same moment, the read can time out and the notification is
+    /// refused, so it's tried again shortly after. Same id each time: never sent twice.
+    private func create(_ notification: AppNotification, for userId: String) async throws {
+        for delay in [0.3, 1.0] {
+            do {
+                return try await store.create(notification, at: path(userId, notification.id))
+            } catch let error as NSError where error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+                try await Task.sleep(for: .seconds(delay))
+            }
+        }
+        try await store.create(notification, at: path(userId, notification.id))
     }
 
     /// Where a notification document lives (for batched writes).
@@ -80,6 +97,19 @@ final class NotificationService {
         let all = try await store.list(AppNotification.self, in: FirestorePath.notifications(of: userId))
         for notification in all where !notification.isRead {
             try await markRead(notification, for: userId)
+        }
+    }
+
+    /// Removes these notifications from the person's list for good.
+    func delete(_ ids: [String], for userId: String) async throws {
+        let store = store
+        let paths = ids.map { path(userId, $0) }
+        // Together, so deleting a long list doesn't wait for one at a time.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for path in paths {
+                group.addTask { try await store.delete(at: path) }
+            }
+            try await group.waitForAll()
         }
     }
 

@@ -7,13 +7,23 @@ const PUSH_KINDS = new Set([
 ]);
 
 const HEADLINES = {
-  invitation: "New Jam'iya invitation",
+  invitation: 'New invitation',
   invitationReminder: 'Invitation reminder',
   swapRequest: 'Turn swap request',
   swapAccepted: 'Turn swap accepted',
   swapDeclined: 'Turn swap declined',
   swapCancelled: 'Turn swap cancelled',
 };
+
+/** Same names as the app's Module.displayName. */
+const MODULE_NAMES = { jamiya: "Jam'iya", lammah: 'Lammah', qattah: 'Qattah' };
+
+/** The title: an invitation names the module it is for (same as the app). */
+function headline(note) {
+  const name = MODULE_NAMES[note.module];
+  if (note.kind === 'invitation' && name) return `New ${name} invitation`;
+  return HEADLINES[note.kind] || 'Benah';
+}
 
 /** Lock-screen safe text: never amounts (same rule as the app's DeviceNotificationContent). */
 function safeText(text) {
@@ -49,7 +59,7 @@ function rejectReason(note, recipient, jamiya) {
 function buildMessage(noteId, note, tokens, unreadCount) {
   return {
     tokens,
-    notification: { title: HEADLINES[note.kind] || 'Benah', body: safeText(note.title) },
+    notification: { title: headline(note), body: safeText(note.title) },
     data: { notificationId: noteId, kind: note.kind, module: note.module || '', groupId: note.groupId || '', referenceId: note.referenceId || '' },
     apns: {
       headers: { 'apns-collapse-id': noteId.slice(0, 64), 'apns-priority': '10' },

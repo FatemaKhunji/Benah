@@ -56,9 +56,9 @@ extension Jamiya {
         status == .waiting && everyoneJoined && (startDate.map { $0 <= now } ?? false)
     }
 
-    /// Unpaid after this round's due date.
+    /// Unpaid after this round's due date (not while a payment is waiting for its answer).
     func isLate(_ userId: String, now: Date = .now) -> Bool {
-        status == .active && !hasPaid(userId) && now > dueDate(ofRound: currentRound)
+        needsToPay(userId, now: now) && now > dueDate(ofRound: currentRound)
     }
 
     /// Whole Bahrain days until the first payout (0 or less = today or past).
@@ -91,11 +91,17 @@ extension Jamiya {
     var isDueToStart: Bool { isDueToStart(now: .now) }
     var startsInText: String { startsInText(now: .now) }
 
+    /// Remembers that this member accepted this Jam'iya's rules (before joining).
+    mutating func acceptRules(as userId: String) {
+        var accepted = rulesAccepted ?? [:]
+        accepted[userId] = .now
+        rulesAccepted = accepted
+    }
+
     // Small helpers shared by the Jam'iya rules (pure data, no dates).
     var invited: [String] { invitedIds ?? [] }
     /// Every place is taken by someone who has joined (no pending invitations).
     var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
-    func hasPaid(_ userId: String) -> Bool { paidThisRound[userId] == true }
 }
 
 // MARK: - Start date default

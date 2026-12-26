@@ -1,13 +1,14 @@
 // QattahSetupView.swift
-// Tasks Q2–Q5 (Ghufran Shehab): the setup form for a new Qattah.
-// Figma: "EqualSplit-Setup", "CustomSplit-NotBalanced" / "CustomSplit-Balanced",
-// "TargetCollection-Setup", "FlexibleCollection-Setup".
+// Tasks Q2–Q5 and R1–R2 (Ghufran Shehab): the "New Qattah" page.
 //
-// One form serves all five kinds; sections appear only for the kinds that need them.
-// Receipt (R1–R4): scan with the camera (or pick a photo), fix the lines, add people, send.
+// One page serves every type, top to bottom:
+//   1. what it is (icon, name, one line)
+//   2. the amount, with "Scan receipt" for the two splits
+//   3. its name
+//   4. the participants
+//   5. only when needed: an amount per person, or the scanned items
 
 import SwiftUI
-import PhotosUI
 
 struct QattahSetupView: View {
     let kind: Qattah.Kind
@@ -27,13 +28,12 @@ struct QattahSetupView: View {
             }
         }
         .benahScreenBackground()
-        .navigationTitle(kind.title)
+        .navigationTitle("New Qattah")
         .navigationBarTitleDisplayMode(.inline)
         .trackScreen("Qattah setup \(kind.rawValue)")
         .task {
             guard viewModel == nil else { return }
-            let model = QattahSetupViewModel(kind: kind, session: session)
-            viewModel = model
+            viewModel = QattahSetupViewModel(kind: kind, session: session)
         }
     }
 }
@@ -42,259 +42,132 @@ struct QattahSetupForm: View {
     @Bindable var viewModel: QattahSetupViewModel
     var onCreated: () -> Void
 
-    @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
-
-    /// Which field the cursor is in, so the hint above the button can follow it (change note 7).
-    enum Field: Hashable {
-        case name, amount, search
-        case custom(String)
-        case itemName(String), itemPrice(String), extras
-    }
-    @FocusState private var focus: Field?
-
-    // Receipt scanning
-    @State private var showCamera = false
-    @State private var photo: PhotosPickerItem?
-    @State private var isReading = false
+    @State private var reviewing = false
 
     var body: some View {
-        Form {
-            Section("Details") {
-                TextField("Name, e.g. Eid weekend villa", text: $viewModel.title)
-                    .textInputAutocapitalization(.sentences)
-                    .focused($focus, equals: .name)
-            }
-
-            if viewModel.kind == .itemised {
-                receiptSection
-            }
-
-            if viewModel.needsAmount {
-                Section(viewModel.amountLabel) {
-                    HStack {
-                        Text("BHD")
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textSecondary)
-                        TextField("0.000", text: $viewModel.amountText)
-                            .keyboardType(.decimalPad)
-                            .focused($focus, equals: .amount)
-                            .accessibilityLabel(viewModel.amountLabel)
-                    }
+        ScrollView {
+            VStack(spacing: Space.s20) {
+                hero
+                if viewModel.kind != .flexible { amountCard }
+                BenahTextField(label: viewModel.isSplit ? "Name" : "Collection name", text: $viewModel.title,
+                               placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift")
+                QattahParticipantsCard(viewModel: viewModel)
+                if viewModel.byItems {
+                    ReceiptItemsCard(viewModel: viewModel)
+                } else if viewModel.kind == .custom, !viewModel.selectedIds.isEmpty {
+                    customAmounts
                 }
             }
-
-            peopleSection
-
-            switch viewModel.kind {
-            case .equal: equalPreview
-            case .custom: customAmounts
-            case .target, .flexible: EmptyView()
-            case .itemised: EmptyView()
-            }
+            .padding(.horizontal, Space.s20)
+            .padding(.vertical, Space.s16)
+            .frame(maxWidth: 600)
+            .frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .task(id: viewModel.selectedIds) { await viewModel.loadNames() }
-        .safeAreaInset(edge: .bottom) { createBar }
-        .fullScreenCover(isPresented: $showCamera) {
-            ReceiptCamera { pages in
-                showCamera = false
-                read(pages)
-            }
-            .ignoresSafeArea()
+        .safeAreaInset(edge: .bottom) { bottomBar }
+        .sheet(isPresented: $reviewing) {
+            QattahReviewSheet(viewModel: viewModel) { send() }
         }
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            Task {
-                let data = try? await item.loadTransferable(type: Data.self)
-                photo = nil
-                if let data, let image = UIImage(data: data) { read([image]) } else {
-                    viewModel.errorMessage = ReceiptScanner.Failure().localizedDescription
-                }
-            }
-        }
-        .alert("Couldn't save", isPresented: errorBinding) {
+        .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
     }
 
-    // MARK: Receipt (R1–R2)
+    // MARK: 1. What it is
 
-    @ViewBuilder
-    private var receiptSection: some View {
-        Section {
-            HStack(spacing: Space.s12) {
-                if ReceiptCamera.isAvailable {
-                    Button { showCamera = true } label: {
-                        Label("Scan receipt", systemImage: "doc.viewfinder")
-                    }
-                    .buttonStyle(.benah(.primary))
-                }
-                PhotosPicker(selection: $photo, matching: .images) {
-                    Label(ReceiptCamera.isAvailable ? "Photo" : "Choose a photo", systemImage: "photo")
-                }
-                .buttonStyle(.benah(.secondary))
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-            .disabled(isReading)
+    private var hero: some View {
+        QattahHero(icon: viewModel.savedKind.icon, title: viewModel.savedKind.headline,
+                   subtitle: viewModel.savedKind.explanation)
+    }
 
-            if isReading {
-                HStack(spacing: Space.s8) {
-                    ProgressView()
-                    Text("Reading the receipt…").foregroundStyle(Color.benah.textSecondary)
-                }
-            }
-        } header: {
-            Text("Receipt")
-        } footer: {
-            Text("Hold the phone over the receipt: it's captured by itself. Nothing is uploaded; the text is read on your phone.")
-        }
+    // MARK: 2. The amount
 
-        if !viewModel.items.isEmpty || !viewModel.extrasText.isEmpty {
-            Section {
-                ForEach($viewModel.items) { $item in
-                    HStack(spacing: Space.s8) {
-                        TextField("Item", text: $item.name)
-                            .focused($focus, equals: .itemName(item.id))
-                        TextField("0.000", text: $item.priceText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
-                            .focused($focus, equals: .itemPrice(item.id))
-                            .foregroundStyle(item.price == nil ? Color.benah.danger : Color.benah.textPrimary)
-                            .accessibilityLabel("Price of \(item.name)")
-                    }
-                }
-                .onDelete { viewModel.removeItems(at: $0) }
-
-                Button { viewModel.addItem() } label: {
-                    Label("Add an item", systemImage: "plus")
-                }
-
-                HStack {
-                    Text("VAT and service")
-                        .foregroundStyle(Color.benah.textSecondary)
-                    Spacer()
-                    TextField("0.000", text: $viewModel.extrasText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 90)
-                        .focused($focus, equals: .extras)
-                }
-                LabeledContent("Total") {
-                    Text(viewModel.receiptTotal.formatted()).benahFont(.bodyMStrong)
-                }
-            } header: {
-                Text("Items (\(viewModel.items.count))")
-            } footer: {
-                if let printed = viewModel.totalMismatch {
-                    Text("The receipt says \(printed.formatted()). Check the lines for a misread price.")
+    private var amountCard: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            if viewModel.needsAmount {
+                BenahTextField(label: viewModel.amountLabel, text: $viewModel.amountText,
+                               placeholder: "0.000", prefix: "BHD", keyboard: .decimalPad)
+                if let items = viewModel.amountMismatch {
+                    Text("The scanned items add up to \(items.formatted()). Check the total.")
+                        .benahFont(.caption)
                         .foregroundStyle(Color.benah.danger)
-                } else {
-                    Text("Swipe left to remove a line. Everyone ticks what they had; VAT and service are shared in proportion.")
                 }
-            }
-        } else {
-            Section {
-                Button { viewModel.addItem() } label: {
-                    Label("Type the items instead", systemImage: "keyboard")
+            } else {
+                HStack {
+                    Text("Bill total")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    Text(viewModel.receiptTotal.formatted())
+                        .benahFont(.title2)
+                        .foregroundStyle(Color.benah.qattah)
                 }
+                .accessibilityElement(children: .combine)
             }
-        }
-    }
-
-    /// Reads the photos' text and fills the item lines.
-    private func read(_ pages: [UIImage]) {
-        guard !pages.isEmpty else { return }
-        isReading = true
-        Task {
-            defer { isReading = false }
-            do {
-                let rows = try await ReceiptScanner.rows(in: pages)
-                viewModel.applyScan(rows: rows)
-                if viewModel.items.isEmpty {
-                    viewModel.errorMessage = "No prices found on this photo. Try again, or type the items."
+            if viewModel.isSplit {
+                HStack {
+                    ReceiptScanButton(viewModel: viewModel)
+                    Spacer()
+                    if !viewModel.items.isEmpty || viewModel.byItems {
+                        Button("Remove") { viewModel.removeReceipt() }
+                            .benahFont(.labelM)
+                            .foregroundStyle(Color.benah.danger)
+                            .frame(minHeight: 44)
+                            .accessibilityLabel("Remove the receipt")
+                    }
                 }
-            } catch {
-                viewModel.errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    // MARK: People (change note 1: search like the Jam'iya invite screen)
-
-    private var peopleSection: some View {
-        Section {
-            // A mobile-number field with a contacts button, then the people added.
-            QattahAddPeople(viewModel: viewModel, focus: $focus)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-        } header: {
-            HStack {
-                Text("People")
-                Spacer()
-                Text("\(viewModel.participantIds.count) chosen")
-            }
-        } footer: {
-            Text("You're always included. Only people with a Benah account can be added.")
-        }
-    }
-
-    // MARK: Equal split (Q2)
-
-    @ViewBuilder
-    private var equalPreview: some View {
-        let shares = viewModel.equalShares
-        if !shares.isEmpty {
-            Section("Each person pays") {
-                ForEach(viewModel.participantIds, id: \.self) { id in
-                    LabeledContent(viewModel.name(for: id), value: (shares[id] ?? .zero).formatted())
+                // Scanned: split the total, or let everyone choose what they had.
+                if !viewModel.items.isEmpty || viewModel.byItems {
+                    Picker("How to split", selection: $viewModel.byItems) {
+                        Text(viewModel.kind == .equal ? "Same share" : "Type amounts").tag(false)
+                        Text("Everyone picks items").tag(true)
+                    }
+                    .pickerStyle(.segmented)
                 }
             }
         }
+        .benahCard()
     }
 
-    // MARK: Custom split (Q3)
+    // MARK: 5. Custom split: an amount per person (Q3)
 
-    /// Shows once people are added (like the equal split preview).
-    @ViewBuilder
     private var customAmounts: some View {
-        if !viewModel.selectedIds.isEmpty {
-        Section {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack {
+                Text("Amounts")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Start with equal shares") { viewModel.startWithEqualShares() }
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .disabled(viewModel.amount == nil)
+            }
             ForEach(viewModel.participantIds, id: \.self) { id in
                 HStack {
                     Text(viewModel.name(for: id))
-                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
                     Spacer()
                     TextField("0.000", text: customBinding(for: id))
                         .keyboardType(.decimalPad)
-                        .focused($focus, equals: .custom(id))
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 120)
                         .accessibilityLabel("Amount for \(viewModel.name(for: id))")
                 }
+                .benahFont(.bodyM)
+                .frame(minHeight: 36)
+                Divider()
             }
-        } header: {
-            HStack {
-                Text("Amounts")
-                Spacer()
-                // A small text button on the header line, not a full-width button.
-                Button("Start with equal shares") { viewModel.startWithEqualShares() }
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .textCase(nil)
-                    .disabled(viewModel.amount == nil)
-            }
-        } footer: {
             Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
-                .benahFont(.caption)
+                .benahFont(.captionStrong)
                 .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
         }
-        }
+        .benahCard()
     }
 
     private func customBinding(for id: String) -> Binding<String> {
@@ -302,32 +175,31 @@ struct QattahSetupForm: View {
                 set: { viewModel.customTexts[id] = $0 })
     }
 
-    // MARK: Create button
+    // MARK: The button
 
-    private var createBar: some View {
+    private var bottomBar: some View {
         VStack(spacing: Space.s8) {
             if let limit = viewModel.overLimitMessage {
                 Text(limit)
                     .benahFont(.captionStrong)
                     .foregroundStyle(Color.benah.danger)
-                    .multilineTextAlignment(.center)
-            } else if let message = hint {
-                Text(message)
+            } else if viewModel.isSplit, let reason = viewModel.validationMessage {
+                // Says why the button is off.
+                Text(reason)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .multilineTextAlignment(.center)
+            } else if !viewModel.isSplit {
+                Text("You can end it at any time.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
-            Button(viewModel.isSaving ? "Creating…" : createTitle) {
-                Task {
-                    if await viewModel.create() {
-                        toasts.show("\(viewModel.title) created")
-                        onCreated()
-                    }
-                }
+            Button(buttonTitle) {
+                if viewModel.isSplit { reviewing = true } else { send() }
             }
             .buttonStyle(.benah(.primary))
             .disabled(!viewModel.canCreate)
         }
+        .multilineTextAlignment(.center)
         .padding(.horizontal, Space.s20)
         .padding(.vertical, Space.s12)
         .frame(maxWidth: 600)
@@ -335,25 +207,24 @@ struct QattahSetupForm: View {
         .background(Color.benah.bgCanvas)
     }
 
-    /// The small line above the button: only for collections, saying how giving works.
-    private var hint: String? {
-        switch viewModel.kind {
-        case .target: "Members give what they want until the target is reached. You can end it at any time."
-        case .flexible: "No target: each person chooses what to give. You can end it at any time."
-        default: nil
-        }
+    private var buttonTitle: String {
+        if viewModel.isSplit { return "Review payment requests" }
+        return viewModel.isSaving ? "Creating…" : "Create collection"
     }
 
-    private var createTitle: String {
-        switch viewModel.kind {
-        case .equal, .custom: "Send payment requests"
-        case .itemised: "Send to everyone"
-        default: "Create collection"
+    private func send() {
+        Task {
+            if await viewModel.create() {
+                reviewing = false
+                toasts.show("\(viewModel.title) created")
+                onCreated()
+            }
         }
     }
 
     private var errorBinding: Binding<Bool> {
-        Binding(get: { viewModel.errorMessage != nil },
+        // While the review sheet is open it shows its own alert.
+        Binding(get: { viewModel.errorMessage != nil && !reviewing },
                 set: { if !$0 { viewModel.errorMessage = nil } })
     }
 }

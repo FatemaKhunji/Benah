@@ -72,17 +72,16 @@ struct LammahAddPlaceSheet: View {
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
 
-                    BenahTextArea(label: "Place name", text: $name, placeholder: "e.g. Al Rawda Winter Camp",
+                    BenahTextArea(label: "Place name", text: $name,
                                   isRequired: true, error: nameError, maxLength: LammahRules.placeNameLimit,
                                   showsCounter: false, singleLine: true)
-                    BenahTextField(label: "Map link (optional)", text: $mapLink, placeholder: "maps.app.goo.gl/…",
+                    BenahTextField(label: "Map link (optional)", text: $mapLink,
                                    helper: "So everyone can find it.", keyboard: .URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    BenahTextArea(label: "Area (optional)", text: $area, placeholder: "e.g. Sakhir",
-                                  maxLength: 40, showsCounter: false, singleLine: true)
+                    BenahTextArea(label: "Area (optional)", text: $area,
+                                  maxLength: LammahRules.areaLimit, showsCounter: false, singleLine: true)
                     BenahTextArea(label: "Notes (optional)", text: $notes,
-                                  placeholder: "e.g. Fits 20 people, has a kitchen.",
                                   maxLength: LammahRules.descriptionLimit, showsCounter: false)
 
                     Toggle(isOn: $costsMoney.animation()) {
@@ -150,34 +149,13 @@ struct LammahAddPlaceSheet: View {
             moneyField("Insurance (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
-            Text("How should it be split?")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-            Picker("How should it be split?", selection: $split) {
-                Text("Equal").tag(VenueCost.Split.equal)
-                Text("Weighted").tag(VenueCost.Split.weighted)
-            }
-            .pickerStyle(.segmented)
-            VStack(alignment: .leading, spacing: Space.s8) {
-                if split == .equal {
-                    Text("Everyone attending pays the same share.")
-                        .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                } else {
-                    InfoRow(label: "Adult", value: "1.0 share")
-                    InfoRow(label: "Child (under 12)", value: "0.5 share")
-                    Text("Weights apply per person attending.")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-            }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            LammahSplitPicker(split: $split)
         }
     }
 
     private func moneyField(_ label: String, text: Binding<String>, isRequired: Bool = false,
                             error: String?, helper: String? = nil) -> some View {
-        BenahTextField(label: label, text: text, placeholder: "0.000", prefix: "BHD", helper: helper,
+        BenahTextField(label: label, text: text, prefix: "BHD", helper: helper,
                        isRequired: isRequired, error: error, keyboard: .decimalPad)
             .onChange(of: text.wrappedValue) { _, newValue in
                 let cleaned = CreateJamiyaFlow.cleanAmount(newValue)

@@ -379,14 +379,13 @@ private struct TurnRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Turn \(turn) · \(month)")
                             .benahFont(.bodyMStrong)
-                            .lineLimit(1)
                             .foregroundStyle(Color.benah.textPrimary)
                         if isMine {
                             Text("You")
                                 .benahFont(.captionStrong)
                                 .foregroundStyle(Color.benah.jamiya)
                         } else if let takenBy {
-                            Text(takenBy).benahFont(.caption).lineLimit(1)
+                            Text(takenBy).benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         } else {
                             Text("Available")
@@ -394,6 +393,7 @@ private struct TurnRow: View {
                                 .foregroundStyle(Color.benah.success)
                         }
                     }
+                    .multilineTextAlignment(.leading)
 
                     Spacer(minLength: Space.s8)
 
@@ -402,6 +402,7 @@ private struct TurnRow: View {
                             BenahIconView(.lock, size: 13)
                             Text(lockedNote).benahFont(.captionStrong)
                         }
+                        .lineLimit(1).fixedSize()
                         .foregroundStyle(Color.benah.textSecondary)
                     } else if !isTaken && !isLocked {
                         RadioView(isSelected: isSelected)
@@ -422,6 +423,7 @@ private struct TurnRow: View {
             case .canRequest:
                 Button("Swap", action: onRequestSwap)
                     .benahFont(.labelM)
+                    .lineLimit(1).fixedSize()
                     .foregroundStyle(Color.benah.brandNavy)
                     .padding(.horizontal, Space.s12)
                     .frame(minHeight: 36)
@@ -431,6 +433,7 @@ private struct TurnRow: View {
             case .accepted:
                 Button("Swap", action: onRequestSwap)
                     .benahFont(.labelM)
+                    .lineLimit(1).fixedSize()
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, Space.s16)
                     .frame(minHeight: 36)
@@ -439,7 +442,7 @@ private struct TurnRow: View {
                     .accessibilityLabel("Swap with the member on turn \(turn)")
             case .requested:
                 VStack(alignment: .trailing, spacing: Space.s4) {
-                    StatusBadge("Requested", tone: .info)
+                    StatusBadge("Requested", tone: .info).lineLimit(1).fixedSize()
                     Button("Cancel", action: onCancelSwap)
                         .benahFont(.captionStrong)
                         .foregroundStyle(Color.benah.danger)

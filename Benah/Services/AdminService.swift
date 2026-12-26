@@ -1,7 +1,8 @@
 // AdminService.swift
 // Task X3 (Sarah Aljannusani): every change an administrator makes goes through here.
 //
-//   restrict / unrestrict an account      → users/{uid}.status (+ restrictedUntil, note)
+//   restrict / unrestrict an account      → users/{uid}.status (+ restrictedUntil)
+//                                            + restrictions/{uid} (the private reason)
 //   remove a member from a group           → the group's member list
 //   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
 //   delete a group (fake or test groups)   → the group document and its join code
@@ -60,8 +61,11 @@ final class AdminService {
         let until = length.end(from: now)
         let cleanNote = Self.clean(note)
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
-            Self.restricting(&person, until: until, note: cleanNote)
+            Self.restricting(&person, until: until)
         }
+        // The reason goes in its own document that only this member and admins can read.
+        try await store.set(AccountRestriction(id: user.id, note: cleanNote, adminId: admin.id),
+                            at: FirestorePath.restriction(user.id))
         let ends = until.map { "until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? "until an administrator lifts it"
         let reason = cleanNote.map { " Reason: \($0)" } ?? ""
         try? await notifications.send(to: [user.id], kind: .accountLimited, module: nil,
@@ -78,6 +82,7 @@ final class AdminService {
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
             Self.lifting(&person)
         }
+        try? await store.delete(at: FirestorePath.restriction(user.id))
         try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
                                       title: "Your account is active again",
                                       body: "You can create and join groups again.", from: admin.id)
@@ -85,16 +90,24 @@ final class AdminService {
         return saved
     }
 
-    nonisolated static func restricting(_ user: inout AppUser, until: Date?, note: String?) {
+    /// The public part of a restriction. The reason is saved separately (AccountRestriction),
+    /// and any old reason left on the profile is removed.
+    nonisolated static func restricting(_ user: inout AppUser, until: Date?) {
         user.status = .limited
         user.restrictedUntil = until
-        user.restrictionNote = note
+        user.restrictionNote = nil
     }
 
     nonisolated static func lifting(_ user: inout AppUser) {
         user.status = .active
         user.restrictedUntil = nil
         user.restrictionNote = nil
+    }
+
+    /// The private reason for a restriction (nil if none was given, or it can't be read).
+    static func restrictionNote(for userId: String, store: DataStore) async -> String? {
+        let saved = try? await store.get(AccountRestriction.self, at: FirestorePath.restriction(userId))
+        return saved?.note
     }
 
     // MARK: - Groups
@@ -317,6 +330,26 @@ final class AdminService {
             $0.isActive = false
         }
         await log(.endAnnouncement, target: .app, id: announcement.id, name: announcement.title, note: nil)
+    }
+
+    // MARK: - Admins (super admin only)
+
+    /// Turns another admin's access off (they can't open the admin screens or read any
+    /// member data) or back on. Only the super admin may; the rules check it too.
+    func setAdminAccess(_ isOn: Bool, for staff: AppUser) async throws {
+        guard staff.id != admin.id else { throw AdminError.blocked("You can't deactivate your own admin account.") }
+        let path = FirestorePath.admin(staff.id)
+        let current = try await store.get(StaffRecord.self, at: path)
+        guard current?.isSuperAdmin != true else { throw AdminError.blocked("The super admin can't be deactivated.") }
+        _ = try await store.update(StaffRecord.self, at: path) { $0.active = isOn }
+        await log(isOn ? .reactivateAdmin : .deactivateAdmin, target: .user, id: staff.id,
+                  name: staff.fullName, note: nil)
+    }
+
+    /// The staff record of an admin, or nil (no document, or not allowed to read it).
+    static func staffRecord(for userId: String, store: DataStore) async -> StaffRecord? {
+        let saved = try? await store.get(StaffRecord.self, at: FirestorePath.admin(userId))
+        return saved
     }
 
     // MARK: - Action log

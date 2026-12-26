@@ -69,6 +69,14 @@ struct RootView: View {
                 }
             }
         }
+        // e.g. a deactivated admin account was signed out (task X3)
+        .alert("Account deactivated", isPresented: Binding(
+            get: { session.signOutNotice != nil },
+            set: { if !$0 { session.signOutNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(session.signOutNotice ?? "")
+        }
         .animation(.easeInOut(duration: 0.3), value: session.state)
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
         .animation(.easeInOut(duration: 0.3), value: faceIDAsked)

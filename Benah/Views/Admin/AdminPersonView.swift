@@ -19,6 +19,8 @@ struct AdminPersonView: View {
     @State private var model: AdminPersonViewModel?
     /// For an administrator's page: their lines in the action log, newest first.
     @State private var staffLog: [AdminAction]?
+    /// The private reason, read from restrictions/{uid} (not the public profile).
+    @State private var restrictionNote: String?
     @State private var showRestrict = false
     @State private var confirmLift = false
     @State private var isWorking = false
@@ -29,6 +31,13 @@ struct AdminPersonView: View {
     @State private var doneIsGood = false
 
     private var isAdmin: Bool { user.role == .admin }
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
+    /// admins/{uid} of this admin, read by the super admin (on or turned off).
+    @State private var staff: StaffRecord?
+    @State private var confirmAccess = false
+    private var isMe: Bool { user.id == session.currentUser?.id }
+    /// Only the super admin sees other admins' actions; everyone sees their own.
+    private var canSeeStaffLog: Bool { isSuperAdmin || isMe }
 
     var body: some View {
         List {
@@ -56,7 +65,16 @@ struct AdminPersonView: View {
         .navigationTitle("")   // the header card shows who it is, like the member pages
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.load() }
-        .task {
+        .task(id: isSuperAdmin) {
+            // An admin's staff record (on / turned off), loaded with the page itself so it
+            // isn't lost when the list redraws its rows. A failed read keeps the last copy.
+            if isAdmin, isSuperAdmin || isMe,
+               let saved = await AdminService.staffRecord(for: user.id, store: session.store) {
+                staff = saved
+            }
+            if user.status == .limited {
+                restrictionNote = await AdminService.restrictionNote(for: user.id, store: session.store)
+            }
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
             if let model { await model.load(); return }
@@ -94,9 +112,14 @@ struct AdminPersonView: View {
                 HStack(spacing: Space.s8) {
                     let status = AdminAccountsViewModel.statusText(for: user)
                     StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
+                    if staff?.isSuperAdmin == true {
+                        StatusBadge("Super admin", tone: .brand)
+                    } else if staff?.isActive == false {
+                        StatusBadge("Deactivated", tone: .neutral)
+                    }
                 }
                 if let text = AdminAccountsViewModel.restrictionText(for: user) {
-                    Text(text + (user.restrictionNote.map { ". Reason: \($0)" } ?? ""))
+                    Text(text + (restrictionNote.map { ". Reason: \($0)" } ?? ""))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.danger)
                         .multilineTextAlignment(.center)
@@ -119,9 +142,15 @@ struct AdminPersonView: View {
     /// An administrator: "Staff account", how many actions, and the latest five.
     private var staffActivity: some View {
         Section {
-            LabeledContent("Role", value: "Administrator")
-            LabeledContent("Actions in the log", value: staffLog.map { "\($0.count)" } ?? "…")
-            if let staffLog, !staffLog.isEmpty {
+            LabeledContent("Role", value: staff?.isSuperAdmin == true ? "Super admin" : "Administrator")
+            if !canSeeStaffLog {
+                Text("Only the super admin can see other admins' actions.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            } else {
+                LabeledContent("Actions in the log", value: staffLog.map { "\($0.count)" } ?? "…")
+            }
+            if canSeeStaffLog, let staffLog, !staffLog.isEmpty {
                 ForEach(staffLog.prefix(5)) { entry in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline) {
@@ -140,13 +169,18 @@ struct AdminPersonView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                if isSuperAdmin, staffLog.count > 5 {
+                    NavigationLink("See all \(staffLog.count) actions") {
+                        AdminActionLogView(onlyAdminId: user.id)
+                    }
+                }
             }
         } header: {
             Text("Staff activity")
         }
         .benahFont(.bodyM)
-        .task {
-            guard staffLog == nil else { return }
+        .task(id: isSuperAdmin) {
+            guard canSeeStaffLog, staffLog == nil else { return }
             let entries = (try? await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
                                                          whereField: "adminId", equals: user.id)) ?? []
             staffLog = entries.sorted { $0.createdAt > $1.createdAt }
@@ -211,9 +245,40 @@ struct AdminPersonView: View {
     @ViewBuilder private var actions: some View {
         if isAdmin {
             Section {
-                EmptyView()
+                if isSuperAdmin, !isMe, let staff, !staff.isSuperAdmin {
+                    if staff.isActive {
+                        Button(role: .destructive) { confirmAccess = true } label: {
+                            actionLabel("Deactivate admin", icon: .ban)
+                        }
+                        .disabled(isWorking)
+                    } else {
+                        Button { confirmAccess = true } label: {
+                            actionLabel("Reactivate admin", icon: .check)
+                        }
+                        .disabled(isWorking)
+                    }
+                }
             } footer: {
-                Text("This is an administrator account. Administrators are managed in the Firebase console.")
+                if isSuperAdmin {
+                    Text(isMe ? "You're the super admin. New admin accounts are made in the Firebase console."
+                              : "A deactivated admin can't open the admin screens or see any member's details until you reactivate them. Saved in the action log.")
+                } else {
+                    Text("This is an administrator account. Ask the super admin to add, deactivate or remove admins.")
+                }
+            }
+            .alert(staff?.isActive == false ? "Reactivate \(user.firstName) as an admin?"
+                                            : "Deactivate \(user.firstName) as an admin?",
+                   isPresented: $confirmAccess) {
+                if staff?.isActive == false {
+                    Button("Reactivate") { Task { await setAccess(true) } }
+                } else {
+                    Button("Deactivate", role: .destructive) { Task { await setAccess(false) } }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(staff?.isActive == false
+                     ? "They can use the admin screens again straight away."
+                     : "They're signed out of the admin screens straight away. Nothing they did is deleted.")
             }
         } else {
             Section {
@@ -262,6 +327,7 @@ struct AdminPersonView: View {
         defer { isWorking = false }
         do {
             user = try await service.restrict(user, for: length, note: note)
+            restrictionNote = AdminService.clean(note)
             onChange(user)
             error = nil
             done = (AdminAccountsViewModel.restrictionText(for: user) ?? "Restricted")
@@ -275,6 +341,26 @@ struct AdminPersonView: View {
         }
     }
 
+    private func setAccess(_ isOn: Bool) async {
+        guard let service = session.adminService else { return }
+        let reason = isOn ? "Reactivate \(user.fullName) as an admin" : "Deactivate \(user.fullName) as an admin"
+        guard await AdminService.confirmWithFaceID(reason) else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.setAdminAccess(isOn, for: user)
+            staff?.active = isOn
+            error = nil
+            done = isOn ? "\(user.firstName) can use the admin screens again." : "\(user.firstName) is deactivated."
+            doneIsGood = isOn
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func lift() async {
         guard let service = session.adminService else { return }
         guard await AdminService.confirmWithFaceID("Lift the restriction on \(user.fullName)") else {
@@ -285,6 +371,7 @@ struct AdminPersonView: View {
         defer { isWorking = false }
         do {
             user = try await service.unrestrict(user)
+            restrictionNote = nil
             onChange(user)
             error = nil
             done = "The restriction was lifted. \(user.firstName) was told by a notification."

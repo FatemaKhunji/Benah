@@ -198,9 +198,23 @@ final class HomeViewModel {
         return (jamiyaRows + lammahRows).sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// "Needs you": invitations first, then groups waiting for me to do something
-    /// (pay, vote, share my days).
-    var needsYou: [HomeActivity] { invitationRows + allActivities.filter(\.needsAction) }
+    /// "Needs you": money I owe first, so it's never past the 3 rows Home shows, then invitations,
+    /// then groups waiting for me to do something (pay, vote, share my days).
+    var needsYou: [HomeActivity] {
+        let finished = Self.finishedNeedingMe(jamiyas ?? [], me: session.userId)
+        return Self.debtsFirst(invitationRows + (allActivities.filter(\.needsAction) + finished).sorted { $0.createdAt > $1.createdAt })
+    }
+
+    /// Finished Jam'iyas where I still owe money, or have a repayment to check.
+    nonisolated static func finishedNeedingMe(_ jamiyas: [Jamiya], me uid: String?) -> [HomeActivity] {
+        guard let uid else { return [] }
+        return jamiyas.filter { $0.listGroup(for: uid) == .completed }
+            .map { HomeActivity(jamiya: $0, me: uid) }.filter(\.needsAction)
+    }
+
+    nonisolated static func debtsFirst(_ rows: [HomeActivity]) -> [HomeActivity] {
+        rows.filter(\.owesMoney) + rows.filter { !$0.owesMoney }
+    }
 
     /// "In progress": everything else that's running.
     var activities: [HomeActivity] { allActivities.filter { !$0.needsAction } }
@@ -211,7 +225,9 @@ final class HomeViewModel {
     /// Finished groups, newest first (only on the "See all" screen).
     var completed: [HomeActivity] {
         guard let uid = session.userId else { return [] }
+        // One with money still owed is under "Needs you" until it's settled.
         let rows = (jamiyas ?? []).filter { $0.listGroup(for: uid) == .completed }.map { HomeActivity(jamiya: $0, me: uid) }
+            .filter { !$0.needsAction }
             // CHANGED: a Lammah is completed once its date and time have passed.
             + (lammahs ?? []).filter { $0.isOver && $0.listGroup(for: uid) != .invitation }
                 .map { HomeActivity(lammah: $0, me: uid) }
@@ -244,6 +260,8 @@ struct HomeActivity: Identifiable, Hashable {
     var jamiyaId: String? = nil
     /// Something here waits for me (shown under "Needs you").
     var needsAction = false
+    /// I owe a Jam'iya debt here.
+    var owesMoney = false
     /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
     var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
@@ -281,20 +299,34 @@ struct HomeActivity: Identifiable, Hashable {
         let amount = jamiya.monthlyContribution.formatted()
         switch jamiya.status {
         case .waiting:
-            subtitle = "\(amount) a month · \(jamiya.startsInText)"
+            // No start text once the date has passed: it's still waiting for members.
+            subtitle = jamiya.daysUntilStart() < 0 ? "\(amount) a month" : "\(amount) a month · \(jamiya.startsInText)"
             badge = "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
             badgeTone = .warning
         case .active, .completed:
             subtitle = "Round \(jamiya.currentRound) of \(jamiya.memberCount) · \(amount) a month"
-            let hasPaid = jamiya.paidThisRound[uid] == true
-            if !hasPaid && jamiya.status == .active && jamiya.isLate(uid) {
-                badge = "Late"
-                badgeTone = .danger
+            let toCheck = !jamiya.paymentsToAnswer(by: uid).isEmpty
+            let owes = jamiya.ledger().debts(of: uid).contains(where: \.needsPayment)
+            let mustPay = jamiya.needsToPay(uid)
+            if toCheck {
+                (badge, badgeTone) = ("To check", .warning)
+            } else if owes {
+                (badge, badgeTone) = ("You owe", .danger)
+            } else if jamiya.isLate(uid) {
+                (badge, badgeTone) = ("Late", .danger)
+            } else if jamiya.status == .completed {
+                (badge, badgeTone) = ("Completed", .success)
+            } else if mustPay {
+                (badge, badgeTone) = ("Due", .warning)
+            } else if jamiya.isReceiving(uid) {
+                (badge, badgeTone) = ("Your turn", .jamiya)
+            } else if jamiya.currentShare(of: uid)?.waitingPayment != nil {
+                (badge, badgeTone) = ("Sent", .info)
             } else {
-                badge = hasPaid ? "Paid" : "Due"
-                badgeTone = hasPaid ? .success : .warning
+                (badge, badgeTone) = ("Paid", .success)
             }
-            needsAction = !hasPaid && jamiya.status == .active
+            needsAction = toCheck || owes || mustPay
+            owesMoney = owes
         }
     }
 
@@ -324,8 +356,8 @@ struct HomeActivity: Identifiable, Hashable {
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"
-            badge = "Confirmed"
-            badgeTone = .success
+            badge = lammah.isFinalised ? "Confirmed" : "Confirming"
+            badgeTone = lammah.isFinalised ? .success : .lammah
         }
     }
 
@@ -335,18 +367,17 @@ struct HomeActivity: Identifiable, Hashable {
         icon = .qattah
         title = qattah.title
         createdAt = qattah.createdAt
-        let paidCount = qattah.participantIds.filter { qattah.hasPaid($0) }.count
-        let goal = qattah.target ?? qattah.total
-        subtitle = qattah.isPicking
-            ? "\(qattah.total.formatted()) receipt · tick your items"
-            : "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
+        // A flexible collection has no goal, so no "of BHD 0.000".
+        let goal = qattah.kind == .flexible ? "collected" : "of \((qattah.target ?? qattah.total).formatted())"
+        subtitle = "\(qattah.collected.formatted()) \(goal) · \(qattah.peopleText)"
         if qattah.status == .voting {
             badge = "Voting"
             badgeTone = .qattah
-        } else if qattah.isPicking {
-            // Receipt bill: people are still ticking their items, nobody owes anything yet.
-            badge = "Tick items"
+        } else if qattah.isPicking, qattah.shares[uid] == nil {
+            // Receipt: I haven't chosen what I had yet.
+            badge = "Choose items"
             badgeTone = .qattah
+            needsAction = uid != qattah.hostId
         } else if let share = qattah.shares[uid], !qattah.hasPaid(uid) {
             badge = "You owe \(share.formatted())"
             badgeTone = .warning

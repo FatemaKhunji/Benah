@@ -118,7 +118,7 @@ final class AdminGroupDetailViewModel {
             if isHost { parts.append("Host") }
             if (j.invitedIds ?? []).contains(userId) { parts.append("Invited") }
             if let turn = j.turns[userId] { parts.append("Turn \(turn)") }
-            if j.status == .active { parts.append(j.paidThisRound[userId] == true ? "Paid this round" : "Not paid yet") }
+            if j.status == .active { parts.append(j.isReceiving(userId) ? "Receiving this round" : j.hasPaid(userId) ? "Paid this round" : "Not paid yet") }
             return parts.isEmpty ? "Member" : parts.joined(separator: " · ")
         case .lammah(let l):
             if isHost { return "Host" }

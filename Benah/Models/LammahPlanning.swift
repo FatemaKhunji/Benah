@@ -5,9 +5,6 @@
 
 import Foundation
 
-/// The answer to "Go ahead without Ali and Noor?" (Figma GroupVote).
-enum GoAheadAnswer: String, Codable, Sendable { case agree, disagree }
-
 /// What happens with everyone's free days (see `Lammah.datePlan`).
 enum DatePlan: Equatable, Sendable {
     /// Nobody is free on any day yet.
@@ -35,10 +32,6 @@ extension Lammah {
     var isDateVoteClosed: Bool { dateVoteClosed ?? false }
     var isVenueVoteOpen: Bool { venueVoteOpen ?? false }
     var unavailable: [String] { unavailableIds ?? [] }
-
-    var goAhead: [String: GoAheadAnswer] {
-        (goAheadAnswers ?? [:]).compactMapValues(GoAheadAnswer.init(rawValue:))
-    }
 
     // MARK: People
 
@@ -127,6 +120,19 @@ extension Lammah {
             .sorted { $0.free.count != $1.free.count ? $0.free.count > $1.free.count : $0.day < $1.day }
     }
 
+    /// The date was picked without a vote, because everyone who shared days is free on it.
+    var dateAgreedWithoutVote: Bool {
+        guard let confirmedDate, dateVotes.isEmpty, !membersWithDays.isEmpty else { return false }
+        return Set(membersWithDays).isSubset(of: availableMembers(on: confirmedDate))
+    }
+
+    /// Everyone has answered and one day suits them all, so there is nothing to vote on.
+    var canSelectAgreedDate: Bool {
+        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
+              unavailable.isEmpty, case .confirm = datePlan else { return false }
+        return true
+    }
+
     // MARK: Choosing the days to vote on
 
     /// Members whose free days count: they shared days and didn't say none work.
@@ -206,11 +212,25 @@ extension Lammah {
         return greedy.sorted().map { free[$0].day }
     }
 
-    /// Everyone has answered and no day suits everyone: the host decides what to do.
+    /// Everyone has answered, but going on would leave someone out (no day suits everyone, or
+    /// somebody can't make any of them): the host decides, never the app.
     var needsHostDayDecision: Bool {
         guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return false }
-        if case .noCommonDay = datePlan { return true }
-        return false
+        if !unavailable.isEmpty { return true }
+        switch datePlan {
+        case .noCommonDay, .noDays: return true
+        case .confirm, .vote: return false
+        }
+    }
+
+    // MARK: A day that doesn't suit everyone (the host decides)
+
+    /// Members (still taking part) who haven't said they are free on `day`, either when picking
+    /// their days or by voting for it.
+    func membersMissing(on day: Date) -> [String] {
+        let voted = dateVotes.filter { BenahTime.startOfDay($0.value) == BenahTime.startOfDay(day) }.map(\.key)
+        let free = Set(availableMembers(on: day) + voted)
+        return votingMemberIds.filter { !free.contains($0) }
     }
 
     /// The days `datePlan` puts forward (one day when it is already decided).
@@ -234,8 +254,9 @@ extension Lammah {
     /// accepted yet), so nobody is left out; the host can always start the vote by hand.
     /// Returns what it did.
     @discardableResult
-    mutating func applyDatePlan() -> DatePlan {
-        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return .noDays }
+    mutating func applyDatePlan(leavingOutUnavailable: Bool = false) -> DatePlan {
+        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
+              leavingOutUnavailable || unavailable.isEmpty else { return .noDays }
         let plan = datePlan
         switch plan {
         case .noDays, .noCommonDay:
@@ -250,7 +271,6 @@ extension Lammah {
             candidateDates = days
             dateVotes = [:]
             dateVoteClosed = nil
-            goAheadAnswers = nil
             stage = .dateVote
         }
         return plan
@@ -274,17 +294,6 @@ extension Lammah {
         guard let top = options.first?.votes, top > 0 else { return [] }
         let leaders = options.filter { $0.votes == top }
         return leaders.count > 1 ? leaders.map(\.day).sorted() : []
-    }
-
-    /// Every day on the vote suits every member (with a time they all share), so new dates
-    /// would not help and "Pick new dates" is not offered.
-    var everyDateOnVoteWorksForEveryone: Bool {
-        let members = Set(votingMemberIds)
-        guard !members.isEmpty, !candidateDates.isEmpty else { return false }
-        return candidateDates.allSatisfy { day in
-            availableMembers(on: day).filter(members.contains).count == members.count
-                && !sharedParts(on: day).isEmpty
-        }
     }
 
     /// Fixes the day: the times everyone shares, else the times that were offered. People first
@@ -327,17 +336,10 @@ extension Lammah {
         return top.day
     }
 
-    /// "5 hours" for the parts of a day, from the first start to the last end.
-    static func hoursText(_ parts: [DayPart]) -> String? {
-        guard !parts.isEmpty else { return nil }
-        let hours = Set(parts).reduce(0) { $0 + ($1.endHour - $1.startHour) }
-        return "\(hours) \(hours == 1 ? "hour" : "hours")"
-    }
-
-    /// The confirmed day and time: "Fri 11 Dec · Maghrib – Isha · 6:00 – 11:00 pm".
+    /// The confirmed day and time: "Fri 11 Dec · Night".
     var confirmedWhenText: String? {
         guard let confirmedDate else { return nil }
-        guard let parts = confirmedParts, !parts.isEmpty else { return confirmedDate.lammahShortDay }
+        guard let parts = confirmedParts, parts.isTimeSet else { return confirmedDate.lammahShortDay }
         return "\(confirmedDate.lammahShortDay) · \(parts.summary)"
     }
 

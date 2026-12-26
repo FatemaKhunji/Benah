@@ -9,6 +9,7 @@
 //   • split the list into "Today" and "Earlier"             → `sections`
 //   • mark one as read when it's tapped                      → `open(_:)`
 //   • "Mark all as read"                                      → `markAllRead()`
+//   • delete the selected ones, or all of them                → `delete(_:)`
 //
 // 📘 Learning note: unread badge
 // The Home bell and this screen both listen to the same Firestore folder. When we
@@ -91,6 +92,18 @@ final class NotificationsViewModel {
     }
 
     // MARK: - Actions
+
+    /// Deletes these notifications. Returns false if it failed (the view shows a toast).
+    func delete(_ ids: Set<String>) async -> Bool {
+        guard let uid = session.userId else { return false }
+        do {
+            try await session.notifications.delete(Array(ids), for: uid)
+            return true
+        } catch {
+            session.lastError = error.localizedDescription
+            return false
+        }
+    }
 
     /// Called when a notification is tapped: marks it as read.
     func open(_ notification: AppNotification) async {

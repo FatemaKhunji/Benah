@@ -42,7 +42,16 @@ enum AdminTab: String, CaseIterable, Identifiable {
     }
 }
 
+extension EnvironmentValues {
+    /// true for the one super admin (admins/{uid}.superAdmin): sees every admin's actions
+    /// and can turn other admins off. Normal admins see only their own actions.
+    @Entry var isSuperAdmin = false
+}
+
 struct AdminRootView: View {
+    @Environment(AppSession.self) private var session
+    /// admins/{my uid}, live: if the super admin turns this account off, it closes at once.
+    @State private var staff: StaffRecord?
     @State private var selection: AdminTab = .overview
     /// Which accounts the Accounts tab shows (the Overview's "Restricted" number opens it filtered).
     @State private var accountsFilter: AccountFilter = .all
@@ -51,6 +60,33 @@ struct AdminRootView: View {
     @State private var stackIDs: [AdminTab: Int] = [:]
 
     var body: some View {
+        Group {
+            if staff?.isActive == false {
+                // Only for the moment before the sign-out finishes.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                tabs
+            }
+        }
+        .environment(\.isSuperAdmin, staff?.isSuperAdmin ?? false)
+        .task {
+            guard let me = session.currentUser?.id else { return }
+            do {
+                for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {
+                    staff = saved
+                    // Deactivated while using the app: out at once, back to Log in.
+                    if saved?.isActive == false {
+                        await session.signOutDeactivatedAdmin()
+                        return
+                    }
+                }
+            } catch {
+                staff = await AdminService.staffRecord(for: me, store: session.store)
+            }
+        }
+    }
+
+    private var tabs: some View {
         ZStack(alignment: .bottom) {
             // The system TabView keeps each tab alive; its own bar is hidden and the floating
             // Benah bar is drawn instead, exactly like MainTabView.

@@ -30,13 +30,13 @@ final class ManualTestFixesTests: XCTestCase {
         return j
     }
 
-    // MARK: 1 · Calendar opens on today, in Bahrain
+    // MARK: 1 · Calendar opens on tomorrow, in Bahrain
 
-    func testDefaultStartDateIsTodayNotNextMonth() {
+    func testDefaultStartDateIsTomorrowNotNextMonth() {
         for zone in deviceZones {
             NSTimeZone.default = TimeZone(identifier: zone)!
             let start = Jamiya.defaultStartDate(now: bh(2026, 12, 10, 9, 30))
-            XCTAssertEqual(start, bh(2026, 12, 10), "\(zone): Dec 10 2026 00:00 Bahrain, not Jan 2027")
+            XCTAssertEqual(start, bh(2026, 12, 11), "\(zone): Dec 11 2026 00:00 Bahrain, not Jan 2027")
             let c = BenahTime.calendar.dateComponents([.year, .month], from: start)
             XCTAssertEqual(c.year, 2026)
             XCTAssertEqual(c.month, 12)
@@ -46,11 +46,11 @@ final class ManualTestFixesTests: XCTestCase {
     func testDefaultStartDateFollowsBahrainMidnightNotThePhone() {
         for zone in deviceZones {
             NSTimeZone.default = TimeZone(identifier: zone)!
-            // 23:59 in Bahrain is still the 10th; one minute later it's the 11th.
-            XCTAssertEqual(Jamiya.defaultStartDate(now: bh(2026, 12, 10, 23, 59)), bh(2026, 12, 10), zone)
-            XCTAssertEqual(Jamiya.defaultStartDate(now: bh(2026, 12, 11, 0, 0)), bh(2026, 12, 11), zone)
+            // At 23:59 on the 10th in Bahrain tomorrow is the 11th; one minute later it's the 12th.
+            XCTAssertEqual(Jamiya.defaultStartDate(now: bh(2026, 12, 10, 23, 59)), bh(2026, 12, 11), zone)
+            XCTAssertEqual(Jamiya.defaultStartDate(now: bh(2026, 12, 11, 0, 0)), bh(2026, 12, 12), zone)
             // New Year in Bahrain (21:00 UTC on Dec 31).
-            XCTAssertEqual(Jamiya.defaultStartDate(now: bh(2027, 1, 1, 0, 30)), bh(2027, 1, 1), zone)
+            XCTAssertEqual(Jamiya.defaultStartDate(now: bh(2027, 1, 1, 0, 30)), bh(2027, 1, 2), zone)
         }
     }
 

@@ -1,0 +1,753 @@
+// JamiyaPaymentViews.swift
+// Recording a payment, confirming it, covering a late member, and Money owed.
+// Benah never moves money: people pay outside the app and record it here.
+
+import PhotosUI
+import SwiftUI
+
+// MARK: - Which sheet is open
+
+enum JamiyaPaymentSheet: Identifiable {
+    /// My own contribution, or paying back a debt.
+    case record(JamiyaShare)
+    case cover(JamiyaShare)
+    /// A payment someone sent: answer it, or just look at it.
+    case payment(JamiyaPayment)
+
+    var id: String {
+        switch self {
+        case .record(let share): "record-\(share.id)"
+        case .cover(let share): "cover-\(share.id)"
+        case .payment(let payment): "payment-\(payment.id)"
+        }
+    }
+}
+
+extension View {
+    /// The payment sheets, shared by the active, completed and Money owed screens.
+    func jamiyaPaymentSheets(_ jamiya: Jamiya, sheet: Binding<JamiyaPaymentSheet?>) -> some View {
+        self.sheet(item: sheet) { item in
+            NavigationStack {
+                switch item {
+                case .record(let share): RecordPaymentView(jamiya: jamiya, share: share) { sheet.wrappedValue = nil }
+                case .cover(let share): CoverPaymentView(jamiya: jamiya, share: share) { sheet.wrappedValue = nil }
+                case .payment(let payment): PaymentDetailsView(jamiya: jamiya, payment: payment) { sheet.wrappedValue = nil }
+                }
+            }
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+private struct CloseToolbar: ToolbarContent {
+    let close: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button(action: close) { BenahIconView(.close, size: 18) }.accessibilityLabel("Close")
+        }
+    }
+}
+
+/// Why a save failed, inside the sheet and next to its button. (A toast would appear behind the sheet.)
+private struct SheetProblem: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            NoticeCard(icon: .alert, title: text, tone: .danger)
+                .fixedSize(horizontal: false, vertical: true)
+                .onAppear { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+}
+
+// MARK: - Screenshot
+
+enum PaymentScreenshot {
+    /// It's saved inside a Firestore document (1 MB at most), so it has to stay small.
+    static let maxBytes = 480_000
+
+    /// A readable JPEG under the limit, or nil if the picture can't be used.
+    static func jpeg(from image: UIImage) -> Data? {
+        for side in [1400.0, 1000.0, 700.0] {
+            let smaller = image.resizedForUpload(maxSide: side)
+            for quality in [0.7, 0.5, 0.35] {
+                if let data = smaller.jpegData(compressionQuality: quality), data.count <= maxBytes { return data }
+            }
+        }
+        return nil
+    }
+}
+
+// MARK: - Record a payment
+
+struct RecordPaymentView: View {
+    let jamiya: Jamiya
+    let share: JamiyaShare
+    let onDone: () -> Void
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @AppStorage("jamiyaPayment.lastMethod") private var method: JamiyaPayment.Method = .benefitPay
+    @State private var reference = ""
+    @State private var screenshot: Data?
+    @State private var picked: PhotosPickerItem?
+    @State private var showErrors = false
+    @State private var problem: String?
+    @State private var busy = false
+
+    private var names: MemberNames { MemberNames.shared }
+    private var myId: String? { session.currentUser?.id }
+    private var isCover: Bool { share.memberId != myId }
+    private var isRepayment: Bool { !isCover && share.isDebt }
+    /// A cover is paid to the round's receiver; everything else to whoever is owed.
+    private var receiver: String { isCover ? share.receiverId : share.creditorId }
+    private var details: PaymentDetails { PaymentDetails(method: method, reference: reference, screenshot: screenshot) }
+
+    private var subtitle: String {
+        let to = "to \(names.name(receiver))"
+        if isCover { return "\(to) · for \(names.firstName(share.memberId)), round \(share.round)" }
+        if isRepayment { return "\(to) · debt from \(jamiya.name), round \(share.round)" }
+        return "\(to) · \(jamiya.name), round \(share.round)"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s20) {
+                VStack(spacing: 2) {
+                    Text(jamiya.monthlyContribution.formatted())
+                        .benahFont(.amountXL).foregroundStyle(Color.benah.textPrimary)
+                    Text(subtitle)
+                        .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    Text("How did you pay?").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
+                    ForEach(JamiyaPayment.Method.allCases, id: \.self) { option in
+                        SelectableCard(isSelected: method == option) { method = option } content: {
+                            Text(option.title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                                .padding(.vertical, Space.s4)
+                        }
+                    }
+                }
+
+                BenahTextArea(label: method.needsProof ? "Reference number" : "Reference number (optional)",
+                              text: $reference, placeholder: "From your payment receipt",
+                              isRequired: method.needsProof,
+                              error: showErrors && method.needsProof && details.cleanReference.isEmpty
+                                ? "Enter the reference number" : nil,
+                              maxLength: 60, showsCounter: false, singleLine: true)
+                    .autocorrectionDisabled()
+
+                screenshotField
+            }
+            .padding(Space.s20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            BottomActionBar {
+                SheetProblem(text: problem)
+                Button { Task { await send() } } label: {
+                    if busy { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send to \(names.firstName(receiver))") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(busy)
+                .needsConnection()
+            }
+        }
+        .benahScreenBackground()
+        .navigationTitle(isRepayment ? "Record repayment" : "Record payment")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { CloseToolbar(close: onDone) }
+        .interactiveDismissDisabled(busy)
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Task { await load(item) }
+        }
+    }
+
+    private var screenshotField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 2) {
+                Text(method.needsProof ? "Screenshot" : "Screenshot (optional)")
+                    .benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
+                if method.needsProof {
+                    Text("*").benahFont(.labelM).foregroundStyle(Color.benah.danger).accessibilityHidden(true)
+                }
+            }
+            if let screenshot, let image = UIImage(data: screenshot) {
+                HStack(spacing: Space.s12) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: 56, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                        .accessibilityLabel("Your screenshot")
+                    PhotosPicker("Change", selection: $picked, matching: .images)
+                        .buttonStyle(.benah(.secondary, size: .small, fullWidth: false))
+                    Button("Remove") { self.screenshot = nil }
+                        .buttonStyle(.benah(.tertiary, size: .small, fullWidth: false))
+                }
+            } else {
+                PhotosPicker(selection: $picked, matching: .images) {
+                    Label("Add screenshot", systemImage: "photo")
+                }
+                .buttonStyle(.benah(.secondary))
+                if showErrors && method.needsProof {
+                    Text("Add a screenshot of the payment").benahFont(.caption).foregroundStyle(Color.benah.danger)
+                }
+            }
+            Text(whoSees).benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
+        }
+    }
+
+    private var whoSees: String {
+        jamiya.hostId == receiver || jamiya.hostId == myId
+            ? "Only you and \(jamiya.hostId == receiver ? names.firstName(receiver) + ", the host," : names.firstName(receiver)) can see it"
+            : "Only you, \(names.firstName(receiver)) and the host can see it"
+    }
+
+    private func load(_ item: PhotosPickerItem) async {
+        defer { picked = nil }
+        if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
+           let jpeg = PaymentScreenshot.jpeg(from: image) {
+            screenshot = jpeg
+            problem = nil
+        } else {
+            problem = "That picture couldn't be used. Try another one."
+        }
+    }
+
+    private func send() async {
+        guard details.isComplete else { showErrors = true; return }
+        guard let me = session.currentUser else { return }
+        problem = nil
+        busy = true
+        defer { busy = false }
+        do {
+            try await JamiyaService(store: session.store, me: me)
+                .recordPayment(details, for: share.memberId, round: share.round, in: jamiya.id)
+            toasts.show("Sent to \(names.firstName(receiver)) to confirm", tone: .success, reduceMotion: reduceMotion)
+            onDone()
+        } catch {
+            problem = JamiyaPaymentProblem.text(for: error, couldNot: "send this")
+        }
+    }
+}
+
+// MARK: - Confirm (or look at) a payment
+
+struct PaymentDetailsView: View {
+    let jamiya: Jamiya
+    let payment: JamiyaPayment
+    let onDone: () -> Void
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var proof: JamiyaPaymentProof?
+    @State private var proofFailed = false
+    @State private var showScreenshot = false
+    @State private var confirmRejection = false
+    @State private var problem: String?
+    @State private var busy = false
+
+    private var names: MemberNames { MemberNames.shared }
+    private var myId: String? { session.currentUser?.id }
+    private var canAnswer: Bool { myId.map { jamiya.canAnswer(payment, by: $0) } ?? false }
+    private var isReceiver: Bool { payment.receiverId == myId }
+    private var isRepayment: Bool { payment.kind == .repayment }
+    private var receiverName: String { names.firstName(payment.receiverId) }
+    private var image: UIImage? {
+        proof?.imageBase64.flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
+    }
+
+    private var says: String {
+        let whom = isReceiver ? "you" : receiverName
+        return switch payment.kind {
+        case .repayment: "says they paid \(whom) back"
+        case .cover: "says they paid \(whom) for \(names.firstName(payment.memberId)), round \(payment.round)"
+        default: "says they paid \(whom) for round \(payment.round)"
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                MemberRow(name: names.display(payment.payerId, me: myId),
+                          detail: payment.payerId == myId ? "\(receiverName) hasn't confirmed it yet" : says,
+                          badge: canAnswer ? "To check" : "Sent", badgeTone: canAnswer ? .warning : .info)
+                    .benahCard()
+
+                VStack(spacing: Space.s12) {
+                    if isRepayment { InfoRow(label: "Debt", value: "\(jamiya.name), round \(payment.round)") }
+                    InfoRow(label: "Amount", value: jamiya.monthlyContribution.formatted())
+                    InfoRow(label: "Paid by", value: payment.method.title)
+                    if let reference = proof?.reference, !reference.isEmpty {
+                        InfoRow(label: "Reference", value: reference)
+                    }
+                    InfoRow(label: "Sent", value: payment.sentAt.formatted(
+                        Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))
+                }
+                .benahCard()
+
+                if let image {
+                    Button { showScreenshot = true } label: {
+                        Image(uiImage: image).resizable().scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: 280)
+                            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Payment screenshot")
+                    .accessibilityHint("Opens it full screen")
+                } else if payment.hasProof && proof == nil {
+                    if proofFailed {
+                        Button("Couldn't load the reference. Try again") { Task { await loadProof() } }
+                            .buttonStyle(.benah(.secondary))
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(Space.s20)
+        }
+        .safeAreaInset(edge: .bottom) {
+            if canAnswer {
+                BottomActionBar {
+                    SheetProblem(text: problem)
+                    Button(isReceiver ? "I received it" : "\(receiverName) received it") { Task { await answer(true) } }
+                        .buttonStyle(.benah(.primary))
+                    Button(isReceiver ? "I didn't receive it" : "\(receiverName) didn't receive it") { confirmRejection = true }
+                        .buttonStyle(.benah(.tertiary))
+                }
+                .disabled(busy)
+                .needsConnection()
+            }
+        }
+        .benahScreenBackground()
+        .navigationTitle(canAnswer ? (isRepayment ? "Confirm repayment" : "Confirm payment")
+                                   : (isRepayment ? "Repayment" : "Payment"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { CloseToolbar(close: onDone) }
+        .alert("Not received?", isPresented: $confirmRejection) {
+            Button("Not received", role: .destructive) { Task { await answer(false) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(names.firstName(payment.payerId)) will be asked to check it and record it again.")
+        }
+        .fullScreenCover(isPresented: $showScreenshot) {
+            NavigationStack {
+                ScrollView([.vertical, .horizontal]) {
+                    if let image { Image(uiImage: image) }
+                }
+                .defaultScrollAnchor(.center)
+                .toolbar { CloseToolbar { showScreenshot = false } }
+            }
+        }
+        .task { await loadProof() }
+    }
+
+    private func loadProof() async {
+        guard let me = session.currentUser, payment.hasProof else { return }
+        proofFailed = false
+        do {
+            proof = try await JamiyaService(store: session.store, me: me).proof(of: payment, in: jamiya.id)
+            proofFailed = proof == nil
+        } catch {
+            proofFailed = true
+        }
+    }
+
+    private func answer(_ received: Bool) async {
+        guard let me = session.currentUser else { return }
+        problem = nil
+        busy = true
+        defer { busy = false }
+        do {
+            try await JamiyaService(store: session.store, me: me)
+                .answerPayment(payment.id, received: received, in: jamiya.id)
+            toasts.show(received ? "Payment confirmed" : "\(names.firstName(payment.payerId)) will check it",
+                        tone: .success, reduceMotion: reduceMotion)
+            onDone()
+        } catch {
+            problem = JamiyaPaymentProblem.text(for: error, couldNot: "save your answer")
+        }
+    }
+}
+
+// MARK: - Cover a late member
+
+struct CoverPaymentView: View {
+    let jamiya: Jamiya
+    let share: JamiyaShare
+    let onDone: () -> Void
+
+    @State private var record = false
+
+    private var names: MemberNames { MemberNames.shared }
+    private var member: String { names.firstName(share.memberId) }
+    private var receiver: String { names.firstName(share.receiverId) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                Text("Cover \(member)'s payment?")
+                    .benahFont(.title2).foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("You pay \(receiver) \(jamiya.monthlyContribution.formatted()) for \(member), on top of your own payment.")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                outcome("Without your help", "\(member) owes \(receiver)",
+                        share.isDebt ? "Until \(member) pays it back" : "After \(jamiya.graceEnd(ofRound: share.round).benahShortDay)")
+                outcome("If you cover it", "\(member) owes you", "Once \(receiver) confirms your payment")
+            }
+            .padding(Space.s20)
+        }
+        .safeAreaInset(edge: .bottom) {
+            BottomActionBar {
+                Button("Cover it and record payment") { record = true }.buttonStyle(.benah(.primary))
+                Button("Not now", action: onDone).buttonStyle(.benah(.tertiary))
+            }
+        }
+        .benahScreenBackground()
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { CloseToolbar(close: onDone) }
+        .navigationDestination(isPresented: $record) {
+            RecordPaymentView(jamiya: jamiya, share: share, onDone: onDone)
+                .navigationBarBackButtonHidden()
+        }
+    }
+
+    private func outcome(_ label: String, _ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).benahFont(.captionStrong).foregroundStyle(Color.benah.jamiya)
+            Text(title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+            Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Money owed
+
+/// Under the round card, only while someone owes me or I owe someone. Opens Money owed.
+struct MoneyOwedRows: View {
+    let jamiya: Jamiya
+    let myId: String
+    let open: () -> Void
+
+    private var names: MemberNames { MemberNames.shared }
+
+    var body: some View {
+        let ledger = jamiya.ledger()
+        let owed = Dictionary(grouping: ledger.debts(owedTo: myId), by: \.memberId)
+        let owing = Dictionary(grouping: ledger.debts(of: myId), by: \.creditorId)
+        ForEach(owed.keys.sorted(), id: \.self) { person in
+            row("\(names.firstName(person)) owes you", owed[person] ?? [])
+        }
+        ForEach(owing.keys.sorted(), id: \.self) { person in
+            row("You owe \(names.firstName(person))", owing[person] ?? [])
+        }
+    }
+
+    private func row(_ title: String, _ debts: [JamiyaShare]) -> some View {
+        let rounds = debts.map { "\($0.round)" }.joined(separator: ", ")
+        return Button(action: open) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(title) \((jamiya.monthlyContribution * debts.count).formatted())")
+                        .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    Text("From round\(debts.count == 1 ? "" : "s") \(rounds)")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer()
+                BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textTertiary)
+            }
+            .contentShape(Rectangle())
+            .benahCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens Money owed")
+    }
+}
+
+/// Every open debt, both ways: in all my Jam'iyas, or in one. A row opens that one debt.
+struct MoneyOwedView: View {
+    /// Starts with the list from the page before it, then listens itself: that page stops listening while this one covers it.
+    @State private var jamiyas: [Jamiya]
+    let myId: String
+    /// Only this Jam'iya's debts. Nil: all of them.
+    let onlyJamiyaId: String?
+
+    @Environment(AppSession.self) private var session
+    @State private var openDebt: JamiyaDebt?
+
+    private var names: MemberNames { MemberNames.shared }
+
+    init(jamiyas: [Jamiya], myId: String) {
+        _jamiyas = State(initialValue: jamiyas)
+        self.myId = myId
+        onlyJamiyaId = nil
+    }
+
+    init(jamiya: Jamiya, myId: String) {
+        _jamiyas = State(initialValue: [jamiya])
+        self.myId = myId
+        onlyJamiyaId = jamiya.id
+    }
+
+    var body: some View {
+        let summary = jamiyas.moneyOwed(for: myId)
+        let people = Set((summary.owedToMe + summary.iOwe).flatMap { [$0.share.memberId, $0.share.creditorId, $0.share.receiverId] }).sorted()
+        let bothWays = !summary.owedToMe.isEmpty && !summary.iOwe.isEmpty
+        ScrollView {
+            if summary.isEmpty {
+                ContentUnavailableView("Nothing owed", systemImage: "checkmark.circle")
+                    .padding(.top, 120)
+            } else {
+                VStack(alignment: .leading, spacing: Space.s16) {
+                    total(summary)
+                    section(bothWays ? "Owed to you" : nil, summary.owedToMe)
+                    section(bothWays ? "You owe" : nil, summary.iOwe)
+                }
+                .padding(Space.s20)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .benahScreenBackground()
+        .navigationTitle("Money owed")
+        .navigationBarTitleDisplayMode(.inline)
+        .hidesBenahTabBar()
+        .debtSheet($openDebt, in: jamiyas)
+        .task { await listen() }
+        .task(id: people) { await names.load(people, from: session.store) }
+    }
+
+    private func listen() async {
+        while !Task.isCancelled {
+            do {
+                for try await items in session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
+                                                           whereArray: "memberIds", contains: myId) {
+                    jamiyas = items.filter { onlyJamiyaId == nil || $0.id == onlyJamiyaId }
+                }
+                return
+            } catch {
+                try? await Task.sleep(for: .seconds(5)) // no connection: keep what's shown and try again
+            }
+        }
+    }
+
+    /// What I'm owed, with what I owe under it. Only what I owe when nobody owes me.
+    private func total(_ summary: MoneyOwedSummary) -> some View {
+        let owed = !summary.owedToMe.isEmpty
+        let other = !owed ? "Nobody owes you"
+            : summary.iOwe.isEmpty ? "You don't owe anyone" : "You owe \(summary.totalIOwe.formatted())"
+        return VStack(spacing: 2) {
+            Text(owed ? "You're owed" : "You owe").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            Text((owed ? summary.totalOwedToMe : summary.totalIOwe).formatted())
+                .benahFont(.amountXL)
+                .foregroundStyle(owed ? Color.benah.success : Color.benah.danger)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(other).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Space.s12)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func section(_ title: String?, _ debts: [JamiyaDebt]) -> some View {
+        if !debts.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                if let title {
+                    Text(title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                VStack(spacing: Space.s12) {
+                    ForEach(debts) { debt in
+                        if debt != debts.first { Divider() }
+                        row(debt)
+                    }
+                }
+                .benahCard()
+            }
+        }
+    }
+
+    private func row(_ debt: JamiyaDebt) -> some View {
+        let share = debt.share
+        let person = names.name(share.memberId == myId ? share.creditorId : share.memberId)
+        let waiting = share.waitingPayment.map { $0.receiverId == myId ? " · to check" : " · sent" } ?? ""
+        return Button { openDebt = debt } label: {
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: person.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    // The amount shares the name's line, so the line below has the full width.
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                        Text(person).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Text(debt.amount.formatted()).lineLimit(1).fixedSize()
+                    }
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    Text("\(debt.jamiyaName) · round \(share.round)\(waiting)")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textTertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens this debt")
+    }
+}
+
+// MARK: - One debt
+
+extension View {
+    /// One debt in a small sheet. `jamiyas` is the live list, so the sheet follows what happens to the debt.
+    func debtSheet(_ debt: Binding<JamiyaDebt?>, in jamiyas: [Jamiya]) -> some View {
+        sheet(item: debt) { item in
+            if let jamiya = jamiyas.first(where: { $0.id == item.jamiyaId }) { DebtSheet(jamiya: jamiya, debt: item) }
+        }
+    }
+}
+
+/// One debt between me and one person: remind, forgive, check or repay. Closes once it's settled.
+private struct DebtSheet: View {
+    let jamiya: Jamiya
+    let debt: JamiyaDebt
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The forms open on top of this sheet, which stays open under them.
+    @State private var form: JamiyaPaymentSheet?
+    @State private var confirmForgive = false
+    @State private var reminded = false
+    @State private var problem: String?
+    @State private var busy = false
+    @State private var height: CGFloat = 340
+
+    private var names: MemberNames { MemberNames.shared }
+    private var myId: String? { session.currentUser?.id }
+    private var service: JamiyaService? {
+        session.currentUser.map { JamiyaService(store: session.store, me: $0) }
+    }
+    /// The debt as it is now. Nil once it's settled, or owed to someone else.
+    private var current: JamiyaShare? {
+        jamiya.ledger().share(round: debt.share.round, member: debt.share.memberId)
+            .flatMap { $0.isOpenDebt && $0.creditorId == debt.share.creditorId ? $0 : nil }
+    }
+
+    var body: some View {
+        let share = current ?? debt.share
+        let iOwe = share.memberId == myId
+        let person = iOwe ? share.creditorId : share.memberId
+        let first = names.firstName(person)
+        ScrollView {
+            VStack(spacing: Space.s20) {
+                VStack(spacing: Space.s4) {
+                    AvatarView(initials: names.name(person).initials, size: .large)
+                        .padding(.bottom, Space.s4)
+                    Text(iOwe ? "You owe \(first)" : "\(first) owes you")
+                        .benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                    Text(debt.amount.formatted())
+                        .benahFont(.amountXL).foregroundStyle(Color.benah.textPrimary)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text("\(debt.jamiyaName) · round \(share.round)")
+                        .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+
+                VStack(spacing: Space.s8) {
+                    SheetProblem(text: problem)
+                    if iOwe { owingActions(share, first) } else { owedActions(share, first) }
+                }
+                .disabled(busy)
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s32)
+            .padding(.bottom, Space.s12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color.benah.bgCanvas)
+        .jamiyaPaymentSheets(jamiya, sheet: $form)
+        .alert("Forgive this debt?", isPresented: $confirmForgive) {
+            Button("Forgive", role: .destructive) { Task { await forgive(share) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(first) won't owe you \(debt.amount.formatted()) any more. This can't be undone.")
+        }
+        .onChange(of: current == nil, initial: true) { _, settled in if settled { dismiss() } }
+    }
+
+    @ViewBuilder private func owedActions(_ share: JamiyaShare, _ first: String) -> some View {
+        if let payment = share.waitingPayment {
+            Button(payment.kind == .repayment ? "Check the repayment" : "Check the payment") { form = .payment(payment) }
+                .buttonStyle(.benah(.primary))
+        } else {
+            Button(reminded ? "Reminder sent" : "Remind \(first)") { Task { await remind(share) } }
+                .buttonStyle(.benah(.primary))
+                .disabled(reminded)
+                .needsConnection()
+            Button("Forgive this debt") { confirmForgive = true }
+                .buttonStyle(.benah(.tertiary))
+                .needsConnection()
+        }
+    }
+
+    @ViewBuilder private func owingActions(_ share: JamiyaShare, _ first: String) -> some View {
+        if share.waitingPayment != nil {
+            line("\(first) hasn't confirmed it yet")
+        } else {
+            if share.rejected != nil {
+                line("\(first) didn't receive it. Check it with them, then record it again.")
+            }
+            Button("Record my repayment") { form = .record(share) }
+                .buttonStyle(.benah(.primary))
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func remind(_ share: JamiyaShare) async {
+        busy = true
+        defer { busy = false }
+        await service?.remindDebt(share, in: jamiya)
+        reminded = true
+        AccessibilityNotification.Announcement("Reminder sent").post()
+    }
+
+    private func forgive(_ share: JamiyaShare) async {
+        problem = nil
+        busy = true
+        defer { busy = false }
+        do {
+            try await service?.forgive(share, in: jamiya.id)
+            toasts.show("Debt forgiven", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            problem = JamiyaPaymentProblem.text(for: error, couldNot: "forgive this debt")
+        }
+    }
+}

@@ -98,7 +98,7 @@ struct JoinWithCodeFlow: View {
             Text("Ask the host for their code. It works for a Jam'iya or a Lammah.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            TextField("J-7K2Q9", text: $code)
+            TextField("", text: $code)
                 .font(.system(.title3, design: .monospaced).weight(.semibold))
                 .foregroundStyle(Color.benah.textPrimary)
                 .tint(Color.benah.brandNavy)
@@ -263,8 +263,8 @@ struct JoinWithCodeFlow: View {
                         .buttonStyle(.benah(.primary))
                 } else {
                     Button {
-                        // Jam'iya terms are agreed once per account (create or join). Lammah has none.
-                        if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
+                        // The rules are accepted for each Jam'iya. Lammah has none.
+                        if case .jamiya = found { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }

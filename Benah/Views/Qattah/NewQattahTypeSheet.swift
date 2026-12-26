@@ -2,7 +2,7 @@
 // Task Q1 (Ghufran Shehab). Figma: "NewQattah-ChooseType".
 // Slides up from "New Qattah" on the Qattah home screen. Tapping a type closes the sheet
 // and the Qattah home opens that type's setup as a normal full page (QattahSetupView:
-// Q2 equal, Q3 custom, Q4 target, Q5 flexible; the receipt option is R1).
+// Q2 equal, Q3 custom, Q4 target, Q5 flexible). Scanning a receipt is inside the two splits.
 
 import SwiftUI
 
@@ -21,7 +21,7 @@ struct NewQattahTypeSheet: View {
                         .foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
 
-                    group("Split a cost", kinds: [.equal, .custom, .itemised])
+                    group("Split a cost", kinds: [.equal, .custom])
                     group("Collect voluntary contributions", kinds: [.target, .flexible])
                 }
                 .padding(.horizontal, Space.s20)
@@ -100,7 +100,7 @@ extension Qattah.Kind {
         switch self {
         case .equal: "Equal split"
         case .custom: "Custom split"
-        case .itemised: "Scan a receipt"
+        case .itemised: "Receipt split"
         case .target: "Target collection"
         case .flexible: "Flexible collection"
         }
@@ -108,8 +108,8 @@ extension Qattah.Kind {
 
     var summary: String {
         switch self {
-        case .equal: "Same share for everyone included"
-        case .custom: "Set different amounts or include only some people"
+        case .equal: "Same share for everyone. Type the bill or scan it"
+        case .custom: "Different amounts, or scan and pick your items"
         case .itemised: "Everyone picks the items they had"
         case .target: "Collect towards a goal, e.g. a gift"
         case .flexible: "No target: each person chooses what to give"
@@ -126,14 +126,25 @@ extension Qattah.Kind {
         }
     }
 
-    /// Which task builds this kind's screens (shown on the placeholder).
-    var taskNote: String {
+    /// The big title on the setup page.
+    var headline: String {
         switch self {
-        case .equal: "Task Q2"
-        case .custom: "Task Q3"
-        case .target: "Task Q4"
-        case .flexible: "Task Q5"
-        case .itemised: "Tasks R1–R4"
+        case .equal: "Split equally"
+        case .custom: "Split by amount"
+        case .itemised: "Split a receipt"
+        case .target: "Collect for a goal"
+        case .flexible: "Collect any amount"
+        }
+    }
+
+    /// The line under it.
+    var explanation: String {
+        switch self {
+        case .equal: "Everyone pays the same share."
+        case .custom: "Each person pays their own amount."
+        case .itemised: "Everyone pays for what they had."
+        case .target: "Everyone gives what they want until you reach it."
+        case .flexible: "No target. Each person chooses what to give."
         }
     }
 }

@@ -98,79 +98,96 @@ struct SimulatedPaySheet: View {
     // MARK: Review
 
     private var review: some View {
-        Form {
-            // The amount, big, like a wallet's pay screen.
-            Section {
-                VStack(spacing: Space.s8) {
-                    if let amount {
-                        Text(amount.formatted())
-                            .benahFont(.amountL)
-                            .foregroundStyle(Color.benah.textPrimary)
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-                            Text("BHD")
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textSecondary)
-                            TextField("0.000", text: $amountText)
-                                .benahFont(.amountL)
-                                .keyboardType(.decimalPad)
-                                .focused($amountFocused)
-                                .fixedSize()
-                                .accessibilityLabel("Amount")
-                        }
-                        quickAmounts
-                    }
-                    Text("to \(paidTo)")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .multilineTextAlignment(.center)
+        ScrollView {
+            VStack(spacing: Space.s20) {
+                amountCard
+                methodsCard
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    Label("Simulated payment. No real money moves.", systemImage: "info.circle")
+                    #if DEBUG
+                    // Test builds only (not in the App Store build): demo the "didn't go through" screen.
+                    Toggle("Simulate a declined payment", isOn: $simulateDecline)
+                    #endif
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Space.s8)
-            } footer: {
-                if amount == nil || isOverMaximum, let note = typedAmountNote {
-                    Text(note).foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
-                }
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
             }
-
-            Section("Pay with") {
-                ForEach([PaymentRecord.Method.applePay, .benefitPay, .card], id: \.self) { option in
-                    Button { method = option } label: {
-                        HStack(spacing: Space.s12) {
-                            Image(systemName: option.symbol)
-                                .frame(width: 28)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .accessibilityHidden(true)
-                            Text(option.title)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer()
-                            if method == option {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(Color.benah.brandNavy)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(method == option ? .isSelected : [])
-                }
-            }
-
-            Section {
-                Label("Simulated payment. No real money moves.", systemImage: "info.circle")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-                #if DEBUG
-                // Test builds only (not in the App Store build): demo the "didn't go through" screen.
-                Toggle("Simulate a declined payment", isOn: $simulateDecline)
-                    .benahFont(.caption)
-                #endif
-            }
+            .padding(Space.s20)
+            .frame(maxWidth: 600)
+            .frame(maxWidth: .infinity)
         }
-        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         // A typed amount: the cursor is ready in the box.
         .onAppear { if amount == nil { amountFocused = true } }
+    }
+
+    /// The amount, big, like a wallet's pay screen.
+    private var amountCard: some View {
+        VStack(spacing: Space.s12) {
+            if let amount {
+                Text(amount.formatted())
+                    .benahFont(.amountL)
+                    .foregroundStyle(Color.benah.textPrimary)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                    Text("BHD")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textSecondary)
+                    TextField("0.000", text: $amountText)
+                        .benahFont(.amountL)
+                        .keyboardType(.decimalPad)
+                        .focused($amountFocused)
+                        .fixedSize()
+                        .accessibilityLabel("Amount")
+                }
+                quickAmounts
+            }
+            Text("to \(paidTo)")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+            if amount == nil || isOverMaximum, let note = typedAmountNote {
+                Text(note)
+                    .benahFont(.caption)
+                    .foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .benahCard()
+    }
+
+    private var methodsCard: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("Pay with")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach([PaymentRecord.Method.applePay, .benefitPay, .card], id: \.self) { option in
+                Button { method = option } label: {
+                    HStack(spacing: Space.s12) {
+                        Image(systemName: option.symbol)
+                            .foregroundStyle(Color.benah.brandNavy)
+                            .frame(width: 40, height: 40)
+                            .background(Color.benah.brandNavyTint, in: Circle())
+                            .accessibilityHidden(true)
+                        Text(option.title)
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Spacer()
+                        if method == option {
+                            BenahIconView(.check, size: 18)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(method == option ? .isSelected : [])
+            }
+        }
+        .benahCard()
     }
 
     /// One tap fills the amount: BHD 5, BHD 10, or what's still needed for a target.
@@ -292,6 +309,7 @@ extension PaymentRecord.Method {
         case "benefitPay": "BenefitPay"
         case "card": "Card"
         case "cash": "Cash"
+        case "bankTransfer": "Bank transfer"
         default: rawValue
         }
     }
@@ -301,6 +319,7 @@ extension PaymentRecord.Method {
         case "applePay": "apple.logo"
         case "benefitPay": "b.circle"
         case "card": "creditcard"
+        case "bankTransfer": "building.columns"
         default: "banknote"
         }
     }

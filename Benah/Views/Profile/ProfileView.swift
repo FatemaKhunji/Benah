@@ -3,7 +3,7 @@
 // layout in grouped sections like the iPhone Settings / Apple Account screen.
 //
 //   ┌ header: avatar, name, phone, Hosting / Participating
-//   ├ Account:  Personal details, Your groups
+//   ├ Account:  Personal details, Payment history, Money owed
 //   ├ Settings: Preferences, Privacy & security
 //   ├ Developer (Debug builds only)
 //   └ Sign out
@@ -17,6 +17,10 @@ struct ProfileView: View {
     @State private var confirmSignOut = false
     @State private var showSettings = false
     @State private var showQuestions = false
+    /// Live, for the Money owed row.
+    @State private var jamiyas: [Jamiya] = []
+    /// Set to true after "Join the pieces"; false = the puzzle plays again.
+    @AppStorage("hasJoinedPieces") private var hasJoinedPieces = true
 
     var body: some View {
         List {
@@ -55,6 +59,10 @@ struct ProfileView: View {
                 }
                 NavigationLink { PaymentHistoryView() } label: {
                     ProfileRow(icon: .card, title: "Payment history")
+                }
+                NavigationLink { MoneyOwedView(jamiyas: jamiyas, myId: session.userId ?? "") } label: {
+                    ProfileRow(icon: .banknote, title: "Money owed",
+                               subtitle: jamiyas.moneyOwed(for: session.userId ?? "").text)
                 }
                 NavigationLink { PrivacySecurityView() } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")
@@ -100,6 +108,23 @@ struct ProfileView: View {
             let model = ProfileViewModel(session: session)
             viewModel = model
             await model.load()
+        }
+        .task(id: session.userId) { await listenJamiyas() }
+    }
+
+    private func listenJamiyas() async {
+        jamiyas = []
+        guard let uid = session.userId else { return }
+        while !Task.isCancelled {
+            do {
+                for try await items in session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
+                                                           whereArray: "memberIds", contains: uid) {
+                    jamiyas = items
+                }
+                return
+            } catch {
+                try? await Task.sleep(for: .seconds(5)) // no connection: try again
+            }
         }
     }
 

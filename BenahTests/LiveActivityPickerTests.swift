@@ -13,6 +13,7 @@ final class LiveActivityPickerTests: XCTestCase {
         var j = Jamiya(id: "j", name: "Office", hostId: "host", memberIds: ["host", "me", "c"], memberCount: 3,
                        monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1", startDate: bh(17))
         j.status = .active
+        j.currentRound = 1
         j.paidThisRound = paid
         return j
     }
@@ -54,16 +55,16 @@ final class LiveActivityPickerTests: XCTestCase {
         XCTAssertEqual(pick([jamiya()], [lammah(parts: [.maghrib])], at: bh(17, 19))?.attributes.kind, .payment)
     }
 
-    func testAllDayOutingUnderWayCountsDownToItsEnd() {
-        let allDay = lammah(parts: DayPart.allCases) // 8 am – 11 pm
+    func testOutingUnderWayCountsDownToItsEnd() {
+        let long = lammah(parts: [.morning, .dhuhr, .asr, .maghrib]) // 8 am – 8 pm
         let now = bh(17, 15, 11)
-        let outing = pick([], [allDay], at: now)
+        let outing = pick([], [long], at: now)
         XCTAssertEqual(outing?.attributes.kind, .outing)
-        XCTAssertEqual(outing?.attributes.target(at: now), bh(17, 23))
-        XCTAssertEqual(pick([], [allDay], at: bh(17, 7))?.attributes.target(at: bh(17, 7)), bh(17, 8))
-        XCTAssertNil(pick([], [allDay], at: bh(17, 23)), "over")
+        XCTAssertEqual(outing?.attributes.target(at: now), bh(17, 20))
+        XCTAssertEqual(pick([], [long], at: bh(17, 7))?.attributes.target(at: bh(17, 7)), bh(17, 8))
+        XCTAssertNil(pick([], [long], at: bh(17, 20)), "over")
         // A payment still to make matters more than an outing already going on.
-        XCTAssertEqual(pick([jamiya()], [allDay], at: now)?.attributes.kind, .payment)
+        XCTAssertEqual(pick([jamiya()], [long], at: now)?.attributes.kind, .payment)
     }
 
     func testOutingWithNoTimeSaysToday() {

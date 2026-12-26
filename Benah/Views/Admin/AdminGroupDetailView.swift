@@ -113,7 +113,7 @@ struct AdminGroupDetailView: View {
                 if j.status == .active {
                     LabeledContent("Round", value: "\(j.currentRound) of \(j.memberCount)")
                     LabeledContent("Paid this round",
-                                   value: "\(j.paidThisRound.values.filter { $0 }.count) of \(j.memberIds.count)")
+                                   value: "\(j.roundProgress.done) of \(j.roundProgress.total)")
                 }
                 LabeledContent("Join code", value: j.joinCode)
             case .lammah(let l):

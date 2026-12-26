@@ -1,5 +1,5 @@
 // AvatarView.swift
-// The Figma "Avatar" component: a circle with initials. 6 tones × 2 sizes.
+// The Figma "Avatar" component: a circle with initials. 6 tones × 3 sizes.
 //
 //   AvatarView(initials: "FA")                         // tone picked from the initials
 //   AvatarView(initials: "YM", tone: .teal, size: .large)
@@ -8,7 +8,7 @@ import SwiftUI
 
 struct AvatarView: View {
     enum Tone: CaseIterable { case navy, saffron, coral, teal, blue, sand }
-    enum Size { case medium, large }
+    enum Size { case small, medium, large }
 
     let initials: String
     var tone: Tone? = nil
@@ -34,10 +34,25 @@ struct AvatarView: View {
         }
     }
 
+    private var dimension: CGFloat {
+        switch size {
+        case .small: 24
+        case .medium: 40
+        case .large: 56
+        }
+    }
+
+    private var fontSize: CGFloat {
+        switch size {
+        case .small: 10
+        case .medium: 15
+        case .large: 20
+        }
+    }
+
     var body: some View {
-        let dimension: CGFloat = size == .large ? 56 : 40
         Text(initials.uppercased())
-            .font(.custom("PlusJakartaSans-Bold", size: size == .large ? 20 : 15))
+            .font(.custom("PlusJakartaSans-Bold", size: fontSize))
             .foregroundStyle(colors.fg)
             .frame(width: dimension, height: dimension)
             .background(colors.bg, in: Circle())

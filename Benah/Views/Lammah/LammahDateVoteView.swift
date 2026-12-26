@@ -1,6 +1,6 @@
 // LammahDateVoteView.swift
 // Figma: VoteOnADate, VoteResults, PlaceFirst-DateVote, PlaceFirst-VoteResults,
-//        LammahHome-DateVoteOpen, DateConfirmed, GroupVote-GoAheadOnSat28Nov (all _GhufranShehab_202406259)
+//        LammahHome-DateVoteOpen, DateConfirmed (all _GhufranShehab_202406259)
 // Task: L5 · Vote on a date
 //
 // Shown inside LammahDetailView while the Lammah is in the date vote. The place vote
@@ -8,8 +8,9 @@
 //   Everyone: pick one day; the number of votes sits next to each day. After submitting you are
 //             taken back to the list; open the Lammah again to change your vote.
 //   Host:     also sees who has voted, and can remind people who haven't.
-//   When everyone has voted the day with the most votes is confirmed by the app. Only on a
-//   tie does the host choose between the tied days ("Confirm") or pick new dates.
+//   When everyone has voted the day with the most votes is confirmed by the app. On a tie a
+//   pop-up asks the host to go with one of the tied days or change the dates. That is the
+//   host's decision alone, even when the day doesn't suit everyone.
 
 import SwiftUI
 
@@ -23,10 +24,11 @@ struct LammahDateVoteView: View {
 
     /// The day I tapped but haven't submitted yet.
     @State private var selected: Date?
-    /// The tied day the host tapped to confirm.
-    @State private var confirmDay: Date?
+    /// The tied day the host tapped in the pop-up.
+    @State private var tiePick: Date?
+    @State private var showPopup = false
     @State private var isWorking = false
-    @State private var showPickNew = false
+    @State private var showEditDates = false
     @State private var showReminder = false
 
     private var myId: String? { session.currentUser?.id }
@@ -52,10 +54,11 @@ struct LammahDateVoteView: View {
         .safeAreaInset(edge: .bottom) {
             if showsBottomBar { bottomBar }
         }
-        .sheet(isPresented: $showPickNew) {
-            NavigationStack { LammahPickNewDatesView(lammah: lammah) }
-                .toastHost()
+        .fullScreenCover(isPresented: $showEditDates) {
+            LammahEditDatesView(lammah: lammah)
         }
+        .lammahPopup(isPresented: $showPopup) { tiePopup }
+        .task(id: tiedDays) { showPopup = hasDecision }
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForDateVote.filter { $0 != myId }, action: "voted") {
                 await sendReminder()
@@ -159,94 +162,83 @@ struct LammahDateVoteView: View {
         let options = lammah.dateVoteOptions
         let maxVotes = options.first?.votes ?? 0
         return VStack(alignment: .leading, spacing: Space.s16) {
-            heading(tiedDays.isEmpty ? "Vote results" : "It's a tie")
+            heading("It's a tie")
+            if !isHost {
+                LammahPlanBanner(title: "\(names.name(lammah.hostId)) is deciding")
+            }
             VStack(spacing: Space.s12) {
                 ForEach(options) { option in resultRow(option, maxVotes: maxVotes) }
             }
-            if !lammah.unavailable.isEmpty && !tiedDays.isEmpty { groupDecision }
         }
     }
 
-    /// The day the host is about to confirm: the one tapped, else the first tied day.
-    private var chosenDay: Date? { confirmDay ?? tiedDays.first ?? lammah.leadingDate }
-
     private func resultRow(_ option: DateVoteOption, maxVotes: Int) -> some View {
         let isLeader = option.votes > 0 && option.votes == maxVotes
-        // The host picks among the tied days only.
-        let canPick = isHost && (tiedDays.isEmpty || tiedDays.contains(option.day))
-        let isChosen = canPick && chosenDay == option.day
-        let row = VStack(alignment: .leading, spacing: Space.s12) {
+        return VStack(alignment: .leading, spacing: Space.s12) {
             HStack(spacing: Space.s12) {
                 dateTile(option.day, highlighted: isLeader)
                 optionText(option.day)
                 Spacer(minLength: Space.s8)
                 voteCount(option.votes)
-                if canPick { RadioView(isSelected: isChosen) }
             }
             ProgressView(value: Double(option.votes), total: Double(max(maxVotes, 1)))
                 .tint(isLeader ? Color.benah.lammahSolid : Color.benah.borderStrong)
                 .accessibilityHidden(true)
         }
         .padding(Space.s12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isChosen ? Color.benah.lammahTint : Color.benah.bgSurface,
-                    in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(isChosen ? Color.benah.lammahSolid : Color.benah.borderDefault,
-                              lineWidth: isChosen ? 1.5 : 1)
-        }
-        return Group {
-            if canPick {
-                Button { confirmDay = option.day } label: { row.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isChosen ? .isSelected : [])
-            } else {
-                row
-            }
-        }
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Group decision (some members can't make any day)
+    // MARK: - Pop-up
 
-    private var groupDecision: some View {
-        let voters = lammah.votingMemberIds
-        let answers = lammah.goAhead
-        let agree = voters.filter { answers[$0] == .agree }.count
-        let disagree = voters.filter { answers[$0] == .disagree }.count
-        let waiting = voters.count - agree - disagree
-        let mine = myId.flatMap { answers[$0] }
-        return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Go ahead without \(names.list(lammah.unavailable, firstNamesOnly: true))?")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if !iAmUnavailable {
-                HStack(spacing: Space.s8) {
-                    BenahChip("Agree", isSelected: mine == .agree) { Task { await answer(.agree) } }
-                    BenahChip("Disagree", isSelected: mine == .disagree) { Task { await answer(.disagree) } }
+    /// A tie is waiting for the host's choice.
+    private var hasDecision: Bool { isHost && !tiedDays.isEmpty }
+
+    @ViewBuilder
+    private var tiePopup: some View {
+        LammahPopupHeader(title: "It's a tie", message: "Go with one of these days, or change the dates.")
+        ForEach(tiedDays, id: \.self) { day in
+            let out = lammah.membersMissing(on: day)
+            Button { tiePick = day } label: {
+                HStack(spacing: Space.s12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(day.lammahShortDay)
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Text(out.isEmpty ? "Suits everyone" : "Not confirmed by \(names.list(out, firstNamesOnly: true))")
+                            .benahFont(.caption)
+                            .foregroundStyle(out.isEmpty ? Color.benah.success : Color.benah.warning)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: Space.s8)
+                    RadioView(isSelected: tiePick == day)
                 }
+                .padding(Space.s12)
+                .background(tiePick == day ? Color.benah.lammahTint : Color.benah.bgSunken,
+                            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .contentShape(Rectangle())
             }
-            HStack(spacing: 0) {
-                countCell("Agree", agree)
-                Divider()
-                countCell("Waiting", waiting)
-                Divider()
-                countCell("Disagree", disagree)
-            }
-            .frame(height: 64)
-            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(tiePick == day ? .isSelected : [])
         }
+        Button {
+            Task { await choose() }
+        } label: {
+            if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
+            else { Text("Go with this day") }
+        }
+        .buttonStyle(.benah(.primary))
+        .disabled(tiePick == nil || isWorking)
+        Button("Change the dates") { changeDates() }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isWorking)
     }
 
-    private func countCell(_ title: String, _ value: Int) -> some View {
-        VStack(spacing: 2) {
-            Text("\(value)").benahFont(.title2).foregroundStyle(Color.benah.textPrimary)
-            Text(title).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+    private func changeDates() {
+        showPopup = false
+        showEditDates = true
     }
 
     // MARK: - Shared pieces
@@ -272,26 +264,27 @@ struct LammahDateVoteView: View {
         .accessibilityHidden(true)
     }
 
-    /// "Fri 11 Dec" over "Maghrib – Isha · 6:00 – 11:00 pm · 5 hours".
+    /// "Fri 11 Dec" over its time, e.g. "Night".
     private func optionText(_ day: Date) -> some View {
         let shared = lammah.sharedParts(on: day)
         let parts = shared.isEmpty ? lammah.offeredParts(on: day) : shared
-        let hours = Lammah.hoursText(parts).map { " · \($0)" } ?? ""
         return VStack(alignment: .leading, spacing: 2) {
             Text(day.lammahShortDay)
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text(parts.summary + hours)
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.leading)
+            if parts.isTimeSet {
+                Text(parts.summary)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.leading)
+            }
         }
     }
 
     // MARK: - Bottom bar
 
     private var showsBottomBar: Bool {
-        if lammah.isDateVoteClosed { return isHost }
+        if lammah.isDateVoteClosed { return hasDecision }
         return !iAmUnavailable
     }
 
@@ -299,20 +292,9 @@ struct LammahDateVoteView: View {
     private var bottomBar: some View {
         BottomActionBar {
             if lammah.isDateVoteClosed {
-                // Host, tie only: choose one of the tied days.
-                Button {
-                    Task { await confirm() }
-                } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Confirm") }
-                }
-                .buttonStyle(.benah(.primary))
-                .disabled(chosenDay == nil || isWorking)
-                // New dates only help when some day doesn't suit everyone.
-                if !lammah.everyDateOnVoteWorksForEveryone {
-                    Button("Pick new dates") { showPickNew = true }
-                        .buttonStyle(.benah(.tertiary))
-                        .disabled(isWorking)
-                }
+                // The pop-up was closed: open it again.
+                Button("Choose what to do") { showPopup = true }
+                    .buttonStyle(.benah(.primary))
             } else {
                 Button {
                     Task { await submit() }
@@ -364,21 +346,13 @@ struct LammahDateVoteView: View {
         }
     }
 
-    private func answer(_ answer: GoAheadAnswer) async {
-        guard let service = makeService() else { return }
-        do {
-            try await service.answerGoAhead(lammah.id, answer)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func confirm() async {
-        guard let service = makeService(), let day = chosenDay else { return }
+    private func choose() async {
+        guard let service = makeService(), let day = tiePick else { return }
         isWorking = true
         defer { isWorking = false }
         do {
-            try await service.confirmDate(lammah.id, day: day)
+            try await service.chooseTiedDay(lammah.id, day: day)
+            showPopup = false
             // The screen switches to the next step by itself, so the dialog is kept outside this view.
             LammahDateConfirmedNotice.shared.current = LammahDateConfirmedNotice.Notice(
                 lammahTitle: lammah.title,

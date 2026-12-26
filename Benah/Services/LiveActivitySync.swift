@@ -30,14 +30,14 @@ enum LiveActivityPicker {
 
     /// My payment is due today and I haven't paid.
     private static func payment(_ jamiya: Jamiya, me uid: String, now: Date) -> Pick? {
-        guard jamiya.listGroup(for: uid) == .active, !jamiya.hasPaid(uid),
+        guard jamiya.listGroup(for: uid) == .active, jamiya.needsToPay(uid, now: now),
               jamiya.noticeDue(now: now) == .dueToday else { return nil }
-        let paid = jamiya.memberIds.filter(jamiya.hasPaid).count
+        let (paid, total) = jamiya.roundProgress
         return Pick(
             attributes: .init(kind: .payment, groupId: jamiya.id, groupName: jamiya.name,
                               deadline: jamiya.dueDate(ofRound: jamiya.currentRound)),
-            state: .init(countLabel: "\(paid) of \(jamiya.memberCount) paid",
-                         progress: Double(paid) / Double(max(jamiya.memberCount, 1))))
+            state: .init(countLabel: "\(paid) of \(total) paid",
+                         progress: Double(paid) / Double(max(total, 1))))
     }
 
     /// A confirmed outing today that isn't over and that I haven't said no to. An all-day one
@@ -47,8 +47,9 @@ enum LiveActivityPicker {
               let date = lammah.confirmedDate, BenahTime.days(from: now, to: date) == 0 else { return nil }
         let day = BenahTime.startOfDay(date)
         func hour(_ hour: Int) -> Date { day.addingTimeInterval(Double(hour) * 3600) }
-        let start = lammah.confirmedParts?.min().map { hour($0.startHour) } ?? date
-        let end = lammah.confirmedParts?.max().map { hour($0.endHour) }
+        let parts = lammah.confirmedParts.flatMap { $0.isTimeSet ? $0 : nil }
+        let start = parts?.min().map { hour($0.startHour) } ?? date
+        let end = parts?.max().map { hour($0.endHour) }
         let hasTime = start > day
         // No time chosen: it stays until the end of the day.
         let deadline = hasTime ? start : day.addingTimeInterval(86_399)

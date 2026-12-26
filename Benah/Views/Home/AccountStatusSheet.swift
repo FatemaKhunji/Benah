@@ -9,6 +9,8 @@ struct AccountStatusSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var user: AppUser? { session.currentUser }
+    /// The reason, read from restrictions/{uid}: only this member and admins can see it.
+    @State private var note: String?
     private var isLimited: Bool { user?.isLimited ?? false }
 
     var body: some View {
@@ -38,7 +40,7 @@ struct AccountStatusSheet: View {
                 }
 
                 if isLimited {
-                    if let note = user?.restrictionNote, !note.isEmpty {
+                    if let note, !note.isEmpty {
                         Section("Reason") { Text(note) }
                     }
                     Section("You can still") {
@@ -70,7 +72,12 @@ struct AccountStatusSheet: View {
         }
         .presentationDetents([.medium, .large])
         // The restriction may have changed since sign-in: show (and use) the saved state.
-        .task { await session.refreshProfile() }
+        .task {
+            await session.refreshProfile()
+            if isLimited, let id = user?.id {
+                note = await AdminService.restrictionNote(for: id, store: session.store)
+            }
+        }
     }
 
     private var untilText: String {

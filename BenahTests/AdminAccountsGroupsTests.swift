@@ -55,13 +55,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
 
     func testRestrictThenLift() {
         var user = person("a", "Ali")
-        AdminService.restricting(&user, until: nil, note: "Fake name")
+        user.restrictionNote = "Old reason saved on the profile"
+        AdminService.restricting(&user, until: nil)
         XCTAssertTrue(user.isLimited(at: now))
-        XCTAssertEqual(user.restrictionNote, "Fake name")
+        XCTAssertNil(user.restrictionNote, "the reason is private: never on the public profile")
         AdminService.lifting(&user)
         XCTAssertFalse(user.isLimited(at: now))
         XCTAssertNil(user.restrictedUntil)
         XCTAssertNil(user.restrictionNote)
+    }
+
+    func testRestrictionReasonLivesInItsOwnDocument() {
+        XCTAssertEqual(FirestorePath.restriction("ali"), "restrictions/ali")
+        let saved = AccountRestriction(id: "ali", note: "Fake name", adminId: "sarah")
+        XCTAssertEqual(saved.note, "Fake name")
+        XCTAssertEqual(saved.adminId, "sarah")
     }
 
     func testNotesAreTrimmedAndEmptyIsNil() {

@@ -39,7 +39,7 @@ rules check before letting anyone read all reports or list users. Both are neede
 ## What an admin can do (task X3)
 | Where | Action | What changes |
 | --- | --- | --- |
-| Accounts → a person | Restrict (7 days, 30 days or until lifted) | `users/{uid}`: `status: limited`, `restrictedUntil`, `restrictionNote` |
+| Accounts → a person | Restrict (7 days, 30 days or until lifted) | `users/{uid}`: `status: limited`, `restrictedUntil` · the reason in `restrictions/{uid}` (only that member and admins can read it) |
 | Accounts → a person | Lift restriction | `status: active`, the two fields removed |
 | Overview number → Groups → a group | Remove a member | the group's member list (not the host; not someone who paid into a Qattah) |
 | … | Close group | Jam'iya / Lammah finished, Qattah closed |

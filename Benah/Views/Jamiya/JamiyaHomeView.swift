@@ -97,7 +97,7 @@ struct JamiyaHomeView: View {
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(jamiyas: invitations) { names.name($0) }
+            InvitationsSheet(jamiyas: invitations, showsModule: false) { names.name($0) }
         }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow { newId in openJamiyaId = newId }

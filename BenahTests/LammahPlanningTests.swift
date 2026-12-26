@@ -25,6 +25,17 @@ final class LammahPlanningTests: XCTestCase {
         return lammah
     }
 
+    // MARK: - Removing someone
+
+    func testRemovingTheLastPersonWaitedForLetsTheHostGoOn() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2])])
+        l.participantIds = ["a", "b"]
+        XCTAssertEqual(l.waitingForAvailabilityIncludingInvited, ["b"])
+        l.removePerson("b")
+        XCTAssertTrue(l.waitingForAvailabilityIncludingInvited.isEmpty)
+        XCTAssertEqual(l.participantIds, ["a"])
+    }
+
     // MARK: - Which days go forward
 
     func testOneDayEveryoneIsFreeIsPickedWithoutAVote() {

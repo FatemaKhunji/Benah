@@ -32,6 +32,8 @@ struct LammahAvailabilityView: View {
     @State private var showReminder = false
     /// The host's "change the dates" page.
     @State private var showEditDates = false
+    /// The person the host swiped to remove, while the confirmation is showing.
+    @State private var personToRemove: String?
     /// The host's pop-up: go on without some people, or change the dates.
     @State private var showDecision = false
     /// The host's "Invite more people" sheet.
@@ -87,6 +89,14 @@ struct LammahAvailabilityView: View {
         }
         .lammahPopup(isPresented: $showDecision) { decisionPopup }
         .task(id: needsDecision) { showDecision = needsDecision }
+        .alert("Remove \(personToRemove.map { names.firstName($0) } ?? "member")?",
+               isPresented: Binding(get: { personToRemove != nil }, set: { if !$0 { personToRemove = nil } }),
+               presenting: personToRemove) { id in
+            Button("Remove", role: .destructive) { Task { await remove(id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("They leave this Lammah and their answer is deleted.")
+        }
         .sheet(isPresented: $showInvite) {
             LammahInviteSheet(lammah: lammah)
         }
@@ -240,9 +250,14 @@ struct LammahAvailabilityView: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 ForEach(Array(lammah.participantIds.enumerated()), id: \.element) { index, id in
-                    memberRow(id)
+                    SwipeActionsRow(actions: removeActions(for: id), style: .square) { memberRow(id) }
                         .overlay(alignment: .bottom) { if index < lammah.participantIds.count - 1 { Divider() } }
                 }
+            }
+            if isHost && lammah.participantIds.count > 1 {
+                Text("Swipe left on someone to remove them.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
             if isHost && !waitingPeople.isEmpty {
                 Button("Send a reminder") { showReminder = true }
@@ -251,6 +266,12 @@ struct LammahAvailabilityView: View {
             }
         }
         .benahCard()
+    }
+
+    /// Everyone but the host can be removed.
+    private func removeActions(for id: String) -> [SwipeAction] {
+        guard isHost, id != lammah.hostId else { return [] }
+        return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { personToRemove = id }]
     }
 
     private func memberRow(_ id: String) -> some View {
@@ -291,6 +312,12 @@ struct LammahAvailabilityView: View {
         } else if isHost {
             // The days to vote on are picked by the app (see Lammah.datePlan).
             BottomActionBar {
+                let waitingCount = lammah.waitingForAvailabilityIncludingInvited.count
+                if waitingCount > 0 {
+                    Text("Waiting for \(waitingCount) \(waitingCount == 1 ? "person" : "people") to share their days")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 Button {
                     Task {
                         if lammah.canSelectAgreedDate { await selectAgreedDate() } else { await startVote() }
@@ -300,7 +327,7 @@ struct LammahAvailabilityView: View {
                     else { Text(lammah.canSelectAgreedDate ? "Select the agreed date" : "Start the vote") }
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled(lammah.suggestedVoteDays.isEmpty || isSaving)
+                .disabled(waitingCount > 0 || lammah.suggestedVoteDays.isEmpty || isSaving)
             }
         }
     }
@@ -341,6 +368,18 @@ struct LammahAvailabilityView: View {
         do {
             try await LammahService(store: session.store, me: me).selectAgreedDate(lammah.id)
             toasts.show("Date selected. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func remove(_ userId: String) async {
+        guard let me = session.currentUser else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await LammahService(store: session.store, me: me).removeMember(userId, from: lammah.id)
+            toasts.show("\(names.firstName(userId)) was removed.", tone: .info, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

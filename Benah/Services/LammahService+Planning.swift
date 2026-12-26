@@ -108,18 +108,26 @@ extension LammahService {
         }
         _ = try await change(lammahId) { lammah in
             guard lammah.hostId != myId else { throw LammahError.invalid("The host can't leave. Delete the Lammah instead.") }
-            lammah.invitedIds.removeAll { $0 == myId }
-            lammah.participantIds.removeAll { $0 == myId }
-            lammah.availability[myId] = nil
-            lammah.dateVotes[myId] = nil
-            lammah.venueVotes[myId] = nil
-            lammah.childrenCount[myId] = nil
-            lammah.attendance?[myId] = nil
-            lammah.unavailableIds?.removeAll { $0 == myId }
-            for index in lammah.optionalCosts.indices { lammah.optionalCosts[index].optedIn.removeAll { $0 == myId } }
-            lammah.stayingIds?.removeAll { $0 == myId }
+            lammah.removePerson(myId)
             // The place vote may only have been waiting for me.
             lammah.settleVenueVote()
+        }
+    }
+
+    /// Host: removes someone while the days are being collected, so the group stops
+    /// waiting for them.
+    func removeMember(_ userId: String, from lammahId: String) async throws {
+        let myId = me.id
+        guard let before = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
+        guard before.hostId == myId else { throw LammahError.notHost }
+        guard before.stage == .collectingAvailability else { throw LammahError.wrongStage }
+        guard userId != myId, before.participantIds.contains(userId) else { return }
+        // Told first, while they're still in it (the rules only allow notifications in a group).
+        await notify([userId], kind: .general, title: "You were removed from \(before.title)",
+                     body: "\(me.firstName) removed you from this Lammah.", lammah: before)
+        _ = try await change(lammahId) { lammah in
+            guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
+            lammah.removePerson(userId)
         }
     }
 
@@ -304,6 +312,9 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability || lammah.stage == .dateVote else { throw LammahError.wrongStage }
+            guard lammah.stage == .dateVote || lammah.waitingForAvailabilityIncludingInvited.isEmpty else {
+                throw LammahError.invalid("Wait until everyone has shared their days")
+            }
             lammah.stage = .dateVote
             lammah.candidateDates = days
             if !times.isEmpty { lammah.placeTimes = times.sorted { $0.day < $1.day } }

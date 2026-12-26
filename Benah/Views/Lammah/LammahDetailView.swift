@@ -167,8 +167,9 @@ struct LammahDetailView: View {
         let service = LammahService(store: session.store, me: me)
         do {
             for try await latest in service.watch(lammahId) {
-                lammah = latest
-                isGone = latest == nil
+                // Removed by the host: the same as gone for me.
+                lammah = latest.flatMap { $0.participantIds.contains(me.id) ? $0 : nil }
+                isGone = lammah == nil
                 if let latest {
                     await MemberNames.shared.load(latest.participantIds, from: session.store)
                 }

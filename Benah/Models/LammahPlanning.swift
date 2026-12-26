@@ -85,6 +85,21 @@ extension Lammah {
         return leaders.count > 1 ? leaders.map(\.venue) : []
     }
 
+    /// Takes someone out of the Lammah, with everything they answered.
+    mutating func removePerson(_ userId: String) {
+        invitedIds.removeAll { $0 == userId }
+        participantIds.removeAll { $0 == userId }
+        availability[userId] = nil
+        dateVotes[userId] = nil
+        venueVotes[userId] = nil
+        childrenCount[userId] = nil
+        attendance?[userId] = nil
+        unavailableIds?.removeAll { $0 == userId }
+        staleAvailabilityIds?.removeAll { $0 == userId }
+        stayingIds?.removeAll { $0 == userId }
+        for index in optionalCosts.indices { optionalCosts[index].optedIn.removeAll { $0 == userId } }
+    }
+
     // MARK: Days and times
 
     /// The parts of `day` that were offered (place free times, or what the host offered).

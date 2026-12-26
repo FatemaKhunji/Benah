@@ -18,6 +18,8 @@ struct QattahAddPeople: View {
     @State private var lookup: Lookup = .idle
     @State private var showContacts = false
     @State private var liveGroups: [LammahLiveGroup] = []
+    /// Shared with the contacts sheet, so both mark the same groups.
+    @State private var groupPicks = GroupPicks()
 
     private enum Lookup: Equatable {
         case idle, searching, notOnBenah
@@ -32,9 +34,14 @@ struct QattahAddPeople: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             numberField
             result
-            LiveGroupsRow(groups: liveGroups, selected: viewModel.selectedIds) { _, members, allPicked in
-                if allPicked { viewModel.selectedIds.subtract(members) }
-                else { viewModel.selectedIds.formUnion(members) }
+            LiveGroupsRow(groups: liveGroups, selected: viewModel.selectedIds, picks: groupPicks) { group, members, allPicked in
+                if allPicked {
+                    viewModel.selectedIds.subtract(groupPicks.unpick(group.id, members: members,
+                                                                     selected: viewModel.selectedIds))
+                } else {
+                    groupPicks.pick(group.id, members: members)
+                    viewModel.selectedIds.formUnion(members)
+                }
             }
             addedPeople
         }
@@ -141,7 +148,7 @@ struct QattahAddPeople: View {
     private var contactsSheet: some View {
         NavigationStack {
             ScrollView {
-                PeoplePicker(selected: $viewModel.selectedIds, placesLeft: 50)
+                PeoplePicker(selected: $viewModel.selectedIds, placesLeft: 50, groupPicks: $groupPicks)
                     .padding(.horizontal, Space.s20)
                     .padding(.bottom, Space.s24)
             }

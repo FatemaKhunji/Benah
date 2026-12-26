@@ -3,9 +3,33 @@
 
 import SwiftUI
 
+/// Which groups the person actually tapped. A group is marked only if it was tapped: another
+/// group whose members happen to be ticked as a result stays unmarked.
+struct GroupPicks: Equatable, Sendable {
+    private var tapped: [String: Set<String>] = [:]
+
+    /// Tapped, and everyone in it is still ticked (removing one person unmarks it).
+    func isPicked(_ id: String, members: [String], selected: Set<String>) -> Bool {
+        tapped[id] != nil && !members.isEmpty && members.allSatisfy(selected.contains)
+    }
+
+    mutating func pick(_ id: String, members: [String]) {
+        tapped[id] = Set(members)
+    }
+
+    /// Untaps a group and returns who to untick: its members, except those another
+    /// marked group still includes.
+    mutating func unpick(_ id: String, members: [String], selected: Set<String>) -> Set<String> {
+        tapped[id] = nil
+        let kept = tapped.values.filter { $0.isSubset(of: selected) }.reduce(into: Set<String>()) { $0.formUnion($1) }
+        return Set(members).subtracting(kept)
+    }
+}
+
 struct LiveGroupsRow: View {
     let groups: [LammahLiveGroup]
     let selected: Set<String>
+    let picks: GroupPicks
     /// People who can't be picked again.
     var alreadyIn: [String] = []
     let onTap: (_ group: LammahLiveGroup, _ members: [String], _ allPicked: Bool) -> Void
@@ -34,7 +58,7 @@ struct LiveGroupsRow: View {
     /// The group's picture (its initials) over its name; a ring and a tick show it is picked.
     private func circle(_ group: LammahLiveGroup) -> some View {
         let members = group.personIds.filter { !alreadyIn.contains($0) }
-        let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
+        let allPicked = picks.isPicked(group.id, members: members, selected: selected)
         return Button {
             onTap(group, members, allPicked)
         } label: {

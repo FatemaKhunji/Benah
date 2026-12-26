@@ -38,6 +38,9 @@ struct PeoplePicker: View {
     /// circles with the group's initials (Lammah).
     var groupsStyle: GroupsStyle = .chips
     enum GroupsStyle { case chips, circles }
+    /// The tapped groups, when the screen around the picker needs to remember them
+    /// (going back a step in a flow). nil = the picker remembers them itself.
+    var groupPicks: Binding<GroupPicks>? = nil
     /// Set in the waiting room: each Benah row gets its own Invite button that sends at once
     /// (no ticking, no Send button). Returns true when the invitation went out.
     var inviteNow: ((String) async -> Bool)? = nil
@@ -56,6 +59,7 @@ struct PeoplePicker: View {
     @State private var search = ""
     @State private var savedGroups: [SavedGroup] = []
     @State private var liveGroups: [LammahLiveGroup] = []
+    @State private var ownPicks = GroupPicks()
     /// A list with more people than places left: the sheet that asks which ones.
     @State private var listChoice: ListChoice?
     /// A contact not on Benah being invited by text message.
@@ -65,6 +69,13 @@ struct PeoplePicker: View {
     @State private var sendingTo: String?
 
     private var myId: String? { session.currentUser?.id }
+
+    private var picks: GroupPicks {
+        get { groupPicks?.wrappedValue ?? ownPicks }
+        nonmutating set {
+            if let groupPicks { groupPicks.wrappedValue = newValue } else { ownPicks = newValue }
+        }
+    }
 
     private var filtered: [PhoneContact] {
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -185,8 +196,9 @@ struct PeoplePicker: View {
                 }
             }
             if showsSavedGroups && inviteNow == nil {
-                LiveGroupsRow(groups: liveGroups, selected: selected, alreadyIn: alreadyIn) { group, members, allPicked in
-                    tapList(group.name, members: members, allPicked: allPicked)
+                LiveGroupsRow(groups: liveGroups, selected: selected, picks: picks,
+                              alreadyIn: alreadyIn) { group, members, allPicked in
+                    tapList(group.id, name: group.name, members: members, allPicked: allPicked)
                 }
             }
             searchBar
@@ -446,9 +458,9 @@ struct PeoplePicker: View {
             HStack(spacing: Space.s8) {
                 ForEach(savedGroups) { group in
                     let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
-                    let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
+                    let allPicked = picks.isPicked(group.id, members: members, selected: selected)
                     Button {
-                        tapList(group.name, members: members, allPicked: allPicked)
+                        tapList(group.id, name: group.name, members: members, allPicked: allPicked)
                     } label: {
                         HStack(spacing: 6) {
                             BenahIconView(allPicked ? .check : .users, size: 14)
@@ -480,9 +492,9 @@ struct PeoplePicker: View {
                 HStack(alignment: .top, spacing: Space.s12) {
                     ForEach(savedGroups) { group in
                         let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
-                        let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
+                        let allPicked = picks.isPicked(group.id, members: members, selected: selected)
                         Button {
-                            tapList(group.name, members: members, allPicked: allPicked)
+                            tapList(group.id, name: group.name, members: members, allPicked: allPicked)
                         } label: {
                             groupCircle(group, peopleCount: members.count, isPicked: allPicked)
                         }
@@ -524,13 +536,18 @@ struct PeoplePicker: View {
 
     /// All ticked → untick them all. They all fit → tick them all. Too many for the places
     /// left → ask which ones (ListMemberChooser), instead of quietly ticking the first few.
-    private func tapList(_ listName: String, members: [String], allPicked: Bool) {
+    private func tapList(_ listId: String, name listName: String, members: [String], allPicked: Bool) {
         let others = selected.subtracting(members).count      // ticked people not on this list
         let room = max(placesLeft - others, 0)
         if allPicked {
-            withAnimation(.snappy) { selected.subtract(members) }
+            withAnimation(.snappy) {
+                selected.subtract(picks.unpick(listId, members: members, selected: selected))
+            }
         } else if members.count <= room {
-            withAnimation(.snappy) { selected.formUnion(members) }
+            withAnimation(.snappy) {
+                picks.pick(listId, members: members)
+                selected.formUnion(members)
+            }
         } else if room == 0 {
             listChoice = nil   // nothing fits; the faces row already shows the Jam'iya is full
         } else {

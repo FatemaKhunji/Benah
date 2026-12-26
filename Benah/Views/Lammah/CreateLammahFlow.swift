@@ -60,6 +60,7 @@ struct CreateLammahFlow: View {
 
     // Invite
     @State private var invitees: Set<String> = []
+    @State private var groupPicks = GroupPicks()
 
     // Calendar
     @State private var month: Date = BenahTime.today
@@ -394,7 +395,7 @@ struct CreateLammahFlow: View {
                     .accessibilityLabel("\(invitees.count) of \(LammahRules.minInvites) to \(LammahRules.maxInvites) people invited")
             }
             PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true,
-                         groupsStyle: .circles)
+                         groupsStyle: .circles, groupPicks: $groupPicks)
         }
     }
 

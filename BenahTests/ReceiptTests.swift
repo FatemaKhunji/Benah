@@ -375,6 +375,16 @@ final class ReceiptTests: XCTestCase {
     func testMarketReceiptWithTheAmountOnItsOwnRow() { checkMarket(.own) }
     func testMarketReceiptWithTheAmountUnderTheNumbers() { checkMarket(.after) }
 
+    /// Seen on a real scan: "1.00" was read as "100" and ended up in the name.
+    func testQuantityReadWithoutItsDot() {
+        let header = "SL  Commodity  Qty  Price  Amt"
+        XCTAssertEqual(ReceiptParser.parse([header, "1  HARIBO MEGA ROULETTE 45GM  100  0.300", "8691216097056  0.300"]).items,
+                       [.init(name: "HARIBO MEGA ROULETTE 45GM", quantity: 1, unitPrice: Money(fils: 300), total: Money(fils: 300))])
+        XCTAssertEqual(line("CHIPS  400  0.200  0.800", header: header),
+                       .init(name: "CHIPS", quantity: 4, unitPrice: Money(fils: 200), total: Money(fils: 800)))
+        XCTAssertEqual(line("Pepsi 300  0.300", header: header)?.name, "Pepsi 300")
+    }
+
     func testNetAmountWinsOverTheTotalBeforeIt() {
         let parsed = ReceiptParser.parse(["Rice  4.000", "Total Amount  4.000", "Discount  0.500",
                                           "Net Amount / كمية الشبكة  3.500"])

@@ -352,6 +352,12 @@ enum ReceiptParser {
     /// Works out the quantity and unit price of an item row.
     private static func item(_ row: Row, hasQuantityColumn: Bool, nameAbove: String?) -> ParsedReceipt.Line {
         var numbers = row.numbers
+        // "1.00" in the quantity column read without its dot. Other hundreds only when the
+        // unit price proves it: "Pepsi 300" is a size.
+        if hasQuantityColumn, let last = numbers.last, last >= 100, last % 100 == 0,
+           last == 100 || row.unitPrice.map({ $0 * (last / 100) == row.price }) == true {
+            numbers[numbers.count - 1] = last / 100
+        }
         var quantity: Int?
         if let unit = row.unitPrice, unit > .zero {
             if let index = numbers.lastIndex(where: { isSame(unit * $0, row.price, count: $0) }) {

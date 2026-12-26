@@ -66,9 +66,6 @@ struct LammahPlaceDetailsView: View {
                     Text("Suggested by \(names.name(venue.suggestedBy))")
                         .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
-                if lammah.confirmedVenueId == venue.id {
-                    StatusBadge("Chosen", tone: .success).padding(.top, 2)
-                }
             }
             Spacer(minLength: 0)
         }

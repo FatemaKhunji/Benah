@@ -75,6 +75,7 @@ struct LammahDateVoteView: View {
     private var openVote: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             heading("Vote on a date")
+            LammahChosenPlaceCard(lammah: lammah)
             if iAmUnavailable {
                 LammahPlanBanner(title: "You told the group none of the days work", tone: .warning)
             } else {
@@ -162,6 +163,7 @@ struct LammahDateVoteView: View {
         let maxVotes = options.first?.votes ?? 0
         return VStack(alignment: .leading, spacing: Space.s16) {
             heading("It's a tie")
+            LammahChosenPlaceCard(lammah: lammah)
             if !isHost {
                 LammahPlanBanner(title: "\(names.name(lammah.hostId)) is deciding")
             }

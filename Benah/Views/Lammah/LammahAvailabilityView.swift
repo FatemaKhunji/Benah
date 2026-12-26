@@ -117,12 +117,13 @@ struct LammahAvailabilityView: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             heading("When are you free?")
+            LammahChosenPlaceCard(lammah: lammah)
             LammahCalendar(month: $month,
                            isEnabled: { offered.contains(BenahTime.startOfDay($0)) },
                            isSelected: { !noneWork && days[$0] != nil },
                            onTap: { day in toggle(day) },
                            selectedLegend: "Your availability",
-                           availableLegend: "Offered days")
+                           availableLegend: lammah.approach == .placeFirst ? "Place is free" : "Offered days")
             LammahNoneWorkBox(isOn: $noneWork)
                 .disabled(isSaving)
             if !noneWork && !days.isEmpty {
@@ -177,6 +178,7 @@ struct LammahAvailabilityView: View {
                 heading(iAmUnavailable ? "Your answer is in" : "Your days are in")
                 progressCard
             }
+            LammahChosenPlaceCard(lammah: lammah)
             if iAmUnavailable {
                 LammahPlanBanner(title: "None of these days work for you",
                                  message: "Changed your mind? You can still pick days.", tone: .warning)

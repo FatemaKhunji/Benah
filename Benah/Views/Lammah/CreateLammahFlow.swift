@@ -374,6 +374,11 @@ struct CreateLammahFlow: View {
                                }
                            })
             if !placeTimes.isEmpty {
+                // As on the people-first calendar.
+                Text("\(placeTimes.count) \(placeTimes.count == 1 ? "day" : "days") selected")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 DayTimesList(items: sorted(placeTimes)) { editingDay = EditingDay(day: $0.day) }
             }
         }

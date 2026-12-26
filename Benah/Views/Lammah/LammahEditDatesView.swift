@@ -44,7 +44,9 @@ struct LammahEditDatesView: View {
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Add or remove days, then everyone votes again.")
+                        Text(lammah.approach == .placeFirst
+                             ? "Add or remove days the place is free, then everyone votes again."
+                             : "Add or remove days, then everyone votes again.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }

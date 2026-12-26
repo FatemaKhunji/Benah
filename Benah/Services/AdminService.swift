@@ -107,7 +107,7 @@ final class AdminService {
     /// The private reason for a restriction (nil if none was given, or it can't be read).
     static func restrictionNote(for userId: String, store: DataStore) async -> String? {
         let saved = try? await store.get(AccountRestriction.self, at: FirestorePath.restriction(userId))
-        return saved??.note
+        return saved?.note
     }
 
     // MARK: - Groups

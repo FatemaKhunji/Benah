@@ -519,7 +519,7 @@ private struct HowManyRow: View {
             stepButton("plus.circle.fill", "One more \(item.name)", isOn: parts < range.upperBound) { viewModel.step(item, by: 1) }
             Spacer()
             Menu("Share") {
-                ForEach([2, 3, 4, 5, 6], id: \.self) { people in
+                ForEach(2...max(2, min(10, viewModel.qattah?.participantIds.count ?? 2)), id: \.self) { people in
                     let wanted = wholePieces(parts) + ReceiptItem.partsPerPiece / people
                     Button("One between \(people) people") { viewModel.setParts(wanted, of: item) }
                         .disabled(!range.contains(wanted))

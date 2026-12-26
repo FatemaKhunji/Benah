@@ -127,8 +127,9 @@ struct ReceiptItem: Codable, Identifiable, Hashable, Sendable {
 
     var lineTotal: Money { total ?? unitPrice * quantity }
 
-    /// One piece can be shared: 60 parts divide evenly into 2, 3, 4, 5 and 6.
-    static let partsPerPiece = 60
+    /// One piece can be shared: 2520 parts divide evenly between 2 to 10 people.
+    /// Saved in every `picks`, so it must never change.
+    static let partsPerPiece = 2520
     var parts: Int { quantity * Self.partsPerPiece }
 }
 
@@ -210,7 +211,9 @@ extension Qattah {
 
     /// The people who had this item (in the Qattah's order).
     func pickers(of item: ReceiptItem) -> [String] {
-        participantIds.filter { parts(of: item, by: $0) > 0 || claims[$0, default: []].contains(item.id) }
+        participantIds.filter {
+            isPicking ? parts(of: item, by: $0) > 0 : claims[$0, default: []].contains(item.id)
+        }
     }
 
     /// The price of a choice: its part of each line, then its part of extras and discount.
@@ -261,14 +264,15 @@ extension Qattah {
 }
 
 extension ReceiptItem {
-    /// 60 → "1", 90 → "1½", 20 → "⅓".
+    /// A whole piece → "1", one and a half → "1½", a third → "⅓", a seventh → "1/7".
     static func text(parts: Int) -> String {
         let whole = parts / partsPerPiece, rest = parts % partsPerPiece
         guard rest > 0 else { return "\(whole)" }
-        let known = [30: "½", 20: "⅓", 40: "⅔", 15: "¼", 45: "¾", 12: "⅕", 24: "⅖", 36: "⅗", 48: "⅘", 10: "⅙", 50: "⅚"]
-        guard let fraction = known[rest] else {
-            return String(format: "%.2f", Double(parts) / Double(partsPerPiece))
-        }
-        return whole == 0 ? fraction : "\(whole)\(fraction)"
+        var (a, b) = (partsPerPiece, rest)
+        while b > 0 { (a, b) = (b, a % b) }
+        let plain = "\(rest / a)/\(partsPerPiece / a)"
+        let short = ["1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾", "1/5": "⅕", "1/6": "⅙", "1/8": "⅛"]
+        guard whole > 0 else { return short[plain] ?? plain }
+        return short[plain].map { "\(whole)\($0)" } ?? "\(whole) \(plain)"
     }
 }

@@ -486,6 +486,7 @@ final class ReceiptTests: XCTestCase {
     }
 
     func testPartsAreShownAsFractions() {
-        XCTAssertEqual([0, one, one / 2, one * 3 / 2, one / 3, 2 * one].map(ReceiptItem.text(parts:)), ["0", "1", "½", "1½", "⅓", "2"])
+        XCTAssertEqual([0, one, one / 2, one * 3 / 2, one / 3, one / 7, one * 8 / 7, 2 * one].map(ReceiptItem.text(parts:)),
+                       ["0", "1", "½", "1½", "⅓", "1/7", "1 1/7", "2"])
     }
 }

@@ -214,6 +214,12 @@ enum UpNextBuilder {
                               title: qattah.title, detail: "vote on the money",
                               progress: .init(done: qattah.participantIds.filter { qattah.votes[$0] != nil }.count,
                                               total: qattah.participantIds.count))
+        // A receipt: I haven't chosen what I had (the amount isn't known until I do).
+        case .open where qattah.isPicking && !qattah.isSettled && uid != qattah.hostId && qattah.shares[uid] == nil:
+            return UpNextItem(id: id, module: .qattah, step: .qattahShare,
+                              title: qattah.title, detail: "choose your items",
+                              progress: .init(done: qattah.participantIds.filter { qattah.shares[$0] != nil }.count,
+                                              total: qattah.participantIds.count))
         case .open:
             guard let share = qattah.shares[uid], !qattah.hasPaid(uid) else { return nil }
             let left = share - (qattah.paid[uid] ?? .zero)

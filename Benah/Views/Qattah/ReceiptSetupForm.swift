@@ -1,8 +1,8 @@
 // ReceiptSetupForm.swift
 // Tasks R1–R2: creating a receipt Qattah.
-//   1. who is in it (with what each person has been given so far)
+//   1. who is in it
 //   2. scan the receipt
-//   3. assign items, or leave them for everyone to pick
+//   3. check the items (each person ticks their own once it's sent; the host doesn't assign)
 //   4. check the total, review and send
 
 import SwiftUI
@@ -95,8 +95,7 @@ struct ReceiptSetupForm: View {
     // MARK: People
 
     private var peopleSection: some View {
-        let amounts = viewModel.assignedAmounts
-        return Section {
+        Section {
             ForEach(viewModel.participantIds, id: \.self) { id in
                 let isHost = id == viewModel.hostId
                 HStack(spacing: Space.s12) {
@@ -112,11 +111,6 @@ struct ReceiptSetupForm: View {
                         }
                     }
                     Spacer()
-                    if let amount = amounts[id], amount > .zero {
-                        Text(amount.formatted())
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                    }
                 }
                 .accessibilityElement(children: .combine)
                 .swipeActions {
@@ -188,42 +182,27 @@ struct ReceiptSetupForm: View {
     private var itemsSection: some View {
         Section {
             ForEach(viewModel.items) { item in
-                VStack(alignment: .leading, spacing: Space.s8) {
-                    Button { editing = item } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name.isEmpty ? "Unnamed item" : item.name)
-                                    .benahFont(.bodyMStrong)
-                                    .foregroundStyle(Color.benah.textPrimary)
-                                if item.quantity > 1, let price = item.price {
-                                    Text("\(item.quantity) × \(price.formatted())")
-                                        .benahFont(.caption)
-                                        .foregroundStyle(Color.benah.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            Text(item.lineTotal?.formatted() ?? "No price")
+                Button { editing = item } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name.isEmpty ? "Unnamed item" : item.name)
                                 .benahFont(.bodyMStrong)
-                                .foregroundStyle(item.lineTotal == nil ? Color.benah.danger : Color.benah.textPrimary)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            if item.quantity > 1, let price = item.price {
+                                Text("\(item.quantity) × \(price.formatted())")
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
                         }
-                        .contentShape(Rectangle())
+                        Spacer()
+                        Text(item.lineTotal?.formatted() ?? "No price")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(item.lineTotal == nil ? Color.benah.danger : Color.benah.textPrimary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Edit this item")
-
-                    Picker("Who had \(item.name)", selection: assignment(of: item)) {
-                        Text("Everyone picks").tag(String?.none)
-                        ForEach(viewModel.participantIds, id: \.self) { id in
-                            Text(viewModel.name(for: id)).tag(String?.some(id))
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .tint(Color.benah.qattah)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, Space.s4)
+                .buttonStyle(.plain)
+                .accessibilityHint("Edit this item")
             }
             .onDelete { viewModel.removeItems(at: $0) }
 
@@ -232,15 +211,10 @@ struct ReceiptSetupForm: View {
                     .foregroundStyle(Color.benah.qattah)
             }
         } header: {
-            Text("Assign receipt items")
+            Text("Receipt items")
         } footer: {
-            Text("Tap a line to correct it, swipe left to remove it. Leave \"Everyone picks\" and people tick their own.")
+            Text("Tap a line to correct it, swipe left to remove it. Once sent, everyone ticks what they had.")
         }
-    }
-
-    private func assignment(of item: QattahSetupViewModel.DraftItem) -> Binding<String?> {
-        Binding(get: { viewModel.assignee(of: item) },
-                set: { viewModel.assign(item.id, to: $0) })
     }
 
     // MARK: VAT, service, discount
@@ -294,7 +268,7 @@ struct ReceiptSetupForm: View {
                     Text("Receipt total")
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textPrimary)
-                    Text(assignedSummary)
+                    Text("\(viewModel.items.count) item\(viewModel.items.count == 1 ? "" : "s")")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -312,12 +286,6 @@ struct ReceiptSetupForm: View {
                     .foregroundStyle(Color.benah.danger)
             }
         }
-    }
-
-    private var assignedSummary: String {
-        let left = viewModel.unassignedCount
-        if left == 0 { return "All items assigned" }
-        return "\(viewModel.items.count - left) assigned · \(left) for everyone to pick"
     }
 
     private var reviewBar: some View {
@@ -454,7 +422,6 @@ private struct ReceiptReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let amounts = viewModel.assignedAmounts
         NavigationStack {
             Form {
                 Section(viewModel.title) {
@@ -463,16 +430,12 @@ private struct ReceiptReviewSheet: View {
                 }
                 Section {
                     ForEach(viewModel.participantIds, id: \.self) { id in
-                        LabeledContent(viewModel.name(for: id), value: (amounts[id] ?? .zero).formatted())
+                        Text(viewModel.name(for: id))
                     }
                 } header: {
-                    Text("Assigned so far")
+                    Text("Sent to")
                 } footer: {
-                    if viewModel.unassignedCount > 0 {
-                        Text("\(viewModel.unassignedCount) item\(viewModel.unassignedCount == 1 ? "" : "s") still to be ticked. Shares are final once you finalise.")
-                    } else {
-                        Text("Shares are final once you finalise.")
-                    }
+                    Text("Each person ticks what they had. Shares are worked out when you finalise.")
                 }
             }
             .scrollContentBackground(.hidden)

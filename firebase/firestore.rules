@@ -365,8 +365,7 @@ service cloud.firestore {
         && q.get('shares', {}).keys().hasOnly(q.participantIds)
         && q.get('paid', {}).keys().hasOnly([uid()])
         && q.get('paid', {}).get(uid(), 0) <= q.get('shares', {}).get(uid(), 0)
-        // A receipt: the host may already have assigned items to people in it.
-        && q.get('claims', {}).keys().hasOnly(q.participantIds)
+        && q.get('claims', {}).keys().hasOnly([uid()])
         && q.get('items', []).size() <= 200
         && q.get('extras', 0) is int && q.get('extras', 0) >= 0
         && q.get('discount', 0) is int && q.get('discount', 0) >= 0

@@ -245,8 +245,7 @@ await t('Alice (host) removes the closed Qattah from her list', 'allow', () => u
 const rec = { ...qat, kind: 'itemised', total: 7150, shares: {}, paid: {}, extras: 650, claims: {},
   items: [{ id: 'i1', name: 'Shawarma', unitPrice: 3000, quantity: 1 }, { id: 'i2', name: 'Juice', unitPrice: 3500, quantity: 1 }] };
 await t('Alice creates a receipt Qattah (no shares yet)', 'allow', () => setDoc(doc(A, 'qattahs/rc1'), rec));
-await t('Alice creates a receipt with an item assigned to Bob', 'allow', () => setDoc(doc(A, 'qattahs/rc2'), { ...rec, claims: { bob: ['i1'] } }));
-await t('Alice assigns an item to someone not in it', 'deny', () => setDoc(doc(A, 'qattahs/rc3'), { ...rec, claims: { stranger: ['i1'] } }));
+await t('Alice creates a receipt with Bob\'s ticks already in', 'deny', () => setDoc(doc(A, 'qattahs/rc2'), { ...rec, claims: { bob: ['i1'] } }));
 await t('Bob ticks the items he had', 'allow', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.bob': ['i1', 'i2'] }));
 await t('Carol ticks an item', 'allow', () => updateDoc(doc(C, 'qattahs/rc1'), { 'claims.carol': ['i2'] }));
 await t('Bob unticks Carol\'s item for her', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.carol': [] }));

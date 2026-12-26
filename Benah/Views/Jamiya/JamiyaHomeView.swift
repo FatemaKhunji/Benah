@@ -274,25 +274,24 @@ private struct JoinedCircles: View {
     private var hasOpenPlaces: Bool { initials.count < places }
 
     var body: some View {
-        HStack(spacing: Space.s4) {
-            HStack(spacing: -4) {
-                ForEach(0..<shown, id: \.self) { index in
-                    AvatarView(initials: initials[index], size: .small)
-                        .background(ring)
-                }
-                if hidden > 0 {
-                    Text("+\(hidden)")
-                        .font(.custom("PlusJakartaSans-Bold", size: 10))
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .background(Color.benah.bgSunken, in: Circle())
-                        .background(ring)
-                }
+        HStack(spacing: -4) {
+            ForEach(0..<shown, id: \.self) { index in
+                AvatarView(initials: initials[index], size: .small)
+                    .background(ring)
+            }
+            if hidden > 0 {
+                Text("+\(hidden)")
+                    .font(.custom("PlusJakartaSans-Bold", size: 10))
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .background(Color.benah.bgSunken, in: Circle())
+                    .background(ring)
             }
             if hasOpenPlaces {
                 Circle()
                     .strokeBorder(Color.benah.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
                     .frame(width: 24, height: 24)
+                    .background(ring)
             }
         }
         .accessibilityHidden(true) // "2 of 3 joined" is read next to it

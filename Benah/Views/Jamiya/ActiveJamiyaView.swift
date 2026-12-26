@@ -26,6 +26,9 @@ struct ActiveJamiyaView: View {
     @State private var openRound: Int?
     @State private var busy = false
     @State private var showSchedule = false
+    #if DEBUG
+    @State private var showTestDates = false
+    #endif
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -51,6 +54,11 @@ struct ActiveJamiyaView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 JamiyaTitle(title: jamiya.name,
                             spokenState: jamiya.hasNotStartedYet ? jamiya.startsInText : "Active")
+                    #if DEBUG
+                    // Test builds only, host only: press and hold the name to move the dates.
+                    .onLongPressGesture(minimumDuration: 0.8) { if isHost { showTestDates = true } }
+                    .confirmationDialog("Test dates", isPresented: $showTestDates, titleVisibility: .visible) { testDates }
+                    #endif
                 if jamiya.hasNotStartedYet {
                     NoticeCard(icon: .calendar,
                                title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))",
@@ -102,11 +110,6 @@ struct ActiveJamiyaView: View {
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
-            #if DEBUG
-            if isHost {
-                ToolbarItem(placement: .topBarTrailing) { testMenu }
-            }
-            #endif
             ToolbarItem(placement: .topBarTrailing) {
                 GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
                           onSchedule: { showSchedule = true }, showsJamiyaRules: true)
@@ -275,15 +278,10 @@ struct ActiveJamiyaView: View {
 
     #if DEBUG
     /// Test builds only: move the start date back to see late payments, debts and the next round.
-    private var testMenu: some View {
-        Menu {
-            Button("Move 1 day ahead") { moveDates(.day, 1) }
-            Button("Move 4 days ahead (late becomes a debt)") { moveDates(.day, 4) }
-            Button("Move 1 month ahead (next round)") { moveDates(.month, 1) }
-        } label: {
-            Image(systemName: "clock.arrow.circlepath")
-        }
-        .accessibilityLabel("Test dates")
+    @ViewBuilder private var testDates: some View {
+        Button("Move 1 day ahead") { moveDates(.day, 1) }
+        Button("Move 4 days ahead (late becomes a debt)") { moveDates(.day, 4) }
+        Button("Move 1 month ahead (next round)") { moveDates(.month, 1) }
     }
 
     private func moveDates(_ component: Calendar.Component, _ value: Int) {

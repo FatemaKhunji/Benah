@@ -377,3 +377,18 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     var isActive: Bool = true
     var createdAt: Date = .now
 }
+
+// MARK: - Private restriction details
+
+/// restrictions/{userId}: why an account is restricted. Kept apart from users/{userId}
+/// because any signed-in member can open a profile (to show names in groups), and the
+/// reason is private. Only the member it's about and administrators can read it.
+struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
+    /// The restricted member's user id (same as the document id).
+    var id: String
+    /// The administrator's short reason, if they gave one.
+    var note: String?
+    /// The administrator who restricted the account.
+    var adminId: String
+    var createdAt: Date = .now
+}

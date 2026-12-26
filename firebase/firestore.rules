@@ -24,8 +24,16 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
     function isMe(id) { return signedIn() && uid() == id; }
+    // Staff: a document admins/{uid} that the super admin hasn't turned off (active: false).
     function isAdmin() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(uid()));
+      let staff = /databases/$(database)/documents/admins/$(uid());
+      return signedIn() && exists(staff) && get(staff).data.get('active', true) == true;
+    }
+    // The one super admin (admins/{uid}.superAdmin == true, set in the console): sees every
+    // admin's actions and can turn other admins off or back on.
+    function isSuperAdmin() {
+      return isAdmin()
+        && get(/databases/$(database)/documents/admins/$(uid())).data.get('superAdmin', false) == true;
     }
     // Restricted accounts (the Khalid flow) cannot create or join groups.
     // A signed-in user whose profile is not saved yet counts as not limited.
@@ -518,9 +526,14 @@ service cloud.firestore {
 
     // ---------- Admins ----------
     // Staff accounts are added by hand in the Firebase console (a document admins/{uid}).
+    // The super admin may only switch another, normal admin's 'active' on or off.
     match /admins/{adminId} {
-      allow read: if isMe(adminId);
-      allow write: if false;
+      allow read: if isMe(adminId) || isSuperAdmin();
+      allow update: if isSuperAdmin() && adminId != uid()
+                    && resource.data.get('superAdmin', false) != true
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+                    && request.resource.data.active is bool;
+      allow create, delete: if false;
     }
 
     // One line per admin action (X3): written at the moment of the action by the admin who
@@ -538,8 +551,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The super admin reads every line; other admins only their own.
     match /adminLog/{entryId} {
-      allow read: if isAdmin();
+      allow read: if isSuperAdmin() || (isAdmin() && resource.data.adminId == uid());
       allow create: if isAdmin() && request.resource.data.adminId == uid()
                     && request.resource.data.createdAt == request.time;
       allow update, delete: if false;

@@ -259,7 +259,13 @@ await t('Bob pays his share of the receipt', 'allow', () => payQ(B, 'bob', 'rc1'
 await t('Carol pays more than her receipt share', 'deny', () => payQ(C, 'carol', 'rc1', 'rr3', 3000, 3000));
 
 // Admin (tasks X1–X3): staff are added by hand as admins/{uid}
-await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'admins/dave'), {}));
+// Dave is the super admin; Gina is a normal admin; Hana is an admin who was turned off.
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'admins/dave'), { superAdmin: true });
+  await setDoc(doc(ctx.firestore(), 'admins/gina'), { name: 'Benah Admin · Gina' });
+  await setDoc(doc(ctx.firestore(), 'admins/hana'), { name: 'Benah Admin · Hana', active: false });
+});
+const [G, H] = [db('gina'), db('hana')];
 await t('Dave (admin) lists every profile', 'allow', () => getDocs(collection(D, 'users')));
 await t('Bob (member) lists every profile', 'deny', () => getDocs(collection(B, 'users')));
 await t('Dave (admin) lists every Jamiya', 'allow', () => getDocs(collection(D, 'jamiyas')));
@@ -307,6 +313,24 @@ await t('Dave (admin) deletes a log line', 'deny', () => del(D, 'adminLog/l1'));
 await t('Dave (admin) reads the action log', 'allow', () => getDocs(collection(D, 'adminLog')));
 await t('Bob reads the action log', 'deny', () => getDocs(collection(B, 'adminLog')));
 await t('Bob writes a log line', 'deny', () => setDoc(doc(B, 'adminLog/l4'), logLine('bob')));
+
+// Super admin (task X3): only Dave sees everyone's lines and turns admins off
+await t('Gina (admin) saves her own log line', 'allow', () => setDoc(doc(G, 'adminLog/g1'), { ...logLine('gina'), id: 'g1' }));
+await t('Gina (admin) reads the whole action log', 'deny', () => getDocs(collection(G, 'adminLog')));
+await t('Gina (admin) reads only her own lines', 'allow', () => getDocs(query(collection(G, 'adminLog'), where('adminId', '==', 'gina'))));
+await t('Gina (admin) reads Dave\'s lines', 'deny', () => getDocs(query(collection(G, 'adminLog'), where('adminId', '==', 'dave'))));
+await t('Dave (super admin) reads Gina\'s staff record', 'allow', () => getDoc(doc(D, 'admins/gina')));
+await t('Gina (admin) reads Dave\'s staff record', 'deny', () => getDoc(doc(G, 'admins/dave')));
+await t('Gina (admin) turns herself into the super admin', 'deny', () => updateDoc(doc(G, 'admins/gina'), { superAdmin: true }));
+await t('Gina (admin) turns Dave off', 'deny', () => updateDoc(doc(G, 'admins/dave'), { active: false }));
+await t('Dave (super admin) turns himself off', 'deny', () => updateDoc(doc(D, 'admins/dave'), { active: false }));
+await t('Dave (super admin) renames Gina', 'deny', () => updateDoc(doc(D, 'admins/gina'), { name: 'x' }));
+await t('Dave (super admin) turns Gina off', 'allow', () => updateDoc(doc(D, 'admins/gina'), { active: false }));
+await t('Gina (turned off) lists every profile', 'deny', () => getDocs(collection(G, 'users')));
+await t('Gina (turned off) still reads her own staff record', 'allow', () => getDoc(doc(G, 'admins/gina')));
+await t('Dave (super admin) turns Gina back on', 'allow', () => updateDoc(doc(D, 'admins/gina'), { active: true }));
+await t('Gina (admin) lists every profile again', 'allow', () => getDocs(collection(G, 'users')));
+await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(H, 'reports')));
 
 // Reports (X2) and Manage (X5)
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'reports/rp1'), { reporterId: 'alice', reporterName: 'Alice', reason: 'Late', status: 'open' }));

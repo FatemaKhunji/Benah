@@ -136,6 +136,7 @@ enum FirestorePath {
     static let payments = "payments"
     static let reports = "reports"
     static let admins = "admins"
+    static func admin(_ userId: String) -> String { "admins/\(userId)" }
     /// Private reason for a restriction (task X3): only that member and administrators read it.
     static func restriction(_ userId: String) -> String { "restrictions/\(userId)" }
     /// One line per administrator action (AdminAction), newest read in Manage.

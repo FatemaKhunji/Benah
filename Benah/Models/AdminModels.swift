@@ -15,6 +15,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case restrict, unrestrict, removeMember, closeGroup, deleteGroup
         /// Reports (X2) and Manage (X5)
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
+        /// The super admin turned another admin's access off or back on.
+        case deactivateAdmin, reactivateAdmin
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -312,6 +314,8 @@ extension AdminAction {
         case .resumeFeature: "Turned a feature back on"
         case .announce: "Posted an announcement"
         case .endAnnouncement: "Ended an announcement"
+        case .deactivateAdmin: "Deactivated an admin"
+        case .reactivateAdmin: "Reactivated an admin"
         }
     }
 }
@@ -391,4 +395,19 @@ struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
     /// The administrator who restricted the account.
     var adminId: String
     var createdAt: Date = .now
+}
+
+// MARK: - Staff record
+
+/// admins/{uid}: this account is staff. Made by hand in the Firebase console.
+///   name        "Benah Admin · Sarah" (a label for the console; the app shows the full name)
+///   superAdmin  true for ONE account: sees every admin's actions and can turn admins off
+///   active      false = turned off by the super admin (missing counts as on)
+struct StaffRecord: Codable, Hashable, Sendable {
+    var name: String?
+    var superAdmin: Bool?
+    var active: Bool?
+
+    var isSuperAdmin: Bool { superAdmin == true }
+    var isActive: Bool { active != false }
 }

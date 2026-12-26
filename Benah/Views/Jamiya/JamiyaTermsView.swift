@@ -69,7 +69,7 @@ enum JamiyaTerms {
 
 /// Option C3: one key point per card, swiped or stepped through with "Next";
 /// the last card lists the main rules, with "Agree and create / join" and "Decline".
-/// All the rules open on their own page. Shown for every Jam'iya.
+/// All the rules open on their own sheet. Shown for every Jam'iya.
 struct JamiyaTermsSheet: View {
     let purpose: JamiyaTerms.Purpose
     let onAgree: () -> Void
@@ -146,7 +146,8 @@ struct JamiyaTermsSheet: View {
                         .accessibilityLabel("Cancel")
                 }
             }
-            .navigationDestination(isPresented: $showFullTerms) { JamiyaRulesView() }
+            // Its own sheet, as in the ⋯ menu: not pushed inside this one.
+            .sheet(isPresented: $showFullTerms) { JamiyaRulesSheet() }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -207,6 +208,23 @@ private struct RuleList: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// All the rules on their own sheet: from the terms, and from the ⋯ menu of a Jam'iya.
+struct JamiyaRulesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            JamiyaRulesView()
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { BenahIconView(.close, size: 18) }
+                            .accessibilityLabel("Close")
+                    }
+                }
+        }
     }
 }
 

@@ -60,7 +60,7 @@ enum DeviceNotificationContent {
         case .paymentDue: "New Qattah"
         case .reminder: "Qattah reminder"
         case .paymentReceived: "Qattah payment"
-        case .general: "Qattah closed"
+        case .general: "Qattah update" // closed, fully paid, or a note from an administrator
         default: nil
         }
     }

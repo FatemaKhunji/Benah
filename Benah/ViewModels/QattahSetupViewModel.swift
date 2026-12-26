@@ -162,6 +162,13 @@ final class QattahSetupViewModel {
         return scannedTotal
     }
 
+    /// Splitting the total of a scanned bill, but the typed total isn't what the items add
+    /// up to: one of the two was misread.
+    var amountMismatch: Money? {
+        guard !byItems, !items.isEmpty, let amount, abs(amount.fils - receiptTotal.fils) > 5 else { return nil }
+        return receiptTotal
+    }
+
     /// Fills the lines and the bill total from the text read on the photo (replaces what
     /// was there). Returns false, changing nothing, when no price was found.
     func applyScan(rows: [String]) -> Bool {

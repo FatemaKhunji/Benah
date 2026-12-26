@@ -53,7 +53,7 @@ final class QattahCardsTests: XCTestCase {
         XCTAssertEqual(new?.title, "New Qattah")
         XCTAssertEqual(new?.body, "Sara Ali added you to Dinner. Choose what you had and pay.")
         XCTAssertEqual(DeviceNotificationContent.make(for: note(.reminder, "x"))?.title, "Qattah reminder")
-        XCTAssertEqual(DeviceNotificationContent.make(for: note(.general, "x"))?.title, "Qattah closed")
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.general, "x"))?.title, "Qattah update")
     }
 
     func testAmountsStayOffTheLockScreen() {

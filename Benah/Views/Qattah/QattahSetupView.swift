@@ -105,6 +105,11 @@ struct QattahSetupForm: View {
             if viewModel.needsAmount {
                 BenahTextField(label: viewModel.amountLabel, text: $viewModel.amountText,
                                placeholder: "0.000", prefix: "BHD", keyboard: .decimalPad)
+                if let items = viewModel.amountMismatch {
+                    Text("The scanned items add up to \(items.formatted()). Check the total.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
+                }
             } else {
                 HStack {
                     Text("Bill total")

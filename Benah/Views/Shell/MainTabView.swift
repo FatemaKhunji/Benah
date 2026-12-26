@@ -72,6 +72,10 @@ struct MainTabView: View {
         .onChange(of: router.pendingQattahId) { _, id in
             if id != nil { selection = .qattah }
         }
+        // A "Benah Team replied" notification: show the Profile tab (ProfileView opens Your questions).
+        .onChange(of: router.pendingQuestions) { _, on in
+            if on { selection = .profile }
+        }
     }
 
     // MARK: iPhone

@@ -20,7 +20,7 @@ struct PaymentHistoryView: View {
             if let viewModel {
                 content(viewModel)
             } else {
-                ProgressView()
+                PaymentHistorySkeleton()
             }
         }
         .benahScreenBackground()
@@ -37,7 +37,7 @@ struct PaymentHistoryView: View {
     @ViewBuilder
     private func content(_ viewModel: PaymentHistoryViewModel) -> some View {
         if viewModel.isLoading {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            PaymentHistorySkeleton()
         } else if let message = viewModel.errorMessage {
             ErrorStateView(message: message) { await viewModel.load() }
         } else if viewModel.history.records.isEmpty {
@@ -201,5 +201,35 @@ private struct PaymentRow: View {
         case .processing: .warning
         case .failed: .danger
         }
+    }
+}
+
+/// Grey placeholder shaped like the Payment history screen while it loads.
+private struct PaymentHistorySkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s20) {
+            SkeletonBlock(width: 140, height: 20)
+            VStack(alignment: .leading, spacing: Space.s8) {
+                SkeletonBlock(width: 90, height: 12)
+                SkeletonBlock(width: 170, height: 28)
+            }
+            SkeletonBlock(width: 160, height: 160, cornerRadius: 80)
+                .frame(maxWidth: .infinity)
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: Space.s12) {
+                    SkeletonBlock(width: 40, height: 40, cornerRadius: 20)
+                    VStack(alignment: .leading, spacing: 6) {
+                        SkeletonBlock(width: 140, height: 14)
+                        SkeletonBlock(width: 90, height: 12)
+                    }
+                    Spacer()
+                    SkeletonBlock(width: 70, height: 14)
+                }
+            }
+        }
+        .padding(Space.s20)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }

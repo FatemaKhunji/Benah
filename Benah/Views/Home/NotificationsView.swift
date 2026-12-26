@@ -269,6 +269,10 @@ struct NotificationsView: View {
     /// A Jam'iya or Qattah opens here (Back comes back to this list); a Jam'iya invitation
     /// shows Accept / Decline on its page. Anything else opens its module's tab.
     private func open(_ notification: AppNotification) {
+        if notification.referenceId == "question" || notification.title == "Benah Team replied" {
+            NotificationRouter.shared.pendingQuestions = true
+            return
+        }
         if notification.kind == .accountLimited || notification.kind == .accountRestored {
             showAccountStatus = true
             return

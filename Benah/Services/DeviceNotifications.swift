@@ -216,6 +216,8 @@ final class NotificationRouter {
     var pendingQattahId: String?
     /// A swap notification: once that Jam'iya is open, go straight to Turns & swaps.
     var pendingTurnsJamiyaId: String?
+    /// A "Benah Team replied" notification: open Profile → Your questions.
+    var pendingQuestions = false
     /// A debt notification: once that Jam'iya is open, go straight to Money owed.
     var pendingMoneyOwedJamiyaId: String?
 

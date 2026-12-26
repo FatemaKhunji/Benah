@@ -15,6 +15,8 @@ struct ProfileView: View {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
+    @State private var showSettings = false
+    @State private var showQuestions = false
     /// Live, for the Money owed row.
     @State private var jamiyas: [Jamiya] = []
     /// Set to true after "Join the pieces"; false = the puzzle plays again.
@@ -24,16 +26,25 @@ struct ProfileView: View {
         List {
             // Same header as the Jam'iya, Lammah and Qattah tabs: small line + big title.
             Section {
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("Your account")
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.brandNavy)
-                    Text("Profile")
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        Text("Your account")
+                            .benahFont(.overline)
+                            .foregroundStyle(Color.benah.brandNavy)
+                        Text("Profile")
+                            .benahFont(.title1)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    Spacer()
+                    Button { showSettings = true } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.title3)
+                            .foregroundStyle(Color.benah.brandNavy)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Preferences")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: Space.s16, leading: Space.s4, bottom: 0, trailing: Space.s4))
             }
@@ -42,7 +53,7 @@ struct ProfileView: View {
             }
             .listRowInsets(EdgeInsets(top: Space.s24, leading: Space.s16, bottom: Space.s16, trailing: Space.s16))
 
-            Section("Account") {
+            Section {
                 NavigationLink { PersonalDetailsView() } label: {
                     ProfileRow(icon: .edit, title: "Personal details")
                 }
@@ -53,33 +64,16 @@ struct ProfileView: View {
                     ProfileRow(icon: .banknote, title: "Money owed",
                                subtitle: jamiyas.moneyOwed(for: session.userId ?? "").text)
                 }
-            }
-
-            Section("Settings") {
-                NavigationLink { PreferencesView() } label: {
-                    ProfileRow(icon: .sliders, title: "Preferences",
-                               subtitle: session.currentUser?.preferencesSummary(appearance: appearance))
-                }
-                NavigationLink {
-                    ComingSoonView(title: "Privacy & security", icon: .shield,
-                                   message: "", note: "To be designed")
-                } label: {
+                NavigationLink { PrivacySecurityView() } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")
                 }
-            }
-
-            #if DEBUG
-            Section {
-                // For testing task A1: signs out and plays the first-time intro
-                // (Join the pieces → wave → onboarding) again.
-                Button("Show onboarding again") {
-                    hasJoinedPieces = false
-                    Task { await session.signOut() }
+                NavigationLink { AboutBenahView() } label: {
+                    ProfileRow(icon: .info, title: "About Benah")
                 }
-            } header: {
-                Text("Developer")
+                NavigationLink { HowBenahWorksView() } label: {
+                    ProfileRow(icon: .message, title: "Q&A")
+                }
             }
-            #endif
 
             Section {
                 Button { confirmSignOut = true } label: {
@@ -92,6 +86,14 @@ struct ProfileView: View {
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showSettings) { PreferencesView() }
+        .navigationDestination(isPresented: $showQuestions) { MyQuestionsView() }
+        .onChange(of: NotificationRouter.shared.pendingQuestions, initial: true) { _, on in
+            if on {
+                showQuestions = true
+                NotificationRouter.shared.pendingQuestions = false
+            }
+        }
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
@@ -138,15 +140,6 @@ struct ProfileView: View {
             Text(phoneText)
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            // Two numbers side by side with a thin line between them.
-            HStack(spacing: 0) {
-                statTile(value: viewModel?.hostingCount, label: "Hosting")
-                Rectangle()
-                    .fill(Color.benah.borderDefault)
-                    .frame(width: 1, height: 36)
-                statTile(value: viewModel?.participatingCount, label: "Participating")
-            }
-            .padding(.top, Space.s12)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

@@ -60,8 +60,31 @@ final class ProfileViewModel {
 @Observable
 @MainActor
 final class PersonalDetailsViewModel {
-    var firstName: String
-    var surname: String
+    var firstName: String {
+        didSet {
+            let clean = Self.lettersOnly(firstName)
+            if clean != firstName {
+                firstName = clean
+                firstNameRejected = true
+            } else if firstName != oldValue {
+                firstNameRejected = false
+            }
+        }
+    }
+    var surname: String {
+        didSet {
+            let clean = Self.lettersOnly(surname)
+            if clean != surname {
+                surname = clean
+                surnameRejected = true
+            } else if surname != oldValue {
+                surnameRejected = false
+            }
+        }
+    }
+    /// true right after a digit or symbol was blocked (shows "Letters only").
+    var firstNameRejected = false
+    var surnameRejected = false
     var email: String
     private(set) var isSaving = false
     private(set) var errorMessage: String?
@@ -151,6 +174,11 @@ final class PersonalDetailsViewModel {
             return false
         }
     }
+    
+    /// Names can only hold letters (English or Arabic) and spaces.
+    private static func lettersOnly(_ text: String) -> String {
+        text.filter { $0.isLetter || $0 == " " }
+    }
 
     private func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -170,6 +198,12 @@ final class PreferencesViewModel {
     }
 
     var language: AppUser.Language { session.currentUser?.language ?? .english }
+    
+    var allNotificationsOn: Bool { session.currentUser?.notificationsEnabled ?? true }
+
+    func setAllNotifications(_ on: Bool) async {
+        await update { $0.notificationsEnabled = on }
+    }
 
     func isOn(_ topic: NotificationTopic) -> Bool {
         session.currentUser?.wantsNotifications(about: topic) ?? true

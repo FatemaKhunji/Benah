@@ -264,6 +264,23 @@ final class AdminService {
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
+    
+    /// Answers a question from Profile → Q&A → Ask a question, and tells the person.
+    func reply(to report: Report, text: String, now: Date = .now) async throws {
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { throw AdminError.blocked("Write a reply first.") }
+        let reply = String(answer.prefix(500))
+        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            saved.reply = reply
+            saved.repliedAt = now
+            saved.status = .resolved
+            saved.outcome = .noAction
+            saved.resolvedAt = now
+        }
+        try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
+                                      title: "Benah Team replied", body: reply,
+                                      groupId: nil, referenceId: "question", from: admin.id)
+    }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
                                       note: String?, at date: Date,

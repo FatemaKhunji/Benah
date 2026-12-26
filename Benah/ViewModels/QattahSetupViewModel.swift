@@ -40,6 +40,8 @@ final class QattahSetupViewModel {
         var quantity = 1
         var priceText = ""
         var printed: Printed?
+        /// The person the host says had it. nil: everyone picks for themselves.
+        var assignee: String?
 
         /// The price of one.
         var price: Money? { Money(text: priceText) }
@@ -162,8 +164,54 @@ final class QattahSetupViewModel {
         scannedTotal = parsed.total
     }
 
-    func addItem() {
-        items.append(DraftItem(id: session.store.newId()))
+    /// A new empty line, for the edit sheet. It's only added when saved.
+    func newItem() -> DraftItem { DraftItem(id: session.store.newId()) }
+
+    /// Puts an edited line back (or adds a new one).
+    func save(_ item: DraftItem) {
+        if let index = items.firstIndex(where: { $0.id == item.id }) {
+            items[index] = item
+        } else {
+            items.append(item)
+        }
+    }
+
+    /// The person assigned to a line, if they're still in the Qattah.
+    func assignee(of item: DraftItem) -> String? {
+        item.assignee.flatMap { participantIds.contains($0) ? $0 : nil }
+    }
+
+    func assign(_ itemId: String, to userId: String?) {
+        guard let index = items.firstIndex(where: { $0.id == itemId }) else { return }
+        items[index].assignee = userId
+    }
+
+    /// Lines nobody is assigned to yet (everyone picks those).
+    var unassignedCount: Int { items.filter { assignee(of: $0) == nil }.count }
+
+    /// Each person's share of the lines assigned to them, with their part of VAT, service
+    /// and discount.
+    var assignedAmounts: [String: Money] {
+        let draft = draftQattah(id: "draft")
+        return Dictionary(uniqueKeysWithValues: participantIds.map { ($0, draft.estimate(for: $0)) })
+    }
+
+    /// The receipt as it would be saved.
+    private func draftQattah(id: String) -> Qattah {
+        var qattah = Qattah(id: id, title: title.trimmingCharacters(in: .whitespaces), kind: .itemised,
+                            hostId: hostId, participantIds: participantIds)
+        qattah.items = items.map {
+            ReceiptItem(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces),
+                        unitPrice: $0.price ?? .zero, quantity: $0.quantity, total: $0.lineTotal)
+        }
+        for item in items {
+            if let person = assignee(of: item) { qattah.claims[person, default: []].append(item.id) }
+        }
+        qattah.extras = extras
+        qattah.discount = discount
+        qattah.includedVat = vatIncluded ? vat : .zero
+        qattah.total = receiptTotal
+        return qattah
     }
 
     func removeItems(at offsets: IndexSet) {
@@ -269,14 +317,7 @@ final class QattahSetupViewModel {
             qattah.target = amount
         case .itemised:
             // No shares yet: everyone ticks their items, then the host finalises.
-            qattah.items = items.map {
-                ReceiptItem(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces),
-                            unitPrice: $0.price ?? .zero, quantity: $0.quantity, total: $0.lineTotal)
-            }
-            qattah.extras = extras
-            qattah.discount = discount
-            qattah.includedVat = vatIncluded ? vat : .zero
-            qattah.total = receiptTotal
+            qattah = draftQattah(id: qattah.id)
         case .flexible:
             break
         }
@@ -291,7 +332,7 @@ final class QattahSetupViewModel {
             let body: String = switch kind {
             case .equal, .custom: "Your share is ready to pay."
             case .target: "Help reach \((amount ?? .zero).formatted())."
-            case .itemised: "Tick the items you had."
+            case .itemised: "Check your items and tick any others you had."
             default: "Give any amount you like."
             }
             try? await session.notifications.send(

@@ -73,6 +73,8 @@ struct SwapBanners: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var working: String?
+    /// The request I'm about to accept: says what changes first.
+    @State private var confirming: String?
 
     private var names: MemberNames { MemberNames.shared }
 
@@ -106,7 +108,7 @@ struct SwapBanners: View {
         .benahCard()
     }
 
-    /// "Sara wants to swap · you #2 Feb → #3 Mar", the note, Accept · Decline.
+    /// "Sara wants to swap · Round 2 · Feb 2027 → Round 3 · Mar 2027", the note, Accept · Decline.
     private func incomingCard(_ request: SwapRequest) -> some View {
         let asker = names.firstName(request.fromUserId)
         let mine = myId.flatMap { jamiya.turns[$0] }
@@ -121,7 +123,7 @@ struct SwapBanners: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(asker) wants to swap").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                     if let mine, let theirs {
-                        Text("You #\(mine) · \(jamiya.shortMonth(ofRound: mine))  →  #\(theirs) · \(jamiya.shortMonth(ofRound: theirs))")
+                        Text("\(jamiya.roundText(mine))  →  \(jamiya.roundText(theirs))")
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
                 }
@@ -140,7 +142,7 @@ struct SwapBanners: View {
             HStack(spacing: Space.s8) {
                 Button("Decline") { Task { await answer(request, accept: false) } }
                     .buttonStyle(.benah(.secondary))
-                Button("Accept") { Task { await answer(request, accept: true) } }
+                Button("Accept") { confirming = request.id }
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
             }
@@ -148,6 +150,15 @@ struct SwapBanners: View {
         }
         .benahCard()
         .accessibilityElement(children: .contain)
+        .alert(request.kind == .direct ? "Swap with \(asker)?" : "Offer to swap with \(asker)?",
+               isPresented: Binding(get: { confirming == request.id }, set: { if !$0 { confirming = nil } })) {
+            Button(request.kind == .direct ? "Swap" : "Offer") { Task { await answer(request, accept: true) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let mine, let theirs {
+                Text(jamiya.swapChange(from: mine, to: theirs, chooses: request.kind == .group ? asker : nil))
+            }
+        }
     }
 
     private func answer(_ request: SwapRequest, accept: Bool) async {
@@ -204,7 +215,7 @@ struct SwapMyTurnSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Swap my turn").benahFont(.title2).foregroundStyle(Color.benah.textPrimary)
                 if let myTurn {
-                    Text("You're #\(myTurn) · \(jamiya.shortMonth(ofRound: myTurn))")
+                    Text(jamiya.roundText(myTurn))
                         .benahFont(.bodyMStrong).foregroundStyle(Color.benah.jamiya)
                 }
             }
@@ -228,7 +239,7 @@ struct SwapMyTurnSheet: View {
                         ForEach(jamiya.allRounds.filter { $0 != myTurn }, id: \.self) { round in
                             if let owner = jamiya.recipient(ofRound: round) {
                                 option(.member(owner),
-                                       title: "#\(round) · \(jamiya.shortMonth(ofRound: round))",
+                                       title: jamiya.roundText(round),
                                        detail: names.name(owner),
                                        enabled: jamiya.canSwap(round: round))
                             }
@@ -348,10 +359,13 @@ struct CancelSwapLink: View {
                  : "Tap the green Swap on the member you want")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
-            Button("Cancel my request") { confirm = true }
-                .benahFont(.labelM)
-                .foregroundStyle(Color.benah.danger)
-                .frame(minHeight: 36)
+            Button { confirm = true } label: {
+                Text("Cancel my request")
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.danger)
+                    .frame(minHeight: 36)
+                    .largeTapArea()
+            }
         }
         .frame(maxWidth: .infinity)
         .alert("Cancel your swap request?", isPresented: $confirm) {
@@ -513,12 +527,12 @@ struct ChooseWhoToSwapView: View {
 
     private func roundLabel(_ uid: String) -> String {
         guard let jamiya, let round = jamiya.turns[uid] else { return "–" }
-        return "#\(round) · \(jamiya.shortMonth(ofRound: round))"
+        return jamiya.roundText(round)
     }
 
     private var confirmMessage: String {
         guard let jamiya, let selected, let theirs = jamiya.turns[selected] else { return "Your turns will be swapped." }
-        return "You'll get #\(theirs) · \(jamiya.shortMonth(ofRound: theirs)). The others who accepted keep their turns."
+        return "You'll get \(jamiya.roundInText(theirs)). The others who accepted keep their turns."
     }
 
     private func swap() async {

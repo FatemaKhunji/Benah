@@ -162,7 +162,7 @@ struct JamiyaHomeView: View {
                     JoinedCircles(initials: jamiya.joinedIds.map { names.name($0).initials },
                                   places: jamiya.memberCount)
                 }
-                Text(detailText(jamiya))
+                Text(jamiya.cardDetail(for: myId))
                     .benahFont(.captionStrong)
                     .foregroundStyle(jamiya.status == .active && jamiya.isLate(myId ?? "") ? Color.benah.danger : Color.benah.textSecondary)
             }
@@ -177,25 +177,6 @@ struct JamiyaHomeView: View {
     private func startText(_ jamiya: Jamiya) -> String? {
         guard jamiya.status == .waiting, let start = jamiya.startDate, jamiya.daysUntilStart() >= 0 else { return nil }
         return "Starts \(start.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))"
-    }
-
-    private func detailText(_ jamiya: Jamiya) -> String {
-        if let myId, jamiya.invited.contains(myId) { return "" }
-        switch jamiya.status {
-        case .waiting:
-            return "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
-        case .active:
-            // The round lived in the removed status badge, so it leads this line now.
-            let round = jamiya.hasNotStartedYet ? jamiya.startsInText : "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
-            if let myId, !jamiya.paymentsToAnswer(by: myId).isEmpty { return "\(round) · A payment to check" }
-            if let myId, jamiya.hasDebt(myId) { return "\(round) · You owe money" }
-            if let myId, jamiya.isLate(myId) { return "\(round) · Your payment is late" }
-            if let myId, let turn = jamiya.turns[myId] { return "\(round) · Your turn #\(turn), \(jamiya.shortMonth(ofRound: turn))" }
-            return "\(round) · \(jamiya.roundProgress.done) of \(jamiya.roundProgress.total) paid"
-        case .completed:
-            if let myId, jamiya.hasDebt(myId) { return "Completed · you still owe money" }
-            return "All \(jamiya.memberCount) rounds done"
-        }
     }
 
     /// Grey placeholder cards while the list loads (instead of a spinner).

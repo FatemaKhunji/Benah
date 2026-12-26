@@ -92,6 +92,8 @@ struct RootView: View {
                 UpNextSync.clear()
             }
         }
+        // Payment reminders follow my mute and Preferences choices.
+        .onChange(of: session.currentUser, initial: true) { _, user in JamiyaReminders.userChanged(user) }
         // Today's Dynamic Island countdown can only start while the app is on screen.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { UpNextSync.appBecameActive() }

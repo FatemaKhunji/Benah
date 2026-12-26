@@ -317,7 +317,7 @@ struct HomeActivity: Identifiable, Hashable {
             } else if jamiya.status == .completed {
                 (badge, badgeTone) = ("Completed", .success)
             } else if mustPay {
-                (badge, badgeTone) = ("Due", .warning)
+                (badge, badgeTone) = ("Unpaid", .warning)
             } else if jamiya.isReceiving(uid) {
                 (badge, badgeTone) = ("Your turn", .jamiya)
             } else if jamiya.currentShare(of: uid)?.waitingPayment != nil {

@@ -76,6 +76,9 @@ struct JamiyaPaymentProof: Codable, Identifiable, Hashable, Sendable {
 
 /// One member's contribution in one round.
 struct JamiyaShare: Identifiable, Hashable, Sendable {
+    /// What tapping it opens: a payment (to check, or to look at), a debt of mine, or covering it.
+    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt, cover }
+
     enum State: Hashable, Sendable {
         case unpaid
         /// Past the due day, `daysLeft` days before it becomes a debt.
@@ -100,6 +103,11 @@ struct JamiyaShare: Identifiable, Hashable, Sendable {
     var state: State
     /// The last answer was "I didn't receive it", and nothing was sent since.
     var rejected: JamiyaPayment?
+    /// The confirmed payment that settled it. Nil for a round marked as paid before payments were recorded.
+    var paidBy: JamiyaPayment?
+    /// The confirmed payment of whoever covered it. For the round it's paid: the receiver has the
+    /// money. What the member owes the person who covered is between those two (`state`).
+    var cover: JamiyaPayment?
 
     var id: String { "\(round)-\(memberId)" }
 
@@ -127,6 +135,29 @@ struct JamiyaShare: Identifiable, Hashable, Sendable {
         default: return false
         }
     }
+    /// Anyone can cover it but the late member and whoever receives that round.
+    func canBeCovered(by userId: String?) -> Bool {
+        guard let userId else { return false }
+        return canBeCovered && memberId != userId && receiverId != userId
+    }
+    /// Why two opposite debts cancelled out: "Abbas owed Noor the same". Always one debt against
+    /// one other of the same amount (cancelOpposites), so the person owed here owed the member there.
+    func owedTheSame(me: String?, name: (String) -> String) -> String {
+        func first(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? name(id) }
+        let sameFirst = first(creditorId) == first(memberId)
+        func text(_ id: String) -> String { id == me ? "you" : sameFirst && creditorId != me && memberId != me ? name(id) : first(id) }
+        let subject = creditorId == me ? "You" : text(creditorId)
+        return "\(subject) owed \(text(memberId)) the same"
+    }
+    /// The receiver got this money: from the member, from whoever covered it, or by not paying the
+    /// same amount back. Not when it's still owed, or was forgiven.
+    var reachedReceiver: Bool {
+        if coveredBy != nil { return true }
+        switch state {
+        case .paid, .cancelled: return true
+        default: return false
+        }
+    }
 }
 
 struct JamiyaLedger: Sendable {
@@ -137,6 +168,8 @@ struct JamiyaLedger: Sendable {
     }
     func shares(inRound round: Int) -> [JamiyaShare] { shares.filter { $0.round == round } }
     var openDebts: [JamiyaShare] { shares.filter(\.isOpenDebt) }
+    /// Without the ones someone covered: those rounds are paid.
+    var debtsToReceivers: [JamiyaShare] { openDebts.filter { $0.coveredBy == nil } }
     func debts(of userId: String) -> [JamiyaShare] { openDebts.filter { $0.memberId == userId } }
     func debts(owedTo userId: String) -> [JamiyaShare] { openDebts.filter { $0.creditorId == userId } }
 }
@@ -180,7 +213,7 @@ extension Jamiya {
         let creditor = cover?.payerId ?? receiver
         let end = graceEnd(ofRound: round)
         var share = JamiyaShare(round: round, memberId: member, receiverId: receiver, creditorId: creditor,
-                                coveredBy: cover?.payerId, isDebt: cover != nil || now > end, state: .unpaid)
+                                coveredBy: cover?.payerId, isDebt: cover != nil || now > end, state: .unpaid, cover: cover)
         // Rounds paid before payments were confirmed: the old "paid" mark still counts.
         if isFirst, paidThisRound[member] == true {
             share.state = .paid
@@ -191,6 +224,7 @@ extension Jamiya {
             share.state = .forgiven
         } else if !toCreditor.isEmpty {
             share.state = .paid
+            share.paidBy = toCreditor.last
         } else if let waiting = payments.last(where: { $0.status == .sent }) {
             share.state = .waiting(waiting)
         } else {
@@ -233,9 +267,11 @@ extension Jamiya {
         currentShare(of: userId)?.isSettledForReceiver ?? (paidThisRound[userId] == true)
     }
 
-    /// I still have to pay this round (not while a payment is waiting for its answer).
+    /// I still have to pay this round (not while a payment is waiting for its answer, and not
+    /// once someone covered it: then I owe them, see CoverDebts).
     func needsToPay(_ userId: String, now: Date = .now) -> Bool {
-        status == .active && currentShare(of: userId, now: now)?.needsPayment == true
+        guard status == .active, let share = currentShare(of: userId, now: now) else { return false }
+        return share.needsPayment && share.coveredBy == nil
     }
 
     /// How many payments this round needs, and how many are settled.
@@ -244,9 +280,79 @@ extension Jamiya {
         return (shares.filter(\.isSettledForReceiver).count, shares.count)
     }
 
+    /// "paid", or "settled" once a payment of this round was forgiven or cancelled out instead.
+    func roundWord(now: Date = .now) -> String {
+        ledger(now: now).shares(inRound: currentRound).contains { share in
+            guard share.coveredBy == nil else { return false }
+            switch share.state {
+            case .cancelled, .forgiven: return true
+            default: return false
+            }
+        } ? "settled" : "paid"
+    }
+
+    /// All the payouts so far, without the contributions that never reached the receiver.
+    /// (A payout counts the receiver's own contribution, as it does everywhere in the app.)
+    func totalPaidOut(now: Date = .now) -> Money {
+        let missing = ledger(now: now).shares.filter { !$0.reachedReceiver }.count
+        return payout * memberCount - monthlyContribution * missing
+    }
+    /// The same for one round.
+    func paidOut(inRound round: Int, now: Date = .now) -> Money {
+        payout - monthlyContribution * ledger(now: now).shares(inRound: round).filter { !$0.reachedReceiver }.count
+    }
+
+    // MARK: - Rounds that are over
+
+    func isOver(round: Int) -> Bool { status == .completed || status == .active && round < currentRound }
+    /// False for rounds from before payments were recorded: there is nothing to show.
+    func hasRecord(ofRound round: Int, now: Date = .now) -> Bool { !ledger(now: now).shares(inRound: round).isEmpty }
+    /// Payments of a round its receiver is still waiting for, the unconfirmed ones included.
+    func unpaidCount(inRound round: Int, now: Date = .now) -> Int { ledger(now: now).debtsToReceivers.filter { $0.round == round }.count }
+
+    /// What tapping this payment opens for one person, or nil when there is nothing for them there.
+    /// `opensPaid`: a paid one opens its details, for those who may see the proof.
+    func action(for share: JamiyaShare, by userId: String?, opensPaid: Bool = false) -> JamiyaShare.Action? {
+        guard let userId else { return nil }
+        func seesProof(_ payment: JamiyaPayment) -> Bool { [hostId, payment.payerId, payment.receiverId].contains(userId) }
+        // Covered: paid, for the round. The debt to whoever covered opens from CoverDebts and Money owed.
+        if let cover = share.cover { return opensPaid && seesProof(cover) ? .payment(cover) : nil }
+        if let payment = share.waitingPayment, seesProof(payment) { return .payment(payment) }
+        if share.isOpenDebt, share.memberId == userId || share.creditorId == userId { return .debt }
+        // No covering after the last round.
+        if status == .active, share.canBeCovered(by: userId) { return .cover }
+        if opensPaid, let payment = share.paidBy, seesProof(payment) { return .payment(payment) }
+        return nil
+    }
+
+    // MARK: - After the last round
+
+    enum FinishedState: Equatable, Sendable {
+        /// Someone owes me, or I owe someone (a receiver, or whoever covered).
+        case myMoneyOwed
+        /// A receiver is still waiting for money.
+        case owedBetweenOthers
+        case everyonePaid
+        /// Nothing is owed, but a debt was forgiven rather than paid.
+        case allSettled
+    }
+
+    func finishedState(for userId: String, now: Date = .now) -> FinishedState {
+        let ledger = ledger(now: now)
+        if !ledger.debts(of: userId).isEmpty || !ledger.debts(owedTo: userId).isEmpty { return .myMoneyOwed }
+        if !ledger.debtsToReceivers.isEmpty { return .owedBetweenOthers }
+        return ledger.shares.contains { $0.state == .forgiven && $0.coveredBy == nil } ? .allSettled : .everyonePaid
+    }
+
     /// Payments waiting for this person's answer: sent to them, or (host) left unanswered for 3 days.
     func paymentsToAnswer(by userId: String, now: Date = .now) -> [JamiyaPayment] {
         (payments ?? [:]).values.filter { canAnswer($0, by: userId, now: now) }.sorted { $0.sentAt < $1.sentAt }
+    }
+
+    /// Payments this person can answer that none of these rows already shows, nor CoverDebts.
+    func paymentsToAnswer(by userId: String, notIn rows: [JamiyaShare], now: Date = .now) -> [JamiyaPayment] {
+        let shown = Set((rows + coverDebts(for: userId, now: now).toCheck).compactMap { $0.waitingPayment?.id })
+        return paymentsToAnswer(by: userId, now: now).filter { !shown.contains($0.id) }
     }
 
     /// The host never answers for a payment they made, or one made for them.
@@ -275,6 +381,117 @@ extension Jamiya {
 
     /// With a debt nobody moves to an earlier turn.
     func hasDebt(_ userId: String, now: Date = .now) -> Bool { !ledger(now: now).debts(of: userId).isEmpty }
+}
+
+// MARK: - Repaying whoever covered
+
+/// Debts to someone who covered a payment, from any round. The rounds themselves show them as
+/// paid, so these have one row of their own in the Jam'iya.
+struct CoverDebts: Sendable {
+    /// Repayments waiting for my answer (as the host too, after 3 days). Oldest first.
+    var toCheck: [JamiyaShare] = []
+    /// I still have to repay these.
+    var iOwe: [JamiyaShare] = []
+    /// I repaid, not confirmed yet.
+    var sent: [JamiyaShare] = []
+
+    enum Status: Equatable, Sendable { case toCheck(JamiyaPayment), iOwe([String]), sent }
+
+    /// What the row is about: the first of these that applies.
+    var status: Status? {
+        if let payment = toCheck.first?.waitingPayment { return .toCheck(payment) }
+        if !iOwe.isEmpty { return .iOwe(Set(iOwe.map(\.creditorId)).sorted()) }
+        return sent.isEmpty ? nil : .sent
+    }
+    /// The one debt it opens. Nil when there are several: then it opens the list.
+    var onlyDebt: JamiyaShare? {
+        let mine = iOwe.isEmpty ? sent : iOwe
+        return mine.count == 1 ? mine[0] : nil
+    }
+}
+
+extension Jamiya {
+    func coverDebts(for userId: String, now: Date = .now) -> CoverDebts {
+        let debts = ledger(now: now).openDebts.filter { $0.coveredBy != nil }
+        let mine = debts.filter { $0.memberId == userId }
+        return CoverDebts(
+            toCheck: debts.filter { share in share.waitingPayment.map { canAnswer($0, by: userId, now: now) } ?? false }
+                .sorted { ($0.waitingPayment?.sentAt ?? .now, $0.id) < ($1.waitingPayment?.sentAt ?? .now, $1.id) },
+            iOwe: mine.filter(\.needsPayment),
+            sent: mine.filter { $0.waitingPayment != nil })
+    }
+}
+
+// MARK: - Earlier rounds, for one member
+
+/// What is still open from earlier rounds that I can do something about, or am waiting on.
+/// What others owe me isn't here (it's in Money owed), unless their payment waits for my answer.
+/// Nor is anything that was covered: that round is paid (see CoverDebts).
+struct EarlierRounds: Sendable {
+    enum Kind: Hashable, Sendable {
+        /// A payment waiting for my answer.
+        case toCheck(JamiyaPayment)
+        case iOwe
+        /// My debt, or one I'm covering: sent, not confirmed yet.
+        case sent(JamiyaPayment)
+        /// Between two others.
+        case canCover
+    }
+    struct Item: Hashable, Sendable {
+        let share: JamiyaShare
+        let kind: Kind
+
+        var round: Int { share.round }
+        var opensPayment: Bool { if case .toCheck = kind { true } else { false } }
+        var receiverId: String {
+            switch kind {
+            case .toCheck(let payment), .sent(let payment): payment.receiverId
+            case .iOwe, .canCover: share.creditorId
+            }
+        }
+    }
+    /// The one line in the Jam'iya: the first of these that applies.
+    enum Status: Equatable, Sendable {
+        case toCheck(Int), iOwe([String]), sent, stillOwed(Int)
+    }
+
+    var items: [Item] = []
+
+    /// Newest round first.
+    var rounds: [Int] { Set(items.map(\.round)).sorted(by: >) }
+
+    func status(ofRound round: Int) -> Status? { EarlierRounds(items: items.filter { $0.round == round }).status }
+
+    var status: Status? {
+        let checks = items.filter(\.opensPayment).count
+        if checks > 0 { return .toCheck(checks) }
+        let creditors = Set(items.filter { $0.kind == .iOwe }.map(\.receiverId))
+        if !creditors.isEmpty { return .iOwe(creditors.sorted()) }
+        if items.contains(where: { if case .sent = $0.kind { true } else { false } }) { return .sent }
+        return items.isEmpty ? nil : .stillOwed(items.count)
+    }
+}
+
+extension Jamiya {
+    /// In a finished Jam'iya every round is an earlier one, but nothing can be covered any more.
+    func earlierRounds(for userId: String, now: Date = .now) -> EarlierRounds {
+        let ledger = ledger(now: now)
+        let checks = paymentsToAnswer(by: userId, now: now).filter { isOver(round: $0.round) }
+        let toCheck = checks.compactMap { payment in
+            ledger.share(round: payment.round, member: payment.memberId)
+                .flatMap { $0.coveredBy == nil ? EarlierRounds.Item(share: $0, kind: .toCheck(payment)) : nil }
+        }
+        let checked = Set(toCheck.map(\.share.id))
+        let others: [EarlierRounds.Item] = ledger.debtsToReceivers.compactMap { share in
+            guard isOver(round: share.round), !checked.contains(share.id) else { return nil }
+            if let payment = share.waitingPayment {
+                return share.memberId == userId || payment.payerId == userId ? EarlierRounds.Item(share: share, kind: .sent(payment)) : nil
+            }
+            if share.memberId == userId { return EarlierRounds.Item(share: share, kind: .iOwe) }
+            return status == .active && share.canBeCovered(by: userId) ? EarlierRounds.Item(share: share, kind: .canCover) : nil
+        }
+        return EarlierRounds(items: toCheck + others)
+    }
 }
 
 // MARK: - Money owed across all my Jam'iyas

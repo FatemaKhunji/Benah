@@ -80,7 +80,7 @@ extension JamiyaService {
     }
 
     /// Who the money goes to, or an error if this share can't be paid by `payer` now.
-    nonisolated private static func receiver(of memberId: String, round: Int, payer: String, in jamiya: Jamiya) throws -> String {
+    nonisolated static func receiver(of memberId: String, round: Int, payer: String, in jamiya: Jamiya) throws -> String {
         guard let share = jamiya.ledger().share(round: round, member: memberId) else { throw JamiyaError.notReady }
         guard share.waitingPayment == nil else { throw JamiyaError.paymentWaiting }
         guard share.needsPayment else { throw JamiyaError.alreadyPaid }
@@ -157,7 +157,7 @@ extension JamiyaService {
     }
 
     func remindDebt(_ share: JamiyaShare, in jamiya: Jamiya) async {
-        await notify([share.memberId], kind: .reminder, title: "Reminder: you still owe \(me.firstName)",
+        await notify([share.memberId], kind: .reminder, title: "Reminder: you still owe \(await firstName(of: share.creditorId))",
                      body: "\(jamiya.name), round \(share.round)", jamiya: jamiya, referenceId: Self.moneyOwedReference)
     }
 
@@ -194,9 +194,9 @@ extension JamiyaService {
             }
         }
         if jamiya.status == .completed {
-            let owed = !jamiya.ledger().openDebts.isEmpty
+            let owed = !jamiya.ledger().debtsToReceivers.isEmpty
             await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) is complete",
-                         body: owed ? "Every turn is done, but some money is still owed." : "Every member has received their payout.",
+                         body: owed ? "Every round is done, but some money is still owed." : "Every member has received their payout.",
                          jamiya: jamiya, includingMe: true)
         }
     }

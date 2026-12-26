@@ -197,6 +197,26 @@ await t('Bob takes back Alice\'s acceptance', 'deny', () => updateDoc(doc(B, 'ja
     }
   }
 }
+// Covering a debt from an earlier round (round 3 runs; round 1 was Carol's turn).
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  const data = { ...running, currentRound: 3, startDate: ago(65), paymentEdited: 'gone',
+    payments: { gone: pay('gone', { memberId: 'alice', payerId: 'alice', status: 'rejected', sentAt: ago(60) }) } };
+  await setDoc(doc(f, 'jamiyas/earlier1'), data);
+  await setDoc(doc(f, 'jamiyas/earlier2'), { ...data, status: 'completed' });
+});
+const cover = (id, o = {}) => pay(id, { kind: 'cover', memberId: 'alice', ...o });
+await t('Earlier round: Bob covers Alice in cash', 'allow', () => send(B, 'earlier1', cover('c1')));
+await t('Earlier round: Bob covers Alice with a screenshot', 'allow', () => sendWithProof(B, 'earlier1', cover('c2', { method: 'benefitPay', hasProof: true })));
+await t('Earlier round: Carol (who receives it) covers Alice', 'deny', () => send(C, 'earlier1', cover('c3', { payerId: 'carol' })));
+await t('Earlier round: Alice covers herself', 'deny', () => send(A, 'earlier1', cover('c4', { payerId: 'alice' })));
+await t('Earlier round: Bob covers Alice but pays someone else', 'deny', () => send(B, 'earlier1', cover('c5', { receiverId: 'bob' })));
+await t('Earlier round: Dave (not a member) covers Alice', 'deny', () => send(D, 'earlier1', cover('c6', { payerId: 'dave' })));
+await t('Earlier round: Carol did not receive the first', 'allow', () => answer(C, 'earlier1', 'c1', 'carol', 'rejected'));
+await t('Earlier round: Carol confirms the second', 'allow', () => answer(C, 'earlier1', 'c2', 'carol'));
+await t('Earlier round: Alice repays Bob, who covered her', 'allow', () => send(A, 'earlier1', pay('c7', { kind: 'repayment', memberId: 'alice', payerId: 'alice', receiverId: 'bob' })));
+await t('Earlier round: Bob confirms it', 'allow', () => answer(B, 'earlier1', 'c7', 'bob'));
+await t('Finished Jamiya: Bob covers Alice', 'allow', () => send(B, 'earlier2', cover('c8')));
 // Profiles, payments, notifications
 await t('Bob reads Alice\'s profile (names in groups)', 'allow', () => getDoc(doc(B, 'users/alice')));
 await t('Bob lists every user profile', 'deny', () => getDocs(collection(B, 'users')));
@@ -499,6 +519,13 @@ await t('Bob reads the announcements', 'allow', () => getDocs(collection(B, 'ann
 await t('Bob posts an announcement', 'deny', () => setDoc(doc(B, 'announcements/a2'), ann('bob')));
 await t('Dave (admin) ends the announcement', 'allow', () => updateDoc(doc(D, 'announcements/a1'), { isActive: false }));
 await t('Dave (admin) deletes an announcement', 'deny', () => del(D, 'announcements/a1'));
+
+// A swap between two members: whoever completes it tells the host.
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/swapHost'), { ...jam, status: 'active', currentRound: 1, memberIds: ['alice', 'bob', 'carol'], turns: { alice: 1, bob: 3, carol: 2 } }));
+const swapNote = (from) => ({ title: 'Bob and Carol swapped rounds 2 and 3', body: 'Family Circle', isRead: false, kind: 'swapAccepted', module: 'jamiya', groupId: 'swapHost', fromUserId: from, createdAt: serverTimestamp() });
+await t('Bob tells the host about his swap with Carol', 'allow', () => setDoc(doc(B, 'users/alice/notifications/swapHost1'), swapNote('bob')));
+await t('Bob tells the host as if he were Carol', 'deny', () => setDoc(doc(B, 'users/alice/notifications/swapHost2'), swapNote('carol')));
+await t('Erin (not a member) tells the host about a swap', 'deny', () => setDoc(doc(db('erin'), 'users/alice/notifications/swapHost3'), swapNote('erin')));
 
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);

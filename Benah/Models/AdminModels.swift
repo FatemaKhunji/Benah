@@ -268,7 +268,7 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
         switch source {
         case .jamiya(let j) where j.status != .waiting:
-            return "Running: money is moving between members every month, so nothing can be changed until the last turn."
+            return "Running: money is moving between members every month, so nothing can be changed until the last round."
         case .jamiya:
             return "Waiting to start: nobody has paid yet, so everything is allowed."
         case .lammah:

@@ -1,37 +1,192 @@
 // JamiyaReminders.swift
-// Phone notifications (local, no server needed) the day before a Jam'iya payment is due.
+// Phone notifications about my own Jam'iya payments. They show even when Benah is closed.
 //
 // 📘 Learning note
-// A *local* notification is scheduled by the app on this phone with UserNotifications.
-// iOS shows it at the chosen time even if the app is closed. The first time, iOS asks
-// the person for permission; if they say no, nothing is scheduled.
-// (Task H3 · Local reminders can reuse this for Lammah and Qattah.)
+// A *local* notification is given to iOS in advance, with the time to show it. No server is
+// needed, but the phone only knows what it knew the last time Benah was open. So every time
+// my Jam'iyas change (I paid, the date moved, I left…), the list is worked out again
+// (JamiyaReminderPlan) and iOS's list is made to match it.
+// The iOS permission is asked for elsewhere (PermissionsView), never from here.
 
 import Foundation
 import UserNotifications
 
+/// One notification to show later.
+struct JamiyaReminder: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
+        case dayBefore, dueToday, late
+        /// Once a week while I still owe someone.
+        case debt(week: Int, creditorId: String)
+    }
+    let kind: Kind
+    let jamiyaId: String
+    let jamiyaName: String
+    let round: Int
+    let date: Date
+    /// The round's payment day.
+    let dueDay: Date
+
+    var id: String {
+        let name = switch kind {
+        case .dayBefore: "before"
+        case .dueToday: "today"
+        case .late: "late"
+        case .debt(let week, _): "debt-\(week)"
+        }
+        return "jamiya-\(jamiyaId)-round-\(round)-\(name)"
+    }
+    static func isReminder(_ id: String) -> Bool { id.hasPrefix("jamiya-") && id.contains("-round-") }
+
+    var creditorId: String? { if case .debt(_, let id) = kind { id } else { nil } }
+
+    /// Never an amount: it shows on the Lock Screen. `creditor`: the first name, if known.
+    func text(creditor: String?) -> (title: String, body: String) {
+        let due = "Round \(round) is due \(dueDay.benahShortDay)."
+        switch kind {
+        case .dayBefore: return ("\(jamiyaName): payment due tomorrow", due)
+        case .dueToday: return ("\(jamiyaName): payment due today", due)
+        case .late:
+            return ("Your payment is late",
+                    "\(Jamiya.graceDays) days left before it becomes a debt · \(jamiyaName), round \(round)")
+        case .debt: return ("Reminder: you still owe \(creditor ?? "money")", "\(jamiyaName), round \(round)")
+        }
+    }
+}
+
+/// Which reminders my phone should have waiting. Pure, so it can be tested.
+enum JamiyaReminderPlan {
+    /// iOS keeps 64 at most for the whole app; the soonest ones matter most.
+    static let limit = 40
+    static let debtWeeks = 8
+
+    static func reminders(for jamiyas: [Jamiya], user: AppUser, now: Date = .now) -> [JamiyaReminder] {
+        guard user.wantsNotifications(about: .paymentReminders) else { return [] }
+        let all = jamiyas
+            .filter { $0.joinedIds.contains(user.id) && !user.hasMuted($0.id) }
+            .flatMap { payments($0, me: user.id, now: now) + debts($0, me: user.id, now: now) }
+            .filter { $0.date > now }
+        return Array(all.sorted { ($0.date, $0.id) < ($1.date, $1.id) }.prefix(limit))
+    }
+
+    /// 6 pm the day before, 9 am on the day, and 9 am the day after (late), for this round and the next ones.
+    private static func payments(_ jamiya: Jamiya, me: String, now: Date) -> [JamiyaReminder] {
+        let first: Int
+        switch jamiya.status {
+        case .active: first = max(jamiya.currentRound, 1)
+        // Full and with a date: it starts by itself, and round 1 is due that same day.
+        case .waiting where jamiya.everyoneJoined && jamiya.startDate != nil && jamiya.turns[me] != nil
+            && !jamiya.needsNewStartDate(now: now): first = 1
+        default: return []
+        }
+        guard first <= jamiya.memberCount else { return [] }
+        return (first...jamiya.memberCount).filter { jamiya.recipient(ofRound: $0) != me }.flatMap { (round: Int) -> [JamiyaReminder] in
+            let day = jamiya.dueDayStart(ofRound: round)
+            let dates: [(JamiyaReminder.Kind, Date)] = [
+                (.dayBefore, day.addingTimeInterval(-6 * 3600)),
+                (.dueToday, day.addingTimeInterval(9 * 3600)),
+                (.late, day.addingTimeInterval(33 * 3600)),
+            ]
+            return dates.compactMap { (kind, date) -> JamiyaReminder? in
+                // This round: only while I still have to pay (paid, sent, covered and cancelled out don't count).
+                if jamiya.status == .active, round == jamiya.currentRound, !jamiya.needsToPay(me, now: date) { return nil }
+                return JamiyaReminder(kind: kind, jamiyaId: jamiya.id, jamiyaName: jamiya.name, round: round, date: date, dueDay: day)
+            }
+        }
+    }
+
+    /// 10 am on the first day of each coming week (the same 7-day weeks as the in-app reminders),
+    /// except the week whose reminder was already sent.
+    private static func debts(_ jamiya: Jamiya, me: String, now: Date) -> [JamiyaReminder] {
+        guard jamiya.status != .waiting else { return [] }
+        let thisWeek = JamiyaService.week(now: now)
+        return (thisWeek...thisWeek + debtWeeks).filter { $0 != jamiya.debtNoticeWeek }.flatMap { (week: Int) -> [JamiyaReminder] in
+            // A week starts at 3 am Bahrain time.
+            let date = Date(timeIntervalSince1970: Double(week) * 7 * 24 * 3600 + 7 * 3600)
+            return jamiya.ledger(now: date).debts(of: me).filter(\.needsPayment).map { share in
+                JamiyaReminder(kind: .debt(week: week, creditorId: share.creditorId), jamiyaId: jamiya.id, jamiyaName: jamiya.name,
+                               round: share.round, date: date, dueDay: jamiya.dueDayStart(ofRound: share.round))
+            }
+        }
+    }
+}
+
+@MainActor
 enum JamiyaReminders {
-    /// Schedules "due tomorrow" for my unpaid contribution this round (replaces any earlier one).
-    static func scheduleDueReminder(for jamiya: Jamiya) async {
-        let center = UNUserNotificationCenter.current()
-        let id = identifier(jamiya.id, round: jamiya.currentRound)
-        // 6 pm Bahrain time on the day before the due day (an exact moment, so it fires
-        // at the right time even if the phone is in another time zone).
-        let fireDate = jamiya.dueDayStart(ofRound: jamiya.currentRound).addingTimeInterval(-6 * 3600)
-        guard fireDate > .now else { return }
+    private static var user: AppUser?
+    private static var jamiyas: [Jamiya]?
+    private static var store: DataStore?
+    private static var task: Task<Void, Never>?
 
-        // Asked once after sign-up (PermissionsView); never pop up from here.
-        guard await NotificationPermission.isAllowed() else { return }
+    /// My profile loaded or changed (muted a Jam'iya, turned payment reminders off).
+    static func userChanged(_ newUser: AppUser?) {
+        // Nil also while the profile is loading: only signing out clears the reminders.
+        guard let newUser else { return }
+        user = newUser
+        refresh()
+    }
 
+    /// My Jam'iyas changed: a payment, a date, a round, joining or leaving.
+    static func jamiyasChanged(_ newJamiyas: [Jamiya], store newStore: DataStore) {
+        jamiyas = newJamiyas
+        store = newStore
+        refresh()
+    }
+
+    /// Makes iOS's list match the plan. One at a time: a newer call replaces an older one.
+    static func refresh() {
+        guard let user, let jamiyas else { return }
+        let store = store
+        let previous = task
+        previous?.cancel()
+        task = Task {
+            await previous?.value
+            let center = UNUserNotificationCenter.current()
+            let wanted = await NotificationPermission.isAllowed() ? JamiyaReminderPlan.reminders(for: jamiyas, user: user) : []
+            if let store { await MemberNames.shared.load(Array(Set(wanted.compactMap(\.creditorId))), from: store) }
+            let requests = wanted.map(request)
+            let pending = await center.pendingNotificationRequests().filter { JamiyaReminder.isReminder($0.identifier) }
+            guard !Task.isCancelled else { return }
+            let keep = Set(requests.map(\.identifier))
+            center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { !keep.contains($0) })
+            for request in requests where !pending.contains(where: { isSame($0, request) }) {
+                guard !Task.isCancelled else { return }
+                try? await center.add(request) // the same id replaces the old one
+            }
+        }
+    }
+
+    /// Signed out: nothing about this account may show on this phone.
+    static func signedOut() {
+        user = nil
+        jamiyas = nil
+        let previous = task
+        previous?.cancel()
+        task = Task {
+            await previous?.value
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        }
+    }
+
+    private static func isSame(_ a: UNNotificationRequest, _ b: UNNotificationRequest) -> Bool {
+        a.identifier == b.identifier && a.content.title == b.content.title && a.content.body == b.content.body
+            && (a.trigger as? UNCalendarNotificationTrigger)?.dateComponents == (b.trigger as? UNCalendarNotificationTrigger)?.dateComponents
+    }
+
+    private static func request(_ reminder: JamiyaReminder) -> UNNotificationRequest {
+        let creditor = reminder.creditorId.flatMap { MemberNames.shared.names[$0] }?.split(separator: " ").first.map(String.init)
+        let text = reminder.text(creditor: creditor)
         let content = UNMutableNotificationContent()
-        content.title = "\(jamiya.name): payment due tomorrow"
-        content.body = "Your \(jamiya.monthlyContribution.formatted()) for round \(jamiya.currentRound) is due tomorrow."
+        content.title = text.title
+        content.body = text.body
         content.sound = .default
-
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fireDate.timeIntervalSinceNow), repeats: false)
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-        try? await center.add(request)
+        content.threadIdentifier = reminder.jamiyaId
+        content.userInfo = ["groupId": reminder.jamiyaId, "module": Module.jamiya.rawValue,
+                            "referenceId": reminder.creditorId == nil ? "" : JamiyaService.moneyOwedReference]
+        // An exact moment in Bahrain, also when the phone is in another time zone.
+        var moment = BenahTime.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: reminder.date)
+        moment.timeZone = BenahTime.calendar.timeZone
+        return UNNotificationRequest(identifier: reminder.id, content: content,
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: moment, repeats: false))
     }
 
     /// Host only: 9 am (Bahrain) on the start day, if places are still open then, tells the
@@ -53,15 +208,5 @@ enum JamiyaReminders {
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, fireDate.timeIntervalSinceNow), repeats: false)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-    }
-
-    /// Call after paying, so the reminder doesn't fire.
-    static func cancelDueReminder(for jamiya: Jamiya) {
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [identifier(jamiya.id, round: jamiya.currentRound)])
-    }
-
-    private static func identifier(_ jamiyaId: String, round: Int) -> String {
-        "jamiya-\(jamiyaId)-round-\(round)-due"
     }
 }

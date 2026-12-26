@@ -72,6 +72,23 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertEqual(refused.ledger(now: bh(1, 9)).share(round: 1, member: "sara")?.creditorId, "ali")
     }
 
+    /// Late or a debt: anyone but the late member and that round's receiver.
+    func testWhoCanCover() {
+        func coverers(_ j: Jamiya, _ member: String, now: Date) -> Set<String> {
+            let share = j.ledger(now: now).share(round: 1, member: member)!
+            return Set(j.memberIds.filter { share.canBeCovered(by: $0) })
+        }
+        XCTAssertEqual(coverers(jamiya(), "sara", now: bh(1, 1)), [], "not late yet")
+        XCTAssertEqual(coverers(jamiya(), "sara", now: bh(1, 3)), ["omar", "huda"], "late")
+        XCTAssertEqual(coverers(jamiya(), "sara", now: bh(1, 9)), ["omar", "huda"], "a debt")
+        XCTAssertEqual(coverers(jamiya(round: 2), "omar", now: bh(2, 1)), ["sara", "huda"], "from an earlier round")
+        for status in [JamiyaPayment.Status.sent, .confirmed] {
+            XCTAssertEqual(coverers(jamiya(payments: [payment(.share, "sara", to: "ali", status)]), "sara", now: bh(1, 9)), [])
+            XCTAssertEqual(coverers(jamiya(payments: [payment(.cover, "sara", by: "omar", to: "ali", status)]), "sara", now: bh(1, 9)), [])
+        }
+        XCTAssertEqual(jamiya().ledger(now: bh(1, 9)).share(round: 1, member: "sara")?.canBeCovered(by: nil), false)
+    }
+
     func testOnlyThePersonOwedCanForgive() {
         XCTAssertEqual(state(jamiya(payments: [payment(.forgiven, "sara", to: "ali")]), "sara", now: bh(1, 9)), .forgiven)
         XCTAssertEqual(state(jamiya(payments: [payment(.forgiven, "sara", to: "omar")]), "sara", now: bh(1, 9)), .owed)
@@ -243,5 +260,363 @@ final class JamiyaLedgerTests: XCTestCase {
                        "Couldn't send this. Check your connection and try again.")
         XCTAssertEqual(JamiyaPaymentProblem.text(for: JamiyaError.alreadyPaid, couldNot: "send this"),
                        "This has already been paid.")
+    }
+
+    // MARK: Late start
+
+    /// Everyone but the host joined at `joined`. The start date is 1 January.
+    private func full(joined: Date?, start: Date? = nil) -> Jamiya {
+        var j = jamiya()
+        j.status = .waiting
+        j.startDate = start ?? bh(1, 1, 0)
+        j.rulesAccepted = joined.map { date in Dictionary(uniqueKeysWithValues: j.memberIds.filter { $0 != j.hostId }.map { ($0, date) }) }
+        return j
+    }
+
+    func testLastPersonJoiningAfterTheStartDayWaitsForANewDate() {
+        let late = full(joined: bh(1, 3))
+        XCTAssertTrue(late.needsNewStartDate(now: bh(1, 3)))
+        XCTAssertFalse(late.isDueToStart(now: bh(1, 9)), "still waiting for the host days later")
+        // The host picks 5 January: it waits for that day, then starts by itself.
+        let moved = full(joined: bh(1, 3), start: bh(1, 5, 0))
+        XCTAssertFalse(moved.needsNewStartDate(now: bh(1, 4)))
+        XCTAssertFalse(moved.isDueToStart(now: bh(1, 4)))
+        XCTAssertTrue(moved.isDueToStart(now: bh(1, 5, 0)))
+        XCTAssertEqual(moved.paymentDayOfMonth, 5)
+    }
+
+    func testFullInTimeStillStartsByItself() {
+        XCTAssertTrue(full(joined: bh(1, 1, 0).addingTimeInterval(-3600)).isDueToStart(now: bh(1, 1, 0)))
+        XCTAssertTrue(full(joined: bh(1, 1, 0).addingTimeInterval(-3600)).isDueToStart(now: bh(1, 6)), "nobody opened the app for days")
+        XCTAssertTrue(full(joined: bh(1, 1, 20)).isDueToStart(now: bh(1, 1, 20)),
+                      "joining on the start day is in time")
+    }
+
+    func testUnknownJoinTimesStartOnTheDayButNotAfterIt() {
+        XCTAssertTrue(full(joined: nil).isDueToStart(now: bh(1, 1)))
+        XCTAssertTrue(full(joined: nil).needsNewStartDate(now: bh(1, 2)))
+        XCTAssertFalse(full(joined: nil).isDueToStart(now: bh(1, 2)))
+    }
+
+    // MARK: Payments to check are on the page once
+
+    func testAPaymentToCheckIsNeverShownTwice() {
+        let now = bh(2, 2)
+        let j = jamiya(round: 2, payments: [payment(.repayment, "huda", to: "ali", round: 1, .sent, sent: bh(2, 1)),
+                                            payment(.share, "ali", to: "sara", round: 2, .sent, sent: bh(2, 1))])
+        let ledger = j.ledger(now: now)
+        for person in j.memberIds {
+            let rows = ledger.shares(inRound: 2) + ledger.openDebts.filter { $0.round < 2 && ($0.memberId == person || $0.creditorId == person) }
+            let inRows = rows.compactMap { $0.waitingPayment?.id }
+            let extra = j.paymentsToAnswer(by: person, notIn: rows, now: now).map(\.id)
+            XCTAssertTrue(Set(inRows).isDisjoint(with: extra), person)
+            XCTAssertTrue(Set(j.paymentsToAnswer(by: person, now: now).map(\.id)).isSubset(of: inRows + extra), person)
+        }
+        // With no row for it, it's still there to check.
+        XCTAssertEqual(j.paymentsToAnswer(by: "ali", notIn: [], now: now).count, 1)
+    }
+
+    // MARK: Earlier rounds
+
+    /// Round 2 (Sara receives). From round 1, Omar and Huda still owe Ali; Sara's debt cancelled with Ali's.
+    private func kinds(_ j: Jamiya, _ user: String, now: Date? = nil) -> [String: EarlierRounds.Kind] {
+        let items = j.earlierRounds(for: user, now: now ?? bh(2, 1)).items
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.share.memberId, $0.kind) })
+    }
+    private func line(_ j: Jamiya, _ user: String, now: Date? = nil) -> EarlierRounds.Status? {
+        j.earlierRounds(for: user, now: now ?? bh(2, 1)).status
+    }
+
+    func testEarlierRoundsShowsOnlyWhatICanDo() {
+        let j = jamiya(round: 2)
+        XCTAssertEqual(line(j, "sara"), .stillOwed(2))
+        XCTAssertEqual(kinds(j, "sara"), ["omar": .canCover, "huda": .canCover])
+        XCTAssertEqual(line(j, "omar"), .iOwe(["ali"]), "what I owe comes before what I can cover")
+        XCTAssertEqual(kinds(j, "omar"), ["omar": .iOwe, "huda": .canCover])
+        XCTAssertNil(line(j, "ali"), "what others owe me is in Money owed")
+        XCTAssertEqual([j].moneyOwed(for: "ali", now: bh(2, 1)).owedToMe.count, 2)
+        XCTAssertNil(line(jamiya(), "sara", now: bh(1, 9)), "this round isn't an earlier one")
+        var done = j
+        done.status = .completed
+        XCTAssertNil(line(done, "sara"), "nothing to cover after the end")
+        XCTAssertEqual(line(done, "omar", now: bh(2, 9)), .iOwe(["ali", "sara"]), "every round is over")
+    }
+
+    func testEarlierRoundsWithAPaymentWaiting() {
+        let sent = payment(.repayment, "omar", to: "ali", .sent, sent: bh(1, 30))
+        let settled = payment(.repayment, "huda", to: "ali")
+        let j = jamiya(round: 2, payments: [sent, settled])
+        XCTAssertEqual(line(j, "omar"), .sent)
+        XCTAssertEqual(line(j, "ali"), .toCheck(1))
+        XCTAssertNil(line(j, "sara"), "nothing to cover while it waits")
+        XCTAssertNil(line(j, "huda"), "the host waits 3 days")
+        XCTAssertEqual(line(j, "huda", now: bh(2, 3)), .toCheck(1))
+        XCTAssertEqual([j].moneyOwed(for: "ali", now: bh(2, 1)).owedToMe.count, 1, "also in Money owed")
+        XCTAssertNil(line(jamiya(round: 2, payments: [settled, payment(.repayment, "omar", to: "ali")]), "sara"), "all settled: no row")
+    }
+
+    func testIOweSeveralPeopleFromEarlierRounds() {
+        XCTAssertEqual(line(jamiya(round: 3), "huda", now: bh(3, 1)), .iOwe(["ali", "sara"]))
+    }
+
+    /// Sara covers Omar's round 1 debt to Ali, during round 2.
+    func testCoveringADebtFromAnEarlierRound() throws {
+        func to(_ payer: String, _ j: Jamiya) throws -> String {
+            try JamiyaService.receiver(of: "omar", round: 1, payer: payer, in: j)
+        }
+        var open = jamiya(round: 2)
+        open.startDate = BenahTime.calendar.date(byAdding: .month, value: -1, to: BenahTime.today) // the service uses today's date
+        XCTAssertEqual(try to("sara", open), "ali")
+        XCTAssertThrowsError(try to("ali", open), "the receiver can't cover")
+
+        func with(_ status: JamiyaPayment.Status) -> Jamiya {
+            var j = open
+            let cover = payment(.cover, "omar", by: "sara", to: "ali", status)
+            j.payments = [cover.id: cover]
+            return j
+        }
+        // Waiting for Ali: a second cover and Omar's own repayment are both refused.
+        for payer in ["huda", "omar"] {
+            XCTAssertThrowsError(try to(payer, with(.sent))) { XCTAssertEqual($0 as? JamiyaError, .paymentWaiting) }
+        }
+        XCTAssertEqual(kinds(with(.sent), "ali", now: .now)["omar"], .toCheck(with(.sent).payments!.values.first!))
+        XCTAssertEqual(line(with(.sent), "sara", now: .now), .sent)
+        // Ali didn't receive it: as before, and it can be covered again.
+        XCTAssertEqual(try to("huda", with(.rejected)), "ali")
+        XCTAssertEqual(try to("omar", with(.rejected)), "ali")
+        // Confirmed: Omar owes Sara, which cancels with nothing of hers here except this round's.
+        let share = with(.confirmed).ledger().share(round: 1, member: "omar")
+        XCTAssertEqual(share?.creditorId, "sara")
+        XCTAssertThrowsError(try to("huda", with(.confirmed)), "a covered debt isn't covered again")
+    }
+
+    func testAnEarlierCoverCancelsAnOppositeDebt() {
+        // Round 3 (Omar receives): Sara owes Omar. She covered his round 1 debt, so neither pays.
+        let j = jamiya(round: 3, payments: [payment(.cover, "omar", by: "sara", to: "ali", sent: bh(2, 20)),
+                                            payment(.share, "omar", to: "sara", round: 2)])
+        XCTAssertEqual(state(j, "omar", 1, now: bh(3, 1)), .cancelled(round: 3))
+        XCTAssertEqual(state(j, "sara", 3, now: bh(3, 1)), .cancelled(round: 1))
+    }
+
+    // MARK: Completed page
+
+    /// Four rounds of 4 × 250: 4,000 in all, when everything arrived.
+    func testTotalPaidOutLeavesOutWhatNeverArrived() {
+        func total(_ change: [JamiyaPayment], leavingOut: Set<String> = []) -> Money {
+            let turns = ["ali": 1, "sara": 2, "omar": 3, "huda": 4]
+            let all = turns.flatMap { receiver, round in
+                turns.keys.filter { $0 != receiver && !leavingOut.contains("\($0)-\(round)") }
+                    .map { payment(.share, $0, to: receiver, round: round) }
+            }
+            var j = jamiya(round: 4, payments: all + change)
+            j.status = .completed
+            return j.totalPaidOut(now: bh(9, 1))
+        }
+        let omars: Set = ["omar-1"]
+        XCTAssertEqual(total([]), Money(dinars: 4000))
+        XCTAssertEqual(total([], leavingOut: ["omar-1", "huda-2"]), Money(dinars: 3500), "two still owed")
+        XCTAssertEqual(total([payment(.repayment, "omar", to: "ali", .sent)], leavingOut: omars), Money(dinars: 3750), "not confirmed")
+        XCTAssertEqual(total([payment(.forgiven, "omar", to: "ali")], leavingOut: omars), Money(dinars: 3750), "forgiven: never paid")
+        XCTAssertEqual(total([payment(.cover, "omar", by: "sara", to: "ali")], leavingOut: omars), Money(dinars: 4000),
+                       "covered: Ali has it, though Omar still owes Sara")
+        XCTAssertEqual(total([], leavingOut: ["sara-1", "ali-2"]), Money(dinars: 4000), "opposite debts: both sides settled")
+    }
+
+    // MARK: Why debts cancelled out
+
+    func testOwedTheSameIsTrueForEveryCancelledDebt() {
+        let covered = payment(.cover, "sara", by: "omar", to: "ali")
+        for payments in [[], [covered], [payment(.share, "huda", to: "sara", round: 2)]] {
+            for round in 1...4 {
+                let ledger = jamiya(round: round, payments: payments).ledger(now: bh(round, 9))
+                for share in ledger.shares {
+                    guard case .cancelled(let other) = share.state else { continue }
+                    let opposite = ledger.share(round: other, member: share.creditorId)
+                    XCTAssertEqual(opposite?.creditorId, share.memberId, "the person owed here owed the member there")
+                    XCTAssertEqual(opposite?.state, .cancelled(round: share.round), "one debt against one other")
+                }
+            }
+        }
+    }
+
+    func testOwedTheSameWords() {
+        let share = jamiya(round: 2).ledger(now: bh(2, 1)).share(round: 2, member: "ali")! // Ali owes Sara, who owed him
+        let names = ["ali": "Ali Hasan", "sara": "Sara Ahmed"]
+        XCTAssertEqual(share.owedTheSame(me: "huda") { names[$0]! }, "Sara owed Ali the same")
+        XCTAssertEqual(share.owedTheSame(me: "ali") { names[$0]! }, "Sara owed you the same")
+        XCTAssertEqual(share.owedTheSame(me: "sara") { names[$0]! }, "You owed Ali the same")
+        let same = ["ali": "Fatima Ahmed", "sara": "Fatima Alrafaei"]
+        XCTAssertEqual(share.owedTheSame(me: "huda") { same[$0]! }, "Fatima Alrafaei owed Fatima Ahmed the same")
+    }
+
+    // MARK: A round that is over
+
+    private func action(_ j: Jamiya, _ member: String, by user: String, round: Int = 1, now: Date? = nil) -> JamiyaShare.Action? {
+        j.action(for: j.ledger(now: now ?? bh(2, 9)).share(round: round, member: member)!, by: user, opensPaid: true)
+    }
+    private func rowLine(_ j: Jamiya, _ member: String, me: String, round: Int = 1) -> ShareLine {
+        ShareLine(j.ledger(now: bh(2, 9)).share(round: round, member: member)!, in: j, me: me, isPast: true) { $0.capitalized }
+    }
+
+    func testRoundRowsSayWhatHappened() {
+        let paid = payment(.share, "omar", to: "ali", sent: bh(1, 2))
+        XCTAssertEqual(rowLine(jamiya(round: 2, payments: [paid]), "omar", me: "sara"), rowLine(jamiya(round: 2, payments: [paid]), "omar", me: "ali"))
+        XCTAssertEqual(rowLine(jamiya(round: 2, payments: [paid]), "omar", me: "ali").detail, "\(bh(1, 2).benahDayMonth) · Cash")
+        XCTAssertEqual(rowLine(jamiya(round: 2, payments: [paid]), "omar", me: "ali").badge, "Paid")
+
+        let open = rowLine(jamiya(round: 2), "omar", me: "sara")
+        XCTAssertEqual([open.detail, open.badge, open.spoken], ["BHD 250.000", "Owes", "Owes Ali"])
+        XCTAssertEqual(rowLine(jamiya(round: 2), "omar", me: "omar").badge, "You owe")
+        XCTAssertEqual(rowLine(jamiya(round: 2), "sara", me: "omar").detail, "Ali owed Sara the same")
+
+        let covered = rowLine(jamiya(round: 2, payments: [payment(.cover, "omar", by: "huda", to: "ali")]), "omar", me: "huda")
+        XCTAssertEqual([covered.detail, covered.badge, covered.spoken], ["Covered by you", "Paid", nil], "Ali has the money")
+        let forgiven = rowLine(jamiya(round: 2, payments: [payment(.forgiven, "omar", to: "ali")]), "omar", me: "ali")
+        XCTAssertEqual([forgiven.detail, forgiven.badge], ["Forgiven", "Settled"])
+        let sent = jamiya(round: 2, payments: [payment(.repayment, "omar", to: "ali", .sent, sent: .now)])
+        XCTAssertEqual([rowLine(sent, "omar", me: "ali").badge, rowLine(sent, "omar", me: "ali").detail], ["To check", "BHD 250.000"])
+        XCTAssertEqual(rowLine(sent, "omar", me: "omar").badge, "Sent")
+        // Marked as paid before payments were recorded: no date or method.
+        var old = jamiya(round: 2)
+        old.paidThisRound = ["omar": true]
+        XCTAssertEqual(rowLine(old, "omar", me: "ali").detail, "BHD 250.000")
+        XCTAssertNil(action(old, "omar", by: "ali"))
+    }
+
+    func testEachRoundRowOpensOneThing() {
+        let j = jamiya(round: 2)
+        XCTAssertEqual(action(j, "omar", by: "omar"), .debt)
+        XCTAssertEqual(action(j, "omar", by: "ali"), .debt, "Remind and Forgive")
+        XCTAssertEqual(action(j, "omar", by: "sara"), .cover)
+        XCTAssertNil(action(j, "sara", by: "ali"), "cancelled out: nothing to do")
+        var done = j
+        done.status = .completed
+        XCTAssertNil(action(done, "omar", by: "sara"), "no covering after the end")
+        XCTAssertEqual(action(done, "omar", by: "omar"), .debt)
+
+        // A paid one: only for those who may see the proof.
+        let paid = payment(.share, "omar", to: "ali"), withPaid = jamiya(round: 2, payments: [paid])
+        for person in ["omar", "ali", "huda"] { XCTAssertEqual(action(withPaid, "omar", by: person), .payment(paid), person) }
+        XCTAssertNil(action(withPaid, "omar", by: "sara"))
+        XCTAssertNil(withPaid.action(for: withPaid.ledger(now: bh(2, 9)).share(round: 1, member: "omar")!, by: "ali"), "not in Payments this round")
+        let sent = payment(.repayment, "omar", to: "ali", .sent, sent: bh(2, 8)), waiting = jamiya(round: 2, payments: [sent])
+        for person in ["omar", "ali", "huda"] { XCTAssertEqual(action(waiting, "omar", by: person), .payment(sent), person) }
+        XCTAssertNil(action(waiting, "omar", by: "sara"))
+    }
+
+    func testWhichRoundsAreUnsettled() {
+        let j = jamiya(round: 2, payments: [payment(.repayment, "omar", to: "ali", .sent)])
+        XCTAssertTrue(j.isOver(round: 1))
+        XCTAssertFalse(j.isOver(round: 2))
+        XCTAssertEqual(j.unpaidCount(inRound: 1, now: bh(2, 1)), 2, "Huda, and Omar until Ali confirms")
+        let settled = jamiya(round: 2, payments: [payment(.repayment, "omar", to: "ali"), payment(.forgiven, "huda", to: "ali")])
+        XCTAssertEqual(settled.unpaidCount(inRound: 1, now: bh(2, 1)), 0)
+        let covered = jamiya(round: 2, payments: [payment(.repayment, "omar", to: "ali"), payment(.cover, "huda", by: "omar", to: "ali")])
+        XCTAssertEqual(covered.unpaidCount(inRound: 1, now: bh(2, 1)), 0, "covered: Ali has the money")
+        var old = jamiya(round: 3)
+        old.ledgerStart = 2
+        XCTAssertFalse(old.hasRecord(ofRound: 1, now: bh(3, 1)))
+        XCTAssertTrue(old.hasRecord(ofRound: 2, now: bh(3, 1)))
+        // Two earlier rounds need Huda: each has its own status.
+        let earlier = jamiya(round: 3).earlierRounds(for: "huda", now: bh(3, 1))
+        XCTAssertEqual(earlier.rounds, [2, 1])
+        XCTAssertEqual(earlier.status(ofRound: 1), .iOwe(["ali"]))
+        XCTAssertEqual(earlier.status(ofRound: 2), .iOwe(["sara"]))
+    }
+
+    func testWhichFinishedPageShows() {
+        /// Everything is paid except Omar's round 1, which has `change` instead.
+        func state(_ change: [JamiyaPayment], for user: String) -> Jamiya.FinishedState {
+            let turns = ["ali": 1, "sara": 2, "omar": 3, "huda": 4]
+            let rest = turns.flatMap { receiver, round in
+                turns.keys.filter { $0 != receiver && !($0 == "omar" && round == 1) }.map { payment(.share, $0, to: receiver, round: round) }
+            }
+            var j = jamiya(round: 4, payments: rest + change)
+            j.status = .completed
+            return j.finishedState(for: user, now: bh(9, 1))
+        }
+        for person in ["omar", "ali"] { XCTAssertEqual(state([], for: person), .myMoneyOwed, person) }
+        for person in ["sara", "huda"] { XCTAssertEqual(state([], for: person), .owedBetweenOthers, person) }
+        XCTAssertEqual(state([payment(.repayment, "omar", to: "ali", .sent)], for: "ali"), .myMoneyOwed, "not confirmed yet")
+        let cover = payment(.cover, "omar", by: "sara", to: "ali")
+        for person in ["omar", "sara"] { XCTAssertEqual(state([cover], for: person), .myMoneyOwed, person) }
+        for person in ["ali", "huda"] { XCTAssertEqual(state([cover], for: person), .everyonePaid, person) }
+        XCTAssertEqual(state([cover, payment(.forgiven, "omar", to: "sara")], for: "ali"), .everyonePaid, "Ali was paid")
+        XCTAssertEqual(state([cover, payment(.repayment, "omar", to: "sara")], for: "sara"), .everyonePaid)
+        XCTAssertEqual(state([payment(.repayment, "omar", to: "ali")], for: "omar"), .everyonePaid)
+        XCTAssertEqual(state([payment(.forgiven, "omar", to: "ali")], for: "omar"), .allSettled)
+    }
+
+    // MARK: Covered: paid in the round, a debt between those two elsewhere
+
+    /// Round 1 (Ali receives): Huda paid, Omar covered Sara. `more`: what happened after.
+    private func covered(round: Int = 1, _ more: [JamiyaPayment] = []) -> Jamiya {
+        jamiya(round: round, payments: [payment(.share, "huda", to: "ali"), payment(.share, "omar", to: "ali"),
+                                        payment(.cover, "sara", by: "omar", to: "ali", sent: bh(1, 3))] + more)
+    }
+
+    func testACoveredPaymentIsPaidForEveryoneWhateverIsOwed() {
+        let after: [[JamiyaPayment]] = [[], [payment(.repayment, "sara", to: "omar", .sent)], [payment(.repayment, "sara", to: "omar", .rejected)],
+                                        [payment(.repayment, "sara", to: "omar")], [payment(.forgiven, "sara", to: "omar")]]
+        for more in after {
+            let j = covered(more), share = j.ledger(now: bh(1, 9)).share(round: 1, member: "sara")!
+            for person in j.memberIds {
+                for isPast in [false, true] {
+                    let line = ShareLine(share, in: j, me: person, isPast: isPast) { $0.capitalized }
+                    XCTAssertEqual(line, ShareLine(share, in: j, me: person == "omar" ? "omar" : nil, isPast: isPast) { $0.capitalized })
+                    XCTAssertEqual([line.detail, line.badge], [person == "omar" ? "Covered by you" : "Covered by Omar", "Paid"])
+                }
+                XCTAssertNil(j.action(for: share, by: person), "nothing to open in Payments this round")
+            }
+            // In the round view: the cover's details, for those who may see its proof.
+            XCTAssertEqual(j.action(for: share, by: "ali", opensPaid: true), .payment(share.cover!))
+            XCTAssertNil(j.action(for: share, by: "sara", opensPaid: true))
+            XCTAssertEqual(j.roundWord(now: bh(1, 9)), "paid")
+            XCTAssertEqual(j.unpaidCount(inRound: 1, now: bh(1, 9)), 0)
+            XCTAssertFalse(j.needsToPay("sara", now: bh(1, 9)))
+        }
+        // Not confirmed by Ali yet: not paid.
+        let waiting = jamiya(payments: [payment(.cover, "sara", by: "omar", to: "ali", .sent, sent: bh(1, 3))])
+        XCTAssertEqual(ShareLine(waiting.ledger(now: bh(1, 3)).share(round: 1, member: "sara")!, in: waiting, me: "ali", isPast: false) { $0 }.badge, "To check")
+        XCTAssertEqual(jamiya(payments: [payment(.forgiven, "sara", to: "ali")]).roundWord(now: bh(1, 9)), "settled")
+        XCTAssertEqual(jamiya(round: 2).roundWord(now: bh(2, 1)), "settled", "Ali's was cancelled out")
+    }
+
+    func testTheRowForRepayingWhoeverCovered() {
+        let j = covered()
+        func status(_ j: Jamiya, _ person: String, now: Date? = nil) -> CoverDebts.Status? { j.coverDebts(for: person, now: now ?? bh(1, 9)).status }
+        XCTAssertEqual(status(j, "sara"), .iOwe(["omar"]))
+        XCTAssertEqual(j.coverDebts(for: "sara", now: bh(1, 9)).onlyDebt?.creditorId, "omar")
+        for person in ["omar", "ali", "huda"] { XCTAssertNil(status(j, person), person) }
+        XCTAssertEqual([j].moneyOwed(for: "omar", now: bh(1, 9)).owedToMe.count, 1, "Omar sees it in Money owed")
+        XCTAssertEqual([j].moneyOwed(for: "sara", now: bh(1, 9)).iOwe.count, 1)
+
+        let sent = payment(.repayment, "sara", to: "omar", .sent, sent: bh(1, 9))
+        XCTAssertEqual(status(covered([sent]), "sara"), .sent)
+        XCTAssertEqual(status(covered([sent]), "omar"), .toCheck(sent))
+        XCTAssertNil(status(covered([sent]), "huda"), "the host waits 3 days")
+        XCTAssertEqual(status(covered([sent]), "huda", now: bh(1, 13)), .toCheck(sent))
+        // Never listed a second time.
+        let rows = covered([sent]).ledger(now: bh(1, 13)).shares(inRound: 1)
+        for person in ["omar", "huda"] {
+            XCTAssertTrue(covered([sent]).paymentsToAnswer(by: person, notIn: rows, now: bh(1, 13)).isEmpty, person)
+            XCTAssertTrue(covered([sent]).paymentsToAnswer(by: person, notIn: [], now: bh(1, 13)).isEmpty, person)
+        }
+        XCTAssertNil(status(covered([payment(.repayment, "sara", to: "omar")]), "sara"))
+    }
+
+    func testCoverDebtsFromEarlierRoundsAreOnlyInTheirOwnRow() {
+        // Round 2 (Sara receives): Omar paid her, so his cover of her round 1 doesn't cancel out.
+        let paid = payment(.share, "omar", to: "sara", round: 2, sent: bh(2, 1))
+        let j = covered(round: 2, [paid])
+        XCTAssertEqual(j.coverDebts(for: "sara", now: bh(2, 1)).status, .iOwe(["omar"]))
+        for person in j.memberIds { XCTAssertNil(j.earlierRounds(for: person, now: bh(2, 1)).status, person) }
+        let sent = payment(.repayment, "sara", to: "omar", .sent, sent: bh(2, 1))
+        XCTAssertNil(covered(round: 2, [paid, sent]).earlierRounds(for: "omar", now: bh(2, 1)).status)
+        XCTAssertEqual(covered(round: 2, [paid, sent]).coverDebts(for: "omar", now: bh(2, 1)).status, .toCheck(sent))
+        // Covered in two rounds by two people: the row opens the list.
+        let two = jamiya(round: 2, payments: [payment(.cover, "huda", by: "omar", to: "ali"), payment(.cover, "huda", by: "ali", to: "sara", round: 2)])
+        XCTAssertEqual(two.coverDebts(for: "huda", now: bh(2, 9)).status, .iOwe(["ali", "omar"]))
+        XCTAssertNil(two.coverDebts(for: "huda", now: bh(2, 9)).onlyDebt)
     }
 }

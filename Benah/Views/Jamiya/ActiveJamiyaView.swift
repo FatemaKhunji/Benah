@@ -21,6 +21,9 @@ struct ActiveJamiyaView: View {
     @State private var openDebt: JamiyaDebt?
     /// The list of all my debts here, from a notification.
     @State private var showMoneyOwed = false
+    @State private var showEarlierRounds = false
+    /// The only earlier round that needs me.
+    @State private var openRound: Int?
     @State private var busy = false
     @State private var showSchedule = false
 
@@ -30,17 +33,11 @@ struct ActiveJamiyaView: View {
     private var round: Int { jamiya.currentRound }
     private var recipient: String? { jamiya.recipient(ofRound: round) }
     private var shares: [JamiyaShare] { jamiya.ledger().shares(inRound: round) }
-    /// What I owe or am owed from earlier rounds: those rows are no longer in this round's list.
-    private var earlierDebts: [JamiyaShare] {
-        jamiya.ledger().openDebts.filter { $0.round < round && isMyDebt($0) }
-    }
-    private func isMyDebt(_ share: JamiyaShare) -> Bool {
-        share.isOpenDebt && (share.memberId == myId || share.creditorId == myId)
-    }
     private var myShare: JamiyaShare? { myId.flatMap { jamiya.currentShare(of: $0) } }
-    private var iNeedToPay: Bool { myShare?.needsPayment == true }
+    private var iNeedToPay: Bool { myId.map { jamiya.needsToPay($0) } ?? false }
     private var amount: String { jamiya.monthlyContribution.formatted() }
     private var recipientName: String { recipient.map { names.firstName($0) } ?? "the member" }
+    private var recipientShort: String { recipient.map { names.shortName($0, among: jamiya.memberIds) } ?? "the member" }
     private var recipientDisplay: String { recipient.map { names.display($0, me: myId) } ?? "–" }
     private func shortDay(_ date: Date) -> String {
         date.benahShortDay
@@ -53,21 +50,25 @@ struct ActiveJamiyaView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 JamiyaTitle(title: jamiya.name,
-                            badge: jamiya.hasNotStartedYet ? jamiya.startsInText : "Active",
-                            badgeTone: jamiya.hasNotStartedYet ? .info : .success)
+                            spokenState: jamiya.hasNotStartedYet ? jamiya.startsInText : "Active")
                 if jamiya.hasNotStartedYet {
                     NoticeCard(icon: .calendar,
                                title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))",
                                message: "The first contribution and payout are on that day.", tone: .info)
                 }
-                roundCard
-                if let myId {
-                    myNotice
-                    ForEach(jamiya.paymentsToAnswer(by: myId)) { checkRow($0) }
-                }
+                Button { showSchedule = true } label: { roundCard }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens Turns & swaps")
+                myNotice
                 if iNeedToPay { payButton }
+                let covers = jamiya.coverDebts(for: myId ?? "")
+                CoverDebtsRow(debts: covers, myId: myId ?? "") { open(covers) }
+                let earlier = jamiya.earlierRounds(for: myId ?? "")
+                EarlierRoundsRow(summary: earlier) {
+                    if earlier.rounds.count == 1 { openRound = earlier.rounds[0] } else { showEarlierRounds = true }
+                }
                 paymentsCard
-                // Turns and swap requests live only in ⋯ → Turns & swaps.
+                // Turns and swap requests live only in Turns & swaps (the blue card, or ⋯).
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
@@ -82,6 +83,8 @@ struct ActiveJamiyaView: View {
             NotificationRouter.shared.pendingTurnsJamiyaId = nil
             showSchedule = true
         }
+        .navigationDestination(item: $openRound) { JamiyaRoundView(jamiya: jamiya, round: $0, myId: myId ?? "") }
+        .navigationDestination(isPresented: $showEarlierRounds) { EarlierRoundsView(jamiya: jamiya, myId: myId ?? "") }
         .navigationDestination(isPresented: $showMoneyOwed) { MoneyOwedView(jamiya: jamiya, myId: myId ?? "") }
         // Opened from a debt notification: go straight to Money owed.
         .onChange(of: NotificationRouter.shared.pendingMoneyOwedJamiyaId, initial: true) { _, id in
@@ -90,7 +93,7 @@ struct ActiveJamiyaView: View {
             showMoneyOwed = true
         }
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
-        .debtSheet($openDebt, in: [jamiya])
+        .debtSheet($openDebt, in: [jamiya], myId: myId)
         .toolbar {
             let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: !iNeedToPay)
             if !calendarChoices.isEmpty {
@@ -121,17 +124,13 @@ struct ActiveJamiyaView: View {
     /// One compact card: whose payout it is, how much, when, and how many have paid.
     private var roundCard: some View {
         let (done, total) = jamiya.roundProgress
-        // "settled" once a payment was cancelled out or forgiven rather than paid.
-        let allPaid = shares.allSatisfy { share in
-            switch share.state {
-            case .cancelled, .forgiven: false
-            default: true
-            }
-        }
         return VStack(spacing: Space.s12) {
             // Top: which round · when
             HStack {
-                Text("Round \(round) of \(jamiya.memberCount)")
+                HStack(spacing: Space.s4) {
+                    Text("Round \(round) of \(jamiya.memberCount)")
+                    BenahIconView(.chevron, size: 11).accessibilityHidden(true)
+                }
                 Spacer()
                 Text(shortDay(jamiya.date(ofRound: round)))
             }
@@ -158,7 +157,7 @@ struct ActiveJamiyaView: View {
                     .tint(Color.benah.brandSaffron)
                     .accessibilityHidden(true)
                 HStack {
-                    Text("\(done) of \(total) \(allPaid ? "paid" : "settled")")
+                    Text("\(done) of \(total) \(jamiya.roundWord())")
                     Spacer()
                     if done < total { Text("\((jamiya.monthlyContribution * (total - done)).formatted()) to come") }
                 }
@@ -176,13 +175,13 @@ struct ActiveJamiyaView: View {
     private var payButton: some View {
         let repay = myShare?.isDebt == true
         return VStack(spacing: Space.s4) {
-            Button(repay ? "Record my repayment" : myShare?.rejected != nil ? "Record it again" : "Record my payment") {
+            Button(repay ? "Record my repayment" : myShare?.rejected != nil ? "Record it again" : "Record payment to \(recipientShort)") {
                 if let myShare { sheet = .record(myShare) }
             }
             .buttonStyle(.benah(.primary))
             .needsConnection()
             if !repay, jamiya.isLate(myId ?? "") == false {
-                Text("Pay \(recipientName) outside Benah first. Due \(shortDay(jamiya.dueDate(ofRound: round))).")
+                Text("Pay outside Benah first.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -192,7 +191,7 @@ struct ActiveJamiyaView: View {
     /// What this round means for me, only when it needs saying: not received, late, or cancelled out.
     @ViewBuilder private var myNotice: some View {
         if let share = myShare {
-            if share.rejected != nil {
+            if share.rejected != nil, share.coveredBy == nil {
                 NoticeCard(icon: .alert, title: "\(names.firstName(share.rejected?.receiverId ?? share.receiverId)) didn't receive your payment",
                            message: "Check it with them, then record it again.", tone: .danger)
             }
@@ -212,21 +211,9 @@ struct ActiveJamiyaView: View {
 
     private func daysText(_ days: Int) -> String { "\(days) day\(days == 1 ? "" : "s")" }
 
-    /// A payment waiting for my answer. Tap to check it.
-    private func checkRow(_ payment: JamiyaPayment) -> some View {
-        let whom = payment.receiverId == myId ? "you" : names.firstName(payment.receiverId)
-        return Button { sheet = .payment(payment) } label: {
-            HStack(spacing: Space.s12) {
-                MemberRow(name: names.name(payment.payerId),
-                          detail: "Paid \(whom) \(amount) · round \(payment.round)",
-                          badge: "To check", badgeTone: .warning)
-                BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textTertiary)
-            }
-            .contentShape(Rectangle())
-            .benahCard()
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens the payment")
+    /// Payments of this round to check that no other row shows. Each payment is on the page once.
+    private var otherChecks: [JamiyaPayment] {
+        (myId.map { jamiya.paymentsToAnswer(by: $0, notIn: shares) } ?? []).filter { $0.round == round }
     }
 
     /// Host only, for members who still have to pay: Remind.
@@ -237,55 +224,22 @@ struct ActiveJamiyaView: View {
         }]
     }
 
-    private func status(_ share: JamiyaShare) -> (detail: String, badge: String, tone: BadgeTone) {
-        let creditor = names.firstName(share.creditorId)
-        switch share.state {
-        case .paid: return (amount, "Paid", .success)
-        case .forgiven: return ("Forgiven by \(creditor)", "Settled", .success)
-        case .cancelled(let other): return ("Cancelled with round \(other)", "Settled", .success)
-        case .waiting(let payment):
-            let who = payment.receiverId == myId ? "You haven't" : "\(names.firstName(payment.receiverId)) hasn't"
-            let covering = payment.kind == .cover ? "Covered by \(names.firstName(payment.payerId)). " : ""
-            return ("\(covering)\(who) confirmed it yet", payment.receiverId == myId ? "To check" : "Sent",
-                    payment.receiverId == myId ? .warning : .info)
-        case .owed:
-            let detail = share.coveredBy == nil ? amount : "Covered by \(share.coveredBy == myId ? "you" : creditor)"
-            if share.creditorId == myId { return (detail, "Owes", .danger) }
-            return (detail, share.memberId == myId ? "You owe \(creditor)" : "Owes \(creditor)", .danger)
-        case .late(let daysLeft):
-            return ("\(daysText(daysLeft)) left", share.rejected == nil ? "Late" : "Not received", .danger)
-        case .unpaid:
-            return share.rejected == nil ? (amount, "Unpaid", .warning) : (amount, "Not received", .danger)
-        }
-    }
-
-    /// Anyone but the late member and whoever receives this round can cover it.
-    private func canCover(_ share: JamiyaShare) -> Bool {
-        share.canBeCovered && share.memberId != myId && share.receiverId != myId
-    }
-
-    /// The payer, the receiver and the host can open a payment that is waiting for its answer.
-    private func canOpen(_ payment: JamiyaPayment) -> Bool {
-        isHost || payment.payerId == myId || payment.receiverId == myId
-    }
-
     // MARK: - Payments this round
 
     private var paymentsCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             Text("Payments this round").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+            let opens = !otherChecks.isEmpty || shares.contains { jamiya.action(for: $0, by: myId) != nil }
             ForEach(shares) { share in
-                let actions = paymentActions(for: share)
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    SwipeActionsRow(actions: actions, onTap: isMyDebt(share) ? { open(share) } : nil) {
-                        paymentRow(share, swipes: !actions.isEmpty)
-                    }
-                    if canCover(share) {
-                        Button("Cover \(names.firstName(share.memberId))'s payment") { sheet = .cover(share) }
-                            .buttonStyle(.benah(.secondary, size: .small, fullWidth: false))
-                            .padding(.leading, 52)
-                    }
+                let swipes = paymentActions(for: share)
+                let action = jamiya.action(for: share, by: myId)
+                SwipeActionsRow(actions: swipes, onTap: action == nil ? nil : { open(action, share) }) {
+                    ShareRow(jamiya: jamiya, share: share, myId: myId, action: action, keepsArrowSpace: opens,
+                             swipes: !swipes.isEmpty) { open(action, share) }
                 }
+            }
+            ForEach(otherChecks) { payment in
+                PaymentToCheckRow(jamiya: jamiya, payment: payment, myId: myId) { sheet = .payment(payment) }
             }
             let others = shares.filter { !paymentActions(for: $0).isEmpty }.map(\.memberId)
             if !others.isEmpty {
@@ -295,70 +249,28 @@ struct ActiveJamiyaView: View {
                 .buttonStyle(.benah(.secondary))
                 .disabled(busy)
             }
-            let earlier = earlierDebts
-            if !earlier.isEmpty {
-                Text("Earlier rounds").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    .padding(.top, Space.s4)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(earlier) { earlierDebtRow($0) }
-            }
         }
         .benahCard()
     }
 
-    @ViewBuilder private func paymentRow(_ share: JamiyaShare, swipes: Bool) -> some View {
-        let status = status(share)
-        let row = MemberRow(name: names.display(share.memberId, me: myId), detail: status.detail,
-                            badge: status.badge, badgeTone: status.tone,
-                            badgeSpoken: status.badge == "Owes" ? "Owes you" : nil)
-            .padding(.vertical, 2)
-        if let payment = share.waitingPayment, canOpen(payment) {
-            Button { sheet = .payment(payment) } label: { row.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the payment")
-        } else if isMyDebt(share), swipes {
-            // SwipeActionsRow handles the tap: a Button here would also open on a swipe.
-            debtLabel(row)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Opens this debt")
-                .accessibilityAction { open(share) }
-        } else if isMyDebt(share) {
-            debtButton(share, row)
+    /// The repayment to check, my only such debt, or the list of all my debts here.
+    private func open(_ covers: CoverDebts) {
+        if case .toCheck(let payment) = covers.status {
+            sheet = .payment(payment)
+        } else if let share = covers.onlyDebt {
+            openDebt = JamiyaDebt(share, in: jamiya)
         } else {
-            row
+            showMoneyOwed = true
         }
     }
 
-    /// A debt of mine from an earlier round, shown with the other person's name.
-    private func earlierDebtRow(_ share: JamiyaShare) -> some View {
-        let iOwe = share.memberId == myId
-        let badge: (text: String, tone: BadgeTone) = if let payment = share.waitingPayment {
-            payment.receiverId == myId ? ("To check", .warning) : ("Sent", .info)
-        } else {
-            (iOwe ? "You owe" : "Owes", .danger)
+    /// What a row opens: the payment waiting for an answer, my own debt, or covering theirs.
+    private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
+        switch action {
+        case .payment(let payment): sheet = .payment(payment)
+        case .debt, .cover: openDebt = JamiyaDebt(share, in: jamiya)
+        case nil: break
         }
-        return debtButton(share,
-            MemberRow(name: names.name(iOwe ? share.creditorId : share.memberId),
-                      detail: "\(amount) · round \(share.round)", badge: badge.text, badgeTone: badge.tone,
-                      badgeSpoken: badge.text == "Owes" ? "Owes you" : nil)
-                .padding(.vertical, 2))
-    }
-
-    private func open(_ share: JamiyaShare) { openDebt = JamiyaDebt(share, in: jamiya) }
-
-    private func debtButton(_ share: JamiyaShare, _ row: some View) -> some View {
-        Button { open(share) } label: { debtLabel(row) }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens this debt")
-    }
-
-    private func debtLabel(_ row: some View) -> some View {
-        HStack(spacing: Space.s12) {
-            row
-            BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textTertiary)
-        }
-        .contentShape(Rectangle())
     }
 
     #if DEBUG
@@ -395,15 +307,10 @@ struct ActiveJamiyaView: View {
         } catch {}
     }
 
-    /// Automatic "due tomorrow" / "missed" notices + a phone reminder for my own payment.
+    /// Automatic notices in the bell. (Reminders on the phone itself: JamiyaReminders.)
     private func automaticReminders() async {
         guard let service else { return }
         await service.sendAutomaticNotices(jamiya.id)
-        if iNeedToPay {
-            await JamiyaReminders.scheduleDueReminder(for: jamiya)
-        } else {
-            JamiyaReminders.cancelDueReminder(for: jamiya)
-        }
     }
 
     private func remind(_ ids: [String]) async {

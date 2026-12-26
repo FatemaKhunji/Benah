@@ -115,7 +115,7 @@ struct AdminPersonView: View {
                     if staff?.isSuperAdmin == true {
                         StatusBadge("Super admin", tone: .brand)
                     } else if staff?.isActive == false {
-                        StatusBadge("Turned off", tone: .neutral)
+                        StatusBadge("Deactivated", tone: .neutral)
                     }
                 }
                 if let text = AdminAccountsViewModel.restrictionText(for: user) {
@@ -243,12 +243,12 @@ struct AdminPersonView: View {
                 if isSuperAdmin, !isMe, let staff, !staff.isSuperAdmin {
                     if staff.isActive {
                         Button(role: .destructive) { confirmAccess = true } label: {
-                            actionLabel("Turn off admin access", icon: .ban)
+                            actionLabel("Deactivate admin", icon: .ban)
                         }
                         .disabled(isWorking)
                     } else {
                         Button { confirmAccess = true } label: {
-                            actionLabel("Turn admin access back on", icon: .check)
+                            actionLabel("Reactivate admin", icon: .check)
                         }
                         .disabled(isWorking)
                     }
@@ -256,18 +256,18 @@ struct AdminPersonView: View {
             } footer: {
                 if isSuperAdmin {
                     Text(isMe ? "You're the super admin. New admin accounts are made in the Firebase console."
-                              : "A turned-off admin can't open the admin screens or see any member's details until you turn them back on. Saved in the action log.")
+                              : "A deactivated admin can't open the admin screens or see any member's details until you reactivate them. Saved in the action log.")
                 } else {
-                    Text("This is an administrator account. Ask the super admin to add, turn off or remove admins.")
+                    Text("This is an administrator account. Ask the super admin to add, deactivate or remove admins.")
                 }
             }
-            .alert(staff?.isActive == false ? "Turn \(user.firstName)'s admin access back on?"
-                                            : "Turn off \(user.firstName)'s admin access?",
+            .alert(staff?.isActive == false ? "Reactivate \(user.firstName) as an admin?"
+                                            : "Deactivate \(user.firstName) as an admin?",
                    isPresented: $confirmAccess) {
                 if staff?.isActive == false {
-                    Button("Turn back on") { Task { await setAccess(true) } }
+                    Button("Reactivate") { Task { await setAccess(true) } }
                 } else {
-                    Button("Turn off", role: .destructive) { Task { await setAccess(false) } }
+                    Button("Deactivate", role: .destructive) { Task { await setAccess(false) } }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -338,7 +338,7 @@ struct AdminPersonView: View {
 
     private func setAccess(_ isOn: Bool) async {
         guard let service = session.adminService else { return }
-        let reason = isOn ? "Turn \(user.fullName)'s admin access back on" : "Turn off \(user.fullName)'s admin access"
+        let reason = isOn ? "Reactivate \(user.fullName) as an admin" : "Deactivate \(user.fullName) as an admin"
         guard await AdminService.confirmWithFaceID(reason) else {
             error = AdminError.notConfirmed.errorDescription
             return
@@ -349,7 +349,7 @@ struct AdminPersonView: View {
             try await service.setAdminAccess(isOn, for: user)
             staff?.active = isOn
             error = nil
-            done = isOn ? "\(user.firstName) can use the admin screens again." : "\(user.firstName)'s admin access is turned off."
+            done = isOn ? "\(user.firstName) can use the admin screens again." : "\(user.firstName) is deactivated."
             doneIsGood = isOn
         } catch {
             self.error = error.localizedDescription

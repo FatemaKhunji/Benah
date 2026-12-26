@@ -235,6 +235,6 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertFalse(StaffRecord(active: false).isActive)
         XCTAssertEqual(AdminAction(id: "1", kind: .deactivateAdmin, adminId: "s", adminName: "Sarah A",
                                    target: .user, targetId: "g", targetName: "Gina").title,
-                       "Turned off an admin")
+                       "Deactivated an admin")
     }
 }

@@ -314,8 +314,8 @@ extension AdminAction {
         case .resumeFeature: "Turned a feature back on"
         case .announce: "Posted an announcement"
         case .endAnnouncement: "Ended an announcement"
-        case .deactivateAdmin: "Turned off an admin"
-        case .reactivateAdmin: "Turned an admin back on"
+        case .deactivateAdmin: "Deactivated an admin"
+        case .reactivateAdmin: "Reactivated an admin"
         }
     }
 }

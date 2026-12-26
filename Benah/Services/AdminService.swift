@@ -320,10 +320,10 @@ final class AdminService {
     /// Turns another admin's access off (they can't open the admin screens or read any
     /// member data) or back on. Only the super admin may; the rules check it too.
     func setAdminAccess(_ isOn: Bool, for staff: AppUser) async throws {
-        guard staff.id != admin.id else { throw AdminError.blocked("You can't turn off your own admin account.") }
+        guard staff.id != admin.id else { throw AdminError.blocked("You can't deactivate your own admin account.") }
         let path = FirestorePath.admin(staff.id)
         let current = try await store.get(StaffRecord.self, at: path)
-        guard current?.isSuperAdmin != true else { throw AdminError.blocked("The super admin can't be turned off.") }
+        guard current?.isSuperAdmin != true else { throw AdminError.blocked("The super admin can't be deactivated.") }
         _ = try await store.update(StaffRecord.self, at: path) { $0.active = isOn }
         await log(isOn ? .reactivateAdmin : .deactivateAdmin, target: .user, id: staff.id,
                   name: staff.fullName, note: nil)

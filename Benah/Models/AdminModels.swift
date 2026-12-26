@@ -380,6 +380,35 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     var adminName: String
     var isActive: Bool = true
     var createdAt: Date = .now
+    /// It stops showing by itself at this time (nil: until an admin ends it).
+    var endsAt: Date? = nil
+
+    /// On members' Home right now: not ended, and its end time hasn't passed.
+    func isShowing(at now: Date = .now) -> Bool {
+        isActive && (endsAt.map { $0 > now } ?? true)
+    }
+}
+
+/// How long a new announcement shows.
+enum AnnouncementLength: String, CaseIterable, Identifiable, Sendable {
+    case untilEnded, day, threeDays, week
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .untilEnded: "Until I end it"
+        case .day: "1 day"
+        case .threeDays: "3 days"
+        case .week: "1 week"
+        }
+    }
+    func end(from date: Date) -> Date? {
+        switch self {
+        case .untilEnded: nil
+        case .day: date.addingTimeInterval(24 * 3600)
+        case .threeDays: date.addingTimeInterval(3 * 24 * 3600)
+        case .week: date.addingTimeInterval(7 * 24 * 3600)
+        }
+    }
 }
 
 // MARK: - Private restriction details

@@ -15,6 +15,9 @@ enum ReportReason {
     static let wrongInfo = "Wrong information in the group"
     static let other = "Something else"
 
+    /// A restricted member asks for their restriction to be looked at again (Appeal).
+    static let appeal = "Please review my restriction"
+
     /// Before the money reasons were split up (older reports).
     static let legacyPayment = "A payment problem"
 
@@ -51,7 +54,7 @@ enum ReportTab: String, CaseIterable, Identifiable, Sendable {
 
 /// Reports tab: what they're about.
 enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
-    case any, jamiya, lammah, qattah, payment
+    case any, jamiya, lammah, qattah, payment, appeal
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -60,6 +63,7 @@ enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
         case .lammah: "Lammah"
         case .qattah: "Qattah"
         case .payment: "Payment problems"
+        case .appeal: "Appeals"
         }
     }
 
@@ -70,6 +74,12 @@ enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
         case .lammah: report.module == .lammah
         case .qattah: report.module == .qattah
         case .payment: ReportReason.isPayment(report.reason)
+        case .appeal: report.isAppeal
         }
     }
+}
+
+extension Report {
+    /// A restricted member asking for a review (sent from "Your account is restricted").
+    var isAppeal: Bool { reason == ReportReason.appeal }
 }

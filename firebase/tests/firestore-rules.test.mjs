@@ -370,17 +370,44 @@ const rec = { ...qat, kind: 'itemised', total: 7150, shares: {}, paid: {}, extra
   items: [{ id: 'i1', name: 'Shawarma', unitPrice: 3000, quantity: 1 }, { id: 'i2', name: 'Juice', unitPrice: 3500, quantity: 1 }] };
 await t('Alice creates a receipt Qattah (no shares yet)', 'allow', () => setDoc(doc(A, 'qattahs/rc1'), rec));
 await t('Alice creates a receipt with Bob\'s ticks already in', 'deny', () => setDoc(doc(A, 'qattahs/rc2'), { ...rec, claims: { bob: ['i1'] } }));
-await t('Bob ticks the items he had', 'allow', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.bob': ['i1', 'i2'] }));
-await t('Carol ticks an item', 'allow', () => updateDoc(doc(C, 'qattahs/rc1'), { 'claims.carol': ['i2'] }));
-await t('Bob unticks Carol\'s item for her', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.carol': [] }));
+// Chooses `picks` on receipt `qid` and pays `amount` for them, with a receipt for `paidFor`.
+const chooseQ = (ctx, payer, qid, rid, picks, amount, share = amount, paidFor = amount) => {
+  const b = writeBatch(ctx);
+  b.update(doc(ctx, `qattahs/${qid}`), { [`picks.${payer}`]: picks, [`shares.${payer}`]: share, [`paid.${payer}`]: amount, lastPaymentId: rid });
+  b.set(doc(ctx, `payments/${rid}`), receipt(payer, qid, paidFor));
+  return b.commit();
+};
+await t('Bob chooses without paying', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'picks.bob': { i1: 60 } }));
+await t('Bob pays less than his share', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr0', { i1: 60 }, 1000, 3300));
+await t('Bob pays with a receipt for less', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr0', { i1: 60 }, 3300, 3300, 1000));
+await t('Bob pays without choosing', 'deny', () => payQ(B, 'bob', 'rc1', 'rr1', 1000, 1000));
+await t('Bob chooses and pays straight away', 'allow', () => chooseQ(B, 'bob', 'rc1', 'rr2', { i1: 60 }, 3300));
+await t('Bob chooses for Carol', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'picks.carol': { i2: 60 }, 'shares.carol': 3850 }));
 await t('Bob changes a price on the receipt', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { total: 1 }));
-await t('Bob pays before the receipt is finalised', 'deny', () => payQ(B, 'bob', 'rc1', 'rr1', 1000, 1000));
-await t('Bob sets the shares himself', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'shares.bob': 0 }));
-await t('Alice (host) finalises: shares for everyone, her own share paid', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { 'shares.alice': 0, 'shares.bob': 4950, 'shares.carol': 2200, 'paid.alice': 0 }));
-await t('Bob ticks after it was finalised', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.bob': ['i1'] }));
-await t('Alice changes the shares after finalising', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'shares.bob': 1 }));
-await t('Bob pays his share of the receipt', 'allow', () => payQ(B, 'bob', 'rc1', 'rr2', 4950, 4950));
-await t('Carol pays more than her receipt share', 'deny', () => payQ(C, 'carol', 'rc1', 'rr3', 3000, 3000));
+await t('Bob takes his payment back', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'paid.bob': 0, 'shares.bob': 0, 'picks.bob': {} }));
+await t('Alice (host) confirms what she had, no payment', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 30 }, 'shares.alice': 1925, 'paid.alice': 1925 }));
+await t('Alice changes her own choice', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 20 }, 'shares.alice': 1283, 'paid.alice': 1283 }));
+await t('Alice chooses for Carol', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.carol': { i2: 30 }, 'shares.carol': 1925, 'paid.carol': 1925 }));
+await t('Alice changes what Bob paid', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'paid.bob': 0 }));
+await t('Alice changes an item after sending', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { items: [] }));
+await t('Carol chooses the rest and pays', 'allow', () => chooseQ(C, 'carol', 'rc1', 'rr3', { i2: 30 }, 1925));
+await t('Carol adds more later and pays the difference', 'allow', () => chooseQ(C, 'carol', 'rc1', 'rr4', { i2: 40 }, 2567, 2567, 642));
+await t('Alice closes the receipt', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { status: 'closed' }));
+await t('Alice changes her choice after closing', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 10 } }));
+await t('Bob adds more after closing', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr5', { i1: 60, i2: 10 }, 4000, 4000, 700));
+
+// A receipt the host finalised in an older app version: paid like a split
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/ro1'), { ...rec, claims: { bob: ['i1'] }, shares: { alice: 0, bob: 4950, carol: 2200 }, paid: { alice: 0 } }));
+await t('Bob pays his share of an older receipt', 'allow', () => payQ(B, 'bob', 'ro1', 'ro2', 4950, 4950));
+await t('Carol pays more than her share of an older receipt', 'deny', () => payQ(C, 'carol', 'ro1', 'ro3', 3000, 3000));
+
+// Receipt discount and VAT already in the prices
+const disc = { ...rec, total: 6000, extras: 0, discount: 500, includedVat: 545, picks: {} };
+await t('Alice creates a receipt with a discount', 'allow', () => setDoc(doc(A, 'qattahs/rd1'), disc));
+await t('Alice creates a receipt with a negative discount', 'deny', () => setDoc(doc(A, 'qattahs/rd2'), { ...disc, discount: -500 }));
+await t('Alice creates a receipt with choices already in', 'deny', () => setDoc(doc(A, 'qattahs/rd3'), { ...disc, picks: { bob: { i1: 60 } } }));
+await t('Bob changes the discount', 'deny', () => updateDoc(doc(B, 'qattahs/rd1'), { discount: 6000 }));
+await t('Alice changes the discount after sending', 'deny', () => updateDoc(doc(A, 'qattahs/rd1'), { discount: 100 }));
 
 // Admin (tasks X1–X3): staff are added by hand as admins/{uid}
 // Dave is the super admin; Gina is a normal admin; Hana is an admin who was turned off.

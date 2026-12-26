@@ -619,4 +619,77 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertEqual(two.coverDebts(for: "huda", now: bh(2, 9)).status, .iOwe(["ali", "omar"]))
         XCTAssertNil(two.coverDebts(for: "huda", now: bh(2, 9)).onlyDebt)
     }
+
+    // MARK: A payment that wasn't received: its proof, for the host and whoever sent it
+
+    func testWhoOpensAPaymentThatWasNotReceived() {
+        let refused = payment(.share, "sara", to: "ali", .rejected, sent: bh(1, 1))
+        let j = jamiya(payments: [refused])
+        func open(_ j: Jamiya, _ user: String, _ now: Date) -> JamiyaShare.Action? {
+            j.action(for: j.ledger(now: now).share(round: 1, member: "sara")!, by: user)
+        }
+        func proof(_ j: Jamiya, _ user: String, _ now: Date) -> JamiyaPayment? {
+            j.refusedPayment(of: j.ledger(now: now).share(round: 1, member: "sara")!, for: user)
+        }
+        // Before it's late: the row opens the payment itself.
+        for person in ["huda", "sara"] { XCTAssertEqual(open(j, person, bh(1, 1)), .payment(refused), person) }
+        for person in ["ali", "omar"] {
+            XCTAssertNil(open(j, person, bh(1, 1)), person)
+            XCTAssertNil(proof(j, person, bh(1, 1)), person)
+        }
+        // Late, then a debt: the same sheets as before, with the payment in them for the host and Sara.
+        XCTAssertEqual(open(j, "huda", bh(1, 3)), .cover)
+        XCTAssertEqual(open(j, "sara", bh(1, 3)), .payment(refused))
+        XCTAssertEqual(open(j, "huda", bh(1, 9)), .cover)
+        XCTAssertEqual(open(j, "sara", bh(1, 9)), .debt)
+        XCTAssertEqual(open(j, "ali", bh(1, 9)), .debt)
+        for person in ["huda", "sara"] { XCTAssertEqual(proof(j, person, bh(1, 9)), refused, person) }
+        // Only to look at: the host can't answer it, however long ago it was.
+        XCTAssertFalse(j.canAnswer(refused, by: "huda", now: bh(1, 20)))
+        // After the last round there is no cover sheet: it opens by itself.
+        var done = j
+        done.status = .completed
+        XCTAssertEqual(open(done, "huda", bh(1, 9)), .payment(refused))
+        XCTAssertNil(open(done, "omar", bh(1, 9)))
+    }
+
+    func testTheNewestPaymentOpensAfterItWasNotReceived() {
+        let first = payment(.share, "sara", to: "ali", .rejected, sent: bh(1, 1))
+        let again = payment(.repayment, "sara", to: "ali", .sent, sent: bh(1, 6))
+        func share(_ payments: [JamiyaPayment]) -> (Jamiya, JamiyaShare) {
+            let j = jamiya(payments: payments)
+            return (j, j.ledger(now: bh(1, 7)).share(round: 1, member: "sara")!)
+        }
+        let (waiting, sent) = share([first, again])
+        XCTAssertEqual(waiting.action(for: sent, by: "huda"), .payment(again))
+        XCTAssertNil(waiting.refusedPayment(of: sent, for: "huda"))
+        let second = payment(.repayment, "sara", to: "ali", .rejected, sent: bh(1, 6))
+        let (twice, refused) = share([first, second])
+        XCTAssertEqual(twice.refusedPayment(of: refused, for: "huda"), second)
+        let (settled, paid) = share([first, payment(.repayment, "sara", to: "ali", sent: bh(1, 6))])
+        XCTAssertNil(settled.refusedPayment(of: paid, for: "huda"))
+    }
+
+    func testACoverOrItsRepaymentThatWasNotReceived() {
+        // Omar covered Sara, and Ali says it didn't arrive: for the host and Omar, not Sara.
+        let cover = payment(.cover, "sara", by: "omar", to: "ali", .rejected, sent: bh(1, 6))
+        let j = jamiya(payments: [cover]), share = j.ledger(now: bh(1, 9)).share(round: 1, member: "sara")!
+        for person in ["huda", "omar"] { XCTAssertEqual(j.refusedPayment(of: share, for: person), cover, person) }
+        for person in ["sara", "ali"] { XCTAssertNil(j.refusedPayment(of: share, for: person), person) }
+        XCTAssertNil(share.rejected, "Sara isn't asked to record Omar's payment again")
+        // Ali got Omar's cover, but Omar says Sara's repayment didn't arrive.
+        let repayment = payment(.repayment, "sara", to: "omar", .rejected, sent: bh(1, 6))
+        let covered = covered([repayment]), paid = covered.ledger(now: bh(1, 9)).share(round: 1, member: "sara")!
+        XCTAssertEqual(covered.action(for: paid, by: "huda"), .payment(paid.cover!), "the cover's details lead to it")
+        for person in ["huda", "sara"] { XCTAssertEqual(covered.refusedPayment(of: paid, for: person), repayment, person) }
+        for person in ["sara", "omar", "ali"] { XCTAssertNil(covered.action(for: paid, by: person), person) }
+    }
+
+    func testAReportSaysWhichPayment() {
+        let j = jamiya(), amount = j.monthlyContribution.formatted()
+        func line(_ p: JamiyaPayment) -> String { j.reportLine(for: p) { $0.capitalized } }
+        XCTAssertEqual(line(payment(.share, "sara", to: "ali", .rejected)), "Sara's payment to Ali, round 1, \(amount): not received.")
+        XCTAssertEqual(line(payment(.repayment, "sara", to: "omar", round: 2, .rejected)), "Sara's repayment to Omar, round 2, \(amount): not received.")
+        XCTAssertEqual(line(payment(.cover, "sara", by: "omar", to: "ali", .rejected)), "Omar's payment to Ali for Sara, round 1, \(amount): not received.")
+    }
 }

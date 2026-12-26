@@ -87,8 +87,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let groupId = info["groupId"] as? String ?? ""
         let module = info["module"] as? String ?? ""
         let kind = info["kind"] as? String ?? ""
+        let notificationId = info["notificationId"] as? String ?? ""
+        let referenceId = info["referenceId"] as? String ?? ""
         DispatchQueue.main.async {
-            NotificationRouter.shared.open(userInfo: ["groupId": groupId, "module": module, "kind": kind])
+            NotificationRouter.shared.open(userInfo: ["groupId": groupId, "module": module, "kind": kind,
+                                                      "notificationId": notificationId, "referenceId": referenceId])
             completionHandler()
         }
     }

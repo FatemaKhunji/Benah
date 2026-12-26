@@ -106,4 +106,9 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     var adminNote: String?
     var createdAt: Date = .now
     var resolvedAt: Date?
+    /// For "Ask a question": the team's answer, and when it was written.
+    var reply: String?
+    var repliedAt: Date?
+    /// true when this is a question from Profile → Q&A (not a problem report).
+    var isQuestion: Bool?
 }

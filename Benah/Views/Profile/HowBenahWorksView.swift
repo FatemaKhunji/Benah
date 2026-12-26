@@ -62,6 +62,30 @@ struct HowBenahWorksView: View {
                                 in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+
+                NavigationLink { MyQuestionsView() } label: {
+                    HStack(spacing: Space.s12) {
+                        Image(systemName: "text.bubble")
+                            .font(.body)
+                            .foregroundStyle(Color.benah.brandNavy)
+                            .frame(width: 32, height: 32)
+                            .background(Color.benah.brandNavyTint,
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Your questions")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("See what you asked and the replies.")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(Space.s16)
+                    .background(Color.benah.bgSurface,
+                                in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
             .padding(Space.s20)
             .padding(.bottom, 80) // room for the floating tab bar

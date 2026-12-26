@@ -59,7 +59,8 @@ struct AskQuestionView: View {
                             groupId: nil,
                             groupName: nil,
                             reason: String(trimmed.prefix(100)),
-                            details: trimmed)
+                            details: trimmed,
+                            isQuestion: true)
         do {
             try await session.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
             toasts.show("Thanks. Your question was sent.")

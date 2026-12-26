@@ -24,6 +24,7 @@ struct AdminReportDetailView: View {
     @State private var isWorking = false
     @State private var error: String?
     @State private var done: String?
+    @State private var replyText = ""
 
     private var isOpen: Bool { report.status == .open }
     private var person: AppUser? { members.first { $0.id == aboutId } }
@@ -39,7 +40,9 @@ struct AdminReportDetailView: View {
                 Label(done, systemImage: "checkmark.circle")
                     .foregroundStyle(Color.benah.success)
             }
-            if isOpen {
+            if report.isQuestion == true {
+                questionSection
+            } else if isOpen {
                 decision
             } else {
                 result
@@ -192,6 +195,38 @@ struct AdminReportDetailView: View {
             Text("Asks for Face ID and is saved in the action log.")
         }
     }
+    
+    // MARK: A question from a member (Profile → Q&A → Ask a question)
+
+    @ViewBuilder private var questionSection: some View {
+        if let reply = report.reply {
+            Section("Your reply") {
+                Text(reply).benahFont(.bodyM)
+                if let date = report.repliedAt {
+                    LabeledContent("Sent", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                }
+            }
+        } else {
+            Section {
+                TextField("Write your reply", text: $replyText, axis: .vertical)
+                    .lineLimit(3...8)
+            } header: {
+                Text("Reply")
+            } footer: {
+                Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A.")
+            }
+            Section {
+                Button { Task { await sendReply() } } label: {
+                    HStack {
+                        Spacer()
+                        if isWorking { ProgressView() } else { Text("Send reply").benahFont(.bodyMStrong) }
+                        Spacer()
+                    }
+                }
+                .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
 
     // MARK: Already resolved
 
@@ -235,6 +270,25 @@ struct AdminReportDetailView: View {
         }
         members = found.sorted { $0.fullName < $1.fullName }
         if aboutId == nil { aboutId = report.aboutUserId }
+    }
+    
+    private func sendReply() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            try await service.reply(to: report, text: replyText, now: now)
+            report.reply = String(replyText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+            report.repliedAt = now
+            report.status = .resolved
+            report.outcome = .noAction
+            report.resolvedAt = now
+            done = "Reply sent. \(report.reporterName) was told."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 
     private func resolve() async {

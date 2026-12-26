@@ -8,8 +8,8 @@
 //   • when and where (the Lammah's details)
 //   • the costs, only when the place costs money (above the attendance question)
 //   • "Are you coming?" with the children count
-// After answering, the host sees who has answered (LammahAttendanceCard) on this same page and
-// confirms everything from the bottom button.
+// The host gets exactly that page until they answer. Then their page opens: who has answered
+// (LammahAttendanceCard) in place of the question, and "Confirm everything" at the bottom.
 // Once everything is confirmed this is the full details page, with no button at the bottom.
 // A Lammah counts as completed only once its date and time are over (Lammah.isOver).
 
@@ -65,15 +65,16 @@ struct LammahPlanView: View {
                 if showsForm {
                     LammahAttendanceForm(coming: $coming, children: $children, isWeighted: isWeighted)
                 }
-                if isHost && !isCompleted && !lammah.isFinalised {
-                    LammahAttendanceCard(lammah: lammah,
-                                         onChangeMine: showsForm ? nil : { isChanging = true })
+                if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
+                    LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
                 }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s24)
         }
+        // Question page and host page each open from the top.
+        .id(showsForm)
         .benahScreenBackground()
         .safeAreaInset(edge: .bottom) {
             if !isCompleted { bottomBar }
@@ -219,12 +220,12 @@ struct LammahPlanView: View {
                         linkLabel("Open Qattah")
                     }
                     .buttonStyle(.plain)
-                } else if isHost {
+                } else if isHost && !showsForm {
                     Text("To collect the money, create a Qattah and pick this Lammah under Live groups.")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                if isHost && !isCompleted && !lammah.isFinalised {
+                if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
                     NavigationLink {
                         LammahCostsSetupView(lammah: lammah)
                     } label: {

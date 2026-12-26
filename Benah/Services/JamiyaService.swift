@@ -326,6 +326,7 @@ struct JamiyaService {
     // MARK: - J3 · Invitations (invited member)
 
     func acceptInvitation(_ jamiyaId: String) async throws {
+        guard !me.isLimited else { throw AccountLimitError.restricted }
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }

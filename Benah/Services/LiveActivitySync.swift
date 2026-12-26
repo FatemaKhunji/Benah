@@ -30,14 +30,14 @@ enum LiveActivityPicker {
 
     /// My payment is due today and I haven't paid.
     private static func payment(_ jamiya: Jamiya, me uid: String, now: Date) -> Pick? {
-        guard jamiya.listGroup(for: uid) == .active, !jamiya.hasPaid(uid),
+        guard jamiya.listGroup(for: uid) == .active, jamiya.needsToPay(uid, now: now),
               jamiya.noticeDue(now: now) == .dueToday else { return nil }
-        let paid = jamiya.memberIds.filter(jamiya.hasPaid).count
+        let (paid, total) = jamiya.roundProgress
         return Pick(
             attributes: .init(kind: .payment, groupId: jamiya.id, groupName: jamiya.name,
                               deadline: jamiya.dueDate(ofRound: jamiya.currentRound)),
-            state: .init(countLabel: "\(paid) of \(jamiya.memberCount) paid",
-                         progress: Double(paid) / Double(max(jamiya.memberCount, 1))))
+            state: .init(countLabel: "\(paid) of \(total) paid",
+                         progress: Double(paid) / Double(max(total, 1))))
     }
 
     /// A confirmed outing today that isn't over and that I haven't said no to. An all-day one

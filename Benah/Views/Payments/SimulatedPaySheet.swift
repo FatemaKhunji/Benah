@@ -292,6 +292,7 @@ extension PaymentRecord.Method {
         case "benefitPay": "BenefitPay"
         case "card": "Card"
         case "cash": "Cash"
+        case "bankTransfer": "Bank transfer"
         default: rawValue
         }
     }
@@ -301,6 +302,7 @@ extension PaymentRecord.Method {
         case "applePay": "apple.logo"
         case "benefitPay": "b.circle"
         case "card": "creditcard"
+        case "bankTransfer": "building.columns"
         default: "banknote"
         }
     }

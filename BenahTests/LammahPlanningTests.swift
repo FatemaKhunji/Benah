@@ -87,7 +87,7 @@ final class LammahPlanningTests: XCTestCase {
     // MARK: - Applying the plan
 
     func testApplyingAVoteOpensTheDateVoteOnThoseDays() {
-        var l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 3]), "c": times([3, 4])])
+        var l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2, 3]), "b": times([2, 3]), "c": times([2, 3, 4])])
         l.applyDatePlan()
         XCTAssertEqual(l.stage, .dateVote)
         XCTAssertEqual(l.candidateDates, [day(2), day(3)])

@@ -141,8 +141,8 @@ enum UpNextBuilder {
         let id = "jamiya-\(jamiya.id)"
         let round = "round \(jamiya.currentRound) of \(jamiya.memberCount)"
         let joined = jamiya.memberIds.count - jamiya.invited.count
-        let paid = UpNextItem.Progress(done: jamiya.memberIds.filter(jamiya.hasPaid).count,
-                                       total: jamiya.memberCount)
+        let progress = jamiya.roundProgress
+        let paid = UpNextItem.Progress(done: progress.done, total: progress.total)
         switch jamiya.listGroup(for: uid) {
         case .invitation:
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaInvitation,
@@ -158,14 +158,14 @@ enum UpNextBuilder {
                 return UpNextItem(id: id, module: .jamiya, step: .jamiyaStarts, title: jamiya.name,
                                   detail: "\(jamiya.memberCount) members", date: jamiya.firstPayoutDate)
             }
-            if !jamiya.hasPaid(uid) {
+            if jamiya.needsToPay(uid, now: now) {
                 return UpNextItem(id: id, module: .jamiya, step: .payJamiya, title: jamiya.name,
                                   detail: round, date: jamiya.dueDayStart(ofRound: jamiya.currentRound),
                                   progress: paid)
             }
             guard jamiya.currentRound < jamiya.memberCount else { return nil }
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaNextPayment, title: jamiya.name,
-                              detail: "\(round) paid", date: jamiya.date(ofRound: jamiya.currentRound + 1),
+                              detail: jamiya.isReceiving(uid) ? "\(round), your turn" : "\(round) \(jamiya.hasPaid(uid) ? "paid" : "sent")", date: jamiya.date(ofRound: jamiya.currentRound + 1),
                               progress: paid)
         }
     }

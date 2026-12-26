@@ -61,7 +61,7 @@ struct RegisteredDevice: Codable, Identifiable, Hashable, Sendable {
 /// It is still saved, so everyone in the group sees who has paid.
 struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     /// `cash`: paid outside the app, recorded by the Qattah host ("Mark paid").
-    enum Method: String, Codable, CaseIterable, Sendable { case applePay, benefitPay, card, cash }
+    enum Method: String, Codable, CaseIterable, Sendable { case applePay, benefitPay, card, cash, bankTransfer }
     enum Status: String, Codable, Sendable { case processing, succeeded, failed }
 
     var id: String

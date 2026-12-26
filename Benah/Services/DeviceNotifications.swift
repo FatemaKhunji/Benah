@@ -186,6 +186,8 @@ final class NotificationRouter {
     var pendingQattahId: String?
     /// A swap notification: once that Jam'iya is open, go straight to Turns & swaps.
     var pendingTurnsJamiyaId: String?
+    /// A debt notification: once that Jam'iya is open, go straight to Money owed.
+    var pendingMoneyOwedJamiyaId: String?
 
     static func isSwap(_ kind: AppNotification.Kind?) -> Bool {
         switch kind {
@@ -199,6 +201,7 @@ final class NotificationRouter {
         let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
         let kind = (userInfo["kind"] as? String).flatMap(AppNotification.Kind.init(rawValue:))
         if Self.isSwap(kind) { pendingTurnsJamiyaId = groupId }
+        if userInfo["referenceId"] as? String == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
         // Older device notifications have no module: they were all Jam'iya ones.
         route(module: module ?? .jamiya, groupId: groupId)
     }
@@ -207,6 +210,7 @@ final class NotificationRouter {
         guard let module = notification.module, let groupId = notification.groupId, !groupId.isEmpty
         else { return }
         if module == .jamiya && Self.isSwap(notification.kind) { pendingTurnsJamiyaId = groupId }
+        if module == .jamiya && notification.referenceId == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
         route(module: module, groupId: groupId)
     }
 

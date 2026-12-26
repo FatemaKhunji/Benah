@@ -283,6 +283,7 @@ struct SwapMyTurnSheet: View {
                     Text(title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                     Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
+                .multilineTextAlignment(.leading)
                 Spacer()
                 RadioView(isSelected: isSelected)
             }
@@ -474,6 +475,7 @@ struct ChooseWhoToSwapView: View {
                         Spacer()
                         Button("Swap") { selected = uid }
                             .benahFont(.labelM)
+                            .lineLimit(1).fixedSize()
                             .foregroundStyle(Color.benah.textOnBrand)
                             .padding(.horizontal, Space.s16)
                             .padding(.vertical, Space.s8)

@@ -218,11 +218,12 @@ final class AdminAccountsGroupsTests: XCTestCase {
 
     func testMemberDetailLine() {
         var j = jamiya("1", .active)
-        j.turns = ["h": 1, "a": 2]
+        j.turns = ["c": 1, "h": 2, "a": 3]
+        j.currentRound = 1
         j.paidThisRound = ["h": true]
         let group = AdminGroup(source: .jamiya(j))
-        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("h", in: group), "Host · Turn 1 · Paid this round")
-        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("a", in: group), "Turn 2 · Not paid yet")
+        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("h", in: group), "Host · Turn 2 · Paid this round")
+        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("a", in: group), "Turn 3 · Not paid yet")
     }
 
     // Super admin (task X3): who sees every admin's actions, and who is turned off.

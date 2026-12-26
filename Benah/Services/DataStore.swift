@@ -130,6 +130,9 @@ enum FirestorePath {
 
     static let jamiyas = "jamiyas"
     static func swapRequests(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/swapRequests" }
+    static func paymentProof(_ jamiyaId: String, _ paymentId: String) -> String {
+        "jamiyas/\(jamiyaId)/paymentProofs/\(paymentId)"
+    }
     static let lammahs = "lammahs"
     static let qattahs = "qattahs"
     static let joinRequests = "joinRequests"

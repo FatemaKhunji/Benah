@@ -37,6 +37,11 @@ struct QattahDetailView: View {
         // Its own name is the big title on the page, once loaded.
         .navigationTitle(viewModel?.qattah == nil ? title : "Qattah")
         .navigationBarTitleDisplayMode(.inline)
+        // Solid bar so the page doesn't scroll under the title (like the Jam'iya page).
+        .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        // The buttons are pinned to the bottom, where the tab bar would be.
+        .hidesBenahTabBar()
         .trackScreen("Qattah detail")
         .task(id: qattahId) {
             let model = QattahDetailViewModel(qattahId: qattahId, session: session)
@@ -79,15 +84,12 @@ private struct QattahDetailContent: View {
                 summaryCard
                 if qattah.kind == .itemised {
                     itemsCard
-                    if isPicking && viewModel.isOpen { choiceCard }
                 }
-                if !viewModel.isHost && viewModel.isOpen && !isPicking { myCard }
                 peopleCard
-                if viewModel.isHost { manageCard }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
-            .padding(.bottom, 110) // room for the floating tab bar
+            .padding(.bottom, Space.s24)
             .frame(maxWidth: 600)
             .frame(maxWidth: .infinity)
         }
@@ -95,11 +97,18 @@ private struct QattahDetailContent: View {
         .overlay(alignment: .bottom) {
             if let last = viewModel.lastMarked {
                 undoBar(last.userId)
-                    .padding(.bottom, 96) // above the floating tab bar
+                    .padding(.bottom, Space.s12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeOut(duration: 0.25), value: viewModel.lastMarked?.userId)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if hasActions {
+                BottomActionBar {
+                    actions.frame(maxWidth: 600) // stays readable on iPad
+                }
+            }
+        }
         .disabled(viewModel.isWorking)
         // Change notes 5, 6 and 8: a centred alert (no arrow) that always has a way back.
         .alert(closeTitle, isPresented: $confirmClose) {
@@ -165,31 +174,22 @@ private struct QattahDetailContent: View {
                           tint: isLinked ? Color.benah.lammahTint : Color.benah.qattahTint)
     }
 
-    /// Like the card on the Qattah home: the amount, the bar and who has paid.
+    /// How much is in. Who paid is in the participants list.
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(spacing: Space.s8) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
-                    Text(qattah.collected.formatted())
-                        .benahFont(.amountL)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text(summaryNote)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                Spacer(minLength: Space.s4)
-                StatusBadge(qattah.isFinished ? "Closed" : "Open", tone: qattah.isFinished ? .neutral : .success)
-                    .fixedSize()
+        HStack(spacing: Space.s8) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                Text(qattah.collected.formatted())
+                    .benahFont(.amountL)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text(summaryNote)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
-            Divider()
-            QattahProgress(qattah: qattah)
-            if qattah.kind == .target {
-                Text(viewModel.leftToTarget > .zero ? "\(viewModel.leftToTarget.formatted()) to go" : "Target reached")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(viewModel.leftToTarget > .zero ? Color.benah.textSecondary : Color.benah.success)
-            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            Spacer(minLength: Space.s4)
+            StatusBadge(qattah.isFinished ? "Closed" : "Open", tone: qattah.isFinished ? .neutral : .success)
+                .fixedSize()
         }
         .benahCard()
         .accessibilityElement(children: .combine)
@@ -203,33 +203,75 @@ private struct QattahDetailContent: View {
         }
     }
 
-    // MARK: Member
+    // MARK: Buttons at the bottom
 
-    /// My share with the Pay button, or what I gave to a collection.
-    private var myCard: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            if isSplit {
-                QattahValueRow(label: "Your share", value: (qattah.shares[viewModel.uid] ?? .zero).formatted(), isMain: true)
-                if viewModel.myAmountDue > .zero {
-                    Button("Pay \(viewModel.myAmountDue.formatted())") { paying = .share }
-                        .buttonStyle(.benah(.primary))
-                } else {
-                    paidLabel
-                }
-            } else {
-                let gave = qattah.paid[viewModel.uid] ?? .zero
-                QattahValueRow(label: "You gave", value: gave.formatted(), isMain: true)
-                Button(gave > .zero ? "Give another amount" : "Contribute") { paying = .contribution }
-                    .buttonStyle(.benah(.primary))
-            }
-        }
-        .benahCard()
+    /// Something to do here: the host while it's open, a member who can still pay or give.
+    private var hasActions: Bool {
+        guard viewModel.isOpen else { return false }
+        if viewModel.isHost || !isSplit { return true }
+        return isPicking ? viewModel.myChoiceCost.due > .zero || qattah.shares[viewModel.uid] == nil
+                         : viewModel.myAmountDue > .zero
     }
 
-    private var paidLabel: some View {
-        Label("You've paid", systemImage: "checkmark.circle.fill")
-            .benahFont(.bodyMStrong)
-            .foregroundStyle(Color.benah.success)
+    @ViewBuilder
+    private var actions: some View {
+        VStack(spacing: Space.s8) {
+            if isPicking {
+                choiceButton
+            } else if !isSplit {
+                Button((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
+                    paying = .contribution
+                }
+                .buttonStyle(.benah(.primary))
+            } else if !viewModel.isHost {
+                Button("Pay \(viewModel.myAmountDue.formatted())") { paying = .share }
+                    .buttonStyle(.benah(.primary))
+            }
+            if viewModel.isHost { hostButtons }
+        }
+    }
+
+    /// A receipt: what my choice costs, then members pay and the host only confirms.
+    @ViewBuilder
+    private var choiceButton: some View {
+        let cost = viewModel.myChoiceCost
+        QattahValueRow(label: "Your items", value: cost.share.formatted(), isMain: true)
+        if viewModel.isHost {
+            Button("Chosen") {
+                Task { if await viewModel.confirmChoice() { toasts.show("Your items are confirmed") } }
+            }
+            .buttonStyle(.benah(.primary))
+            .disabled(!viewModel.hasNewChoice)
+        } else {
+            Button(cost.due > .zero ? "Pay \(cost.due.formatted())" : "Pay") { paying = .choice }
+                .buttonStyle(.benah(.primary))
+                .disabled(!(cost.due > .zero))
+        }
+    }
+
+    @ViewBuilder
+    private var hostButtons: some View {
+        // Once an hour at most, so members aren't flooded.
+        if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
+            note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
+        }
+        HStack(spacing: Space.s8) {
+            if isSplit {
+                let count = viewModel.unpaidIds.count
+                Button("Remind (\(count))") {
+                    Task {
+                        if let text = await viewModel.remindUnpaid() { toasts.show(text) }
+                    }
+                }
+                .buttonStyle(.benah(.secondary))
+                .disabled(count == 0 || viewModel.nextReminder != nil)
+                .accessibilityLabel(isPicking ? "Remind \(count) who haven't chosen" : "Remind \(count) who haven't paid")
+            }
+            Button(isSplit ? "Close Qattah" : "End collection") { confirmClose = true }
+                .buttonStyle(.benah(.destructive))
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 
     private func note(_ text: String) -> some View {
@@ -323,6 +365,8 @@ private struct QattahDetailContent: View {
                             count: qattah.items.count)
             if isPicking && viewModel.isOpen {
                 note("Choose how many you had. Shared one? Tap Share and pick your part.")
+                note(viewModel.isHost ? "You paid the bill, so there's nothing to pay: just confirm what you had."
+                                      : "Your price includes your part of VAT, service and discount. You can add more items later.")
             }
             ForEach(qattah.items) { item in
                 VStack(alignment: .leading, spacing: Space.s8) {
@@ -378,31 +422,6 @@ private struct QattahDetailContent: View {
         return people.isEmpty ? rest : people.joined(separator: ", ") + " · " + rest
     }
 
-    /// What my choice costs, and the button: members pay, the host only confirms.
-    private var choiceCard: some View {
-        let cost = viewModel.myChoiceCost
-        return VStack(alignment: .leading, spacing: Space.s16) {
-            QattahValueRow(label: "Your items", value: cost.share.formatted(), isMain: true)
-            if viewModel.isHost {
-                Button("Chosen") {
-                    Task { if await viewModel.confirmChoice() { toasts.show("Your items are confirmed") } }
-                }
-                .buttonStyle(.benah(.primary))
-                .disabled(!viewModel.hasNewChoice)
-            } else if cost.due > .zero || qattah.shares[viewModel.uid] == nil {
-                Button(cost.due > .zero ? "Pay \(cost.due.formatted())" : "Pay") { paying = .choice }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(!(cost.due > .zero))
-            } else {
-                paidLabel
-            }
-            note(viewModel.isHost
-                 ? "You paid the bill, so there's nothing to pay: just confirm what you had."
-                 : "Includes your part of VAT, service and discount. You can add more items later.")
-        }
-        .benahCard()
-    }
-
     private func personRow(_ id: String) -> some View {
         let name = viewModel.name(for: id)
         let paid = qattah.paid[id] ?? .zero
@@ -420,7 +439,7 @@ private struct QattahDetailContent: View {
                     Text("Share \((qattah.shares[id] ?? .zero).formatted())")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
-                } else if showsAmounts {
+                } else if showsAmounts || id == viewModel.uid { // my own amount, always
                     Text("Gave \(paid.formatted())")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
@@ -434,41 +453,12 @@ private struct QattahDetailContent: View {
             } else if isSplit {
                 StatusBadge(qattah.hasPaid(id) ? "Paid" : "Unpaid",
                             tone: qattah.hasPaid(id) ? .success : .danger)
-            } else if showsAmounts {
+            } else if showsAmounts || id == viewModel.uid {
                 StatusBadge(paid > .zero ? "Gave" : "Not yet",
                             tone: paid > .zero ? .success : .neutral)
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Host
-
-    private var manageCard: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            QattahCardTitle(title: "Manage")
-            if isSplit {
-                Button(isPicking ? "Remind who hasn't chosen (\(viewModel.unpaidIds.count))"
-                                 : "Remind unpaid members (\(viewModel.unpaidIds.count))") {
-                    Task {
-                        if let text = await viewModel.remindUnpaid() { toasts.show(text) }
-                    }
-                }
-                .buttonStyle(.benah(.secondary))
-                .disabled(viewModel.unpaidIds.isEmpty || !viewModel.isOpen || viewModel.nextReminder != nil)
-                // Once an hour at most, so members aren't flooded.
-                if let next = viewModel.nextReminder, viewModel.isOpen, !viewModel.unpaidIds.isEmpty {
-                    note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
-                }
-            } else if viewModel.isOpen {
-                Button("Contribute") { paying = .contribution }
-                    .buttonStyle(.benah(.primary))
-            }
-            Button(isSplit ? "Close Qattah" : "End collection") { confirmClose = true }
-                .buttonStyle(.benah(.destructive))
-                .disabled(!viewModel.isOpen)
-        }
-        .benahCard()
     }
 
     private var errorBinding: Binding<Bool> {

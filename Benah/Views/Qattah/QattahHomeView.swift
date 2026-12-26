@@ -58,6 +58,8 @@ struct QattahHomeView: View {
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
+            .frame(maxWidth: 700) // stays readable on iPad
+            .frame(maxWidth: .infinity)
         }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)

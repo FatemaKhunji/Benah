@@ -335,9 +335,9 @@ struct HomeActivity: Identifiable, Hashable {
         icon = .qattah
         title = qattah.title
         createdAt = qattah.createdAt
-        let paidCount = qattah.participantIds.filter { qattah.hasPaid($0) }.count
-        let goal = qattah.target ?? qattah.total
-        subtitle = "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
+        // A flexible collection has no goal, so no "of BHD 0.000".
+        let goal = qattah.kind == .flexible ? "collected" : "of \((qattah.target ?? qattah.total).formatted())"
+        subtitle = "\(qattah.collected.formatted()) \(goal) · \(qattah.peopleText)"
         if qattah.status == .voting {
             badge = "Voting"
             badgeTone = .qattah

@@ -25,6 +25,19 @@ final class LammahPlanningTests: XCTestCase {
         return lammah
     }
 
+    // MARK: - Going on without someone
+
+    func testSomeoneLeftOutIsAskedWhileTheOthersVote() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": []])
+        l.stage = .dateVote
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+        l.movedOnWithoutIds = ["c"]
+        XCTAssertTrue(l.needsDateFitAnswer("c"))
+        XCTAssertFalse(l.needsDateFitAnswer("b"))
+        l.stayingIds = ["c"]
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+    }
+
     // MARK: - Removing someone
 
     func testRemovingTheLastPersonWaitedForLetsTheHostGoOn() {

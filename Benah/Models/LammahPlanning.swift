@@ -97,6 +97,7 @@ extension Lammah {
         unavailableIds?.removeAll { $0 == userId }
         staleAvailabilityIds?.removeAll { $0 == userId }
         stayingIds?.removeAll { $0 == userId }
+        movedOnWithoutIds?.removeAll { $0 == userId }
         for index in optionalCosts.indices { optionalCosts[index].optedIn.removeAll { $0 == userId } }
     }
 
@@ -248,12 +249,14 @@ extension Lammah {
         return votingMemberIds.filter { !free.contains($0) }
     }
 
-    /// The date is set, it doesn't suit this member, and they haven't said yet whether they
-    /// stay or leave. The host is never asked.
+    /// The host went on without this member, or the date that was set doesn't suit them, and
+    /// they haven't said yet whether they stay or leave. The host is never asked.
     func needsDateFitAnswer(_ userId: String) -> Bool {
-        guard let day = confirmedDate, stage == .venueVote || stage == .confirmed, !isOver,
-              userId != hostId, memberIds.contains(userId),
+        guard stage != .collectingAvailability, !isOver, userId != hostId, memberIds.contains(userId),
               !(stayingIds ?? []).contains(userId), attendance?[userId] == nil else { return false }
+        // Gone on without them: asked straight away, even while the others are still voting.
+        if (movedOnWithoutIds ?? []).contains(userId) { return true }
+        guard let day = confirmedDate else { return false }
         if unavailable.contains(userId) { return true }
         // Someone who joined after the date was set was never asked about days.
         let wasAsked = availability[userId] != nil || dateVotes[userId] != nil

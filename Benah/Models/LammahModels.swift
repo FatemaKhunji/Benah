@@ -72,6 +72,8 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var unavailableIds: [String]?
     /// People the confirmed date doesn't suit who chose to stay in the Lammah anyway.
     var stayingIds: [String]?
+    /// People the host chose to go on without. They're asked at once to stay or leave.
+    var movedOnWithoutIds: [String]?
     /// Members who must look at their days again because the host added more days.
     var staleAvailabilityIds: [String]?
     /// userId → true when they are coming to the confirmed plan (AttendanceChildren).

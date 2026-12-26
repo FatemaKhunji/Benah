@@ -24,6 +24,8 @@ struct LammahDetailView: View {
 
     @State private var lammah: Lammah?
     @State private var isGone = false
+    /// It still exists, but I'm not in it any more (I left, or the host removed me).
+    @State private var isOut = false
     @State private var confirmDelete = false
     @State private var busy = false
 
@@ -34,9 +36,10 @@ struct LammahDetailView: View {
             if let lammah {
                 stageView(lammah)
             } else if isGone {
-                ContentUnavailableView("This Lammah was deleted",
-                                       systemImage: "trash",
-                                       description: Text("The host cancelled it, or you're no longer in it."))
+                ContentUnavailableView(isOut ? "You're not in this Lammah" : "This Lammah was deleted",
+                                       systemImage: isOut ? "person.slash" : "trash",
+                                       description: Text(isOut ? "You left, or the host removed you."
+                                                              : "The host cancelled it."))
             } else {
                 ProgressView()
             }
@@ -91,7 +94,6 @@ struct LammahDetailView: View {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
         .lammahDateConfirmedDialog()
-        .lammahPopup(isPresented: .constant(mustAnswerDate), mustAnswer: true) { dateFitPopup }
         .task { await listen() }
     }
 
@@ -109,57 +111,6 @@ struct LammahDetailView: View {
         }
     }
 
-    // MARK: - A date that doesn't suit me
-
-    private var mustAnswerDate: Bool {
-        guard let lammah, let myId else { return false }
-        return lammah.needsDateFitAnswer(myId)
-    }
-
-    @ViewBuilder
-    private var dateFitPopup: some View {
-        if let lammah, let day = lammah.confirmedDate {
-            LammahPopupHeader(
-                title: "This date doesn't suit you",
-                message: "\(lammah.title) is going ahead on \(day.lammahShortDay), a day you didn't say you're free. Do you want to stay in or leave?")
-            Button {
-                Task { await stay() }
-            } label: {
-                if busy { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Continue anyway") }
-            }
-            .buttonStyle(.benah(.primary))
-            .disabled(busy)
-            Button("Leave the Lammah") { Task { await leave() } }
-                .buttonStyle(.benah(.destructive))
-                .disabled(busy)
-        }
-    }
-
-    private func stay() async {
-        guard let me = session.currentUser else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await LammahService(store: session.store, me: me).stayDespiteDate(lammahId)
-            toasts.show("You're still in.", tone: .success, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func leave() async {
-        guard let me = session.currentUser, let title = lammah?.title else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await LammahService(store: session.store, me: me).declineInvitation(lammahId)
-            toasts.show("You left \(title).", tone: .info, reduceMotion: reduceMotion)
-            dismiss()
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
     // MARK: - Data
 
     private func listen() async {
@@ -167,7 +118,8 @@ struct LammahDetailView: View {
         let service = LammahService(store: session.store, me: me)
         do {
             for try await latest in service.watch(lammahId) {
-                // Removed by the host: the same as gone for me.
+                // Left or removed by the host: the same as gone for me.
+                isOut = latest.map { !$0.participantIds.contains(me.id) } ?? false
                 lammah = latest.flatMap { $0.participantIds.contains(me.id) ? $0 : nil }
                 isGone = lammah == nil
                 if let latest {

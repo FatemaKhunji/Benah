@@ -254,6 +254,8 @@ extension LammahService {
             guard lammah.needsHostDayDecision else { throw LammahError.wrongStage }
             let days = lammah.suggestedVoteDays
             guard let first = days.first else { throw LammahError.invalid("Nobody is free on these dates. Change the dates.") }
+            let leftOut = lammah.unavailable.filter { $0 != myId }
+            lammah.movedOnWithoutIds = leftOut.isEmpty ? nil : leftOut
             if days.count == 1 {
                 lammah.confirmDay(first)
             } else {
@@ -292,6 +294,8 @@ extension LammahService {
             }
             lammah.unavailableIds = nil
             lammah.staleAvailabilityIds = nil
+            lammah.stayingIds = nil
+            lammah.movedOnWithoutIds = nil
             lammah.dateVotes = [:]
             lammah.dateVoteClosed = nil
             lammah.stage = .dateVote

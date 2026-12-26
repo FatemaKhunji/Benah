@@ -33,6 +33,8 @@ struct MainTabView: View {
                 tabLayout
             }
         }
+        // A Lammah going ahead without me: stay in or leave, whichever screen I'm on.
+        .lammahDateFitPrompt()
         // "You're offline" at the top of every screen while there's no connection.
         .overlay(alignment: .top) {
             if !Connectivity.shared.isOnline {

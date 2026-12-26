@@ -18,13 +18,15 @@ struct QattahRow: Identifiable, Hashable {
     }
 
     let qattah: Qattah
-    /// Who and what: "You organise · Equal split", "From Maryam · Receipt".
+    /// The type, and for a member who it's from: "Equal split", "From Maryam · Receipt".
     let subtitle: String
-    /// The money line: "BHD 12.000 of 40.000 paid", "Your share BHD 5.000".
-    let detail: String
+    /// The big amount: "BHD 12.000". nil = only `note` is shown.
+    let amount: String?
+    /// What it is: "/ 24.000 paid", "your share", "Choose what you had and pay".
+    let note: String
     let badge: Badge?
-    /// The host's progress bar (0…1) while it's open; nil = no bar.
-    var progress: Double?
+    /// "2 of 4 paid", "3 contributors". nil on finished cards, which stay short.
+    var people: String?
     /// Finished (closed or everyone paid): the card is shown faded and can be removed.
     var isFinished = false
 
@@ -40,6 +42,20 @@ struct QattahHomeSections {
 
     var isEmpty: Bool {
         needsAction.isEmpty && organise.isEmpty && takePart.isEmpty && completed.isEmpty
+    }
+
+    /// The filter button on the Qattah home.
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All", splits = "Splits", collections = "Collections"
+        var id: Self { self }
+    }
+
+    func only(_ filter: Filter) -> QattahHomeSections {
+        func keep(_ rows: [QattahRow]) -> [QattahRow] {
+            filter == .all ? rows : rows.filter { $0.qattah.isCollection == (filter == .collections) }
+        }
+        return QattahHomeSections(needsAction: keep(needsAction), organise: keep(organise),
+                                  takePart: keep(takePart), completed: keep(completed))
     }
 }
 
@@ -88,11 +104,12 @@ final class QattahHomeViewModel {
         let shown = qattahs.filter { !$0.hiddenFor.contains(uid) }
         for qattah in shown.sorted(by: { $0.createdAt > $1.createdAt }) {
             let isHost = qattah.hostId == uid
+            let money = money(for: qattah, uid: uid)
             let row = QattahRow(qattah: qattah,
                                 subtitle: subtitle(for: qattah, uid: uid),
-                                detail: detail(for: qattah, uid: uid),
+                                amount: money.amount, note: money.note,
                                 badge: badge(for: qattah, uid: uid),
-                                progress: isHost ? progress(for: qattah) : nil,
+                                people: qattah.isFinished ? nil : people(in: qattah),
                                 isFinished: qattah.isFinished)
             if qattah.isFinished {
                 sections.completed.append(row)
@@ -156,35 +173,32 @@ final class QattahHomeViewModel {
 
     // MARK: - Card text
 
-    /// Who and what kind: "You organise · Equal split" or "From Maryam Ali · Receipt".
     private func subtitle(for qattah: Qattah, uid: String) -> String {
-        let who = qattah.hostId == uid ? "You organise" : "From \(names.names[qattah.hostId] ?? "the host")"
-        return "\(who) · \(Self.kindLabel(qattah))"
+        let kind = Self.kindLabel(qattah)
+        return qattah.hostId == uid ? kind : "From \(names.names[qattah.hostId] ?? "the host") · \(kind)"
     }
 
-    /// The one money line under the title.
-    private func detail(for qattah: Qattah, uid: String) -> String {
-        let isHost = qattah.hostId == uid
-        let myShare = qattah.shares[uid] ?? .zero
+    /// The money line: the host sees what came in, a member sees their own share.
+    private func money(for qattah: Qattah, uid: String) -> (amount: String?, note: String) {
+        let collected = qattah.collected.formatted()
         switch qattah.kind {
-        case .itemised where qattah.isPicking && !isHost && !qattah.hasPaid(uid):
-            return qattah.isFinished ? "You didn't choose anything" : "Choose what you had and pay"
-        case .equal, .custom, .itemised:
-            if isHost { return "\(qattah.collected.formatted()) of \(Self.number(qattah.total)) paid" }
-            return qattah.hasPaid(uid) ? "You paid \(myShare.formatted())" : "Your share \(myShare.formatted())"
-        case .target:
-            return "\(qattah.collected.formatted()) of \(Self.number(qattah.target ?? .zero)) collected"
         case .flexible:
-            return "\(qattah.collected.formatted()) collected"
+            return (collected, "collected")
+        case .target:
+            return (collected, "/ \(Self.number(qattah.target ?? .zero)) collected")
+        case .equal, .custom, .itemised:
+            if qattah.hostId == uid { return (collected, "/ \(Self.number(qattah.total)) paid") }
+            if qattah.isPicking && !qattah.hasPaid(uid) {
+                return (nil, qattah.isFinished ? "You didn't choose anything" : "Choose what you had and pay")
+            }
+            return ((qattah.shares[uid] ?? .zero).formatted(), qattah.hasPaid(uid) ? "you paid" : "your share")
         }
     }
 
-    /// The host's bar while it's open; nil for flexible and finished ones.
-    private func progress(for qattah: Qattah) -> Double? {
-        guard !qattah.isFinished, qattah.kind != .flexible else { return nil }
-        let goal = (qattah.kind == .target ? qattah.target : qattah.total) ?? .zero
-        guard goal > .zero else { return nil }
-        return min(1, Double(qattah.collected.fils) / Double(goal.fils))
+    private func people(in qattah: Qattah) -> String {
+        let done = qattah.peopleDone.count
+        if qattah.isCollection { return done == 1 ? "1 contributor" : "\(done) contributors" }
+        return "\(done) of \(qattah.peopleCounted.count) paid"
     }
 
     private static func kindLabel(_ qattah: Qattah) -> String {
@@ -192,13 +206,13 @@ final class QattahHomeViewModel {
         switch qattah.kind {
         case .equal: return "Equal split"
         case .custom: return "Custom split"
-        case .target: return "Target"
-        case .flexible: return "Flexible"
+        case .target: return "Target collection"
+        case .flexible: return "Flexible collection"
         case .itemised: return "Receipt"
         }
     }
 
-    /// "240.000" (no "BHD"), for "BHD 160.000 of 240.000".
+    /// "240.000" (no "BHD"), for "BHD 160.000 / 240.000".
     private static func number(_ money: Money) -> String {
         money.formatted().replacingOccurrences(of: "BHD ", with: "")
     }

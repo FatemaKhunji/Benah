@@ -112,6 +112,33 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var isBalanced: Bool { shares.values.reduce(.zero, +) == total }
 }
 
+// MARK: - Progress (the Qattah home cards)
+
+extension Qattah {
+    var isCollection: Bool { kind == .target || kind == .flexible }
+
+    /// Everyone the progress is about: people who owe something, or everyone in it when
+    /// amounts aren't fixed (collections, and receipts still being chosen).
+    var peopleCounted: [String] {
+        if isCollection || isPicking { return participantIds }
+        return participantIds.filter { (shares[$0] ?? .zero) > .zero }
+    }
+
+    /// Those of them who paid (collections: gave something).
+    var peopleDone: [String] {
+        peopleCounted.filter { isCollection ? (paid[$0] ?? .zero) > .zero : hasPaid($0) }
+    }
+
+    /// How much of the total (or target) is collected, 0–100. nil when there is no goal.
+    /// Rounded down, so 100 means really everything.
+    var fundedPercent: Int? {
+        guard kind != .flexible else { return nil }
+        let goal = (kind == .target ? target : total) ?? .zero
+        guard goal > .zero else { return nil }
+        return min(100, collected.fils * 100 / goal.fils)
+    }
+}
+
 /// One line of a scanned receipt. Who had it is kept in `Qattah.picks`.
 struct ReceiptItem: Codable, Identifiable, Hashable, Sendable {
     var id: String

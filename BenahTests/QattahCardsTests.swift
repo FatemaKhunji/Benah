@@ -1,0 +1,76 @@
+// QattahCardsTests.swift
+// The numbers on the Qattah home cards, and what a Qattah notification says on the device.
+
+import XCTest
+@testable import Benah
+
+final class QattahCardsTests: XCTestCase {
+    private func qattah(_ kind: Qattah.Kind, people: [String] = ["host", "sara", "ali"]) -> Qattah {
+        Qattah(id: "q", title: "Dinner", kind: kind, hostId: "host", participantIds: people)
+    }
+
+    // MARK: Cards
+
+    func testASplitCountsOnlyPeopleWhoOweSomething() {
+        var q = qattah(.custom, people: ["host", "sara", "ali", "noor"])
+        q.total = Money(fils: 10_000)
+        q.shares = ["host": Money(fils: 4000), "sara": Money(fils: 6000), "ali": .zero]
+        q.paid = ["host": Money(fils: 4000)]
+        XCTAssertEqual(q.peopleCounted, ["host", "sara"])
+        XCTAssertEqual(q.peopleDone, ["host"])
+        XCTAssertEqual(q.fundedPercent, 40)
+    }
+
+    func testAReceiptCountsEveryoneUntilTheyChoose() throws {
+        var q = qattah(.itemised)
+        q.items = [ReceiptItem(id: "a", name: "Pizza", unitPrice: Money(fils: 3000), quantity: 3)]
+        q.total = Money(fils: 9000)
+        XCTAssertEqual(q.peopleCounted.count, 3)
+        XCTAssertTrue(q.peopleDone.isEmpty)
+        q.paid["sara"] = try q.choose(["a": ReceiptItem.partsPerPiece], by: "sara")
+        XCTAssertEqual(q.peopleDone, ["sara"])
+        XCTAssertEqual(q.fundedPercent, 33, "rounded down")
+    }
+
+    func testCollectionsCountContributors() {
+        var q = qattah(.target)
+        q.target = Money(fils: 30_000)
+        q.paid = ["sara": Money(fils: 15_000), "ali": .zero]
+        XCTAssertEqual(q.peopleDone, ["sara"])
+        XCTAssertEqual(q.fundedPercent, 50)
+        XCTAssertNil(qattah(.flexible).fundedPercent, "no goal, so no bar")
+    }
+
+    // MARK: Notifications on the device
+
+    private func note(_ kind: AppNotification.Kind, _ title: String, _ body: String = "",
+                      module: Module = .qattah) -> AppNotification {
+        AppNotification(id: "n", kind: kind, module: module, title: title, body: body, groupId: "q")
+    }
+
+    func testQattahNotificationsNameQattahAndSayWhatToDo() {
+        let new = DeviceNotificationContent.make(for: note(.paymentDue, "Sara Ali added you to Dinner", "Choose what you had and pay."))
+        XCTAssertEqual(new?.title, "New Qattah")
+        XCTAssertEqual(new?.body, "Sara Ali added you to Dinner. Choose what you had and pay.")
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.reminder, "x"))?.title, "Qattah reminder")
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.general, "x"))?.title, "Qattah closed")
+    }
+
+    func testAmountsStayOffTheLockScreen() {
+        let paid = DeviceNotificationContent.make(for: note(.paymentReceived, "Sara Ali paid for Dinner", "They paid BHD 5.000."))
+        XCTAssertEqual(paid?.title, "Qattah payment")
+        XCTAssertEqual(paid?.body, "Sara Ali paid for Dinner")
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.paymentDue, "BHD 5 lunch", "Help reach BHD 30.000."))?.body,
+                       "Open Benah to see the details.")
+    }
+
+    func testOtherModulesAreUnchanged() {
+        for module in [Module.jamiya, .lammah] {
+            for kind in [AppNotification.Kind.paymentDue, .reminder, .general, .paymentReceived] {
+                XCTAssertNil(DeviceNotificationContent.make(for: note(kind, "x", module: module)))
+                XCTAssertFalse(DeviceNotificationContent.isShown(note(kind, "x", module: module)))
+            }
+        }
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.invitation, "x", module: .jamiya))?.title, "New Jam'iya invitation")
+    }
+}

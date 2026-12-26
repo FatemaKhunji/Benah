@@ -4,7 +4,8 @@
 //   • Q3 custom split:         an amount per person that must add up to the total
 //   • Q4 target collection:    collect towards a goal
 //   • Q5 flexible collection:  no target, people give what they want
-//   • R1–R4 scanned receipt:   scan, fix the lines, send; everyone chooses and pays
+//   • R1–R4 scanned receipt:   part of the two splits. A scan fills the bill total, and the
+//                              host can let everyone choose (and pay for) their own items
 //
 // The host is always included. Members are picked with the shared PeoplePicker (the
 // phone's contacts that are on Benah), the same one Jam'iya uses.
@@ -15,7 +16,12 @@ import Observation
 @Observable
 @MainActor
 final class QattahSetupViewModel {
+    /// The type picked in "New Qattah".
     let kind: Qattah.Kind
+    /// Splits with a scanned receipt: everyone chooses the items they had.
+    var byItems = false
+    /// What is saved: a split by items is stored as `itemised`.
+    var savedKind: Qattah.Kind { byItems ? .itemised : kind }
 
     var title = ""
     /// The bill total (equal / custom) or the target (target collection).
@@ -78,7 +84,11 @@ final class QattahSetupViewModel {
 
     var hostId: String { session.userId ?? "" }
 
-    var needsAmount: Bool { kind != .flexible && kind != .itemised }
+    /// Splitting a bill (it can be scanned), not collecting money.
+    var isSplit: Bool { kind == .equal || kind == .custom }
+
+    /// The amount is typed. (By items, it's what the receipt adds up to.)
+    var needsAmount: Bool { kind != .flexible && !byItems }
 
     var amountLabel: String { kind == .target ? "Target amount" : "Bill total" }
 
@@ -102,6 +112,13 @@ final class QattahSetupViewModel {
         guard let amount, participantIds.count > 1 else { return [:] }
         let parts = amount.split(into: participantIds.count)
         return Dictionary(uniqueKeysWithValues: zip(participantIds, parts))
+    }
+
+    /// "BHD 5.000", or "BHD 3.333 – 3.334" when it doesn't divide evenly.
+    var shareText: String {
+        let shares = equalShares.values
+        guard let low = shares.min(), let high = shares.max() else { return Money.zero.formatted() }
+        return low == high ? low.formatted() : "\(low.formatted()) – \(high.plainText)"
     }
 
     /// Custom split: what has been typed for each person (blank counts as zero).
@@ -145,9 +162,11 @@ final class QattahSetupViewModel {
         return scannedTotal
     }
 
-    /// Fills the lines from the text read on the photo (replaces what was there).
-    func applyScan(rows: [String]) {
+    /// Fills the lines and the bill total from the text read on the photo (replaces what
+    /// was there). Returns false, changing nothing, when no price was found.
+    func applyScan(rows: [String]) -> Bool {
         let parsed = ReceiptParser.parse(rows)
+        guard !parsed.items.isEmpty || (parsed.total ?? .zero) > .zero else { return false }
         items = parsed.items.map {
             let priceText = $0.unitPrice.plainText
             return DraftItem(id: session.store.newId(), name: $0.name, quantity: $0.quantity, priceText: priceText,
@@ -160,6 +179,19 @@ final class QattahSetupViewModel {
         vatIncluded = parsed.vatIncluded
         vatNeedsCheck = parsed.vatUncertain
         scannedTotal = parsed.total
+        amountText = (parsed.total ?? receiptTotal).plainText
+        // Different amounts from a receipt: usually what each person had.
+        if items.isEmpty { byItems = false } else if kind == .custom { byItems = true }
+        return true
+    }
+
+    /// Back to a typed total.
+    func removeReceipt() {
+        byItems = false
+        items = []
+        (vatText, serviceText, discountText) = ("", "", "")
+        vatIncluded = false
+        scannedTotal = nil
     }
 
     /// A new empty line, for the edit sheet. It's only added when saved.
@@ -189,15 +221,15 @@ final class QattahSetupViewModel {
         return qattah
     }
 
-    func removeItems(at offsets: IndexSet) {
-        items.remove(atOffsets: offsets)
+    func delete(_ item: DraftItem) {
+        items.removeAll { $0.id == item.id }
     }
 
     /// Why "Create" is disabled, in words. nil when everything is ready.
     var validationMessage: String? {
         if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give it a name." }
-        if kind == .itemised {
-            if items.isEmpty { return "Scan the receipt." }
+        if byItems {
+            if items.isEmpty { return "Add at least one item." }
             if items.contains(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
                 return "Give every item a name."
             }
@@ -215,7 +247,7 @@ final class QattahSetupViewModel {
             if amount > Qattah.maximum { return Self.tooBig }
         }
         if selectedIds.isEmpty { return "Choose at least one person." }
-        if kind == .custom {
+        if savedKind == .custom {
             if !invalidCustomIds.isEmpty { return "Check the amounts: use numbers like 12.500." }
             if remaining > .zero { return "Amounts must add up to the total: \(remaining.formatted()) left." }
             if remaining < .zero { return "Amounts are \(Money(fils: -remaining.fils).formatted()) over the total." }
@@ -225,7 +257,7 @@ final class QattahSetupViewModel {
 
     /// Shown in red above the button when the amount is over the limit.
     var overLimitMessage: String? {
-        let total = kind == .itemised ? receiptTotal : (amount ?? .zero)
+        let total = byItems ? receiptTotal : (amount ?? .zero)
         return total > Qattah.maximum ? Self.tooBig : nil
     }
 
@@ -279,9 +311,9 @@ final class QattahSetupViewModel {
         defer { isSaving = false }
 
         let name = title.trimmingCharacters(in: .whitespaces)
-        var qattah = Qattah(id: session.store.newId(), title: name, kind: kind,
+        var qattah = Qattah(id: session.store.newId(), title: name, kind: savedKind,
                             hostId: uid, participantIds: participantIds)
-        switch kind {
+        switch savedKind {
         case .equal:
             qattah.total = amount ?? .zero
             qattah.shares = equalShares
@@ -304,16 +336,16 @@ final class QattahSetupViewModel {
         do {
             try await session.store.create(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)")
             let hostName = session.currentUser?.fullName ?? "Someone"
-            let body: String = switch kind {
+            let body: String = switch savedKind {
             case .equal, .custom: "Your share is ready to pay."
             case .target: "Help reach \((amount ?? .zero).formatted())."
             case .itemised: "Choose what you had and pay."
-            default: "Give any amount you like."
+            case .flexible: "Give any amount you like."
             }
             try? await session.notifications.send(
                 to: Array(selectedIds), kind: .paymentDue, module: .qattah,
-                title: "\(hostName) added you to \(name)", body: body, groupId: qattah.id)
-            session.analytics.log(.groupCreated, ["module": "qattah", "kind": kind.rawValue])
+                title: "\(hostName) added you to \(name)", body: body, groupId: qattah.id, from: uid)
+            session.analytics.log(.groupCreated, ["module": "qattah", "kind": savedKind.rawValue])
             return true
         } catch {
             errorMessage = error.localizedDescription

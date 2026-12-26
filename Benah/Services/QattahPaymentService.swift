@@ -71,7 +71,7 @@ struct QattahPaymentService {
         if qattah.hostId != myId {
             try? await session.notifications.send(
                 to: [qattah.hostId], kind: .paymentReceived, module: .qattah,
-                title: "\(me.fullName) paid \(amount.formatted())", body: qattah.title,
+                title: "\(me.fullName) paid for \(qattah.title)", body: "They paid \(amount.formatted()).",
                 groupId: qattah.id, referenceId: record.id, from: myId)
         }
         session.analytics.log(.paymentCompleted, ["module": "qattah", "method": method.rawValue])

@@ -23,6 +23,7 @@ struct QattahHomeView: View {
     /// Press and hold a finished card: pick several to remove at once.
     @State private var isSelecting = false
     @State private var selectedIds: Set<String> = []
+    @State private var filter = QattahHomeSections.Filter.all
     /// The card tapped.
     @State private var openQattah: Qattah?
     /// The account the list belongs to.
@@ -36,16 +37,11 @@ struct QattahHomeView: View {
                 PausedBanner(module: .qattah)
                 if let viewModel {
                     LoadStateView(viewModel.state) { sections in
-                        VStack(alignment: .leading, spacing: Space.s16) {
-                            section("Needs your action", rows: sections.needsAction)
-                            section("You organise", rows: sections.organise)
-                            section("You take part in", rows: sections.takePart)
-                            section("Completed", rows: sections.completed, selectable: true)
-                        }
+                        list(sections.only(filter))
                     } empty: {
                         EmptyStateView(icon: .qattah, module: .qattah,
                                        title: "Nothing to split yet",
-                                       message: "Split a bill or collect money for a shared cost. Scanning a receipt makes it quick.",
+                                       message: "Split a bill or collect money for a shared cost. You can scan the receipt too.",
                                        primary: ("Start a Qattah", {
                                            // Restricted or paused: the note above explains why nothing opens.
                                            if !session.isLimited && !FeatureFlags.shared.isPaused(.qattah) { showNewQattah = true }
@@ -184,7 +180,7 @@ struct QattahHomeView: View {
     /// The finished Qattahs on screen (the only ones that can be removed).
     private var finishedQattahs: [Qattah] {
         guard case .loaded(let sections) = viewModel?.state else { return [] }
-        return sections.completed.map(\.qattah)
+        return sections.only(filter).completed.map(\.qattah)
     }
 
     private func tap(_ row: QattahRow) {
@@ -222,9 +218,60 @@ struct QattahHomeView: View {
         }
     }
 
+    private struct CardGroup: Identifiable {
+        let title: String
+        let rows: [QattahRow]
+        var id: String { title }
+    }
+
+    private func list(_ sections: QattahHomeSections) -> some View {
+        let all = [
+            CardGroup(title: "Needs your action", rows: sections.needsAction),
+            CardGroup(title: "You organise", rows: sections.organise),
+            CardGroup(title: "You take part in", rows: sections.takePart),
+            CardGroup(title: "Completed", rows: sections.completed),
+        ]
+        let groups = all.filter { !$0.rows.isEmpty }
+        return VStack(alignment: .leading, spacing: Space.s16) {
+            // The filter button sits on the first section, wherever that is.
+            ForEach(groups) { group in
+                section(group.title, rows: group.rows, selectable: group.title == "Completed",
+                        showsFilter: group.title == groups.first?.title)
+            }
+            if groups.isEmpty {
+                HStack {
+                    Text("No \(filter.rawValue.lowercased()) yet")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                    Spacer()
+                    filterMenu
+                }
+                .padding(.top, Space.s8)
+            }
+        }
+        .onChange(of: filter) { stopSelecting() }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter) {
+                ForEach(QattahHomeSections.Filter.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            BenahIconView(.sliders, size: 18)
+                .foregroundStyle(filter == .all ? Color.benah.brandNavy : Color.benah.qattah)
+                .frame(width: 36, height: 36)
+                .background(filter == .all ? Color.clear : Color.benah.qattahTint, in: Circle())
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.rawValue)
+    }
+
     /// A titled list of cards, like the Lammah and Jam'iya tabs. Hidden when empty.
     @ViewBuilder
-    private func section(_ title: LocalizedStringKey, rows: [QattahRow], selectable: Bool = false) -> some View {
+    private func section(_ title: String, rows: [QattahRow], selectable: Bool, showsFilter: Bool) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
                 HStack {
@@ -233,7 +280,7 @@ struct QattahHomeView: View {
                         .foregroundStyle(Color.benah.textSecondary)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if selectable && isSelecting { selectionControls }
+                    if selectable && isSelecting { selectionControls } else if showsFilter { filterMenu }
                 }
                 .frame(minHeight: 36)
                 ForEach(rows) { row in
@@ -268,7 +315,8 @@ struct QattahHomeView: View {
     }
 }
 
-/// One Qattah card: icon, title, who/what, badge, the money line and (host) a progress bar.
+/// One Qattah card: icon, title and type; the amount and badge; then, while it's open, how
+/// much is in and who has paid.
 struct QattahCard: View {
     let row: QattahRow
     /// While picking several to remove: ticked or not. nil = no circle.
@@ -302,25 +350,84 @@ struct QattahCard: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: Space.s8)
+                BenahIconView(.chevron, size: 14)
+                    .foregroundStyle(Color.benah.textTertiary)
+                    .frame(height: 44)
+                    .accessibilityHidden(true)
+            }
+
+            HStack(spacing: Space.s8) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                    if let amount = row.amount {
+                        Text(amount)
+                            .benahFont(.title2)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    }
+                    Text(row.note)
+                        .benahFont(row.amount == nil ? .bodyMStrong : .caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                Spacer(minLength: Space.s4)
                 if let badge = row.badge {
                     StatusBadge(badge.text, tone: badge.tone)
+                        .fixedSize()
                 }
             }
 
-            Text(row.detail)
-                .benahFont(.captionStrong)
-                .foregroundStyle(Color.benah.textSecondary)
-
-            if let progress = row.progress {
-                ProgressView(value: progress)
-                    .tint(Color.benah.qattahSolid)
-                    .accessibilityHidden(true)
+            // Finished cards stay short.
+            if let people = row.people {
+                Divider()
+                if let percent = row.qattah.fundedPercent {
+                    HStack(spacing: Space.s12) {
+                        ProgressView(value: Double(percent), total: 100)
+                            .tint(Color.benah.qattahSolid)
+                            .accessibilityHidden(true)
+                        Text("\(percent)%")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                }
+                HStack(spacing: Space.s8) {
+                    PaidCircles(done: row.qattah.peopleDone.count, total: row.qattah.peopleCounted.count)
+                    Spacer(minLength: Space.s8)
+                    Text(people)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
             }
         }
         .benahCard()
         .opacity(row.isFinished && selection != true ? 0.55 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A tick for each person who paid, then a person for each who hasn't (6 circles at most).
+private struct PaidCircles: View {
+    let done: Int
+    let total: Int
+
+    private var shown: Int { total > 6 ? 5 : total }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<shown, id: \.self) { index in
+                let paid = index < done
+                BenahIconView(paid ? .check : .user, size: 13)
+                    .foregroundStyle(paid ? Color.benah.qattah : Color.benah.textSecondary)
+                    .frame(width: 28, height: 28)
+                    .background(paid ? Color.benah.qattahTint : Color.benah.bgCanvas, in: Circle())
+            }
+            if total > shown {
+                Text("+\(total - shown)")
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+        .accessibilityHidden(true) // the count is written next to them
     }
 }
 

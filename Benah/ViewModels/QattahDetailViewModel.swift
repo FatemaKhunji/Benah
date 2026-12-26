@@ -157,8 +157,8 @@ final class QattahDetailViewModel {
         let host = session.currentUser?.fullName ?? "The host"
         try? await session.notifications.send(
             to: [userId], kind: .paymentReceived, module: .qattah,
-            title: "\(host) marked you as paid",
-            body: "\(qattah.title): \(amount.formatted()) in cash.", groupId: qattah.id,
+            title: "\(host) marked you as paid in \(qattah.title)",
+            body: "You gave \(amount.formatted()) in cash.", groupId: qattah.id,
             referenceId: record.id, from: uid)
     }
 
@@ -201,8 +201,9 @@ final class QattahDetailViewModel {
         for id in ids {
             let due = (qattah.shares[id] ?? .zero) - (qattah.paid[id] ?? .zero)
             let note = AppNotification(id: session.store.newId(), kind: .reminder, module: .qattah,
-                                       title: "Reminder: \(qattah.title)",
-                                       body: qattah.isPicking ? "Choose what you had and pay." : "Your share is \(due.formatted()).",
+                                       title: qattah.isPicking ? "Choose what you had in \(qattah.title)"
+                                                               : "Your share of \(qattah.title) is still to pay",
+                                       body: qattah.isPicking ? "Then pay for your items." : "You owe \(due.formatted()).",
                                        groupId: qattah.id, fromUserId: uid)
             writes.append(BatchWrite(path: NotificationService.path(id, note.id), value: note))
         }

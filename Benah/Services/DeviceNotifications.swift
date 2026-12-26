@@ -43,12 +43,35 @@ enum NotificationPermission {
 /// Lock-screen safe text: a short headline per kind and the notification's title,
 /// never amounts (those stay inside the app).
 enum DeviceNotificationContent {
-    /// The kinds shown on the device (everything still appears in the in-app list).
+    /// The Jam'iya kinds shown on the device (everything still appears in the in-app list).
+    /// Qattah has its own list in `qattahHeadline`.
     static let kinds: Set<AppNotification.Kind> = [
         .invitation, .invitationReminder, .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled,
     ]
 
+    /// Is this one shown on the device, or only in the in-app list?
+    static func isShown(_ notification: AppNotification) -> Bool {
+        notification.module == .qattah ? qattahHeadline(notification.kind) != nil : kinds.contains(notification.kind)
+    }
+
+    /// The headline of a Qattah notification; nil = only in the in-app list.
+    private static func qattahHeadline(_ kind: AppNotification.Kind) -> String? {
+        switch kind {
+        case .paymentDue: "New Qattah"
+        case .reminder: "Qattah reminder"
+        case .paymentReceived: "Qattah payment"
+        case .general: "Qattah closed"
+        default: nil
+        }
+    }
+
     static func make(for notification: AppNotification) -> (title: String, body: String)? {
+        if notification.module == .qattah {
+            guard let headline = qattahHeadline(notification.kind) else { return nil }
+            // What happened, then what to do. A part that mentions an amount is left out.
+            let parts = [notification.title, notification.body].filter { !$0.isEmpty && safe($0) == $0 }
+            return (headline, parts.isEmpty ? hidden : parts.joined(separator: ". "))
+        }
         guard kinds.contains(notification.kind) else { return nil }
         let headline: String
         switch notification.kind {
@@ -63,11 +86,13 @@ enum DeviceNotificationContent {
         return (headline, safe(notification.title))
     }
 
+    private static let hidden = "Open Benah to see the details."
+
     /// Replaces any text that mentions money with a neutral line.
     static func safe(_ text: String) -> String {
         let money = #"(BHD|BD)\s?[0-9]|[0-9]+\.[0-9]{3}|\bBHD\b|\bdinar"#
         if text.range(of: money, options: [.regularExpression, .caseInsensitive]) != nil {
-            return "Open Benah to see the details."
+            return hidden
         }
         return text
     }
@@ -126,7 +151,7 @@ final class LocalNotifier {
                            now: Date = .now) -> [AppNotification] {
         if isFirstSnapshot && seen.isEmpty { return [] }
         return items.filter {
-            !$0.isRead && !seen.contains($0.id) && DeviceNotificationContent.kinds.contains($0.kind)
+            !$0.isRead && !seen.contains($0.id) && DeviceNotificationContent.isShown($0)
                 && now.timeIntervalSince($0.createdAt) < freshness
         }
     }

@@ -9,7 +9,8 @@
 // newer copy instead of overwriting it, so nobody's change is lost.
 //
 // Tasks: J2 create · J3 invite · J4 turns & start · J5 join with code ·
-//        J6 leave · J7 pay, remind, next round · J8 direct swap · J9 group swap
+//        J6 leave · J7 start, remind · J8 direct swap · J9 group swap
+// Payments, debts and moving to the next round: JamiyaService+Payments.swift
 
 import Foundation
 
@@ -18,6 +19,7 @@ enum JamiyaError: LocalizedError, Equatable {
     case swapNotPossible, requestClosed, pendingRequest, alreadyStarted
     case tooFewPlaces(Int)
     case notInvited, turnChangeClosed, chooseTurnFirst, swapConflict
+    case proofNeeded, paymentWaiting, debtBlocksEarlierTurn
 
     var errorDescription: String? {
         switch self {
@@ -27,7 +29,7 @@ enum JamiyaError: LocalizedError, Equatable {
         case .alreadyMember: "You're already in this Jam'iya"
         case .notHost: "Only the host can do this"
         case .notReady: "Every member needs to join and choose a turn first"
-        case .alreadyPaid: "You've already paid this round"
+        case .alreadyPaid: "This has already been paid"
         case .swapNotPossible: "These turns can't be swapped any more"
         case .requestClosed: "This request has already been answered or cancelled"
         case .pendingRequest: "You already have a swap request waiting"
@@ -37,6 +39,9 @@ enum JamiyaError: LocalizedError, Equatable {
         case .turnChangeClosed: "Turns can't be changed directly any more. Ask another member to swap"
         case .chooseTurnFirst: "Choose a turn first, then you can ask to swap"
         case .swapConflict: "This member has already asked to swap with you. Open their request instead"
+        case .proofNeeded: "Add the reference number and a screenshot"
+        case .paymentWaiting: "A payment for this is already waiting for an answer"
+        case .debtBlocksEarlierTurn: "Someone who still owes money can't move to an earlier turn"
         }
     }
 }
@@ -61,7 +66,7 @@ struct JamiyaService {
     /// Edits one Jam'iya as a transaction (see the note at the top). `edit` may run more
     /// than once, so it only changes the value; notifications are sent afterwards.
     @discardableResult
-    private func change(_ id: String, _ edit: @escaping @Sendable (inout Jamiya) throws -> Void) async throws -> Jamiya {
+    func change(_ id: String, _ edit: @escaping @Sendable (inout Jamiya) throws -> Void) async throws -> Jamiya {
         do {
             return try await store.update(Jamiya.self, at: path(id), edit)
         } catch DataStoreError.notFound {
@@ -122,7 +127,7 @@ struct JamiyaService {
 
     /// Sends through the team's shared NotificationService (task F7). A failed
     /// notification never undoes the change itself, so errors are ignored here.
-    private func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String,
+    func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String,
                         jamiya: Jamiya, referenceId: String? = nil, includingMe: Bool = false) async {
         let others = includingMe ? userIds : userIds.filter { $0 != me.id }
         guard !others.isEmpty else { return }
@@ -137,7 +142,8 @@ struct JamiyaService {
                 startDate: Date) async throws -> Jamiya {
         let jamiya = Jamiya(id: store.newId(), name: name, description: description, hostId: me.id,
                             memberIds: [me.id], memberCount: memberCount, monthlyContribution: monthly,
-                            joinCode: Self.makeJoinCode(), startDate: startDate)
+                            joinCode: Self.makeJoinCode(), startDate: startDate,
+                            rulesAccepted: [me.id: .now])
         try await store.create(jamiya, at: path(jamiya.id))
         let lookup = JoinCode(id: Self.normalised(jamiya.joinCode), module: .jamiya,
                               groupId: jamiya.id, hostId: me.id)
@@ -323,6 +329,7 @@ struct JamiyaService {
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
+            jamiya.acceptRules(as: myId)
         }
         await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
                      body: "\(jamiya.joinedIds.count) of \(jamiya.memberCount) members have joined.", jamiya: jamiya)
@@ -365,6 +372,7 @@ struct JamiyaService {
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
             guard !jamiya.isFull else { throw JamiyaError.full }
             jamiya.memberIds.append(myId)
+            jamiya.acceptRules(as: myId)
         }
         await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
                      body: "They used your join code. \(jamiya.joinedIds.count) of \(jamiya.memberCount) members are in.",
@@ -413,6 +421,7 @@ struct JamiyaService {
             }
             jamiya.status = .active
             jamiya.currentRound = 1
+            jamiya.ledgerStart = 1
             jamiya.paidThisRound = [:]
         }) else { return }
         try? await NotificationService(store: store)
@@ -444,54 +453,23 @@ struct JamiyaService {
 
     // MARK: - J7 · Active round
 
-    /// Simulated payment: no real money moves. Saved so the group sees who paid.
-    func pay(_ jamiyaId: String, method: PaymentRecord.Method) async throws {
-        let myId = me.id
-        let before = try await latest(jamiyaId)
-        guard before.status == .active else { throw JamiyaError.notReady }
-        guard !before.hasPaid(myId) else { throw JamiyaError.alreadyPaid }
-        let round = before.currentRound
-        let record = PaymentRecord(id: store.newId(), payerId: myId, amount: before.monthlyContribution,
-                                   method: method, module: .jamiya, groupId: before.id,
-                                   round: round, status: .succeeded)
-        try await store.create(record, at: "\(FirestorePath.payments)/\(record.id)")
-        // Only my own flag changes, so another member paying at the same moment is kept.
-        let jamiya = try await change(jamiyaId) { jamiya in
-            guard jamiya.status == .active, jamiya.currentRound == round else { throw JamiyaError.notReady }
-            jamiya.paidThisRound[myId] = true
-        }
-        await notify([jamiya.hostId], kind: .paymentReceived,
-                     title: "\(me.fullName) paid round \(jamiya.currentRound)", body: jamiya.name, jamiya: jamiya)
-    }
-
     func remind(_ userIds: [String], in jamiya: Jamiya) async {
         await notify(userIds, kind: .reminder, title: "Reminder: \(jamiya.name) payment due",
                      body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) is due \(jamiya.dueDate(ofRound: jamiya.currentRound).benahDay).",
                      jamiya: jamiya)
     }
 
-    /// Host: a member paid outside the app (cash, bank transfer…).
-    func markPaidOutside(_ userId: String, in jamiyaId: String) async throws {
-        let myId = me.id
-        let jamiya = try await change(jamiyaId) { jamiya in
-            guard jamiya.hostId == myId else { throw JamiyaError.notHost }
-            guard jamiya.status == .active else { throw JamiyaError.notReady }
-            jamiya.paidThisRound[userId] = true
-        }
-        await notify([userId], kind: .paymentReceived,
-                     title: "\(me.firstName) marked your round \(jamiya.currentRound) payment as paid",
-                     body: jamiya.name, jamiya: jamiya)
-    }
-
     /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:
     ///  • from the start of the day before the due day → "due tomorrow" (or "today") to everyone who hasn't paid
-    ///  • once the whole due day has passed → "you missed it" to them, "X missed a contribution" to the rest
+    ///  • once the whole due day has passed → "X missed a contribution" to the rest
+    /// Then the late and debt notices (see sendPaymentNotices).
     /// (A real app would do this on a server at a fixed time; this keeps it simple.)
     func sendAutomaticNotices(_ jamiyaId: String) async {
         guard let current = try? await latest(jamiyaId) else { return }
+        await sendPaymentNotices(current)
         let round = current.currentRound
         let due = current.noticeDue()
-        guard due != .none, current.joinedIds.contains(where: { !current.hasPaid($0) }) else { return }
+        guard due != .none, current.joinedIds.contains(where: { current.needsToPay($0) }) else { return }
         // Claim this round's notice in a transaction: if two members open the Jam'iya at
         // the same moment, only one of them sends it.
         guard let jamiya = try? await change(jamiyaId, { jamiya in
@@ -509,14 +487,12 @@ struct JamiyaService {
             }
         }) else { return }
 
-        let unpaid = jamiya.joinedIds.filter { !jamiya.hasPaid($0) }
+        let unpaid = jamiya.joinedIds.filter { jamiya.needsToPay($0) }
         guard !unpaid.isEmpty else { return }
         let amount = jamiya.monthlyContribution.formatted()
         let dueDate = jamiya.dueDate(ofRound: round)
         if due == .missed {
-            await notifyAll(unpaid, kind: .reminder, title: "You missed your \(jamiya.name) payment",
-                            body: "Your \(amount) for round \(round) was due \(dueDate.benahDay). Please pay as soon as you can.",
-                            jamiya: jamiya)
+            // The late member gets "Your payment is late" from sendPaymentNotices.
             for missed in unpaid {
                 let others = jamiya.joinedIds.filter { $0 != missed }
                 let missedName = await name(of: missed)
@@ -539,32 +515,8 @@ struct JamiyaService {
             .send(to: userIds, kind: kind, module: .jamiya, title: title, body: body, groupId: jamiya.id)
     }
 
-    private func name(of userId: String) async -> String {
+    func name(of userId: String) async -> String {
         (try? await store.get(AppUser.self, at: FirestorePath.user(userId)))?.fullName ?? "A member"
-    }
-
-    /// Host: payout done, move to the next round (or finish after the last one).
-    func nextRound(_ jamiyaId: String) async throws {
-        let myId = me.id
-        let jamiya = try await change(jamiyaId) { jamiya in
-            guard jamiya.hostId == myId else { throw JamiyaError.notHost }
-            guard jamiya.status == .active else { throw JamiyaError.notReady }
-            if jamiya.currentRound >= jamiya.memberCount {
-                jamiya.status = .completed
-            } else {
-                jamiya.currentRound += 1
-                jamiya.paidThisRound = [:]
-            }
-        }
-        if jamiya.status == .completed {
-            await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) is complete",
-                         body: "Every member has received their payout.", jamiya: jamiya)
-        } else {
-            await notify(jamiya.memberIds, kind: .paymentDue,
-                         title: "\(jamiya.name): round \(jamiya.currentRound) has started",
-                         body: "Pay \(jamiya.monthlyContribution.formatted()) by \(jamiya.dueDate(ofRound: jamiya.currentRound).benahDay).",
-                         jamiya: jamiya)
-        }
     }
 
     // MARK: - J8 · Direct swap
@@ -601,6 +553,8 @@ struct JamiyaService {
         guard let mine = jamiya.turns[me.id] else { throw JamiyaError.chooseTurnFirst }
         guard let theirs = jamiya.turns[userId], userId != me.id,
               jamiya.canSwap(round: mine), jamiya.canSwap(round: theirs) else { throw JamiyaError.swapNotPossible }
+        // Whoever would get the earlier turn can't have a debt.
+        guard !jamiya.hasDebt(theirs < mine ? me.id : userId) else { throw JamiyaError.debtBlocksEarlierTurn }
         // Fresh list (not what the screen had): no duplicate or opposite request.
         let existing = try await store.list(SwapRequest.self, in: FirestorePath.swapRequests(of: jamiyaId))
         if let conflict = Self.swapConflict(existing, from: me.id, to: userId, in: jamiya) { throw conflict }
@@ -622,6 +576,7 @@ struct JamiyaService {
             throw JamiyaError.pendingRequest
         }
         guard let mine = jamiya.turns[me.id], jamiya.canSwap(round: mine) else { throw JamiyaError.swapNotPossible }
+        if !wantsLater, jamiya.hasDebt(me.id) { throw JamiyaError.debtBlocksEarlierTurn }
         let targets = jamiya.swapCandidates(for: me.id, later: wantsLater)
         guard !targets.isEmpty else { throw JamiyaError.swapNotPossible }
         let request = SwapRequest(id: store.newId(), fromUserId: me.id, toUserIds: targets, kind: .group,
@@ -750,6 +705,7 @@ struct JamiyaService {
                   jamiya.canSwap(round: turnA), jamiya.canSwap(round: turnB) else { throw JamiyaError.swapNotPossible }
             if let expectedRound, expectedRound != turnA { throw JamiyaError.swapNotPossible }
             if let expectedOther, expectedOther != turnB { throw JamiyaError.swapNotPossible }
+            guard !jamiya.hasDebt(turnB < turnA ? a : b) else { throw JamiyaError.debtBlocksEarlierTurn }
             jamiya.turns[a] = turnB
             jamiya.turns[b] = turnA
         }
@@ -757,11 +713,11 @@ struct JamiyaService {
 }
 
 /// Thrown inside a transaction to stop without saving and without an error message.
-private struct Skip: Error {}
+struct Skip: Error {}
 
 /// Lets a transaction's edit hand a value back out (the edit may run several times;
 /// the last run wins, which is the one that was saved).
-private final class Captured<Value>: @unchecked Sendable {
+final class Captured<Value>: @unchecked Sendable {
     var value: Value
     init(_ value: Value) { self.value = value }
 }

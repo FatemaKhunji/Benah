@@ -148,7 +148,7 @@ struct JamiyaHomeView: View {
                 Group {
                     Text("\(jamiya.monthlyContribution.formatted()) a month")
                     if !isHost {
-                        Text("Hosted by \(names.name(jamiya.hostId))").lineLimit(1)
+                        Text("Hosted by \(names.name(jamiya.hostId))")
                     } else if let starts = startText(jamiya) {
                         Text(starts)
                     }
@@ -167,6 +167,7 @@ struct JamiyaHomeView: View {
                     .foregroundStyle(jamiya.status == .active && jamiya.isLate(myId ?? "") ? Color.benah.danger : Color.benah.textSecondary)
             }
         }
+        .multilineTextAlignment(.leading)
         .benahCard()
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens \(jamiya.name)")
@@ -186,11 +187,14 @@ struct JamiyaHomeView: View {
         case .active:
             // The round lived in the removed status badge, so it leads this line now.
             let round = jamiya.hasNotStartedYet ? jamiya.startsInText : "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
+            if let myId, !jamiya.paymentsToAnswer(by: myId).isEmpty { return "\(round) · A payment to check" }
+            if let myId, jamiya.hasDebt(myId) { return "\(round) · You owe money" }
             if let myId, jamiya.isLate(myId) { return "\(round) · Your payment is late" }
             if let myId, let turn = jamiya.turns[myId] { return "\(round) · Your turn #\(turn), \(jamiya.shortMonth(ofRound: turn))" }
-            return "\(round) · \(jamiya.paidCount) of \(jamiya.memberCount) paid"
+            return "\(round) · \(jamiya.roundProgress.done) of \(jamiya.roundProgress.total) paid"
         case .completed:
-            return "All \(jamiya.memberCount) payouts made"
+            if let myId, jamiya.hasDebt(myId) { return "Completed · you still owe money" }
+            return "All \(jamiya.memberCount) rounds done"
         }
     }
 
@@ -274,25 +278,24 @@ private struct JoinedCircles: View {
     private var hasOpenPlaces: Bool { initials.count < places }
 
     var body: some View {
-        HStack(spacing: Space.s4) {
-            HStack(spacing: -4) {
-                ForEach(0..<shown, id: \.self) { index in
-                    AvatarView(initials: initials[index], size: .small)
-                        .background(ring)
-                }
-                if hidden > 0 {
-                    Text("+\(hidden)")
-                        .font(.custom("PlusJakartaSans-Bold", size: 10))
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .background(Color.benah.bgSunken, in: Circle())
-                        .background(ring)
-                }
+        HStack(spacing: -4) {
+            ForEach(0..<shown, id: \.self) { index in
+                AvatarView(initials: initials[index], size: .small)
+                    .background(ring)
+            }
+            if hidden > 0 {
+                Text("+\(hidden)")
+                    .font(.custom("PlusJakartaSans-Bold", size: 10))
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .background(Color.benah.bgSunken, in: Circle())
+                    .background(ring)
             }
             if hasOpenPlaces {
                 Circle()
                     .strokeBorder(Color.benah.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
                     .frame(width: 24, height: 24)
+                    .background(ring)
             }
         }
         .accessibilityHidden(true) // "2 of 3 joined" is read next to it

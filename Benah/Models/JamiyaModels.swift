@@ -34,7 +34,8 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     var turns: [String: Int] = [:]
     /// 1-based round currently running (only when active).
     var currentRound: Int = 0
-    /// Payments for the current round: userId → true when paid.
+    /// Older Jam'iyas only: userId → true when paid in the round `ledgerStart`.
+    /// New payments are in `payments`.
     var paidThisRound: [String: Bool] = [:]
     var createdAt: Date = .now
     /// People the host invited who haven't accepted yet. They are already in
@@ -45,6 +46,22 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     var remindedRound: Int? = nil
     /// The round whose "missed payment" notices were already sent.
     var lateNoticeRound: Int? = nil
+    /// Payments sent, confirmed or rejected, and debts forgiven: payment id → payment.
+    /// Who owes what is worked out from these (see JamiyaLedger).
+    var payments: [String: JamiyaPayment]? = nil
+    /// The payment the last save added or answered (the security rules check that only it changed).
+    var paymentEdited: String? = nil
+    /// The first round whose payments are recorded. 1, except for a Jam'iya that was already
+    /// running when this was added (nil until it moves to its next round).
+    var ledgerStart: Int? = nil
+    /// When each member accepted this Jam'iya's rules.
+    var rulesAccepted: [String: Date]? = nil
+    /// The last late or debt notice sent, e.g. "2.late.1" (so each goes out once).
+    var noticeKey: String? = nil
+    /// The week whose "you still owe" reminders were sent.
+    var debtNoticeWeek: Int? = nil
+    /// Payments the host was already asked to decide on.
+    var hostAskedIds: [String]? = nil
 
     /// The pot one member receives each month.
     var payout: Money { monthlyContribution * memberCount }

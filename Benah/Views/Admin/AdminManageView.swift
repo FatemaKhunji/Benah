@@ -10,6 +10,7 @@ import SwiftUI
 
 struct AdminManageView: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
     @State private var announcements: [Announcement] = []
     @State private var pauseTarget: Module?
@@ -43,7 +44,9 @@ struct AdminManageView: View {
             announcementsSection
             Section {
                 NavigationLink { AdminActionLogView() } label: {
-                    ProfileRow(icon: .clock, title: "Action log", subtitle: "Every admin action: who, what, when")
+                    ProfileRow(icon: .clock, title: "Action log",
+                               subtitle: isSuperAdmin ? "Every admin action: who, what, when"
+                                                      : "Your admin actions: what, when")
                 }
             }
         }
@@ -282,6 +285,14 @@ struct AdminAnnouncementSheet: View {
 
 struct AdminActionLogView: View {
     @Environment(AppSession.self) private var session
+    /// The super admin reads every line; other admins only their own (the rules check it).
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
+    /// The super admin can show one admin's lines only (nil = everyone).
+    @State private var onlyAdminId: String?
+
+    init(onlyAdminId: String? = nil) {
+        _onlyAdminId = State(initialValue: onlyAdminId)
+    }
     @State private var entries: [AdminAction] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -289,21 +300,33 @@ struct AdminActionLogView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: "Every admin action", title: "Action log")
+                AdminHeader(overline: isSuperAdmin ? "Every admin action" : "Your admin actions",
+                            title: "Action log")
                     .adminListHeaderRow()
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
             }
+            if isSuperAdmin, admins.count > 1 {
+                Section {
+                    Picker("Admin", selection: $onlyAdminId) {
+                        Text("Everyone").tag(String?.none)
+                        ForEach(admins, id: \.id) { admin in
+                            Text(admin.name).tag(Optional(admin.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
             Section {
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity)
-                } else if entries.isEmpty {
+                } else if shown.isEmpty {
                     Text("Nothing yet. Each restrict, removal, report and announcement is listed here.")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    ForEach(entries) { entry in
+                    ForEach(shown) { entry in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(entry.title)
@@ -322,7 +345,9 @@ struct AdminActionLogView: View {
                     }
                 }
             } footer: {
-                Text("Lines can't be changed or deleted, not even by an admin.")
+                Text(isSuperAdmin
+                     ? "Lines can't be changed or deleted, not even by an admin."
+                     : "Lines can't be changed or deleted. Only the super admin sees every admin's actions.")
             }
         }
         .listStyle(.insetGrouped)
@@ -331,13 +356,35 @@ struct AdminActionLogView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: isSuperAdmin) { await load() }
+    }
+
+    private var shown: [AdminAction] {
+        guard let onlyAdminId else { return entries }
+        return entries.filter { $0.adminId == onlyAdminId }
+    }
+
+    /// Each admin once, with the newest name they used (entries are newest first).
+    private var admins: [(id: String, name: String)] {
+        var seen = Set<String>()
+        var result: [(id: String, name: String)] = []
+        for entry in entries where seen.insert(entry.adminId).inserted {
+            result.append((entry.adminId, entry.adminName))
+        }
+        return result.sorted { $0.name < $1.name }
     }
 
     private func load() async {
         do {
-            entries = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog)
-                .sorted { $0.createdAt > $1.createdAt }
+            let all: [AdminAction]
+            if isSuperAdmin {
+                all = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog)
+            } else {
+                guard let me = session.currentUser?.id else { return }
+                all = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
+                                                   whereField: "adminId", equals: me)
+            }
+            entries = all.sorted { $0.createdAt > $1.createdAt }
             error = nil
         } catch {
             self.error = "Couldn't load the action log."

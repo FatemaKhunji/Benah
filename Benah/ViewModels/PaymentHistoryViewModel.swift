@@ -59,8 +59,11 @@ final class PaymentHistoryViewModel {
         isLoading = true
         errorMessage = nil
         do {
-            let records = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
-                                                       whereField: "payerId", equals: uid)
+            let saved = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
+                                                     whereField: "payerId", equals: uid)
+            let jamiyas = try await session.store.list(Jamiya.self, in: FirestorePath.jamiyas,
+                                                       whereArray: "memberIds", contains: uid)
+            let records = saved + jamiyas.flatMap { Self.records(from: $0, payer: uid) }
             history = PaymentHistory(records: records)
             await loadGroupNames(for: records)
         } catch {
@@ -69,6 +72,25 @@ final class PaymentHistoryViewModel {
         isLoading = false
     }
     
+    /// Jam'iya payments live on the Jam'iya itself, so the history always shows their latest answer.
+    nonisolated static func records(from jamiya: Jamiya, payer uid: String) -> [PaymentRecord] {
+        (jamiya.payments ?? [:]).values.filter { $0.payerId == uid && $0.kind != .forgiven }.map { payment in
+            let method: PaymentRecord.Method = switch payment.method {
+            case .benefitPay: .benefitPay
+            case .bankTransfer: .bankTransfer
+            case .cash: .cash
+            }
+            let status: PaymentRecord.Status = switch payment.status {
+            case .sent: .processing
+            case .confirmed: .succeeded
+            case .rejected: .failed
+            }
+            return PaymentRecord(id: payment.id, payerId: uid, amount: jamiya.monthlyContribution, method: method,
+                                 module: .jamiya, groupId: jamiya.id, round: payment.round, status: status,
+                                 createdAt: payment.sentAt)
+        }
+    }
+
     /// Looks up each group once, so a payment can say "Family circle" and not only "Jam'iya".
     private func loadGroupNames(for records: [PaymentRecord]) async {
         var names: [String: String] = [:]

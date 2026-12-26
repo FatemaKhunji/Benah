@@ -3,10 +3,9 @@
 //        ReminderSentToZainabIsa (all _FatimaAhmed_202407451)
 // Task: J7 · Active round & reminders
 //
-// The running Jam'iya: who receives this round, who has paid, pay your share
-// (simulated), remind unpaid members, and the full payout schedule.
-// Payment note: this uses a simple simulated payment. When the shared payment
-// flow (P1) is ready, `pay(method:)` is the one place to switch over.
+// The running Jam'iya: who receives this round, who has paid, record my payment, answer
+// the payments sent to me, cover a late member, and what is still owed.
+// Rounds move on by date (JamiyaService.moveOnIfDue).
 
 import SwiftUI
 
@@ -18,28 +17,33 @@ struct ActiveJamiyaView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var swaps: [SwapRequest] = []
-    @State private var choosePayment = false
-    @State private var confirmNextRound = false
+    @State private var sheet: JamiyaPaymentSheet?
+    @State private var openDebt: JamiyaDebt?
+    /// The list of all my debts here, from a notification.
+    @State private var showMoneyOwed = false
     @State private var busy = false
     @State private var showSchedule = false
-    @State private var memberToMarkPaid: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
     private var isHost: Bool { jamiya.isHost(myId) }
     private var round: Int { jamiya.currentRound }
     private var recipient: String? { jamiya.recipient(ofRound: round) }
-    private var iHavePaid: Bool { myId.map { jamiya.hasPaid($0) } ?? false }
-    private var unpaid: [String] { jamiya.joinedIds.filter { !jamiya.hasPaid($0) } }
-    private var isLastRound: Bool { round >= jamiya.memberCount }
-    private var recipientName: String { recipient.map { names.name($0) } ?? "the member" }
+    private var shares: [JamiyaShare] { jamiya.ledger().shares(inRound: round) }
+    /// What I owe or am owed from earlier rounds: those rows are no longer in this round's list.
+    private var earlierDebts: [JamiyaShare] {
+        jamiya.ledger().openDebts.filter { $0.round < round && isMyDebt($0) }
+    }
+    private func isMyDebt(_ share: JamiyaShare) -> Bool {
+        share.isOpenDebt && (share.memberId == myId || share.creditorId == myId)
+    }
+    private var myShare: JamiyaShare? { myId.flatMap { jamiya.currentShare(of: $0) } }
+    private var iNeedToPay: Bool { myShare?.needsPayment == true }
+    private var amount: String { jamiya.monthlyContribution.formatted() }
+    private var recipientName: String { recipient.map { names.firstName($0) } ?? "the member" }
     private var recipientDisplay: String { recipient.map { names.display($0, me: myId) } ?? "–" }
     private func shortDay(_ date: Date) -> String {
         date.benahShortDay
-    }
-    private var nextRoundMessage: String {
-        if isLastRound { return "Confirm that \(recipientName) received the final payout." }
-        return "Confirm that \(recipientName) received \(jamiya.payout.formatted()). Everyone will be asked to pay for round \(round + 1)."
     }
     private var service: JamiyaService? {
         session.currentUser.map { JamiyaService(store: session.store, me: $0) }
@@ -57,7 +61,11 @@ struct ActiveJamiyaView: View {
                                message: "The first contribution and payout are on that day.", tone: .info)
                 }
                 roundCard
-                if !iHavePaid { payButton }
+                if let myId {
+                    myNotice
+                    ForEach(jamiya.paymentsToAnswer(by: myId)) { checkRow($0) }
+                }
+                if iNeedToPay { payButton }
                 paymentsCard
                 // Turns and swap requests live only in ⋯ → Turns & swaps.
             }
@@ -74,45 +82,35 @@ struct ActiveJamiyaView: View {
             NotificationRouter.shared.pendingTurnsJamiyaId = nil
             showSchedule = true
         }
+        .navigationDestination(isPresented: $showMoneyOwed) { MoneyOwedView(jamiya: jamiya, myId: myId ?? "") }
+        // Opened from a debt notification: go straight to Money owed.
+        .onChange(of: NotificationRouter.shared.pendingMoneyOwedJamiyaId, initial: true) { _, id in
+            guard id == jamiya.id else { return }
+            NotificationRouter.shared.pendingMoneyOwedJamiyaId = nil
+            showMoneyOwed = true
+        }
+        .jamiyaPaymentSheets(jamiya, sheet: $sheet)
+        .debtSheet($openDebt, in: [jamiya])
         .toolbar {
-            let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: iHavePaid)
+            let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: !iNeedToPay)
             if !calendarChoices.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     AddToCalendarButton(choices: calendarChoices)
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
+            #if DEBUG
+            if isHost {
+                ToolbarItem(placement: .topBarTrailing) { testMenu }
+            }
+            #endif
             ToolbarItem(placement: .topBarTrailing) {
                 GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
-                          onSchedule: { showSchedule = true })
+                          onSchedule: { showSchedule = true }, showsJamiyaRules: true)
             }
-        }
-        .confirmationDialog("Pay \(jamiya.monthlyContribution.formatted())", isPresented: $choosePayment,
-                            titleVisibility: .visible) {
-            Button("Apple Pay") { Task { await pay(.applePay) } }
-            Button("BenefitPay") { Task { await pay(.benefitPay) } }
-            Button("Debit or credit card") { Task { await pay(.card) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This is a simulated payment. No real money is taken.")
-        }
-        .alert(isLastRound ? "Finish \(jamiya.name)?" : "Start round \(round + 1)?", isPresented: $confirmNextRound) {
-            Button(isLastRound ? "Finish" : "Start round \(round + 1)") { Task { await nextRound() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(nextRoundMessage)
-        }
-        .alert("Mark \(memberToMarkPaid.map { names.name($0) } ?? "") as paid?",
-               isPresented: Binding(get: { memberToMarkPaid != nil }, set: { if !$0 { memberToMarkPaid = nil } })) {
-            Button("Mark as paid") {
-                if let uid = memberToMarkPaid { Task { await markPaid(uid) } }
-            }
-            Button("Cancel", role: .cancel) { memberToMarkPaid = nil }
-        } message: {
-            Text("Use this when they paid you in cash or by bank transfer. They'll be told.")
         }
         .task(id: jamiya.id) { await listenSwaps() }
-        .task(id: "\(jamiya.id)-\(round)-\(iHavePaid)") { await automaticReminders() }
+        .task(id: "\(jamiya.id)-\(round)-\(iNeedToPay)") { await automaticReminders() }
     }
 
     // MARK: - Round summary (navy card)
@@ -122,7 +120,14 @@ struct ActiveJamiyaView: View {
 
     /// One compact card: whose payout it is, how much, when, and how many have paid.
     private var roundCard: some View {
-        let progress = Double(jamiya.paidCount) / Double(max(jamiya.joinedIds.count, 1))
+        let (done, total) = jamiya.roundProgress
+        // "settled" once a payment was cancelled out or forgiven rather than paid.
+        let allPaid = shares.allSatisfy { share in
+            switch share.state {
+            case .cancelled, .forgiven: false
+            default: true
+            }
+        }
         return VStack(spacing: Space.s12) {
             // Top: which round · when
             HStack {
@@ -143,19 +148,19 @@ struct ActiveJamiyaView: View {
                 Text("to \(recipientDisplay)")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textOnBrandMuted)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
 
-            // Bottom: progress · paid on the left, collected on the right
+            // Bottom: progress · paid on the left, still to come on the right
             VStack(spacing: Space.s4) {
-                ProgressView(value: progress)
+                ProgressView(value: Double(done) / Double(max(total, 1)))
                     .tint(Color.benah.brandSaffron)
                     .accessibilityHidden(true)
                 HStack {
-                    Text("\(jamiya.paidCount) of \(jamiya.joinedIds.count) paid")
+                    Text("\(done) of \(total) \(allPaid ? "paid" : "settled")")
                     Spacer()
-                    Text("\(jamiya.collectedThisRound.formatted()) collected")
+                    if done < total { Text("\((jamiya.monthlyContribution * (total - done)).formatted()) to come") }
                 }
                 .benahFont(.captionStrong)
                 .foregroundStyle(Color.benah.textOnBrand)
@@ -167,77 +172,219 @@ struct ActiveJamiyaView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Only while I haven't paid this round; my status is also in the Payments list.
+    /// Only while I still have to pay this round; my status is also in the Payments list.
     private var payButton: some View {
-        VStack(spacing: Space.s4) {
-            Button("Pay \(jamiya.monthlyContribution.formatted())") { choosePayment = true }
-                .buttonStyle(.benah(.primary))
-                .disabled(busy)
-                .needsConnection()
-            Text("Due \(shortDay(jamiya.dueDate(ofRound: round)))")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
+        let repay = myShare?.isDebt == true
+        return VStack(spacing: Space.s4) {
+            Button(repay ? "Record my repayment" : myShare?.rejected != nil ? "Record it again" : "Record my payment") {
+                if let myShare { sheet = .record(myShare) }
+            }
+            .buttonStyle(.benah(.primary))
+            .needsConnection()
+            if !repay, jamiya.isLate(myId ?? "") == false {
+                Text("Pay \(recipientName) outside Benah first. Due \(shortDay(jamiya.dueDate(ofRound: round))).")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
         }
     }
 
-    private var myTurn: Int? { myId.flatMap { jamiya.turns[$0] } }
-
-    /// Host only, for unpaid members: Remind · Mark as paid (paid outside the app).
-    private func paymentActions(for uid: String) -> [SwipeAction] {
-        guard isHost, !jamiya.hasPaid(uid) else { return [] }
-        var actions: [SwipeAction] = []
-        if uid != myId {
-            actions.append(SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
-                Task { await remind([uid]) }
-            })
+    /// What this round means for me, only when it needs saying: not received, late, or cancelled out.
+    @ViewBuilder private var myNotice: some View {
+        if let share = myShare {
+            if share.rejected != nil {
+                NoticeCard(icon: .alert, title: "\(names.firstName(share.rejected?.receiverId ?? share.receiverId)) didn't receive your payment",
+                           message: "Check it with them, then record it again.", tone: .danger)
+            }
+            switch share.state {
+            case .late(let daysLeft):
+                NoticeCard(icon: .clock, title: "Your payment is late, \(daysText(daysLeft)) left",
+                           message: "Pay by \(shortDay(jamiya.graceEnd(ofRound: round))). After that, you'll owe \(recipientName) \(amount).",
+                           tone: .danger)
+            case .cancelled(let other):
+                NoticeCard(icon: .check, title: "You don't need to pay this round",
+                           message: "\(names.firstName(share.creditorId)) owed you \(amount) from round \(other). The two payments cancel, so you're both settled.",
+                           tone: .success)
+            default: EmptyView()
+            }
         }
-        actions.append(SwipeAction(title: "Paid", icon: .check, tint: Color.benah.success) {
-            memberToMarkPaid = uid
-        })
-        return actions
     }
 
-    /// Paid · Unpaid (before the due date) · Late (after it)
-    private func paymentBadge(_ uid: String) -> (text: String, tone: BadgeTone) {
-        if jamiya.hasPaid(uid) { return ("Paid", .success) }
-        if jamiya.isLate(uid) { return ("Late", .danger) }
-        return ("Unpaid", .warning)
+    private func daysText(_ days: Int) -> String { "\(days) day\(days == 1 ? "" : "s")" }
+
+    /// A payment waiting for my answer. Tap to check it.
+    private func checkRow(_ payment: JamiyaPayment) -> some View {
+        let whom = payment.receiverId == myId ? "you" : names.firstName(payment.receiverId)
+        return Button { sheet = .payment(payment) } label: {
+            HStack(spacing: Space.s12) {
+                MemberRow(name: names.name(payment.payerId),
+                          detail: "Paid \(whom) \(amount) · round \(payment.round)",
+                          badge: "To check", badgeTone: .warning)
+                BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textTertiary)
+            }
+            .contentShape(Rectangle())
+            .benahCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the payment")
+    }
+
+    /// Host only, for members who still have to pay: Remind.
+    private func paymentActions(for share: JamiyaShare) -> [SwipeAction] {
+        guard isHost, share.memberId != myId, share.needsPayment, share.coveredBy == nil else { return [] }
+        return [SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
+            Task { await remind([share.memberId]) }
+        }]
+    }
+
+    private func status(_ share: JamiyaShare) -> (detail: String, badge: String, tone: BadgeTone) {
+        let creditor = names.firstName(share.creditorId)
+        switch share.state {
+        case .paid: return (amount, "Paid", .success)
+        case .forgiven: return ("Forgiven by \(creditor)", "Settled", .success)
+        case .cancelled(let other): return ("Cancelled with round \(other)", "Settled", .success)
+        case .waiting(let payment):
+            let who = payment.receiverId == myId ? "You haven't" : "\(names.firstName(payment.receiverId)) hasn't"
+            let covering = payment.kind == .cover ? "Covered by \(names.firstName(payment.payerId)). " : ""
+            return ("\(covering)\(who) confirmed it yet", payment.receiverId == myId ? "To check" : "Sent",
+                    payment.receiverId == myId ? .warning : .info)
+        case .owed:
+            let detail = share.coveredBy == nil ? amount : "Covered by \(share.coveredBy == myId ? "you" : creditor)"
+            if share.creditorId == myId { return (detail, "Owes", .danger) }
+            return (detail, share.memberId == myId ? "You owe \(creditor)" : "Owes \(creditor)", .danger)
+        case .late(let daysLeft):
+            return ("\(daysText(daysLeft)) left", share.rejected == nil ? "Late" : "Not received", .danger)
+        case .unpaid:
+            return share.rejected == nil ? (amount, "Unpaid", .warning) : (amount, "Not received", .danger)
+        }
+    }
+
+    /// Anyone but the late member and whoever receives this round can cover it.
+    private func canCover(_ share: JamiyaShare) -> Bool {
+        share.canBeCovered && share.memberId != myId && share.receiverId != myId
+    }
+
+    /// The payer, the receiver and the host can open a payment that is waiting for its answer.
+    private func canOpen(_ payment: JamiyaPayment) -> Bool {
+        isHost || payment.payerId == myId || payment.receiverId == myId
     }
 
     // MARK: - Payments this round
 
     private var paymentsCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Payments this round").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                Text("Round \(round)").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            }
-            ForEach(jamiya.joinedIds, id: \.self) { uid in
-                SwipeActionsRow(actions: paymentActions(for: uid)) {
-                    MemberRow(name: names.display(uid, me: myId),
-                              detail: jamiya.monthlyContribution.formatted(),
-                              badge: paymentBadge(uid).text, badgeTone: paymentBadge(uid).tone)
-                        .padding(.vertical, 2)
+            Text("Payments this round").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+            ForEach(shares) { share in
+                let actions = paymentActions(for: share)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    SwipeActionsRow(actions: actions, onTap: isMyDebt(share) ? { open(share) } : nil) {
+                        paymentRow(share, swipes: !actions.isEmpty)
+                    }
+                    if canCover(share) {
+                        Button("Cover \(names.firstName(share.memberId))'s payment") { sheet = .cover(share) }
+                            .buttonStyle(.benah(.secondary, size: .small, fullWidth: false))
+                            .padding(.leading, 52)
+                    }
                 }
             }
-            let others = unpaid.filter { $0 != myId }
-            if isHost && !others.isEmpty {
+            let others = shares.filter { !paymentActions(for: $0).isEmpty }.map(\.memberId)
+            if !others.isEmpty {
                 Button("Remind \(others.count) unpaid member\(others.count == 1 ? "" : "s")") {
                     Task { await remind(others) }
                 }
                 .buttonStyle(.benah(.secondary))
                 .disabled(busy)
             }
-            // Host: once everyone has paid, close the round (the alert explains what happens).
-            if isHost && unpaid.isEmpty {
-                Button(isLastRound ? "Finish Jam'iya" : "Start round \(round + 1)") { confirmNextRound = true }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(busy)
+            let earlier = earlierDebts
+            if !earlier.isEmpty {
+                Text("Earlier rounds").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    .padding(.top, Space.s4)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(earlier) { earlierDebtRow($0) }
             }
         }
         .benahCard()
     }
+
+    @ViewBuilder private func paymentRow(_ share: JamiyaShare, swipes: Bool) -> some View {
+        let status = status(share)
+        let row = MemberRow(name: names.display(share.memberId, me: myId), detail: status.detail,
+                            badge: status.badge, badgeTone: status.tone,
+                            badgeSpoken: status.badge == "Owes" ? "Owes you" : nil)
+            .padding(.vertical, 2)
+        if let payment = share.waitingPayment, canOpen(payment) {
+            Button { sheet = .payment(payment) } label: { row.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the payment")
+        } else if isMyDebt(share), swipes {
+            // SwipeActionsRow handles the tap: a Button here would also open on a swipe.
+            debtLabel(row)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens this debt")
+                .accessibilityAction { open(share) }
+        } else if isMyDebt(share) {
+            debtButton(share, row)
+        } else {
+            row
+        }
+    }
+
+    /// A debt of mine from an earlier round, shown with the other person's name.
+    private func earlierDebtRow(_ share: JamiyaShare) -> some View {
+        let iOwe = share.memberId == myId
+        let badge: (text: String, tone: BadgeTone) = if let payment = share.waitingPayment {
+            payment.receiverId == myId ? ("To check", .warning) : ("Sent", .info)
+        } else {
+            (iOwe ? "You owe" : "Owes", .danger)
+        }
+        return debtButton(share,
+            MemberRow(name: names.name(iOwe ? share.creditorId : share.memberId),
+                      detail: "\(amount) · round \(share.round)", badge: badge.text, badgeTone: badge.tone,
+                      badgeSpoken: badge.text == "Owes" ? "Owes you" : nil)
+                .padding(.vertical, 2))
+    }
+
+    private func open(_ share: JamiyaShare) { openDebt = JamiyaDebt(share, in: jamiya) }
+
+    private func debtButton(_ share: JamiyaShare, _ row: some View) -> some View {
+        Button { open(share) } label: { debtLabel(row) }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this debt")
+    }
+
+    private func debtLabel(_ row: some View) -> some View {
+        HStack(spacing: Space.s12) {
+            row
+            BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textTertiary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    #if DEBUG
+    /// Test builds only: move the start date back to see late payments, debts and the next round.
+    private var testMenu: some View {
+        Menu {
+            Button("Move 1 day ahead") { moveDates(.day, 1) }
+            Button("Move 4 days ahead (late becomes a debt)") { moveDates(.day, 4) }
+            Button("Move 1 month ahead (next round)") { moveDates(.month, 1) }
+        } label: {
+            Image(systemName: "clock.arrow.circlepath")
+        }
+        .accessibilityLabel("Test dates")
+    }
+
+    private func moveDates(_ component: Calendar.Component, _ value: Int) {
+        Task {
+            do {
+                try await service?.moveDatesEarlier(jamiya.id, by: component, value)
+                await service?.sendAutomaticNotices(jamiya.id)
+            } catch {
+                toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+            }
+        }
+    }
+    #endif
 
     // MARK: - Actions
 
@@ -252,35 +399,10 @@ struct ActiveJamiyaView: View {
     private func automaticReminders() async {
         guard let service else { return }
         await service.sendAutomaticNotices(jamiya.id)
-        if iHavePaid {
-            JamiyaReminders.cancelDueReminder(for: jamiya)
-        } else {
+        if iNeedToPay {
             await JamiyaReminders.scheduleDueReminder(for: jamiya)
-        }
-    }
-
-    private func markPaid(_ uid: String) async {
-        guard let service else { return }
-        memberToMarkPaid = nil
-        busy = true
-        defer { busy = false }
-        do {
-            try await service.markPaidOutside(uid, in: jamiya.id)
-            toasts.show("\(names.name(uid)) marked as paid", tone: .success, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func pay(_ method: PaymentRecord.Method) async {
-        guard let service else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await service.pay(jamiya.id, method: method)
-            toasts.show("Payment successful · round \(round)", tone: .success, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        } else {
+            JamiyaReminders.cancelDueReminder(for: jamiya)
         }
     }
 
@@ -290,18 +412,5 @@ struct ActiveJamiyaView: View {
         defer { busy = false }
         await service.remind(ids, in: jamiya)
         toasts.show("Reminder sent to \(names.list(ids))", tone: .success, reduceMotion: reduceMotion)
-    }
-
-    private func nextRound() async {
-        guard let service else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await service.nextRound(jamiya.id)
-            toasts.show(isLastRound ? "\(jamiya.name) is complete" : "Round \(round + 1) has started",
-                        tone: .success, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
     }
 }

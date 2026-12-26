@@ -55,6 +55,7 @@ struct PeoplePicker: View {
     @State private var isLoading = false
     @State private var search = ""
     @State private var savedGroups: [SavedGroup] = []
+    @State private var liveGroups: [LammahLiveGroup] = []
     /// A list with more people than places left: the sheet that asks which ones.
     @State private var listChoice: ListChoice?
     /// A contact not on Benah being invited by text message.
@@ -181,6 +182,11 @@ struct PeoplePicker: View {
                 switch groupsStyle {
                 case .chips: groupChips
                 case .circles: groupCircles
+                }
+            }
+            if showsSavedGroups && inviteNow == nil {
+                LiveGroupsRow(groups: liveGroups, selected: selected, alreadyIn: alreadyIn) { group, members, allPicked in
+                    tapList(group.name, members: members, allPicked: allPicked)
                 }
             }
             searchBar
@@ -442,7 +448,7 @@ struct PeoplePicker: View {
                     let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
                     let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
                     Button {
-                        tapList(group, members: members, allPicked: allPicked)
+                        tapList(group.name, members: members, allPicked: allPicked)
                     } label: {
                         HStack(spacing: 6) {
                             BenahIconView(allPicked ? .check : .users, size: 14)
@@ -476,7 +482,7 @@ struct PeoplePicker: View {
                         let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
                         let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
                         Button {
-                            tapList(group, members: members, allPicked: allPicked)
+                            tapList(group.name, members: members, allPicked: allPicked)
                         } label: {
                             groupCircle(group, peopleCount: members.count, isPicked: allPicked)
                         }
@@ -518,7 +524,7 @@ struct PeoplePicker: View {
 
     /// All ticked → untick them all. They all fit → tick them all. Too many for the places
     /// left → ask which ones (ListMemberChooser), instead of quietly ticking the first few.
-    private func tapList(_ group: SavedGroup, members: [String], allPicked: Bool) {
+    private func tapList(_ listName: String, members: [String], allPicked: Bool) {
         let others = selected.subtracting(members).count      // ticked people not on this list
         let room = max(placesLeft - others, 0)
         if allPicked {
@@ -528,7 +534,7 @@ struct PeoplePicker: View {
         } else if room == 0 {
             listChoice = nil   // nothing fits; the faces row already shows the Jam'iya is full
         } else {
-            listChoice = ListChoice(listName: group.name, members: members,
+            listChoice = ListChoice(listName: listName, members: members,
                                     alreadyPicked: selected.intersection(members), room: room)
         }
     }
@@ -556,7 +562,9 @@ struct PeoplePicker: View {
         if showsSavedGroups, let myId {
             let groups = (try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: myId))) ?? []
             savedGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            await MemberNames.shared.load(Array(Set(groups.flatMap(\.personIds))), from: session.store)
+            liveGroups = await LammahLiveGroup.load(for: myId, from: session.store)
+            let people = groups.flatMap(\.personIds) + liveGroups.flatMap(\.personIds)
+            await MemberNames.shared.load(Array(Set(people)), from: session.store)
         }
     }
 }

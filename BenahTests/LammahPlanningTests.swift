@@ -140,6 +140,20 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.confirmedDate, day(2))
     }
 
+    // MARK: - Live groups
+
+    func testLiveGroupIsForTheHostAndGoesADayAfterTheLammahEnds() {
+        var l = dateVote(votes: [:])
+        l.confirmDay(day(2))
+        let host = l.hostId
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], hostId: host, now: day(2)).first?.personIds,
+                       l.memberIds.filter { $0 != host })
+        // Still there during the day after, gone once 24 hours have passed.
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], hostId: host, now: day(3)).count, 1)
+        XCTAssertTrue(LammahLiveGroup.groups(from: [l], hostId: host, now: day(4)).isEmpty)
+        XCTAssertTrue(LammahLiveGroup.groups(from: [l], hostId: "someone-else", now: day(2)).isEmpty)
+    }
+
     // MARK: - Times that can be picked
 
     func testADayOfferedAtOneTimeOffersOnlyThatTime() {

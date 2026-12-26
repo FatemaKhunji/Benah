@@ -520,30 +520,4 @@ extension LammahService {
         await notify(lammah.memberIds, kind: .general, title: "\(lammah.title) is complete",
                      body: "Thanks for coming.", lammah: lammah)
     }
-
-    // MARK: - Linked Qattah (costs)
-
-    /// Host: collect the costs in a Qattah (Figma LinkedLammahQattah). Everyone attending owes
-    /// their share (see Lammah.costShares). Returns the new Qattah's id.
-    func createCostQattah(_ lammahId: String) async throws -> String {
-        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
-        guard lammah.hostId == me.id else { throw LammahError.notHost }
-        if let existing = lammah.linkedQattahId { return existing }
-        guard lammah.isFinalised else { throw LammahError.invalid("Confirm everything first") }
-        let shares = lammah.costShares()
-        guard !shares.isEmpty else { throw LammahError.invalid("Nobody is coming yet, so there is nothing to split") }
-        let total = shares.values.reduce(.zero, +)
-        guard total > .zero else { throw LammahError.invalid("Set the costs first") }
-        let qattah = Qattah(id: store.newId(), title: "\(lammah.title) costs", kind: .custom, hostId: me.id,
-                            participantIds: Array(Set(Array(shares.keys) + [me.id])), total: total, shares: shares,
-                            linkedLammahId: lammah.id)
-        try await store.create(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)")
-        let qattahId = qattah.id
-        try await change(lammahId) { lammah in
-            lammah.linkedQattahId = qattahId
-        }
-        await notify(Array(shares.keys), kind: .paymentDue, title: "Your share for \(lammah.title)",
-                     body: "\(shares[me.id]?.formatted() ?? "Open the Qattah") to pay.", lammah: lammah)
-        return qattah.id
-    }
 }

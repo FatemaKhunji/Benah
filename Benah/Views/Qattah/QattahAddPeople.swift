@@ -17,6 +17,7 @@ struct QattahAddPeople: View {
     @State private var numberText = ""
     @State private var lookup: Lookup = .idle
     @State private var showContacts = false
+    @State private var liveGroups: [LammahLiveGroup] = []
 
     private enum Lookup: Equatable {
         case idle, searching, notOnBenah
@@ -31,10 +32,17 @@ struct QattahAddPeople: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             numberField
             result
+            LiveGroupsRow(groups: liveGroups, selected: viewModel.selectedIds) { _, members, allPicked in
+                if allPicked { viewModel.selectedIds.subtract(members) }
+                else { viewModel.selectedIds.formUnion(members) }
+            }
             addedPeople
         }
         .sheet(isPresented: $showContacts) { contactsSheet }
         .task(id: digits) { await search() }
+        .task {
+            if let myId = session.userId { liveGroups = await LammahLiveGroup.load(for: myId, from: session.store) }
+        }
     }
 
     // MARK: Number field + contacts button

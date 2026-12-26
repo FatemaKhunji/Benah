@@ -211,16 +211,18 @@ struct LammahPlanView: View {
                     costRow("Your share", share.formatted(), strong: true)
                 }
 
-                if isHost {
-                    LammahQattahButton(lammah: lammah)
-                } else if let qattahId = lammah.linkedQattahId, let myId, lammah.costShares()[myId] != nil {
-                    // Only the people coming are in the Qattah.
+                // Only Lammahs collected before Live groups have a linked Qattah.
+                if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
                     NavigationLink {
                         QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
                     } label: {
                         linkLabel("Open Qattah")
                     }
                     .buttonStyle(.plain)
+                } else if isHost {
+                    Text("To collect the money, create a Qattah and pick this Lammah under Live groups.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
                 }
                 if isHost && !isCompleted && !lammah.isFinalised {
                     NavigationLink {

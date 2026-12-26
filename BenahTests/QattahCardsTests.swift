@@ -19,6 +19,7 @@ final class QattahCardsTests: XCTestCase {
         XCTAssertEqual(q.peopleCounted, ["host", "sara"])
         XCTAssertEqual(q.peopleDone, ["host"])
         XCTAssertEqual(q.fundedPercent, 40)
+        XCTAssertEqual(q.peopleText, "1 of 2 paid")
     }
 
     func testAReceiptCountsEveryoneUntilTheyChoose() throws {
@@ -38,6 +39,7 @@ final class QattahCardsTests: XCTestCase {
         q.paid = ["sara": Money(fils: 15_000), "ali": .zero]
         XCTAssertEqual(q.peopleDone, ["sara"])
         XCTAssertEqual(q.fundedPercent, 50)
+        XCTAssertEqual(q.peopleText, "1 contributor")
         XCTAssertNil(qattah(.flexible).fundedPercent, "no goal, so no bar")
     }
 

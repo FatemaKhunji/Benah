@@ -1,6 +1,6 @@
 // QattahParticipantsCard.swift
-// "Participants" on the New Qattah page: how many, a + button, and everyone's circle.
-// Tapping + (or Add) opens the sheet with the mobile-number field and contacts, where
+// "Participants" on the New Qattah page: how many, and everyone's circle.
+// Tapping Add opens the sheet with the mobile-number field and contacts, where
 // people can also be removed.
 
 import SwiftUI
@@ -12,27 +12,7 @@ struct QattahParticipantsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(spacing: Space.s12) {
-                Text("Participants")
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Text("\(viewModel.participantIds.count)")
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityLabel("\(viewModel.participantIds.count) in total")
-                Button { addingPeople = true } label: {
-                    BenahIconView(.plus, size: 16)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .overlay { Circle().strokeBorder(Color.benah.borderDefault) }
-                        .frame(width: 44, height: 44) // bigger tap area
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add people")
-            }
+            QattahCardTitle(title: "Participants", count: viewModel.participantIds.count)
 
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: Space.s12) {
@@ -48,18 +28,7 @@ struct QattahParticipantsCard: View {
 
             if viewModel.savedKind == .equal {
                 Divider()
-                HStack {
-                    Text("Share per person")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    Text(viewModel.shareText)
-                        .benahFont(.title2)
-                        .foregroundStyle(Color.benah.qattah)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                }
-                .accessibilityElement(children: .combine)
+                QattahValueRow(label: "Share per person", value: viewModel.shareText, isMain: true)
             }
         }
         .benahCard()

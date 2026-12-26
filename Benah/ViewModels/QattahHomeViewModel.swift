@@ -25,8 +25,6 @@ struct QattahRow: Identifiable, Hashable {
     /// What it is: "/ 24.000 paid", "your share", "Choose what you had and pay".
     let note: String
     let badge: Badge?
-    /// "2 of 4 paid", "3 contributors". nil on finished cards, which stay short.
-    var people: String?
     /// Finished (closed or everyone paid): the card is shown faded and can be removed.
     var isFinished = false
 
@@ -109,7 +107,6 @@ final class QattahHomeViewModel {
                                 subtitle: subtitle(for: qattah, uid: uid),
                                 amount: money.amount, note: money.note,
                                 badge: badge(for: qattah, uid: uid),
-                                people: qattah.isFinished ? nil : people(in: qattah),
                                 isFinished: qattah.isFinished)
             if qattah.isFinished {
                 sections.completed.append(row)
@@ -193,12 +190,6 @@ final class QattahHomeViewModel {
             }
             return ((qattah.shares[uid] ?? .zero).formatted(), qattah.hasPaid(uid) ? "you paid" : "your share")
         }
-    }
-
-    private func people(in qattah: Qattah) -> String {
-        let done = qattah.peopleDone.count
-        if qattah.isCollection { return done == 1 ? "1 contributor" : "\(done) contributors" }
-        return "\(done) of \(qattah.peopleCounted.count) paid"
     }
 
     private static func kindLabel(_ qattah: Qattah) -> String {

@@ -80,22 +80,8 @@ struct QattahSetupForm: View {
     // MARK: 1. What it is
 
     private var hero: some View {
-        VStack(spacing: Space.s8) {
-            BenahIconView(viewModel.savedKind.icon, size: 26)
-                .foregroundStyle(Color.benah.qattah)
-                .frame(width: 56, height: 56)
-                .background(Color.benah.qattahTint, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .accessibilityHidden(true)
-            Text(viewModel.savedKind.headline)
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(viewModel.savedKind.explanation)
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        QattahHero(icon: viewModel.savedKind.icon, title: viewModel.savedKind.headline,
+                   subtitle: viewModel.savedKind.explanation)
     }
 
     // MARK: 2. The amount

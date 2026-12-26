@@ -377,57 +377,15 @@ struct QattahCard: View {
             }
 
             // Finished cards stay short.
-            if let people = row.people {
+            if !row.isFinished {
                 Divider()
-                if let percent = row.qattah.fundedPercent {
-                    HStack(spacing: Space.s12) {
-                        ProgressView(value: Double(percent), total: 100)
-                            .tint(Color.benah.qattahSolid)
-                            .accessibilityHidden(true)
-                        Text("\(percent)%")
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                    }
-                }
-                HStack(spacing: Space.s8) {
-                    PaidCircles(done: row.qattah.peopleDone.count, total: row.qattah.peopleCounted.count)
-                    Spacer(minLength: Space.s8)
-                    Text(people)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
+                QattahProgress(qattah: row.qattah)
             }
         }
         .benahCard()
         .opacity(row.isFinished && selection != true ? 0.55 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A tick for each person who paid, then a person for each who hasn't (6 circles at most).
-private struct PaidCircles: View {
-    let done: Int
-    let total: Int
-
-    private var shown: Int { total > 6 ? 5 : total }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<shown, id: \.self) { index in
-                let paid = index < done
-                BenahIconView(paid ? .check : .user, size: 13)
-                    .foregroundStyle(paid ? Color.benah.qattah : Color.benah.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(paid ? Color.benah.qattahTint : Color.benah.bgCanvas, in: Circle())
-            }
-            if total > shown {
-                Text("+\(total - shown)")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-        }
-        .accessibilityHidden(true) // the count is written next to them
     }
 }
 

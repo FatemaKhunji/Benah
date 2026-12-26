@@ -19,26 +19,39 @@ struct QattahReviewSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section(viewModel.title) {
-                    LabeledContent("Total", value: (viewModel.byItems ? viewModel.receiptTotal : viewModel.amount ?? .zero).formatted())
-                    if viewModel.byItems {
-                        LabeledContent("Items", value: "\(viewModel.items.count)")
+            ScrollView {
+                VStack(spacing: Space.s20) {
+                    QattahHero(icon: viewModel.savedKind.icon, title: viewModel.title,
+                               subtitle: viewModel.savedKind.explanation)
+                    VStack(spacing: Space.s12) {
+                        QattahValueRow(label: "Total", value: (viewModel.byItems ? viewModel.receiptTotal
+                                                                                 : viewModel.amount ?? .zero).formatted(),
+                                       isMain: true)
+                        if viewModel.byItems {
+                            QattahValueRow(label: "Items", value: "\(viewModel.items.count)")
+                        }
                     }
-                }
-                Section {
-                    ForEach(viewModel.participantIds, id: \.self) { id in
-                        LabeledContent(viewModel.name(for: id), value: shares[id]?.formatted() ?? "")
+                    .benahCard()
+                    VStack(alignment: .leading, spacing: Space.s12) {
+                        QattahCardTitle(title: viewModel.byItems ? "Sent to" : "Each person pays",
+                                        count: viewModel.participantIds.count)
+                        ForEach(viewModel.participantIds, id: \.self) { id in
+                            HStack(spacing: Space.s12) {
+                                AvatarView(initials: viewModel.name(for: id).initials)
+                                QattahValueRow(label: viewModel.name(for: id), value: shares[id]?.formatted() ?? "")
+                            }
+                            Divider()
+                        }
+                        Text(viewModel.byItems
+                             ? "Each person chooses what they had and pays straight away. You confirm yours in the Qattah."
+                             : "Your part counts as paid, because you paid the bill.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
                     }
-                } header: {
-                    Text(viewModel.byItems ? "Sent to" : "Each person pays")
-                } footer: {
-                    Text(viewModel.byItems
-                         ? "Each person chooses what they had and pays straight away. You confirm yours in the Qattah."
-                         : "Your part counts as paid, because you paid the bill.")
+                    .benahCard()
                 }
+                .padding(Space.s20)
             }
-            .scrollContentBackground(.hidden)
             .benahScreenBackground()
             .navigationTitle("Review")
             .navigationBarTitleDisplayMode(.inline)

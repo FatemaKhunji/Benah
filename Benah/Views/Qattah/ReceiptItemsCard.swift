@@ -162,29 +162,30 @@ private struct ReceiptItemEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                TextField("Item name", text: $item.name)
-                Stepper("Quantity: \(item.quantity)", value: $item.quantity, in: 1...999)
-                HStack {
-                    Text("Price of one")
-                    Spacer()
-                    TextField("0.000", text: $item.priceText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 120)
-                        .accessibilityLabel("Price of one")
-                }
-                if let total = item.lineTotal {
-                    LabeledContent("Line total", value: total.formatted())
-                }
-                if let onDelete {
-                    Button("Delete item", role: .destructive) {
-                        onDelete()
-                        dismiss()
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s16) {
+                    BenahTextField(label: "Item name", text: $item.name)
+                    BenahTextField(label: "Price of one", text: $item.priceText, placeholder: "0.000",
+                                   prefix: "BHD", keyboard: .decimalPad)
+                    VStack(spacing: Space.s12) {
+                        Stepper("Quantity: \(item.quantity)", value: $item.quantity, in: 1...999)
+                            .benahFont(.bodyMStrong)
+                        if let total = item.lineTotal {
+                            Divider()
+                            QattahValueRow(label: "Line total", value: total.formatted(), isMain: true)
+                        }
+                    }
+                    .benahCard()
+                    if let onDelete {
+                        Button("Delete item") {
+                            onDelete()
+                            dismiss()
+                        }
+                        .buttonStyle(.benah(.destructive))
                     }
                 }
+                .padding(Space.s20)
             }
-            .scrollContentBackground(.hidden)
             .benahScreenBackground()
             .navigationTitle("Item")
             .navigationBarTitleDisplayMode(.inline)
@@ -201,6 +202,6 @@ private struct ReceiptItemEditor: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }

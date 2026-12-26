@@ -51,7 +51,7 @@ enum DeviceNotificationContent {
 
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
-        notification.module == .qattah ? qattahHeadline(notification.kind) != nil : kinds.contains(notification.kind)
+        notification.module == .qattah ? make(for: notification) != nil : kinds.contains(notification.kind)
     }
 
     /// The headline of a Qattah notification; nil = only in the in-app list.
@@ -68,8 +68,12 @@ enum DeviceNotificationContent {
     static func make(for notification: AppNotification) -> (title: String, body: String)? {
         if notification.module == .qattah {
             guard let headline = qattahHeadline(notification.kind) else { return nil }
+            // Moderation (warnings, answers to reports) is private: only in the in-app list.
+            if ["A warning from Benah", "We looked at your report"].contains(notification.title) { return nil }
+            // An update's body can hold an administrator's reason, so only its title shows.
+            let body = notification.kind == .general ? "" : notification.body
             // What happened, then what to do. A part that mentions an amount is left out.
-            let parts = [notification.title, notification.body].filter { !$0.isEmpty && safe($0) == $0 }
+            let parts = [notification.title, body].filter { !$0.isEmpty && safe($0) == $0 }
             return (headline, parts.isEmpty ? hidden : parts.joined(separator: ". "))
         }
         guard kinds.contains(notification.kind) else { return nil }

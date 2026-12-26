@@ -64,6 +64,12 @@ final class QattahCardsTests: XCTestCase {
                        "Open Benah to see the details.")
     }
 
+    func testAdministratorNotesStayOffTheLockScreen() {
+        XCTAssertNil(DeviceNotificationContent.make(for: note(.general, "A warning from Benah", "Reason")))
+        XCTAssertFalse(DeviceNotificationContent.isShown(note(.general, "We looked at your report", "Reason")))
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.general, "Dinner was closed", "Reason: spam"))?.body, "Dinner was closed")
+    }
+
     func testOtherModulesAreUnchanged() {
         for module in [Module.jamiya, .lammah] {
             for kind in [AppNotification.Kind.paymentDue, .reminder, .general, .paymentReceived] {

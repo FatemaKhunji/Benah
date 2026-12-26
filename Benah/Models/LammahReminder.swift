@@ -6,7 +6,7 @@ import Foundation
 
 /// What a reminder asked for. Saved in the notification's `referenceId`.
 enum LammahReminderTopic: String, Sendable {
-    case availability, dateVote, venueVote
+    case availability, dateVote, venueVote, attendance
 
     /// The topic of a reminder. Reminders sent before the topic was saved are recognised
     /// by their text. Nil for any other kind of notification.
@@ -50,6 +50,9 @@ enum LammahNotificationResult: Equatable, Sendable {
         case .venueVote:
             if lammah.venueVotes[me] != nil { return .alreadyDone(topic) }
             return lammah.stage == .venueVote && lammah.isVenueVoteOpen ? .open : .closed
+        case .attendance:
+            if lammah.attendance?[me] != nil { return .alreadyDone(topic) }
+            return lammah.stage == .confirmed && !lammah.isFinalised && !lammah.isOver ? .open : .closed
         }
     }
 
@@ -65,6 +68,8 @@ enum LammahNotificationResult: Equatable, Sendable {
             return ("You've already done this", "You've already voted on a date for \(name).")
         case .alreadyDone(.venueVote):
             return ("You've already done this", "You've already voted on a place for \(name).")
+        case .alreadyDone(.attendance):
+            return ("You've already done this", "You've already said if you're coming to \(name).")
         case .closed:
             return ("This step has closed", "\(name) has moved on, so there's nothing to answer any more.")
         case .deleted:

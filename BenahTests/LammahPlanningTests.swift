@@ -25,6 +25,14 @@ final class LammahPlanningTests: XCTestCase {
         return lammah
     }
 
+    func testAttendanceReminderIsDoneOnceAnswered() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.stage = .confirmed
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .open)
+        l.attendance = ["b": true]
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .alreadyDone(.attendance))
+    }
+
     // MARK: - Going on without someone
 
     func testSomeoneLeftOutIsAskedWhileTheOthersVote() {

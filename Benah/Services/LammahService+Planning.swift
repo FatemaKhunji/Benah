@@ -224,6 +224,19 @@ extension LammahService {
         return waiting.count
     }
 
+    /// Host: nudges the members who haven't said if they're coming. Returns how many.
+    @discardableResult
+    func remindAttendance(_ lammahId: String) async throws -> Int {
+        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
+        guard lammah.hostId == me.id else { throw LammahError.notHost }
+        guard lammah.stage == .confirmed, !lammah.isFinalised, !lammah.isOver else { throw LammahError.wrongStage }
+        let waiting = lammah.waitingForAttendance.filter { $0 != me.id }
+        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone has already answered") }
+        await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your answer",
+                     body: "Are you coming to \(lammah.title)?", lammah: lammah, reminder: .attendance)
+        return waiting.count
+    }
+
     /// Host: nudges the members who haven't voted yet (date or place vote). Returns how many.
     @discardableResult
     func remindToVote(_ lammahId: String) async throws -> Int {

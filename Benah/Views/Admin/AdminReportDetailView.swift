@@ -85,7 +85,7 @@ struct AdminReportDetailView: View {
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textPrimary)
                 }
-                Text("Reported by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                Text("\(report.isQuestion == true ? "Asked" : "Reported") by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }

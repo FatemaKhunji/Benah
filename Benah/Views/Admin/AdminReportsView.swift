@@ -102,11 +102,11 @@ struct AdminReportRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(report.module?.tint ?? Color.benah.dangerTint)
+                .fill(report.module?.tint ?? (report.isQuestion == true ? Color.benah.brandNavyTint : Color.benah.dangerTint))
                 .frame(width: 40, height: 40)
                 .overlay {
-                    BenahIconView(report.module?.icon ?? .flag, size: 18)
-                        .foregroundStyle(report.module?.color ?? Color.benah.danger)
+                    BenahIconView(report.module?.icon ?? (report.isQuestion == true ? BenahIcon.message : BenahIcon.flag), size: 18)
+                        .foregroundStyle(report.module?.color ?? (report.isQuestion == true ? Color.benah.brandNavy : Color.benah.danger))
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(report.reason)

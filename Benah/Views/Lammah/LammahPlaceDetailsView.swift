@@ -126,9 +126,6 @@ struct LammahPlaceDetailsView: View {
                 InfoRow(label: "Price", value: cost.price.formatted())
                 if let deposit = cost.deposit {
                     InfoRow(label: "Booking deposit", value: deposit.formatted())
-                    if let deadline = cost.depositDeadline {
-                        InfoRow(label: "Deposit due", value: deadline.lammahShortDay)
-                    }
                 }
                 if let insurance = cost.insurance {
                     InfoRow(label: "Insurance (returned)", value: insurance.formatted())

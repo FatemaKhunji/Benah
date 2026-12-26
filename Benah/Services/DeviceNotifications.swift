@@ -50,6 +50,10 @@ enum DeviceNotificationContent {
 
     static func make(for notification: AppNotification) -> (title: String, body: String)? {
         guard kinds.contains(notification.kind) else { return nil }
+        // A Lammah invitation also says what it is about (the description opens its body).
+        if notification.kind == .invitation && notification.module == .lammah {
+            return ("New Lammah invitation", safe(notification.title) + "\n" + safe(notification.body))
+        }
         let headline: String
         switch notification.kind {
         case .invitation: headline = "New Jam'iya invitation"

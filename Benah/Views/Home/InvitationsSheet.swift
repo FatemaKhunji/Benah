@@ -118,6 +118,8 @@ private struct InvitationCardLayout: View {
     let module: Module
     let title: String
     let detail: String
+    /// What it is about, in the host's words (Lammah). Empty = not shown.
+    var about = ""
     let busy: Bool
     let onDecline: () -> Void
     let onAccept: () -> Void
@@ -136,6 +138,12 @@ private struct InvitationCardLayout: View {
                 }
                 Spacer(minLength: Space.s8)
                 StatusBadge(module.displayName, tone: module.badgeTone)
+            }
+            if !about.isEmpty {
+                Text(about)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Space.s8) {
                 Button("Decline", action: onDecline)
@@ -222,6 +230,7 @@ private struct LammahInvitationCard: View {
         InvitationCardLayout(module: .lammah, title: lammah.title,
                              detail: ([lammah.dateRangeText].compactMap { $0 } + ["hosted by \(hostName)"])
                                  .joined(separator: " · "),
+                             about: lammah.description,
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: { Task { await accept() } })

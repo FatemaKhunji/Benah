@@ -196,7 +196,7 @@ struct LammahPlanView: View {
                 if let cost = lammah.confirmedVenue?.cost {
                     costRow("Place", cost.price.formatted())
                     if let deposit = cost.deposit {
-                        costRow("Deposit", deposit.formatted() + (cost.depositDeadline.map { " · by \($0.lammahShortDay)" } ?? ""))
+                        costRow("Deposit", deposit.formatted())
                     }
                     if let insurance = cost.insurance {
                         costRow("Insurance", insurance.formatted() + " · returned after")

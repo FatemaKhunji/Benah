@@ -131,7 +131,7 @@ struct LammahCostBreakdownView: View {
     private func depositNotice(_ cost: VenueCost) -> some View {
         var lines: [String] = []
         if let deposit = cost.deposit {
-            lines.append("Deposit \(deposit.formatted())" + (cost.depositDeadline.map { " due \($0.lammahShortDay)" } ?? ""))
+            lines.append("Deposit \(deposit.formatted())")
         }
         if let insurance = cost.insurance { lines.append("Insurance \(insurance.formatted()) is returned after the Lammah") }
         return Group {

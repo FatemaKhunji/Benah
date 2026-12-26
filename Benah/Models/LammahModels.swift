@@ -163,7 +163,6 @@ struct VenueCost: Codable, Hashable, Sendable {
     var price: Money
     /// Part of the price, collected early to book. Usually not refunded.
     var deposit: Money?
-    var depositDeadline: Date?
     /// Held for damage and returned after the Lammah.
     var insurance: Money?
     var split: Split = .equal

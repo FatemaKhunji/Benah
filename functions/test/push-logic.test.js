@@ -38,6 +38,14 @@ test('lock-screen text never shows amounts', () => {
   assert.equal(m.data.groupId, 'j1');
 });
 
+test('an invitation is titled after its own module', () => {
+  const title = (module) => buildMessage('n1', note({ kind: 'invitation', module }), ['t'], 1).notification.title;
+  assert.equal(title('jamiya'), "New Jam'iya invitation");
+  assert.equal(title('lammah'), 'New Lammah invitation');
+  assert.equal(title('qattah'), 'New Qattah invitation');
+  assert.equal(title(undefined), 'New invitation');
+});
+
 test('dead tokens are found for removal', () => {
   const res = [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }, { success: false, error: { code: 'messaging/internal-error' } }];
   assert.deepEqual(deadTokens(['a', 'b', 'c'], res), ['b']);

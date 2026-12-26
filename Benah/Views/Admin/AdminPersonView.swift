@@ -65,7 +65,13 @@ struct AdminPersonView: View {
         .navigationTitle("")   // the header card shows who it is, like the member pages
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.load() }
-        .task {
+        .task(id: isSuperAdmin) {
+            // An admin's staff record (on / turned off), loaded with the page itself so it
+            // isn't lost when the list redraws its rows. A failed read keeps the last copy.
+            if isAdmin, isSuperAdmin || isMe,
+               let saved = await AdminService.staffRecord(for: user.id, store: session.store) {
+                staff = saved
+            }
             if user.status == .limited {
                 restrictionNote = await AdminService.restrictionNote(for: user.id, store: session.store)
             }
@@ -169,7 +175,6 @@ struct AdminPersonView: View {
         }
         .benahFont(.bodyM)
         .task(id: isSuperAdmin) {
-            if isSuperAdmin || isMe { staff = await AdminService.staffRecord(for: user.id, store: session.store) }
             guard canSeeStaffLog, staffLog == nil else { return }
             let entries = (try? await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
                                                          whereField: "adminId", equals: user.id)) ?? []

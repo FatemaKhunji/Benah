@@ -20,7 +20,8 @@ enum ReceiptRows {
     }
 
     /// Blocks at the same height become one row; rows go top to bottom.
-    static func group(_ blocks: [Block]) -> [String] {
+    static func group(_ found: [Block]) -> [String] {
+        let blocks = joiningSplitPrices(found)
         let sorted = blocks.sorted { $0.box.midY > $1.box.midY }
         var rows: [[Block]] = []
         for block in sorted {
@@ -37,6 +38,32 @@ enum ReceiptRows {
             readingOrder(row.sorted { $0.box.minX < $1.box.minX }.map(\.text), isArabicReceipt: isArabicReceipt)
                 .joined(separator: "  ")
         }
+    }
+
+    /// Narrow receipts (delivery apps) wrap a price onto two lines: "BHD3." and "900"
+    /// under it. The two become one piece, where the first one is.
+    static func joiningSplitPrices(_ blocks: [Block]) -> [Block] {
+        var result = blocks.sorted { $0.box.midY > $1.box.midY }
+        var index = 0
+        while index < result.count {
+            let top = result[index]
+            let startsPrice = top.text.range(of: "(?:(?:BHD|BD)\\s*\\d{1,4}\\s?[.,]?|\\d[.,])$", options: .regularExpression) != nil
+            let rest = !startsPrice ? nil : result.indices.dropFirst(index + 1).first { other in
+                let box = result[other].box
+                return result[other].text.range(of: "^[.,]?\\s?\\d{3}$", options: .regularExpression) != nil
+                    && top.box.midY - box.midY < top.box.height * 2.2
+                    && box.minX < top.box.maxX && box.maxX > top.box.maxX - box.width * 2
+                    && box.maxX < top.box.maxX + box.width
+            }
+            if let rest {
+                var text = top.text.trimmingCharacters(in: CharacterSet(charactersIn: " .,"))
+                text += "." + result[rest].text.filter(\.isNumber)
+                result[index] = Block(text: text, box: top.box)
+                result.remove(at: rest)
+            }
+            index += 1
+        }
+        return result
     }
 
     /// `texts` come left to right. On an Arabic receipt, a price on the left and words on the right is a

@@ -297,6 +297,84 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(parsed.discount, .zero)
     }
 
+    // MARK: Two real receipts
+
+    /// A block where it is on the photo: left, top and height in pixels of a 1500 × 2000 copy.
+    private func at(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 30) -> ReceiptRows.Block {
+        .init(text: text, box: CGRect(x: x / 1500, y: 1 - (y + height / 2) / 2000, width: width / 1500, height: height / 2000))
+    }
+
+    func testDeliveryReceiptWithPricesOnTwoLines() {
+        let rows = ReceiptRows.group([
+            at("talabat #7937", 660, 110, 300, 40), at("26.12.2026 03:17", 680, 220, 270), at("2 Items", 775, 662, 115),
+            at("1 x", 645, 745, 40), at("Angus", 702, 750, 110), at("BHD3.", 952, 740, 85, 25), at("900", 988, 766, 48, 25),
+            at("Pepperoni", 702, 787, 180), at("Pizza", 706, 824, 90), at("Burger", 706, 861, 120),
+            at("1 x Without", 710, 908, 170), at("Vegetable", 710, 938, 150), at("--", 1032, 925, 20),
+            at("1 x Single Patty", 715, 988, 230), at("--", 1040, 990, 20),
+            at("1 x Without Pickles", 718, 1035, 285), at("1 x Not Spicy", 728, 1165, 210),
+            at("1 x Chicken", 732, 1218, 185), at("BHD1", 1032, 1218, 65, 25), at(".000", 1052, 1246, 52, 25),
+            at("Strips (2 Pcs)", 732, 1250, 212),
+            at("1 x", 672, 1303, 40), at("Homemad", 737, 1310, 200), at("BHD0.", 1015, 1308, 90, 25), at("400", 1052, 1340, 55, 25),
+            at("e Burger", 737, 1352, 170), at("Sauce", 740, 1394, 115),
+            at("** No cutlery.", 770, 1472, 240),
+            at("Subtotal", 682, 1567, 130), at("BHD5.", 1008, 1552, 98, 28), at("300", 1048, 1592, 60, 28),
+            at("Service Fee", 684, 1636, 148), at("BHD0.", 1025, 1628, 85, 25), at("160", 1062, 1659, 50, 25),
+            at("Discount", 684, 1702, 115), at("BHD2", 1028, 1694, 75, 25), at("000", 1060, 1722, 50, 25),
+            at("Total", 685, 1797, 118, 45), at("BHD3.", 1000, 1782, 106, 30), at("460", 1045, 1825, 68, 30),
+            at("VAT (Incl.)", 686, 1878, 130), at("--", 1095, 1883, 18),
+        ])
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items.map(\.name), ["Angus Pepperoni Pizza Burger", "Chicken Strips (2 Pcs)", "Homemad e Burger Sauce"])
+        XCTAssertEqual(parsed.items.map(\.total), [Money(fils: 3900), Money(fils: 1000), Money(fils: 400)])
+        XCTAssertEqual(parsed.service, Money(fils: 160))
+        XCTAssertEqual(parsed.discount, Money(fils: 2000))
+        XCTAssertEqual(parsed.total, Money(fils: 3460))
+        XCTAssertEqual(parsed.vat, .zero)
+    }
+
+    private let marketItems: [ParsedReceipt.Line] = [
+        .init(name: "HARIBO MEGA ROULETTE 45GM", quantity: 1, unitPrice: Money(fils: 300), total: Money(fils: 300)),
+        .init(name: "FONZIES BIG RING CHEESE SNACK 60G", quantity: 2, unitPrice: Money(fils: 500), total: Money(fils: 1000)),
+        .init(name: "OKAY CHIPS SALTED 30GM", quantity: 4, unitPrice: Money(fils: 200), total: Money(fils: 800)),
+    ]
+    private let marketHeader = ["SL  Commodity  Qty  Price  Amt", "لا  اسم العنصر  الكمية  السعر  إجمالي"]
+    private let marketFooter = [
+        "Total Qty :  14.00", "Total Amount / المبلغ الإجمالي :  2.100", "Net Amount / كمية الشبكة  2.100",
+        "Pay By Card / الدفع عن طريق البطاقة  2.100", "Pay By BenefitPay /  0.000", "Balance/ توازن :  0.000",
+    ]
+
+    private func checkMarket(_ body: [String], file: StaticString = #filePath, line: UInt = #line) {
+        let parsed = ReceiptParser.parse(["CR No : 50532 -14", "Mob No : 33164567"] + marketHeader + body + marketFooter)
+        XCTAssertEqual(parsed.items, marketItems, file: file, line: line)
+        XCTAssertEqual(parsed.total, Money(fils: 2100), file: file, line: line)
+        XCTAssertEqual(parsed.discount, .zero, file: file, line: line)
+    }
+
+    func testMarketReceiptWithTheAmountOnTheBarcodeRow() {
+        checkMarket([
+            "1  HARIBO MEGA ROULETTE 45GM", "8691216097056  1.00  0.300  0.300",
+            "2  FONZIES BIG RING CHEESE SNACK 60G", "9556072140058  2.00  0.500  1.000",
+            "4  OKAY CHIPS SALTED 30GM", "2010100142294  4.00  0.200  0.800",
+        ])
+    }
+
+    /// The photo is a little tilted, so the amount can land on the name's row instead.
+    func testMarketReceiptWithTheAmountOnTheNameRow() {
+        checkMarket([
+            "1  HARIBO MEGA ROULETTE 45GM  0.300", "8691216097056  1.00  0.300",
+            "2  FONZIES BIG RING CHEESE SNACK 60G  1.000", "9556072140058  2.00  0.500",
+            "4  OKAY CHIPS SALTED 30GM  0.800", "2010100142294  4.00  0.200",
+        ])
+    }
+
+    func testMarketReceiptWithTheAmountOnItsOwnRow() {
+        checkMarket([
+            "1  HARIBO MEGA ROULETTE 45GM", "0.300", "8691216097056  1.00  0.300",
+            "2  FONZIES BIG RING CHEESE SNACK 60G", "1.000", "9556072140058  2.00  0.500",
+            "4  OKAY CHIPS SALTED 30GM", "2010100142294  4.00  0.200", "0.800",
+        ])
+    }
+
     // MARK: Shares from ticks
 
     private func receipt(claims: [String: [String]], extras: Int = 0) -> Qattah {

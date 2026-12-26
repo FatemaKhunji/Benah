@@ -368,6 +368,9 @@ service cloud.firestore {
         && q.get('claims', {}).keys().hasOnly([uid()])
         && q.get('items', []).size() <= 200
         && q.get('extras', 0) is int && q.get('extras', 0) >= 0
+        && q.get('discount', 0) is int && q.get('discount', 0) >= 0
+        && q.get('includedVat', 0) is int && q.get('includedVat', 0) >= 0
+        && q.get('excludedItems', []).size() == 0
         && !('lastPaymentId' in q);
     }
 
@@ -377,10 +380,12 @@ service cloud.firestore {
     }
 
     // Set at creation, never changed afterwards (by anyone). A receipt still being ticked
-    // is the exception: the host finalises it once, setting the shares.
+    // is the exception: the host finalises it once, setting the shares (and deciding about
+    // the items nobody ticked).
     function qattahFixedKept() {
       return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'linkedLammahId', 'createdAt'])
-        && (isPicking() || !changed().hasAny(['total', 'shares', 'items', 'extras']))
+        && (isPicking() || !changed().hasAny(['total', 'shares', 'items', 'extras', 'discount',
+                                                 'includedVat', 'excludedItems', 'claims']))
         && request.resource.data.get('shares', {}).keys().hasOnly(resource.data.participantIds);
     }
 

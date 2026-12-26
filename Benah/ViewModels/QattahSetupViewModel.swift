@@ -25,17 +25,39 @@ final class QattahSetupViewModel {
     /// Custom split only: userId → amount typed for that person.
     var customTexts: [String: String] = [:]
 
-    /// Receipt only: one line being edited (name and price as typed).
+    /// Receipt only: one line being edited (name, quantity and the price of one).
     struct DraftItem: Identifiable, Hashable {
+        /// The line as the receipt printed it. Its total is used until the host changes the
+        /// quantity or price, because 3 for 1.000 isn't exactly 3 × 0.333.
+        struct Printed: Hashable {
+            let quantity: Int
+            let priceText: String
+            let total: Money
+        }
+
         let id: String
-        var name: String
-        var priceText: String
+        var name = ""
+        var quantity = 1
+        var priceText = ""
+        var printed: Printed?
+
+        /// The price of one.
         var price: Money? { Money(text: priceText) }
+        var lineTotal: Money? {
+            if let printed, printed.quantity == quantity, printed.priceText == priceText { return printed.total }
+            return price.map { $0 * quantity }
+        }
     }
     /// Receipt only: the lines read from the photo (or typed), editable.
     var items: [DraftItem] = []
-    /// Receipt only: VAT, service… as typed.
-    var extrasText = ""
+    /// Receipt only: VAT, service and discount as typed.
+    var vatText = ""
+    var serviceText = ""
+    var discountText = ""
+    /// Receipt only: the item prices already include the VAT, so it isn't added again.
+    var vatIncluded = false { didSet { vatNeedsCheck = false } }
+    /// The scan couldn't tell if VAT is in the prices: the host is asked to check.
+    private(set) var vatNeedsCheck = false
     /// Receipt only: the TOTAL printed on the receipt, to compare with the lines.
     private(set) var scannedTotal: Money?
 
@@ -105,14 +127,21 @@ final class QattahSetupViewModel {
 
     // MARK: - Receipt
 
-    var extras: Money { Money(text: extrasText) ?? .zero }
+    var vat: Money { Money(text: vatText) ?? .zero }
+    var discount: Money { Money(text: discountText) ?? .zero }
 
-    /// The lines plus extras: what the Qattah will collect.
-    var receiptTotal: Money { items.compactMap(\.price).reduce(.zero, +) + extras }
+    /// What is added on top of the items: service, and VAT when it isn't in the prices.
+    var extras: Money { (Money(text: serviceText) ?? .zero) + (vatIncluded ? .zero : vat) }
+
+    private var itemsTotal: Money { items.compactMap(\.lineTotal).reduce(.zero, +) }
+
+    /// Items plus extras minus the discount: what the Qattah will collect.
+    var receiptTotal: Money { max(.zero, itemsTotal + extras - discount) }
 
     /// The receipt says a different total than the lines add up to (a line was misread).
+    /// A few fils are only the shop's rounding.
     var totalMismatch: Money? {
-        guard let scannedTotal, scannedTotal != receiptTotal else { return nil }
+        guard let scannedTotal, abs(scannedTotal.fils - receiptTotal.fils) > 5 else { return nil }
         return scannedTotal
     }
 
@@ -120,14 +149,21 @@ final class QattahSetupViewModel {
     func applyScan(rows: [String]) {
         let parsed = ReceiptParser.parse(rows)
         items = parsed.items.map {
-            DraftItem(id: session.store.newId(), name: $0.name, priceText: $0.price.plainText)
+            let priceText = $0.unitPrice.plainText
+            return DraftItem(id: session.store.newId(), name: $0.name, quantity: $0.quantity, priceText: priceText,
+                             printed: .init(quantity: $0.quantity, priceText: priceText, total: $0.total))
         }
-        extrasText = parsed.extras > .zero ? parsed.extras.plainText : ""
+        func text(_ money: Money) -> String { money > .zero ? money.plainText : "" }
+        vatText = text(parsed.vat)
+        serviceText = text(parsed.service)
+        discountText = text(parsed.discount)
+        vatIncluded = parsed.vatIncluded
+        vatNeedsCheck = parsed.vatUncertain
         scannedTotal = parsed.total
     }
 
     func addItem() {
-        items.append(DraftItem(id: session.store.newId(), name: "", priceText: ""))
+        items.append(DraftItem(id: session.store.newId()))
     }
 
     func removeItems(at offsets: IndexSet) {
@@ -145,7 +181,10 @@ final class QattahSetupViewModel {
             if items.contains(where: { ($0.price ?? .zero) <= .zero }) {
                 return "Check the prices: use numbers like 1.500."
             }
-            if !extrasText.isEmpty && Money(text: extrasText) == nil { return "Check the VAT and service amount." }
+            if [vatText, serviceText, discountText].contains(where: { !$0.isEmpty && Money(text: $0) == nil }) {
+                return "Check the VAT, service and discount amounts."
+            }
+            if discount >= itemsTotal + extras { return "The discount can't be more than the bill." }
             if receiptTotal > Qattah.maximum { return Self.tooBig }
         }
         if needsAmount {
@@ -232,9 +271,11 @@ final class QattahSetupViewModel {
             // No shares yet: everyone ticks their items, then the host finalises.
             qattah.items = items.map {
                 ReceiptItem(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces),
-                            unitPrice: $0.price ?? .zero)
+                            unitPrice: $0.price ?? .zero, quantity: $0.quantity, total: $0.lineTotal)
             }
             qattah.extras = extras
+            qattah.discount = discount
+            qattah.includedVat = vatIncluded ? vat : .zero
             qattah.total = receiptTotal
         case .flexible:
             break

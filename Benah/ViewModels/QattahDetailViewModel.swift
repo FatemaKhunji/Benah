@@ -241,9 +241,9 @@ final class QattahDetailViewModel {
     /// The items the signed-in person ticked.
     var myPicks: Set<String> { Set(qattah?.claims[uid] ?? []) }
 
-    /// What the signed-in person's ticks come to so far (their part of VAT/service included,
-    /// items nobody ticked left out).
-    var myEstimate: Money { qattah?.itemisedShares(includeUnpicked: false)[uid] ?? .zero }
+    /// What the signed-in person's ticks come to so far (with their part of VAT, service
+    /// and discount; items nobody ticked left out).
+    var myEstimate: Money { qattah?.estimate(for: uid) ?? .zero }
 
     /// Tick or untick an item I had. Only my own list changes (the rules check it).
     func togglePick(_ itemId: String) async {
@@ -259,16 +259,21 @@ final class QattahDetailViewModel {
         }
     }
 
-    /// Host: everyone has ticked; work out the shares and ask for payment. Items nobody
-    /// ticked are shared by everyone. The host's own share counts as paid (they paid the
-    /// bill). After this it works like a custom split.
-    func finalise() async {
+    /// Host: everyone has ticked; work out the shares and ask for payment. `choices` says
+    /// what happens to each item nobody ticked. The host's own share counts as paid (they
+    /// paid the bill). After this it works like a custom split.
+    func finalise(_ choices: [String: Qattah.UnclaimedChoice] = [:]) async {
         guard let qattah, isHost, qattah.isPicking else { return }
         await perform {
             let saved = try await self.session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattah.id)") { qattah in
                 guard qattah.isPicking else { throw ReceiptError.finalised }
+                // Checked on the newest copy: someone may have unticked an item just now.
+                guard qattah.resolveUnclaimed(choices) else { throw ReceiptError.unclaimed }
                 let shares = qattah.itemisedShares()
+                let total = shares.values.reduce(.zero, +)
+                guard total > .zero else { throw ReceiptError.nothingToPay }
                 qattah.shares = shares
+                qattah.total = total // smaller than the bill when an item was left out
                 qattah.paid[qattah.hostId] = shares[qattah.hostId] ?? .zero
             }
             for id in saved.participantIds where id != saved.hostId {
@@ -283,8 +288,14 @@ final class QattahDetailViewModel {
     }
 
     private enum ReceiptError: LocalizedError {
-        case finalised
-        var errorDescription: String? { "The host has already finalised this receipt." }
+        case finalised, unclaimed, nothingToPay
+        var errorDescription: String? {
+            switch self {
+            case .finalised: "The host has already finalised this receipt."
+            case .unclaimed: "The ticks changed just now. Check the items nobody ticked and try again."
+            case .nothingToPay: "Every item is left out, so there is nothing to pay."
+            }
+        }
     }
 
     // MARK: - Helpers

@@ -49,7 +49,7 @@ struct QattahSetupForm: View {
     enum Field: Hashable {
         case name, amount, search
         case custom(String)
-        case itemName(String), itemPrice(String), extras
+        case itemName(String), itemPrice(String), vat, service, discount
     }
     @FocusState private var focus: Field?
 
@@ -154,20 +154,10 @@ struct QattahSetupForm: View {
             Text("Hold the phone over the receipt: it's captured by itself. Nothing is uploaded; the text is read on your phone.")
         }
 
-        if !viewModel.items.isEmpty || !viewModel.extrasText.isEmpty {
+        if !viewModel.items.isEmpty {
             Section {
                 ForEach($viewModel.items) { $item in
-                    HStack(spacing: Space.s8) {
-                        TextField("Item", text: $item.name)
-                            .focused($focus, equals: .itemName(item.id))
-                        TextField("0.000", text: $item.priceText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
-                            .focused($focus, equals: .itemPrice(item.id))
-                            .foregroundStyle(item.price == nil ? Color.benah.danger : Color.benah.textPrimary)
-                            .accessibilityLabel("Price of \(item.name)")
-                    }
+                    itemRow($item)
                 }
                 .onDelete { viewModel.removeItems(at: $0) }
 
@@ -175,27 +165,36 @@ struct QattahSetupForm: View {
                     Label("Add an item", systemImage: "plus")
                 }
 
-                HStack {
-                    Text("VAT and service")
-                        .foregroundStyle(Color.benah.textSecondary)
-                    Spacer()
-                    TextField("0.000", text: $viewModel.extrasText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 90)
-                        .focused($focus, equals: .extras)
+            } header: {
+                Text("Items (\(viewModel.items.count))")
+            } footer: {
+                Text("Swipe left to remove a line. Everyone ticks what they had.")
+            }
+
+            Section {
+                adjustmentRow("VAT", text: $viewModel.vatText, field: .vat)
+                if viewModel.vat > .zero {
+                    Toggle("Item prices already include VAT", isOn: $viewModel.vatIncluded)
+                        .tint(Color.benah.qattah)
+                    if viewModel.vatNeedsCheck {
+                        Label("Check this: the receipt doesn't make it clear.", systemImage: "exclamationmark.triangle.fill")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.danger)
+                    }
                 }
+                adjustmentRow("Service", text: $viewModel.serviceText, field: .service)
+                adjustmentRow("Discount", text: $viewModel.discountText, field: .discount)
                 LabeledContent("Total") {
                     Text(viewModel.receiptTotal.formatted()).benahFont(.bodyMStrong)
                 }
             } header: {
-                Text("Items (\(viewModel.items.count))")
+                Text("VAT, service and discount")
             } footer: {
                 if let printed = viewModel.totalMismatch {
                     Text("The receipt says \(printed.formatted()). Check the lines for a misread price.")
                         .foregroundStyle(Color.benah.danger)
                 } else {
-                    Text("Swipe left to remove a line. Everyone ticks what they had; VAT and service are shared in proportion.")
+                    Text("Shared in proportion to what each person had.")
                 }
             }
         } else {
@@ -204,6 +203,53 @@ struct QattahSetupForm: View {
                     Label("Type the items instead", systemImage: "keyboard")
                 }
             }
+        }
+    }
+
+    /// One line: the name and line total, then the quantity and the price of one.
+    private func itemRow(_ item: Binding<QattahSetupViewModel.DraftItem>) -> some View {
+        let value = item.wrappedValue
+        return VStack(alignment: .leading, spacing: Space.s8) {
+            HStack(spacing: Space.s8) {
+                TextField("Item", text: item.name)
+                    .focused($focus, equals: .itemName(value.id))
+                if value.quantity > 1, let total = value.lineTotal {
+                    Text(total.formatted())
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                }
+            }
+            HStack(spacing: Space.s8) {
+                Stepper(value: item.quantity, in: 1...99) {
+                    Text("\(value.quantity) ×")
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .fixedSize()
+                .accessibilityLabel("Quantity of \(value.name)")
+                .accessibilityValue("\(value.quantity)")
+                Spacer()
+                TextField("0.000", text: item.priceText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 90)
+                    .focused($focus, equals: .itemPrice(value.id))
+                    .foregroundStyle(value.price == nil ? Color.benah.danger : Color.benah.textPrimary)
+                    .accessibilityLabel("Price of one \(value.name)")
+            }
+        }
+    }
+
+    private func adjustmentRow(_ label: String, text: Binding<String>, field: Field) -> some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(Color.benah.textSecondary)
+            Spacer()
+            TextField("0.000", text: text)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 90)
+                .focused($focus, equals: field)
+                .accessibilityLabel(label)
         }
     }
 

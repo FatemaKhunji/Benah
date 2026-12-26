@@ -1,11 +1,7 @@
 // ReceiptScanner.swift
 // Tasks R1–R2: reads the text on a receipt photo with Apple Vision, on the phone (nothing
 // is uploaded). Returns one string per printed row, for ReceiptParser.
-//
-// 📘 Learning note: why rows have to be rebuilt
-// Vision finds blocks of text and where they are on the photo. On a receipt the item name
-// and its price are often far apart, so Vision returns them as two blocks. Blocks whose
-// middle is at about the same height are put back together, left to right, into one row.
+// (ReceiptRows puts the text back into rows.)
 
 import UIKit
 import Vision
@@ -38,35 +34,12 @@ enum ReceiptScanner {
             request.recognitionLanguages = wanted.filter(supported.contains)
             let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation)
             try handler.perform([request])
-            let blocks = (request.results ?? []).compactMap { observation -> Block? in
+            let blocks = (request.results ?? []).compactMap { observation -> ReceiptRows.Block? in
                 guard let text = observation.topCandidates(1).first?.string else { return nil }
-                return Block(text: text, box: observation.boundingBox)
+                return ReceiptRows.Block(text: text, box: observation.boundingBox)
             }
-            return group(blocks)
+            return ReceiptRows.group(blocks)
         }.value
-    }
-
-    /// One piece of text and where it is (Vision's box: 0…1, origin at the bottom left).
-    struct Block {
-        let text: String
-        let box: CGRect
-    }
-
-    /// Puts blocks at the same height into one row, left to right; rows top to bottom.
-    static func group(_ blocks: [Block]) -> [String] {
-        let sorted = blocks.sorted { $0.box.midY > $1.box.midY }
-        var rows: [[Block]] = []
-        for block in sorted {
-            if let last = rows.last?.last,
-               abs(last.box.midY - block.box.midY) < max(last.box.height, block.box.height) * 0.6 {
-                rows[rows.count - 1].append(block)
-            } else {
-                rows.append([block])
-            }
-        }
-        return rows.map { row in
-            row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: "  ")
-        }
     }
 }
 

@@ -65,6 +65,10 @@ private struct QattahDetailContent: View {
     /// A receipt whose items are still being ticked (no shares yet).
     private var isPicking: Bool { qattah.isPicking }
     @State private var confirmFinalise = false
+    /// Some items have no ticks: the host decides about each before finalising.
+    @State private var choosingUnclaimed = false
+    /// Finalised once the sheet is gone, so an error can still show its alert.
+    @State private var chosen: [String: Qattah.UnclaimedChoice]?
 
     var body: some View {
         List {
@@ -131,15 +135,16 @@ private struct QattahDetailContent: View {
             }
         }
         .alert("Finalise the receipt?", isPresented: $confirmFinalise) {
-            Button("Finalise") {
-                Task {
-                    await viewModel.finalise()
-                    if viewModel.errorMessage == nil { toasts.show("Shares sent") }
-                }
-            }
+            Button("Finalise") { finalise([:]) }
             Button("Not yet", role: .cancel) {}
         } message: {
-            Text(finaliseMessage)
+            Text("Everyone's share is worked out from their ticks and they're asked to pay.")
+        }
+        .sheet(isPresented: $choosingUnclaimed, onDismiss: {
+            if let chosen { finalise(chosen) }
+            chosen = nil
+        }) {
+            UnclaimedItemsSheet(viewModel: viewModel) { chosen = $0 }
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -359,9 +364,12 @@ private struct QattahDetailContent: View {
                             Text(item.name)
                                 .benahFont(.bodyM)
                                 .foregroundStyle(Color.benah.textPrimary)
-                            Text(pickers.isEmpty
-                                 ? (isPicking ? "Nobody yet" : "Shared by everyone")
-                                 : pickers.map { viewModel.name(for: $0) }.joined(separator: ", "))
+                            if item.quantity > 1 {
+                                Text("\(item.quantity) × \(item.unitPrice.formatted())")
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
+                            Text(whoHad(item, pickers: pickers))
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
@@ -377,7 +385,20 @@ private struct QattahDetailContent: View {
                 .accessibilityAddTraits(mine ? .isSelected : [])
             }
             if qattah.extras > .zero {
-                LabeledContent("VAT and service", value: qattah.extras.formatted())
+                LabeledContent(qattah.includedVat > .zero ? "Service" : "VAT and service", value: qattah.extras.formatted())
+                    .benahFont(.bodyM)
+            }
+            if qattah.includedVat > .zero {
+                LabeledContent("VAT (already in the prices)", value: qattah.includedVat.formatted())
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            if qattah.discount > .zero {
+                LabeledContent("Discount", value: "- \(qattah.discount.formatted())")
+                    .benahFont(.bodyM)
+            }
+            if !qattah.excludedItems.isEmpty, qattah.billTotal > qattah.total {
+                LabeledContent("Left out", value: "- \((qattah.billTotal - qattah.total).formatted())")
                     .benahFont(.bodyM)
             }
             LabeledContent("Total") {
@@ -389,18 +410,22 @@ private struct QattahDetailContent: View {
             if isPicking {
                 Text(viewModel.myPicks.isEmpty
                      ? "Tap the items you had. Shared a dish? Everyone who ticks it splits it."
-                     : "Your items come to about \(viewModel.myEstimate.formatted()), VAT and service included.")
+                     : "Your items come to about \(viewModel.myEstimate.formatted()), with your part of VAT, service and discount.")
             }
         }
     }
 
-    /// What the host is told before finalising (items nobody ticked are shared by everyone).
-    private var finaliseMessage: String {
-        let unpicked = qattah.unpickedItems
-        let base = "Everyone's share is worked out from their ticks and they're asked to pay."
-        guard !unpicked.isEmpty else { return base }
-        let amount = unpicked.reduce(Money.zero) { $0 + $1.lineTotal }
-        return "\(unpicked.count) item\(unpicked.count == 1 ? "" : "s") (\(amount.formatted())) nobody ticked will be shared by everyone. \(base)"
+    private func whoHad(_ item: ReceiptItem, pickers: [String]) -> String {
+        if qattah.excludedItems.contains(item.id) { return "Left out" }
+        if pickers.isEmpty { return isPicking ? "Nobody yet" : "Shared by everyone" }
+        return pickers.map { viewModel.name(for: $0) }.joined(separator: ", ")
+    }
+
+    private func finalise(_ choices: [String: Qattah.UnclaimedChoice]) {
+        Task {
+            await viewModel.finalise(choices)
+            if viewModel.errorMessage == nil { toasts.show("Shares sent") }
+        }
     }
 
     private func personRow(_ id: String) -> some View {
@@ -446,7 +471,9 @@ private struct QattahDetailContent: View {
     private var hostActionSection: some View {
         Section("Manage") {
             if isPicking && viewModel.isOpen {
-                Button("Finalise and ask for payment") { confirmFinalise = true }
+                Button("Finalise and ask for payment") {
+                    if qattah.unpickedItems.isEmpty { confirmFinalise = true } else { choosingUnclaimed = true }
+                }
                     .disabled(qattah.items.isEmpty)
             }
             if isSplit && !isPicking {

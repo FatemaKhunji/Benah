@@ -255,8 +255,21 @@ await t('Bob sets the shares himself', 'deny', () => updateDoc(doc(B, 'qattahs/r
 await t('Alice (host) finalises: shares for everyone, her own share paid', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { 'shares.alice': 0, 'shares.bob': 4950, 'shares.carol': 2200, 'paid.alice': 0 }));
 await t('Bob ticks after it was finalised', 'deny', () => updateDoc(doc(B, 'qattahs/rc1'), { 'claims.bob': ['i1'] }));
 await t('Alice changes the shares after finalising', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'shares.bob': 1 }));
+await t('Alice moves a tick to Bob after finalising', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'claims.bob': ['i1'] }));
+await t('Alice adds a discount after finalising', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { discount: 500 }));
 await t('Bob pays his share of the receipt', 'allow', () => payQ(B, 'bob', 'rc1', 'rr2', 4950, 4950));
 await t('Carol pays more than her receipt share', 'deny', () => payQ(C, 'carol', 'rc1', 'rr3', 3000, 3000));
+
+// Receipt discount, VAT already in the prices, and items nobody ticked
+const disc = { ...rec, total: 6000, extras: 0, discount: 500, includedVat: 545, excludedItems: [] };
+await t('Alice creates a receipt with a discount', 'allow', () => setDoc(doc(A, 'qattahs/rd1'), disc));
+await t('Alice creates a receipt with a negative discount', 'deny', () => setDoc(doc(A, 'qattahs/rd2'), { ...disc, discount: -500 }));
+await t('Alice creates a receipt with items already left out', 'deny', () => setDoc(doc(A, 'qattahs/rd3'), { ...disc, excludedItems: ['i1'] }));
+await t('Bob leaves an item out', 'deny', () => updateDoc(doc(B, 'qattahs/rd1'), { excludedItems: ['i1'] }));
+await t('Bob changes the discount', 'deny', () => updateDoc(doc(B, 'qattahs/rd1'), { discount: 6000 }));
+await t('Alice finalises: one item to Bob, one left out', 'allow', () => updateDoc(doc(A, 'qattahs/rd1'),
+  { 'claims.bob': ['i1'], excludedItems: ['i2'], total: 2769, 'shares.alice': 0, 'shares.bob': 2769, 'shares.carol': 0, 'paid.alice': 0 }));
+await t('Alice leaves another item out after finalising', 'deny', () => updateDoc(doc(A, 'qattahs/rd1'), { excludedItems: ['i1', 'i2'] }));
 
 // Admin (tasks X1–X3): staff are added by hand as admins/{uid}
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'admins/dave'), {}));

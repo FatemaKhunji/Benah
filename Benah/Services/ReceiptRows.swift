@@ -1,0 +1,63 @@
+// ReceiptRows.swift
+// Puts the pieces of text found on a receipt photo back into rows, for ReceiptParser.
+//
+// 📘 Learning note: why rows have to be rebuilt
+// Vision finds blocks of text and where they are on the photo. On a receipt the item name
+// and its price are often far apart, so Vision returns them as two blocks. Blocks whose
+// middle is at about the same height belong to one row.
+//
+// Reading direction: English receipts print the name on the left and the price on the
+// right; Arabic ones are the other way round, and bilingual ones mix both. So the order is
+// chosen for each row: the result always reads name first, price last.
+
+import Foundation
+
+enum ReceiptRows {
+    /// One piece of text and where it is (Vision's box: 0…1, origin at the bottom left).
+    struct Block {
+        let text: String
+        let box: CGRect
+    }
+
+    /// Blocks at the same height become one row; rows go top to bottom.
+    static func group(_ blocks: [Block]) -> [String] {
+        let sorted = blocks.sorted { $0.box.midY > $1.box.midY }
+        var rows: [[Block]] = []
+        for block in sorted {
+            if let last = rows.last?.last,
+               abs(last.box.midY - block.box.midY) < max(last.box.height, block.box.height) * 0.6 {
+                rows[rows.count - 1].append(block)
+            } else {
+                rows.append([block])
+            }
+        }
+        return rows.map { row in
+            readingOrder(row.sorted { $0.box.minX < $1.box.minX }.map(\.text)).joined(separator: "  ")
+        }
+    }
+
+    /// `texts` come left to right. A price on the left and words on the right is a
+    /// right-to-left row, so it is turned round. Otherwise only neighbouring Arabic pieces
+    /// swap, because Arabic words are read from the right.
+    static func readingOrder(_ texts: [String]) -> [String] {
+        guard let first = texts.first, let last = texts.last, texts.count > 1 else { return texts }
+        if ReceiptParser.hasPrice(first), !ReceiptParser.hasPrice(last) { return texts.reversed() }
+        var result: [String] = []
+        var arabic: [String] = []
+        for text in texts {
+            if isArabic(text) {
+                arabic.append(text)
+            } else {
+                result += arabic.reversed()
+                arabic = []
+                result.append(text)
+            }
+        }
+        return result + arabic.reversed()
+    }
+
+    private static func isArabic(_ text: String) -> Bool {
+        text.range(of: "\\p{Arabic}", options: .regularExpression) != nil
+            && text.range(of: "[A-Za-z]", options: .regularExpression) == nil
+    }
+}

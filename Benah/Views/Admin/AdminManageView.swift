@@ -287,6 +287,12 @@ struct AdminActionLogView: View {
     @Environment(AppSession.self) private var session
     /// The super admin reads every line; other admins only their own (the rules check it).
     @Environment(\.isSuperAdmin) private var isSuperAdmin
+    /// The super admin can show one admin's lines only (nil = everyone).
+    @State private var onlyAdminId: String?
+
+    init(onlyAdminId: String? = nil) {
+        _onlyAdminId = State(initialValue: onlyAdminId)
+    }
     @State private var entries: [AdminAction] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -302,14 +308,25 @@ struct AdminActionLogView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
             }
+            if isSuperAdmin, admins.count > 1 {
+                Section {
+                    Picker("Admin", selection: $onlyAdminId) {
+                        Text("Everyone").tag(String?.none)
+                        ForEach(admins, id: \.id) { admin in
+                            Text(admin.name).tag(Optional(admin.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
             Section {
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity)
-                } else if entries.isEmpty {
+                } else if shown.isEmpty {
                     Text("Nothing yet. Each restrict, removal, report and announcement is listed here.")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    ForEach(entries) { entry in
+                    ForEach(shown) { entry in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(entry.title)
@@ -340,6 +357,21 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
+    }
+
+    private var shown: [AdminAction] {
+        guard let onlyAdminId else { return entries }
+        return entries.filter { $0.adminId == onlyAdminId }
+    }
+
+    /// Each admin once, with the newest name they used (entries are newest first).
+    private var admins: [(id: String, name: String)] {
+        var seen = Set<String>()
+        var result: [(id: String, name: String)] = []
+        for entry in entries where seen.insert(entry.adminId).inserted {
+            result.append((entry.adminId, entry.adminName))
+        }
+        return result.sorted { $0.name < $1.name }
     }
 
     private func load() async {

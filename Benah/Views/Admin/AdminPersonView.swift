@@ -169,6 +169,11 @@ struct AdminPersonView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                if isSuperAdmin, staffLog.count > 5 {
+                    NavigationLink("See all \(staffLog.count) actions") {
+                        AdminActionLogView(onlyAdminId: user.id)
+                    }
+                }
             }
         } header: {
             Text("Staff activity")

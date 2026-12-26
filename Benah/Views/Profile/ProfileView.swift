@@ -64,6 +64,9 @@ struct ProfileView: View {
                 NavigationLink { AboutBenahView() } label: {
                     ProfileRow(icon: .info, title: "About Benah")
                 }
+                NavigationLink { HowBenahWorksView() } label: {
+                    ProfileRow(icon: .message, title: "Q&A")
+                }
             }
 
             Section {

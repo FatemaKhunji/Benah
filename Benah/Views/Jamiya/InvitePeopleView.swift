@@ -34,6 +34,8 @@ struct PeoplePicker: View {
     /// Show the person's saved groups (Your groups, task H5) as chips: one tap ticks
     /// everyone in the group. Off inside the group editor itself.
     var showsSavedGroups: Bool = true
+    /// Jam'iya: long names wrap instead of being cut. Off for the other features.
+    var fullNames: Bool = false
     /// How saved groups look: small chips (Jam'iya, Qattah) or a "My Groups" row of
     /// circles with the group's initials (Lammah).
     var groupsStyle: GroupsStyle = .chips
@@ -291,9 +293,11 @@ struct PeoplePicker: View {
                             .offset(x: 4, y: -4)
                     }
                 }
-            Text(name).benahFont(.caption).foregroundStyle(Color.benah.textSecondary).lineLimit(1)
+            Text(name).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                .lineLimit(fullNames ? nil : 1)
+                .multilineTextAlignment(.center)
         }
-        .frame(width: 52)
+        .frame(width: fullNames ? 80 : 52)
     }
 
     /// All contacts A–Z under letter headings, like the Phone app; typing filters them.
@@ -395,6 +399,7 @@ struct PeoplePicker: View {
                         Text(isIn ? "Already in this Jam'iya" : contact.phone)
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
+                    .multilineTextAlignment(fullNames ? .leading : .center)
                     Spacer()
                     if !isIn { roundTick(isChecked) }
                 }
@@ -585,6 +590,8 @@ struct InvitePeopleView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
+                    // Here and not in the navigation bar, which cuts a long name.
+                    Text(jamiya.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textSecondary)
                     HStack(alignment: .firstTextBaseline) {
                         Text("Invite members")
                             .benahFont(.title1)
@@ -596,7 +603,7 @@ struct InvitePeopleView: View {
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     PeoplePicker(selected: $selected, alreadyIn: jamiya.memberIds, placesLeft: placesLeft,
-                                 shareText: shareText, inviteNow: { await inviteOne($0) })
+                                 shareText: shareText, fullNames: true, inviteNow: { await inviteOne($0) })
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)
@@ -604,7 +611,6 @@ struct InvitePeopleView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
-            .navigationTitle(jamiya.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

@@ -46,9 +46,6 @@ extension Jamiya {
     }
 
     func isHost(_ userId: String?) -> Bool { userId == hostId }
-    var paidCount: Int { joinedIds.filter { hasPaid($0) }.count }
-    var collectedThisRound: Money { monthlyContribution * paidCount }
-
     func shortMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(Date.FormatStyle.dateTime.month(.abbreviated).year().inBahrain) }
     func longMonth(ofRound round: Int) -> String { date(ofRound: round).formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain) }
     /// "Round 3 · Feb 2027"
@@ -63,7 +60,8 @@ extension Jamiya {
     func swapCandidates(for userId: String, later: Bool) -> [String] {
         guard let mine = turns[userId] else { return [] }
         return turns.filter { uid, round in
-            uid != userId && canSwap(round: round) && (later ? round > mine : round < mine)
+            // Moving me later moves them earlier, which nobody with a debt can do.
+            uid != userId && canSwap(round: round) && (later ? round > mine && !hasDebt(uid) : round < mine)
         }
         .sorted { $0.value < $1.value }
         .map(\.key)
@@ -202,7 +200,7 @@ struct JamiyaTitle: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                if let badge { StatusBadge(badge, tone: badgeTone).padding(.top, 6) }
+                if let badge { StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize().padding(.top, 6) }
             }
             if let subtitle {
                 Text(subtitle)
@@ -418,9 +416,10 @@ struct PayoutScheduleCard: View {
                     BenahIconView(.lock, size: 13)
                     Text("Current").benahFont(.captionStrong)
                 }
+                .lineLimit(1).fixedSize()
                 .foregroundStyle(Color.benah.textSecondary)
             } else if isDone {
-                StatusBadge("Paid out", tone: .success)
+                StatusBadge("Paid out", tone: .success).lineLimit(1).fixedSize()
             }
         }
         .padding(.vertical, 6)
@@ -432,13 +431,28 @@ struct PayoutScheduleCard: View {
 }
 
 /// Person row: avatar, name, a line under it, and an optional badge.
+/// The name is never cut: it wraps, and the badge keeps its full size.
 struct MemberRow: View {
     let name: String
     let detail: String
     var badge: String? = nil
     var badgeTone: BadgeTone = .neutral
+    /// What VoiceOver says for the badge, when the written one is short ("Owes" → "Owes you").
+    var badgeSpoken: String? = nil
     /// Host only, for an invited member who hasn't answered: a small bell to remind them.
     var onRemind: (() -> Void)? = nil
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// A long badge ("Owes Abdulrahman") or very large text would squeeze the name: the badge goes under it.
+    private var badgeBelow: Bool { typeSize.isAccessibilitySize || (badge?.count ?? 0) > 12 }
+
+    @ViewBuilder private var badgeView: some View {
+        if let badge {
+            StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize()
+                .accessibilityLabel(badgeSpoken ?? badge)
+        }
+    }
 
     var body: some View {
         HStack(spacing: Space.s12) {
@@ -446,13 +460,14 @@ struct MemberRow: View {
                 AvatarView(initials: name.initials)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                        .lineLimit(1)
                     if !detail.isEmpty {
                         Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
+                    if badgeBelow { badgeView.padding(.top, 2) }
                 }
+                .multilineTextAlignment(.leading) // also inside a Button, which centres wrapped text
                 Spacer(minLength: Space.s8)
-                if let badge { StatusBadge(badge, tone: badgeTone) }
+                if !badgeBelow { badgeView }
             }
             .accessibilityElement(children: .combine)
             if let onRemind {
@@ -490,6 +505,8 @@ struct SwipeActionsRow<Content: View>: View {
 
     let actions: [SwipeAction]
     var style: Style = .circle
+    /// Tapping the closed row. Used instead of a Button inside it, which would also fire on a swipe.
+    var onTap: (() -> Void)? = nil
     let content: Content
 
     @State private var offset: CGFloat = 0
@@ -499,9 +516,10 @@ struct SwipeActionsRow<Content: View>: View {
 
     private let squareWidth: CGFloat = 80
 
-    init(actions: [SwipeAction], style: Style = .circle, @ViewBuilder content: () -> Content) {
+    init(actions: [SwipeAction], style: Style = .circle, onTap: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.actions = actions
         self.style = style
+        self.onTap = onTap
         self.content = content()
     }
 
@@ -585,7 +603,7 @@ struct SwipeActionsRow<Content: View>: View {
                                 startOffset = offset
                             }
                     )
-                    .onTapGesture { if offset != 0 { close() } }
+                    .onTapGesture { if offset != 0 { close() } else { onTap?() } }
             }
             .clipped()
             .accessibilityActions {
@@ -613,7 +631,7 @@ struct SwipeActionsRow<Content: View>: View {
                         startOffset = offset
                     }
             )
-            .onTapGesture { if offset != 0 { close() } }
+            .onTapGesture { if offset != 0 { close() } else { onTap?() } }
     }
 
     private func close() {

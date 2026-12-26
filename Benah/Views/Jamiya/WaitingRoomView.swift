@@ -88,7 +88,7 @@ struct WaitingRoomView: View {
                               shareText: shareText,
                               onLeave: { await leave() },
                               module: .jamiya,
-                              onSchedule: { showChooseTurn = true })
+                              onSchedule: { showChooseTurn = true }, showsJamiyaRules: true)
                 }
             }
         }
@@ -161,8 +161,8 @@ struct WaitingRoomView: View {
             InfoRow(label: "Expected payout per turn", value: jamiya.payout.formatted())
             InfoRow(label: "Frequency", value: "Monthly")
             Button("Accept invitation") {
-                // Terms are agreed once per account (create or join).
-                if session.hasAcceptedTerms { Task { await acceptInvitation() } } else { showAgreement = true }
+                // The rules are accepted for each Jam'iya.
+                showAgreement = true
             }
                 .buttonStyle(.benah(.primary))
                 .disabled(busy)
@@ -204,7 +204,8 @@ struct WaitingRoomView: View {
     private var startDateText: String {
         guard jamiya.startDate != nil else { return "Not set yet" }
         let days = jamiya.daysUntilStart()
-        let when = days <= 0 ? "today" : (days == 1 ? "tomorrow" : "in \(days) days")
+        guard days >= 0 else { return jamiya.firstPayoutDate.benahShortDay } // passed: the notice above says so
+        let when = days == 0 ? "today" : (days == 1 ? "tomorrow" : "in \(days) days")
         return "\(jamiya.firstPayoutDate.benahShortDay) · \(when)"
     }
 

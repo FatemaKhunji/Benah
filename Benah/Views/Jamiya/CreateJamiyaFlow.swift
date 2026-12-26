@@ -483,7 +483,7 @@ struct CreateJamiyaFlow: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .accessibilityLabel("\(1 + invitees.count) of \(memberCount) members")
             }
-            PeoplePicker(selected: $invitees, placesLeft: memberCount - 1, showsMe: true)
+            PeoplePicker(selected: $invitees, placesLeft: memberCount - 1, showsMe: true, fullNames: true)
         }
     }
 
@@ -525,8 +525,8 @@ struct CreateJamiyaFlow: View {
             } else if invitees.count > memberCount - 1 {
                 toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
             } else {
-                // A new Jam'iya needs the terms agreed, once per account (create or join).
-                if session.hasAcceptedTerms { await save() } else { showAgreement = true }
+                // The rules are accepted for each Jam'iya.
+                showAgreement = true
             }
         } else {
             withAnimation { step = min(step + 1, lastStep) }

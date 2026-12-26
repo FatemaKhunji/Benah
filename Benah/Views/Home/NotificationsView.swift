@@ -280,6 +280,9 @@ struct NotificationsView: View {
             if NotificationRouter.isSwap(notification.kind) {
                 NotificationRouter.shared.pendingTurnsJamiyaId = groupId
             }
+            if notification.referenceId == JamiyaService.moneyOwedReference {
+                NotificationRouter.shared.pendingMoneyOwedJamiyaId = groupId
+            }
             openJamiyaId = groupId
         case .qattah where !groupId.isEmpty: openQattahId = groupId
         case .lammah where !groupId.isEmpty: Task { await openLammah(notification) }

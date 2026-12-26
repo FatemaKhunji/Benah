@@ -263,8 +263,8 @@ struct JoinWithCodeFlow: View {
                         .buttonStyle(.benah(.primary))
                 } else {
                     Button {
-                        // Jam'iya terms are agreed once per account (create or join). Lammah has none.
-                        if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
+                        // The rules are accepted for each Jam'iya. Lammah has none.
+                        if case .jamiya = found { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }

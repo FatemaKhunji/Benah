@@ -175,24 +175,57 @@ final class FirebaseSyncTests: XCTestCase {
         XCTAssertEqual(Set(after.turns.values).count, after.turns.count, "no turn held twice")
     }
 
+    /// A running group with turns alice 1, bob 2, carol 3… (in the order given).
+    private func runningGroup(_ people: [Person]) async throws -> Jamiya {
+        let j = try await waitingGroup(host: people[0], others: Array(people.dropFirst()))
+        for (index, p) in people.enumerated() { try await p.service.chooseTurn(index + 1, in: j.id) }
+        await people[0].service.autoStartIfDue(j.id)
+        return try await people[0].service.latest(j.id)
+    }
+
+    private static let cash = PaymentDetails(method: .cash)
+    private static let transfer = PaymentDetails(method: .bankTransfer, reference: " BT-77 ", screenshot: Data([1, 2, 3]))
+
     func testEveryoneCanPayAtTheSameMomentAndNoPaymentIsLost() async throws {
         let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol"),
             dave = try await person("Dave")
-        let j = try await waitingGroup(host: alice, others: [bob, carol, dave])
-        await bob.service.autoStartIfDue(j.id)
-        let checked3 = try await alice.service.latest(j.id).status
-        XCTAssertEqual(checked3, .active)
+        let j = try await runningGroup([alice, bob, carol, dave])
+        XCTAssertEqual(j.ledgerStart, 1)
+        XCTAssertEqual(Set((j.rulesAccepted ?? [:]).keys), [alice.id, bob.id, carol.id, dave.id])
 
         await withTaskGroup(of: Void.self) { group in
-            for p in [alice, bob, carol, dave] {
-                group.addTask { @MainActor in try? await p.service.pay(j.id, method: .applePay) }
+            for p in [bob, carol, dave] {
+                group.addTask { @MainActor in try? await p.service.recordPayment(Self.transfer, for: p.id, round: 1, in: j.id) }
             }
         }
-        let after = try await alice.service.latest(j.id)
-        XCTAssertEqual(after.paidCount, 4, "all four simultaneous payments kept: \(after.paidThisRound)")
-        // Rules: nobody can list every payment (each person only reads their own records).
-        do { _ = try await bob.user.store.list(PaymentRecord.self, in: FirestorePath.payments); XCTFail("listed all payments") } catch {}
-        do { try await bob.service.pay(j.id, method: .card); XCTFail("paid twice") } catch JamiyaError.alreadyPaid {}
+        var after = try await alice.service.latest(j.id)
+        XCTAssertEqual(after.payments?.count, 3, "all three simultaneous payments kept")
+        XCTAssertEqual(after.roundProgress.done, 0, "nothing counts before Alice confirms it")
+        do { try await bob.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id); XCTFail("sent twice") } catch JamiyaError.paymentWaiting {}
+        do { try await alice.service.recordPayment(Self.cash, for: alice.id, round: 1, in: j.id); XCTFail("the receiver pays") } catch JamiyaError.notReady {}
+
+        for payment in after.paymentsToAnswer(by: alice.id) {
+            let proof = try await alice.service.proof(of: payment, in: j.id)
+            XCTAssertEqual(proof?.reference, "BT-77")
+            XCTAssertEqual(proof?.imageBase64, Data([1, 2, 3]).base64EncodedString())
+            try await alice.service.answerPayment(payment.id, received: true, in: j.id)
+        }
+        after = try await alice.service.latest(j.id)
+        XCTAssertEqual(after.roundProgress.done, 3)
+        do { try await bob.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id); XCTFail("paid twice") } catch JamiyaError.alreadyPaid {}
+        // Another member can't open Bob's reference and screenshot.
+        let bobs = try XCTUnwrap(after.payments?.values.first { $0.payerId == bob.id })
+        do { _ = try await carol.service.proof(of: bobs, in: j.id); XCTFail("read Bob's proof") } catch {}
+    }
+
+    func testBenefitPayAndBankTransferNeedProofButCashDoesNot() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await runningGroup([alice, bob, carol])
+        do {
+            try await bob.service.recordPayment(PaymentDetails(method: .benefitPay, reference: "1"), for: bob.id, round: 1, in: j.id)
+            XCTFail("no screenshot")
+        } catch JamiyaError.proofNeeded {}
+        try await bob.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id)
     }
 
     func testAutoStartRunsOnceWhenTwoMembersOpenItTogether() async throws {
@@ -213,29 +246,84 @@ final class FirebaseSyncTests: XCTestCase {
 
     // MARK: - Running rounds
 
-    func testHostMarksPaidRemindsAndRunsAllRoundsToCompletion() async throws {
+    func testRejectedPaymentIsRecordedAgain() async throws {
         let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
-        let j = try await waitingGroup(host: alice, others: [bob, carol])
-        await alice.service.autoStartIfDue(j.id)
-        do { try await bob.service.markPaidOutside(carol.id, in: j.id); XCTFail("only host") } catch JamiyaError.notHost {}
-        try await alice.service.markPaidOutside(carol.id, in: j.id)
-        let checked4 = try await notifications(of: carol)
-        XCTAssertTrue(checked4.contains { $0.kind == .paymentReceived })
-        let current = try await alice.service.latest(j.id)
-        await alice.service.remind([bob.id], in: current)
-        let checked5 = try await notifications(of: bob)
-        XCTAssertTrue(checked5.contains { $0.kind == .reminder })
+        let j = try await runningGroup([alice, bob, carol])
+        try await bob.service.recordPayment(Self.transfer, for: bob.id, round: 1, in: j.id)
+        var now = try await alice.service.latest(j.id)
+        let first = try XCTUnwrap(now.paymentsToAnswer(by: alice.id).first)
+        do { try await bob.service.answerPayment(first.id, received: true, in: j.id); XCTFail("confirmed his own") } catch JamiyaError.notHost {}
+        try await alice.service.answerPayment(first.id, received: false, in: j.id)
+        now = try await bob.service.latest(j.id)
+        XCTAssertNotNil(now.currentShare(of: bob.id)?.rejected)
+        let told = try await notifications(of: bob)
+        XCTAssertTrue(told.contains { $0.title == "Alice didn't receive your payment" })
+        try await bob.service.recordPayment(Self.transfer, for: bob.id, round: 1, in: j.id)
+        now = try await alice.service.latest(j.id)
+        XCTAssertEqual(now.paymentsToAnswer(by: alice.id).count, 1)
+    }
 
-        try await alice.service.nextRound(j.id)
-        var after = try await alice.service.latest(j.id)
-        XCTAssertEqual(after.currentRound, 2)
-        XCTAssertTrue(after.paidThisRound.isEmpty, "payments reset each round")
-        try await alice.service.nextRound(j.id)
-        try await alice.service.nextRound(j.id)
-        after = try await alice.service.latest(j.id)
-        XCTAssertEqual(after.status, .completed)
-        let checked6 = try await notifications(of: bob)
-        XCTAssertTrue(checked6.contains { $0.title.hasSuffix("is complete") })
+    /// Bob misses round 1, Carol covers him, then their debts cancel out in round 3,
+    /// and the Jam'iya finishes by date with what is still owed.
+    func testMissedPaymentCoverCancelOutAndFinish() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await runningGroup([alice, bob, carol])
+        await alice.service.remind([bob.id], in: j)
+        let reminded = try await notifications(of: bob)
+        XCTAssertTrue(reminded.contains { $0.kind == .reminder })
+
+        try await alice.service.moveDatesEarlier(j.id, by: .day, 4)
+        await carol.service.sendAutomaticNotices(j.id)
+        var now = try await alice.service.latest(j.id)
+        XCTAssertEqual(now.ledger().debts(owedTo: alice.id).map(\.memberId).sorted(), [bob.id, carol.id].sorted())
+        await alice.service.sendAutomaticNotices(j.id)
+        let owes = try await notifications(of: bob).filter { $0.title == "You now owe Alice" }
+        XCTAssertEqual(owes.count, 1, "sent once, whoever opens it")
+        XCTAssertEqual(owes.first?.referenceId, JamiyaService.moneyOwedReference)
+
+        // Carol pays back her own debt and covers Bob.
+        try await carol.service.recordPayment(Self.cash, for: carol.id, round: 1, in: j.id)
+        try await carol.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id)
+        now = try await alice.service.latest(j.id)
+        for payment in now.paymentsToAnswer(by: alice.id) {
+            try await alice.service.answerPayment(payment.id, received: true, in: j.id)
+        }
+        now = try await bob.service.latest(j.id)
+        XCTAssertEqual(now.ledger().debts(of: bob.id).map(\.creditorId), [carol.id])
+        XCTAssertTrue(now.ledger().debts(owedTo: alice.id).isEmpty)
+        // With a debt Bob can't move to an earlier turn (there is none left here, so: ask to be earlier).
+        do { try await bob.service.requestGroupSwap(in: now, wantsLater: false, message: "", existing: []); XCTFail("moved earlier") } catch JamiyaError.debtBlocksEarlierTurn {}
+
+        // Round 2: Bob's turn. Carol owes Bob this round and Bob owes Carol: they cancel out.
+        try await alice.service.moveDatesEarlier(j.id, by: .month, 1)
+        now = try await alice.service.latest(j.id)
+        XCTAssertEqual(now.currentRound, 2)
+        XCTAssertEqual(now.currentShare(of: carol.id)?.state, .cancelled(round: 1))
+        XCTAssertTrue(now.ledger().debts(of: bob.id).isEmpty)
+        let cancelled = try await notifications(of: carol)
+        XCTAssertTrue(cancelled.contains { $0.title == "Your debt with Bob cancelled out" })
+
+        // Another month: round 3 is over too (4 days late), so it finishes with what is still owed.
+        try await alice.service.moveDatesEarlier(j.id, by: .month, 1)
+        now = try await bob.service.latest(j.id)
+        XCTAssertEqual(now.status, .completed)
+        XCTAssertFalse(now.ledger().openDebts.isEmpty)
+        let done = try await notifications(of: bob)
+        XCTAssertTrue(done.contains { $0.title.hasSuffix("is complete") })
+
+        // Still owed after the last round: repay one, forgive the other.
+        let toCarol = try XCTUnwrap(now.ledger().debts(of: bob.id).first { $0.creditorId == carol.id })
+        try await bob.service.recordPayment(Self.transfer, for: bob.id, round: toCarol.round, in: j.id)
+        now = try await carol.service.latest(j.id)
+        let repayment = try XCTUnwrap(now.paymentsToAnswer(by: carol.id).first)
+        XCTAssertEqual(repayment.kind, .repayment)
+        XCTAssertFalse(now.ledger().debts(of: bob.id).isEmpty, "closes only once Carol confirms")
+        try await carol.service.answerPayment(repayment.id, received: true, in: j.id)
+        for debt in try await carol.service.latest(j.id).ledger().debts(owedTo: carol.id) {
+            try await carol.service.forgive(debt, in: j.id)
+        }
+        now = try await carol.service.latest(j.id)
+        XCTAssertTrue(now.ledger().debts(owedTo: carol.id).isEmpty)
     }
 
     func testDirectAndGroupSwaps() async throws {
@@ -295,7 +383,7 @@ final class FirebaseSyncTests: XCTestCase {
         let j = try await waitingGroup(host: alice, others: [bob, carol])
         await alice.service.autoStartIfDue(j.id)
         do { _ = try await eve.user.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)"); XCTFail("read allowed") } catch {}
-        do { try await eve.service.markPaidOutside(eve.id, in: j.id); XCTFail("write allowed") } catch {}
+        do { try await eve.service.recordPayment(Self.cash, for: eve.id, round: 1, in: j.id); XCTFail("write allowed") } catch {}
         let mine = try await eve.user.store.list(Jamiya.self, in: FirestorePath.jamiyas, whereArray: "memberIds", contains: eve.id)
         XCTAssertTrue(mine.isEmpty)
     }
@@ -409,9 +497,12 @@ extension FirebaseSyncTests {
     }
 
     func testDirectTurnChangeClosesOnStartDay() async throws {
-        let alice = try await person("Alice"), bob = try await person("Bob")
-        let j = try await waitingGroup(host: alice, others: [bob], size: 3)   // starts today, still waiting (1 free place)
-        try await bob.service.chooseTurn(1, in: j.id)
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await waitingGroup(host: alice, others: [bob], size: 3)   // starts today, 1 free place
+        try await bob.service.chooseTurn(3, in: j.id)
+        try await bob.service.chooseTurn(1, in: j.id)   // still open: it can't start until everyone has joined
+        try await alice.service.invite([carol.id], to: j.id)
+        try await carol.service.acceptInvitation(j.id)
         do { try await bob.service.chooseTurn(2, in: j.id); XCTFail("closed") } catch JamiyaError.turnChangeClosed {}
         let live = try await alice.service.latest(j.id)
         XCTAssertEqual(live.turns[bob.id], 1)

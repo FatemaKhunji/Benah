@@ -13,6 +13,7 @@ final class LiveActivityPickerTests: XCTestCase {
         var j = Jamiya(id: "j", name: "Office", hostId: "host", memberIds: ["host", "me", "c"], memberCount: 3,
                        monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1", startDate: bh(17))
         j.status = .active
+        j.currentRound = 1
         j.paidThisRound = paid
         return j
     }

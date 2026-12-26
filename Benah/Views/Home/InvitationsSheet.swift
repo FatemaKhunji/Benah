@@ -167,8 +167,8 @@ private struct JamiyaInvitationCard: View {
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: {
-                                 // Terms are agreed once per account (create or join).
-                                 if session.hasAcceptedTerms { Task { await accept() } } else { showAgreement = true }
+                                 // The rules are accepted for each Jam'iya.
+                                 showAgreement = true
                              })
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .join) { Task { await accept() } }

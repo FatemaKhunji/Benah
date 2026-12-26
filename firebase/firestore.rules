@@ -24,8 +24,16 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
     function isMe(id) { return signedIn() && uid() == id; }
+    // Staff: a document admins/{uid} that the super admin hasn't turned off (active: false).
     function isAdmin() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(uid()));
+      let staff = /databases/$(database)/documents/admins/$(uid());
+      return signedIn() && exists(staff) && get(staff).data.get('active', true) == true;
+    }
+    // The one super admin (admins/{uid}.superAdmin == true, set in the console): sees every
+    // admin's actions and can turn other admins off or back on.
+    function isSuperAdmin() {
+      return isAdmin()
+        && get(/databases/$(database)/documents/admins/$(uid())).data.get('superAdmin', false) == true;
     }
     // Restricted accounts (the Khalid flow) cannot create or join groups.
     // A signed-in user whose profile is not saved yet counts as not limited.
@@ -181,34 +189,55 @@ service cloud.firestore {
         && data().status == 'waiting'
         && data().memberCount >= 3 && data().memberCount <= 24;
 
+      // Payment edits are checked on their own: Firestore stops a check after 1,000 steps,
+      // and going through every other kind of edit first would use them up.
       allow update: if signedIn() && (
-           hostEdits()
-        || joinsWithCode()
-        || acceptsInvitation()
-        || declinesOrLeaves()
-        || choosesOwnTurn()
-        || paysOwnContribution()
-        || swapsTurns()
-        || startsOnStartDate()
-        || recordsNoticeSent()
+           (changesPayments() ? editsOnePayment() : editsJamiya())
         || isAdmin());
 
-      // Host: anything except who the host is and the join code.
-      function hostEdits() { return isHost() && unchanged('hostId') && unchanged('joinCode') && uniqueTurns(); }
+      function changesPayments() { return changed().hasAny(['payments', 'paymentEdited']); }
+      function editsJamiya() {
+        return hostEdits()
+          || joinsWithCode()
+          || acceptsInvitation()
+          || declinesOrLeaves()
+          || choosesOwnTurn()
+          || paysOwnContribution()
+          || movesOnByDate()
+          || swapsTurns()
+          || startsOnStartDate()
+          || recordsNoticeSent();
+      }
+
+      // Host: anything except who the host is, the join code and the payments. Once a Jam'iya
+      // that records payments is running, only its name, description and start date.
+      function hostEdits() {
+        return isHost() && unchanged('hostId') && unchanged('joinCode') && uniqueTurns()
+          && !changed().hasAny(['payments', 'paymentEdited', 'rulesAccepted'])
+          && (old().status == 'waiting' || old().get('ledgerStart', null) == null
+              || changed().hasOnly(['name', 'description', 'startDate']));
+      }
+
+      // Accepting the rules is saved with joining, only for yourself.
+      function acceptsOwnRules() {
+        return unchanged('rulesAccepted')
+          || data().rulesAccepted.diff(old().get('rulesAccepted', {})).affectedKeys().hasOnly([uid()]);
+      }
 
       // Join with code: add ONLY yourself, before the start, while there's a free place.
       function joinsWithCode() {
         return notLimited() && !paused('jamiya')
           && old().status == 'waiting'
           && old().memberIds.size() < old().memberCount
-          && changed().hasOnly(['memberIds'])
+          && changed().hasOnly(['memberIds', 'rulesAccepted']) && acceptsOwnRules()
           && data().memberIds.toSet().difference(old().memberIds.toSet()) == [uid()].toSet()
           && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
       }
 
       // Invited member accepts: removes only themselves from invitedIds.
       function acceptsInvitation() {
-        return isMember() && changed().hasOnly(['invitedIds']) && removesOnlyMe('invitedIds');
+        return isMember() && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
+          && removesOnlyMe('invitedIds');
       }
 
       // Decline an invitation or leave before the start: remove only yourself (and your turn).
@@ -229,13 +258,84 @@ service cloud.firestore {
           && uniqueTurns();
       }
 
-      // Pay your own contribution for the current round (true only).
+      // Older Jam'iyas (before payments were confirmed): mark your own contribution as paid.
       function paysOwnContribution() {
-        return isMember() && old().status == 'active'
+        return isMember() && old().status == 'active' && old().get('ledgerStart', null) == null
           && changed().hasOnly(['paidThisRound'])
           && paidChanged().changedKeys().union(paidChanged().addedKeys()).hasOnly([uid()])
           && paidChanged().removedKeys().size() == 0
           && data().paidThisRound[uid()] == true;
+      }
+
+      // ----- Payments (made outside the app, recorded here; see JamiyaLedger.swift) -----
+
+      // Exactly one payment changes, the one named in paymentEdited: a new one is recorded
+      // (or a debt forgiven), or one already there is answered.
+      function editsOnePayment() {
+        let id = data().paymentEdited;
+        let before = old().get('payments', {});
+        let p = data().payments[id];
+        return isMember() && old().status in ['active', 'completed']
+          && changed().hasOnly(['payments', 'paymentEdited'])
+          && data().payments.diff(before).affectedKeys() == [id].toSet()
+          && (id in before
+              ? answersPayment(p, before[id])
+              : validPayment(p, id) && (p.kind == 'forgiven' ? forgivesDebt(p) : recordsPayment(p, id)));
+      }
+      function hasTurn(person, round) { return old().turns.get(person, -1) == round; }
+      function validPayment(p, id) {
+        return p.id == id
+          && p.round >= 1 && p.round <= old().currentRound
+          && p.memberId in old().memberIds && p.receiverId in old().memberIds
+          && p.memberId != p.receiverId && !hasTurn(p.memberId, p.round)
+          && p.sentAt > request.time - duration.value(1, 'h') && p.sentAt < request.time + duration.value(1, 'h')
+          && p.keys().hasOnly(['id', 'kind', 'round', 'memberId', 'payerId', 'receiverId', 'method', 'status',
+                               'sentAt', 'answeredAt', 'answeredBy', 'hasProof']);
+      }
+
+      // Record a payment I made: my own, a repayment, or covering someone. It waits for the
+      // receiver's answer. BenefitPay and bank transfers need the proof saved with it.
+      function recordsPayment(p, id) {
+        return p.payerId == uid() && p.receiverId != uid()
+          && p.status == 'sent'
+          && p.get('answeredBy', null) == null
+          && ((p.kind == 'share' && p.memberId == uid() && hasTurn(p.receiverId, p.round))
+              || (p.kind == 'repayment' && p.memberId == uid())
+              || (p.kind == 'cover' && p.memberId != uid() && hasTurn(p.receiverId, p.round)))
+          && (p.method == 'cash'
+              || (p.method in ['benefitPay', 'bankTransfer'] && p.hasProof == true
+                  && existsAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/paymentProofs/$(id))));
+      }
+
+      // The person owed lets a debt go. (It only counts if they really are the one owed.)
+      function forgivesDebt(p) {
+        return p.status == 'confirmed'
+          && p.receiverId == uid() && p.payerId == p.memberId
+          && p.answeredBy == uid();
+      }
+
+      // "I received it" / "I didn't": the receiver, or the host once 3 days have passed
+      // (never for a payment the host made, or one made for them). Answered once.
+      function answersPayment(p, was) {
+        return was.status == 'sent' && p.status in ['confirmed', 'rejected']
+          && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+          && p.answeredBy == uid()
+          && (was.receiverId == uid()
+              || (isHost() && was.payerId != uid() && was.memberId != uid()
+                  && request.time > was.sentAt + duration.value(3, 'd')));
+      }
+
+      // The next round starts on its date (months are at least 28 days), and the Jam'iya
+      // finishes in its last round. Any member's app does it.
+      function movesOnByDate() {
+        return isMember() && old().status == 'active'
+          && changed().hasOnly(['currentRound', 'ledgerStart', 'status'])
+          && data().currentRound >= old().currentRound && data().currentRound <= old().memberCount
+          && request.time >= old().startDate + duration.value(28 * (data().currentRound - 1), 'd')
+          && (unchanged('ledgerStart')
+              || (old().get('ledgerStart', null) == null && data().ledgerStart == old().currentRound))
+          && data().get('ledgerStart', null) != null
+          && (data().status == 'active' || (data().status == 'completed' && data().currentRound == old().memberCount));
       }
 
       // Accept a swap: exactly two members' turns change, one of them is you, and the
@@ -256,19 +356,20 @@ service cloud.firestore {
           && old().status == 'waiting' && data().status == 'active'
           && request.time >= old().startDate
           && old().memberIds.size() == old().memberCount
-          && changed().hasOnly(['status', 'turns', 'currentRound'])
+          && changed().hasOnly(['status', 'turns', 'currentRound', 'ledgerStart'])
+          && data().get('ledgerStart', 1) == 1
           && data().currentRound == 1
           && turnsChanged().changedKeys().size() == 0
           && turnsChanged().removedKeys().size() == 0
           && uniqueTurns();
       }
 
-      // Automatic notices: mark that this round's reminder or late notice went out.
+      // Automatic notices: mark that a reminder, late or debt notice went out.
       function recordsNoticeSent() {
-        return isMember() && old().status == 'active'
-          && changed().hasOnly(['remindedRound', 'lateNoticeRound'])
-          && data().get('remindedRound', old().currentRound) == old().currentRound
-          && data().get('lateNoticeRound', old().currentRound) == old().currentRound;
+        return isMember() && old().status != 'waiting'
+          && changed().hasOnly(['remindedRound', 'lateNoticeRound', 'noticeKey', 'debtNoticeWeek', 'hostAskedIds'])
+          && (unchanged('remindedRound') || data().remindedRound == old().currentRound)
+          && (unchanged('lateNoticeRound') || data().lateNoticeRound == old().currentRound);
       }
 
       // The host before the start; an admin any time (fake or test groups, X3).
@@ -293,6 +394,28 @@ service cloud.firestore {
         allow update: if signedIn() && validStamp()
           && request.time >= resource.data.lastSentAt + duration.value(30, 'm');
         allow delete: if false;
+      }
+
+      // The reference and screenshot of one payment: only the payer, the receiver and the
+      // host see them. Saved together with the payment, and never changed after.
+      match /paymentProofs/{paymentId} {
+        function proofJamiya() { return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        function proof() { return request.resource.data; }
+        allow get: if signedIn() && (resource.data.payerId == uid() || resource.data.receiverId == uid()
+          || proofJamiya().hostId == uid());
+        allow list, update, delete: if false;
+        allow create: if signedIn() && savedWithItsPayment();
+        function savedWithItsPayment() {
+          let jamiya = proofJamiya();
+          let p = jamiya.payments[paymentId];
+          return proof().payerId == uid() && proof().id == paymentId
+            && jamiya.paymentEdited == paymentId
+            && p.payerId == uid() && p.receiverId == proof().receiverId
+            && proof().reference is string && proof().reference.size() <= 200
+            && (proof().get('imageBase64', null) == null || proof().imageBase64.size() <= 700000)
+            && (p.method == 'cash'
+                || (proof().reference.size() > 0 && proof().get('imageBase64', null) != null));
+        }
       }
 
       match /swapRequests/{requestId} {
@@ -380,20 +503,36 @@ service cloud.firestore {
         && q.get('claims', {}).keys().hasOnly([uid()])
         && q.get('items', []).size() <= 200
         && q.get('extras', 0) is int && q.get('extras', 0) >= 0
+        && q.get('discount', 0) is int && q.get('discount', 0) >= 0
+        && q.get('includedVat', 0) is int && q.get('includedVat', 0) >= 0
+        && q.get('picks', {}).size() == 0
         && !('lastPaymentId' in q);
     }
 
-    // A receipt (itemised) whose items are still being ticked: no shares yet.
+    // A receipt (itemised) where each person chooses what they had and pays for it.
+    // (Older receipts the host finalised have shares but no picks: they work like a split.)
     function isPicking() {
-      return resource.data.kind == 'itemised' && resource.data.get('shares', {}).size() == 0;
+      return resource.data.kind == 'itemised'
+        && (resource.data.get('shares', {}).size() == 0 || resource.data.get('picks', {}).size() > 0);
     }
 
-    // Set at creation, never changed afterwards (by anyone). A receipt still being ticked
-    // is the exception: the host finalises it once, setting the shares.
+    // Set at creation, never changed afterwards (by anyone).
     function qattahFixedKept() {
-      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'linkedLammahId', 'createdAt'])
-        && (isPicking() || !changed().hasAny(['total', 'shares', 'items', 'extras']))
-        && request.resource.data.get('shares', {}).keys().hasOnly(resource.data.participantIds);
+      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'linkedLammahId', 'createdAt',
+                                'total', 'items', 'extras', 'discount', 'includedVat', 'claims'])
+        && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
+    }
+
+    // In a map of person → value, only my own entry changed.
+    function onlyMine(field) {
+      return request.resource.data.get(field, {}).diff(resource.data.get(field, {})).affectedKeys().hasOnly([uid()]);
+    }
+    // A choice on a receipt: only my entries, and my share is exactly what I have paid.
+    // (The rules can't add up the items, so "enough is left" and the price are app checks.)
+    function choosesOwnItems() {
+      return onlyMine('picks') && onlyMine('shares') && onlyMine('paid')
+        && paidAfter(uid()) == request.resource.data.get('shares', {}).get(uid(), 0)
+        && paidAfter(uid()) <= resource.data.total;
     }
 
     // The host: close it, mark a cash payment (and undo it), while it is open. A closed
@@ -402,6 +541,8 @@ service cloud.firestore {
       return uid() == resource.data.hostId
         && qattahFixedKept()
         && request.resource.data.status in qattahStatuses()
+        // On a receipt members pay for their own items; the host only confirms theirs.
+        && (!isPicking() || !changed().hasAny(['shares', 'picks', 'paid']) || choosesOwnItems())
         && request.resource.data.get('paid', {}).keys().hasOnly(resource.data.participantIds)
         && (resource.data.status == 'open' || (unchanged('status') && unchanged('paid')))
         && reminderStampOK();
@@ -419,11 +560,14 @@ service cloud.firestore {
     // receipt named in `lastPaymentId` is saved in the same transaction for that amount.
     function memberPays(qattahId) {
       let receiptId = request.resource.data.get('lastPaymentId', '');
-      return resource.data.status == 'open' && !isPicking()
-        && changed().hasOnly(['paid', 'lastPaymentId'])
-        && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys().hasOnly([uid()])
+      return resource.data.status == 'open'
+        && onlyMine('paid')
         && paidAfter(uid()) > paidBefore(uid())
-        && (!(uid() in resource.data.get('shares', {})) || paidAfter(uid()) <= resource.data.shares[uid()])
+        && (isPicking()
+            ? changed().hasOnly(['paid', 'lastPaymentId', 'picks', 'shares']) && choosesOwnItems()
+              && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+            : changed().hasOnly(['paid', 'lastPaymentId'])
+              && (!(uid() in resource.data.get('shares', {})) || paidAfter(uid()) <= resource.data.shares[uid()]))
         && receiptId is string && receiptId.size() > 0
         && receiptMatches(receiptId, qattahId);
     }
@@ -434,14 +578,6 @@ service cloud.firestore {
         && getAfter(path).data.get('module', '') == 'qattah'
         && getAfter(path).data.groupId == qattahId
         && getAfter(path).data.amount == paidAfter(uid()) - paidBefore(uid());
-    }
-    // A receipt being ticked: a member changes only their own list of ticked items.
-    function memberPicks() {
-      return resource.data.status == 'open' && isPicking()
-        && changed().hasOnly(['claims'])
-        && request.resource.data.get('claims', {}).diff(resource.data.get('claims', {})).affectedKeys().hasOnly([uid()])
-        && request.resource.data.claims.get(uid(), []) is list
-        && request.resource.data.claims.get(uid(), []).size() <= 200;
     }
     // Anyone in it can remove it from their own list: only their own id is added to
     // `hiddenFor` (nothing else changes, nobody else's entry is touched).
@@ -459,7 +595,7 @@ service cloud.firestore {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
-                                        && (hostManages() || memberPays(qattahId) || memberPicks() || memberHides())) || isAdmin());
+                                        && (hostManages() || memberPays(qattahId) || memberHides())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
@@ -518,9 +654,14 @@ service cloud.firestore {
 
     // ---------- Admins ----------
     // Staff accounts are added by hand in the Firebase console (a document admins/{uid}).
+    // The super admin may only switch another, normal admin's 'active' on or off.
     match /admins/{adminId} {
-      allow read: if isMe(adminId);
-      allow write: if false;
+      allow read: if isMe(adminId) || isSuperAdmin();
+      allow update: if isSuperAdmin() && adminId != uid()
+                    && resource.data.get('superAdmin', false) != true
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+                    && request.resource.data.active is bool;
+      allow create, delete: if false;
     }
 
     // One line per admin action (X3): written at the moment of the action by the admin who
@@ -538,8 +679,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // The super admin reads every line; other admins only their own.
     match /adminLog/{entryId} {
-      allow read: if isAdmin();
+      allow read: if isSuperAdmin() || (isAdmin() && resource.data.adminId == uid());
       allow create: if isAdmin() && request.resource.data.adminId == uid()
                     && request.resource.data.createdAt == request.time;
       allow update, delete: if false;

@@ -1,6 +1,7 @@
 // JamiyaTermsView.swift
 // The terms sheet shown before creating or joining a Jam'iya:
-// 4 key points with icons, the full terms folded underneath, and "Agree and …" at the bottom.
+// 4 key points with icons, then the rules that matter most with "Agree and …" and "Decline".
+// JamiyaRulesView has all the rules (also in the ⋯ menu of a running Jam'iya).
 // Draft text, reviewed by the team (see the "Jam'iya: ila Bank analysis" doc).
 
 import SwiftUI
@@ -23,13 +24,42 @@ enum JamiyaTerms {
         }
     }
 
+    /// The last card, just before agreeing.
+    static let mustKnow = [
+        "Benah doesn't move any money. You pay outside the app and only record it here.",
+        "If you're more than 3 days late, the payment becomes a debt.",
+        "You can't leave or be replaced after it starts.",
+        "Benah can remind people, but can't make them pay.",
+    ]
+
+    static let rules: [(icon: BenahIcon, title: String, rules: [String])] = [
+        (.card, "Paying", [
+            "Benah doesn't move any money. You pay outside the app, then record it here.",
+            "Each round, everyone else pays the receiver one full payment.",
+            "Record it with a reference and screenshot. For cash, both are optional.",
+            "Receivers: check your bank or BenefitPay before you confirm. If you don't answer in 3 days, the host decides.",
+        ]),
+        (.clock, "Missing a payment", [
+            "You have 3 days after the due date, with reminders.",
+            "After that, you owe the receiver. The next round still starts on its date.",
+            "Anyone can choose to cover you. Then you owe them instead.",
+        ]),
+        (.receipt, "Money owed", [
+            "Debts between the same two people cancel out.",
+            "Repay with the same proof. The person owed confirms it, or can forgive the debt.",
+            "It stays owed after the last round.",
+        ]),
+        (.swap, "Turns and leaving", [
+            "With a debt, you can't move to an earlier turn.",
+            "After the start, nobody can leave, be removed or be replaced.",
+        ]),
+    ]
+
     static let sections: [(title: String, text: String)] = [
         ("What Benah does", "Benah helps a group organise a Jam'iya: who pays, how much, when, and who receives each month. Benah is not a bank and is not part of the agreement between members."),
-        ("Payments", "In this version payments are simulated: no real money moves through the app. Members settle money between themselves."),
         ("Ending a Jam'iya", "The host can delete it before it starts. Once started, it runs until every member has received their payout."),
         ("The host", "The host sets the name, the monthly amount, the number of members (one turn each, one month per turn) and the start date, and can change them until the Jam'iya starts."),
         ("Members", "Each member chooses one free turn and may swap turns with another member if both agree. A member can leave before the start; after the start they stay until the last payout."),
-        ("Paying on time", "Contributions are due each month on the payment day. Benah reminds members the day before and tells the group if a payment is missed."),
         ("Your details", "The other members see your name and your turn. If you invite someone, you confirm they're happy for their details to be shared."),
         ("Using Benah fairly", "No fake accounts, no business use, no harassment. Benah can restrict an account that breaks these rules."),
         ("Changes", "We may update these terms; we'll show the new version in the app."),
@@ -38,7 +68,8 @@ enum JamiyaTerms {
 }
 
 /// Option C3: one key point per card, swiped or stepped through with "Next";
-/// the last card's button is "Agree and create / join". Full terms open on their own page.
+/// the last card lists the main rules, with "Agree and create / join" and "Decline".
+/// All the rules open on their own page. Shown for every Jam'iya.
 struct JamiyaTermsSheet: View {
     let purpose: JamiyaTerms.Purpose
     let onAgree: () -> Void
@@ -50,7 +81,9 @@ struct JamiyaTermsSheet: View {
     @State private var showFullTerms = false
 
     private var points: [(icon: BenahIcon, title: String, text: String)] { JamiyaTerms.keyPoints(for: purpose) }
-    private var isLast: Bool { page == points.count - 1 }
+    /// The rules card comes after the key points.
+    private var pageCount: Int { points.count + 1 }
+    private var isLast: Bool { page == pageCount - 1 }
 
     var body: some View {
         NavigationStack {
@@ -68,11 +101,14 @@ struct JamiyaTermsSheet: View {
                             .padding(.horizontal, Space.s20)
                             .tag(index)
                     }
+                    rulesCard
+                        .padding(.horizontal, Space.s20)
+                        .tag(points.count)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
 
                 HStack(spacing: 6) {
-                    ForEach(0..<points.count, id: \.self) { index in
+                    ForEach(0..<pageCount, id: \.self) { index in
                         Capsule()
                             .fill(index == page ? Color.benah.jamiya : Color.benah.borderStrong)
                             .frame(width: index == page ? 20 : 8, height: 8)
@@ -96,7 +132,10 @@ struct JamiyaTermsSheet: View {
                         }
                     }
                     .buttonStyle(.benah(.primary))
-                    Button("Read the full terms") { showFullTerms = true }
+                    if isLast {
+                        Button("Decline") { dismiss() }.buttonStyle(.benah(.secondary))
+                    }
+                    Button("Read all the rules") { showFullTerms = true }
                         .buttonStyle(.benah(.tertiary))
                 }
             }
@@ -107,10 +146,25 @@ struct JamiyaTermsSheet: View {
                         .accessibilityLabel("Cancel")
                 }
             }
-            .navigationDestination(isPresented: $showFullTerms) { JamiyaFullTermsView() }
+            .navigationDestination(isPresented: $showFullTerms) { JamiyaRulesView() }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var rulesCard: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            Text("\(pageCount) of \(pageCount)")
+                .benahFont(.captionStrong)
+                .foregroundStyle(Color.benah.jamiya)
+            Text("Do you accept the rules?")
+                .benahFont(.title2)
+                .foregroundStyle(Color.benah.textPrimary)
+            RuleList(rules: JamiyaTerms.mustKnow)
+        }
+        .padding(Space.s24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
     private func card(_ point: (icon: BenahIcon, title: String, text: String), index: Int) -> some View {
@@ -119,7 +173,7 @@ struct JamiyaTermsSheet: View {
                 .foregroundStyle(Color.benah.jamiya)
                 .frame(width: 80, height: 80)
                 .background(Color.benah.jamiyaTint, in: Circle())
-            Text("\(index + 1) of \(points.count)")
+            Text("\(index + 1) of \(pageCount)")
                 .benahFont(.captionStrong)
                 .foregroundStyle(Color.benah.jamiya)
             Text(point.title)
@@ -137,13 +191,47 @@ struct JamiyaTermsSheet: View {
     }
 }
 
-/// All the terms, each section folded.
-struct JamiyaFullTermsView: View {
+/// Rules as a bulleted list.
+private struct RuleList: View {
+    let rules: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            ForEach(rules, id: \.self) { rule in
+                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                    Circle().fill(Color.benah.jamiya).frame(width: 6, height: 6).offset(y: -3)
+                        .accessibilityHidden(true)
+                    Text(rule).benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Every rule, then the rest of the terms with each section folded.
+struct JamiyaRulesView: View {
     @State private var openSection: Int?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                ForEach(JamiyaTerms.rules, id: \.title) { group in
+                    VStack(alignment: .leading, spacing: Space.s12) {
+                        HStack(spacing: Space.s8) {
+                            BenahIconView(group.icon, size: 18).foregroundStyle(Color.benah.jamiya)
+                            Text(group.title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        RuleList(rules: group.rules)
+                    }
+                    .benahCard()
+                    .padding(.bottom, Space.s12)
+                }
+                Text("More about Benah").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, Space.s8)
                 ForEach(Array(JamiyaTerms.sections.enumerated()), id: \.offset) { index, section in
                     sectionRow(index: index, title: section.title, text: section.text)
                 }
@@ -152,7 +240,7 @@ struct JamiyaFullTermsView: View {
             .padding(.vertical, Space.s16)
         }
         .benahScreenBackground()
-        .navigationTitle("Full terms")
+        .navigationTitle("Jam'iya rules")
         .navigationBarTitleDisplayMode(.inline)
     }
 

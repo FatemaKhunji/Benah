@@ -187,32 +187,42 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
     /// If two members save at the same moment, Firestore checks the security rules against
     /// the NEWEST copy. A write that re-sends a whole map or list would look like it erases
     /// the other member's entry, and the rules refuse it. So:
-    ///  • maps (turns, paidThisRound): only the entries that changed, e.g. `paidThisRound.<my id>`
+    ///  • maps (turns, payments): only the entries that changed, e.g. `turns.<my id>`, and inside
+    ///    an entry only its changed fields, e.g. `payments.<id>.status` (re-sending a saved date
+    ///    can shift it by a microsecond, which the rules see as a change)
     ///  • lists that only grew / only shrank (memberIds, invitedIds): arrayUnion / arrayRemove
     /// Then a write made at the same moment as someone else's just retries and succeeds.
     static func changes(from before: [String: Any], to after: [String: Any]) -> [AnyHashable: Any] {
+        changes(from: before, to: after, under: [])
+    }
+
+    private static func changes(from before: [String: Any], to after: [String: Any],
+                                under parent: [String]) -> [AnyHashable: Any] {
         var fields: [AnyHashable: Any] = [:]
         for (key, newValue) in after where !same(before[key], newValue) {
-            if let old = before[key] as? [String: Any], let new = newValue as? [String: Any] {
-                for (sub, value) in new where !same(old[sub], value) { fields[FieldPath([key, sub])] = value }
-                for sub in old.keys where new[sub] == nil { fields[FieldPath([key, sub])] = FieldValue.delete() }
+            let path = parent + [key]
+            // A top-level map that isn't saved yet counts as empty, so two people's first entries
+            // don't erase each other.
+            let isNewMap = parent.isEmpty && before[key] == nil && (newValue as? [String: Any])?.isEmpty == false
+            if let new = newValue as? [String: Any], let old = (isNewMap ? [:] : before[key]) as? [String: Any] {
+                fields.merge(changes(from: old, to: new, under: path)) { $1 }
             } else if let old = before[key] as? [Any], let new = newValue as? [Any] {
                 let oldItems = old as NSArray, newItems = new as NSArray
                 let added = new.filter { !oldItems.contains($0) }
                 let removed = old.filter { !newItems.contains($0) }
                 let onlyAdds = removed.isEmpty && Array(new.prefix(old.count)).elementsEqual(old, by: { same($0, $1) })
                 if onlyAdds, !added.isEmpty, Set(new.map { "\($0)" }).count == new.count {
-                    fields[FieldPath([key])] = FieldValue.arrayUnion(added)
+                    fields[FieldPath(path)] = FieldValue.arrayUnion(added)
                 } else if added.isEmpty, !removed.isEmpty, Set(old.map { "\($0)" }).count == old.count {
-                    fields[FieldPath([key])] = FieldValue.arrayRemove(removed)
+                    fields[FieldPath(path)] = FieldValue.arrayRemove(removed)
                 } else {
-                    fields[FieldPath([key])] = newValue
+                    fields[FieldPath(path)] = newValue
                 }
             } else {
-                fields[FieldPath([key])] = newValue
+                fields[FieldPath(path)] = newValue
             }
         }
-        for key in before.keys where after[key] == nil { fields[FieldPath([key])] = FieldValue.delete() }
+        for key in before.keys where after[key] == nil { fields[FieldPath(parent + [key])] = FieldValue.delete() }
         return fields
     }
 

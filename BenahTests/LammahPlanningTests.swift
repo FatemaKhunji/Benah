@@ -140,6 +140,19 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.confirmedDate, day(2))
     }
 
+    // MARK: - A date that doesn't suit someone
+
+    func testOnlyAMemberTheDateDoesNotSuitIsAskedToStayOrLeave() {
+        var l = dateVote(votes: ["a": 2, "b": 2])
+        l.availability["c"] = times([1, 3])
+        l.confirmDay(day(2))
+        XCTAssertTrue(l.needsDateFitAnswer("c"))
+        XCTAssertFalse(l.needsDateFitAnswer("b"))
+        XCTAssertFalse(l.needsDateFitAnswer(l.hostId))
+        l.stayingIds = ["c"]
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+    }
+
     // MARK: - Live groups
 
     func testLiveGroupIsForTheHostAndGoesADayAfterTheLammahEnds() {

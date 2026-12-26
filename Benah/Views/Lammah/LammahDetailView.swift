@@ -91,6 +91,7 @@ struct LammahDetailView: View {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
         .lammahDateConfirmedDialog()
+        .lammahPopup(isPresented: .constant(mustAnswerDate), mustAnswer: true) { dateFitPopup }
         .task { await listen() }
     }
 
@@ -105,6 +106,57 @@ struct LammahDetailView: View {
             case .venueVote: LammahVenueView(lammah: lammah)
             case .confirmed, .completed: LammahPlanView(lammah: lammah)
             }
+        }
+    }
+
+    // MARK: - A date that doesn't suit me
+
+    private var mustAnswerDate: Bool {
+        guard let lammah, let myId else { return false }
+        return lammah.needsDateFitAnswer(myId)
+    }
+
+    @ViewBuilder
+    private var dateFitPopup: some View {
+        if let lammah, let day = lammah.confirmedDate {
+            LammahPopupHeader(
+                title: "This date doesn't suit you",
+                message: "\(lammah.title) is going ahead on \(day.lammahShortDay), a day you didn't say you're free. Do you want to stay in or leave?")
+            Button {
+                Task { await stay() }
+            } label: {
+                if busy { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Continue anyway") }
+            }
+            .buttonStyle(.benah(.primary))
+            .disabled(busy)
+            Button("Leave the Lammah") { Task { await leave() } }
+                .buttonStyle(.benah(.destructive))
+                .disabled(busy)
+        }
+    }
+
+    private func stay() async {
+        guard let me = session.currentUser else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await LammahService(store: session.store, me: me).stayDespiteDate(lammahId)
+            toasts.show("You're still in.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func leave() async {
+        guard let me = session.currentUser, let title = lammah?.title else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await LammahService(store: session.store, me: me).declineInvitation(lammahId)
+            toasts.show("You left \(title).", tone: .info, reduceMotion: reduceMotion)
+            dismiss()
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }
 

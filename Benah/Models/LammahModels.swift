@@ -70,6 +70,8 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var venueVoteOpen: Bool?
     /// People who told the host none of the days work for them.
     var unavailableIds: [String]?
+    /// People the confirmed date doesn't suit who chose to stay in the Lammah anyway.
+    var stayingIds: [String]?
     /// Members who must look at their days again because the host added more days.
     var staleAvailabilityIds: [String]?
     /// userId → true when they are coming to the confirmed plan (AttendanceChildren).

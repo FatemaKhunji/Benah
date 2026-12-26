@@ -117,7 +117,23 @@ extension LammahService {
             lammah.attendance?[myId] = nil
             lammah.unavailableIds?.removeAll { $0 == myId }
             for index in lammah.optionalCosts.indices { lammah.optionalCosts[index].optedIn.removeAll { $0 == myId } }
+            lammah.stayingIds?.removeAll { $0 == myId }
+            // The place vote may only have been waiting for me.
+            lammah.settleVenueVote()
         }
+    }
+
+    /// The date doesn't suit me, but I'm staying in. I can take part in what comes next.
+    func stayDespiteDate(_ lammahId: String) async throws {
+        let myId = me.id
+        let lammah = try await change(lammahId) { lammah in
+            var staying = lammah.stayingIds ?? []
+            if !staying.contains(myId) { staying.append(myId) }
+            lammah.stayingIds = staying
+            lammah.unavailableIds?.removeAll { $0 == myId }
+        }
+        await notify([lammah.hostId], kind: .general, title: "\(me.fullName) is staying in \(lammah.title)",
+                     body: "The date doesn't suit them, but they're continuing.", lammah: lammah)
     }
 
     // MARK: - L3 · Share my free days (people first)

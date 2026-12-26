@@ -8,14 +8,15 @@ import SwiftUI
 extension View {
     /// Dims the screen and shows `content` in a card in the middle while `isPresented` is true.
     /// Tapping outside closes it; the screen underneath offers a button to open it again.
-    func lammahPopup<Content: View>(isPresented: Binding<Bool>,
+    /// Pass `mustAnswer` when only the card's own buttons may close it.
+    func lammahPopup<Content: View>(isPresented: Binding<Bool>, mustAnswer: Bool = false,
                                     @ViewBuilder content: @escaping () -> Content) -> some View {
         overlay {
             if isPresented.wrappedValue {
                 ZStack {
                     Color.benah.backdrop
                         .ignoresSafeArea()
-                        .onTapGesture { isPresented.wrappedValue = false }
+                        .onTapGesture { if !mustAnswer { isPresented.wrappedValue = false } }
                     ViewThatFits(in: .vertical) {
                         lammahPopupCard(content)
                         ScrollView { lammahPopupCard(content) }

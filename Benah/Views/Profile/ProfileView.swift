@@ -61,6 +61,9 @@ struct ProfileView: View {
                 } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")
                 }
+                NavigationLink { AboutBenahView() } label: {
+                    ProfileRow(icon: .info, title: "About Benah")
+                }
             }
 
             Section {

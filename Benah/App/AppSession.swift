@@ -31,6 +31,9 @@ final class AppSession {
     private(set) var state: State = .loading
     private(set) var currentUser: AppUser?
     var lastError: String?
+    /// Shown once on the Log in screen after the app signed someone out by itself
+    /// (a deactivated admin account, task X3).
+    var signOutNotice: String?
 
     init(store: DataStore,
          auth: AuthService,
@@ -170,6 +173,12 @@ final class AppSession {
         state = .signedOut
     }
 
+    /// The super admin deactivated this admin account: sign out and say why on Log in.
+    func signOutDeactivatedAdmin() async {
+        await signOut()
+        signOutNotice = "This admin account is deactivated. Ask the super admin to reactivate it."
+    }
+
     /// Someone signing out has used Benah before, so they get Welcome, not the
     /// first-time puzzle. Needed because deleting the app empties its settings
     /// ("hasJoinedPieces") while iPhone keeps the login in the Keychain: after a
@@ -193,6 +202,12 @@ final class AppSession {
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
+            // A deactivated admin can't use Benah at all: signed straight out again.
+            if currentUser?.role == .admin,
+               let staff = await AdminService.staffRecord(for: uid, store: store), !staff.isActive {
+                await signOutDeactivatedAdmin()
+                return
+            }
             SavedLogin.forgetUnless(phone: currentUser?.phone)
             await markEmailVerifiedIfConfirmed()
             await repairLoginEmailLookup()

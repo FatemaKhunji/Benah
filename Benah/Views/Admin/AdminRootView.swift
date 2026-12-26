@@ -62,7 +62,8 @@ struct AdminRootView: View {
     var body: some View {
         Group {
             if staff?.isActive == false {
-                AdminTurnedOffView()
+                // Only for the moment before the sign-out finishes.
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 tabs
             }
@@ -73,6 +74,11 @@ struct AdminRootView: View {
             do {
                 for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {
                     staff = saved
+                    // Deactivated while using the app: out at once, back to Log in.
+                    if saved?.isActive == false {
+                        await session.signOutDeactivatedAdmin()
+                        return
+                    }
                 }
             } catch {
                 staff = await AdminService.staffRecord(for: me, store: session.store)
@@ -116,34 +122,6 @@ struct AdminRootView: View {
         case .profile:
             AdminProfileView()
         }
-    }
-}
-
-/// Shown instead of the admin tabs when the super admin turned this account off.
-struct AdminTurnedOffView: View {
-    @Environment(AppSession.self) private var session
-
-    var body: some View {
-        VStack(spacing: Space.s16) {
-            Spacer()
-            BenahIconView(.ban, size: 40)
-                .foregroundStyle(Color.benah.textSecondary)
-            Text("Your admin account is deactivated")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-                .multilineTextAlignment(.center)
-            Text("The super admin deactivated this account. Ask them to reactivate it.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-            Spacer()
-            Button("Sign out") { Task { await session.signOut() } }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.benah.brandNavy)
-        }
-        .padding(Space.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .benahScreenBackground()
     }
 }
 

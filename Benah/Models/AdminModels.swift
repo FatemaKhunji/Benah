@@ -404,6 +404,8 @@ struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
 ///   superAdmin  true for ONE account: sees every admin's actions and can turn admins off
 ///   active      false = turned off by the super admin (missing counts as on)
 struct StaffRecord: Codable, Hashable, Sendable {
+    /// The admin's user id (the document id).
+    var id: String?
     var name: String?
     var superAdmin: Bool?
     var active: Bool?

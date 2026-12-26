@@ -225,6 +225,14 @@ final class AdminService {
                  note: String, now: Date = .now) async throws {
         let cleanNote = Self.clean(note)
         if outcome.needsPerson, person == nil { throw AdminError.blocked("Choose who the report is about.") }
+        // Only the admin who took it resolves it (checked on the newest copy, before anything happens).
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard current?.handlerId == admin.id else {
+            throw AdminError.blocked(current?.handlerId == nil
+                ? "Take this report first."
+                : "\(current?.handlerName ?? "Another admin") is handling this report.")
+        }
 
         switch outcome {
         case .noAction:
@@ -242,8 +250,10 @@ final class AdminService {
             try await restrict(person, for: length, note: cleanNote ?? report.reason, now: now)
         }
 
+        let me = (id: admin.id, name: admin.fullName)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
-            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now)
+            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
+                           by: me.id, name: me.name)
         }
         try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
                                       title: "We looked at your report",
@@ -256,14 +266,52 @@ final class AdminService {
     }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
-                                      note: String?, at date: Date) {
+                                      note: String?, at date: Date,
+                                      by adminId: String? = nil, name adminName: String? = nil) {
         report.status = .resolved
+        if let adminId {
+            report.resolvedById = adminId
+            report.resolvedByName = adminName
+            // Resolved without "Take this report" first: the resolver handled it.
+            if report.handlerId == nil {
+                report.handlerId = adminId
+                report.handlerName = adminName
+            }
+        }
         report.outcome = outcome
         report.adminNote = note
         report.resolvedAt = date
         if let person, outcome.needsPerson {
             report.aboutUserId = person.id
             report.aboutName = person.fullName
+        }
+    }
+
+    /// "Take this report": it moves to my Mine list and other admins see who has it.
+    /// Fails if it's already resolved or another admin took it first.
+    func take(_ report: Report) async throws -> Report {
+        let me = (id: admin.id, name: admin.fullName)
+        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            try Self.taking(&saved, by: me.id, name: me.name)
+        }
+    }
+
+    nonisolated static func taking(_ report: inout Report, by adminId: String, name: String) throws {
+        guard report.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        if let other = report.handlerId, other != adminId {
+            throw AdminError.blocked("\(report.handlerName ?? "Another admin") is already handling this report.")
+        }
+        report.handlerId = adminId
+        report.handlerName = name
+    }
+
+    /// "Give it back": back to New, for another admin to take.
+    func release(_ report: Report) async throws -> Report {
+        let myId = admin.id
+        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            guard saved.status == .open, saved.handlerId == myId else { return }
+            saved.handlerId = nil
+            saved.handlerName = nil
         }
     }
 

@@ -101,6 +101,12 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     var aboutName: String?
     var reason: String
     var details: String = ""
+    /// The admin who took the report (X2), so two admins don't work on the same one.
+    var handlerId: String? = nil
+    var handlerName: String? = nil
+    /// The admin who resolved it.
+    var resolvedById: String? = nil
+    var resolvedByName: String? = nil
     var status: Status = .open
     var outcome: Outcome?
     var adminNote: String?

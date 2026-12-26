@@ -9,14 +9,21 @@ import Observation
 
 enum AccountFilter: String, CaseIterable, Identifiable, Sendable {
     case all, restricted, admins
+    /// Admins the super admin deactivated: the filter button under Admins, shown only to
+    /// the super admin and only while someone is deactivated.
+    case deactivated
     var id: String { rawValue }
     var title: String {
         switch self {
         case .all: "All"
         case .restricted: "Restricted"
         case .admins: "Admins"
+        case .deactivated: "Deactivated"
         }
     }
+
+    /// The tabs at the top (Deactivated is a filter inside Admins, not a tab).
+    static let tabs: [AccountFilter] = [.all, .restricted, .admins]
 }
 
 @Observable @MainActor
@@ -25,17 +32,23 @@ final class AdminAccountsViewModel {
     private(set) var users: [AppUser] = []
     private(set) var isLoading = true
     private(set) var error: String?
+    /// Ids of deactivated admins (admins/{uid}.active == false). Only the super admin can
+    /// read the admins collection, so it stays empty for everyone else.
+    private(set) var deactivated: Set<String> = []
 
     init(store: DataStore) {
         self.store = store
     }
 
-    func load() async {
+    func load(isSuperAdmin: Bool = false) async {
         do {
             users = try await store.list(AppUser.self, in: FirestorePath.users)
             error = nil
         } catch {
             self.error = "Couldn't load accounts. Pull down to try again."
+        }
+        if isSuperAdmin, let staff = try? await store.list(StaffRecord.self, in: FirestorePath.admins) {
+            deactivated = Set(staff.filter { !$0.isActive }.compactMap(\.id))
         }
         isLoading = false
     }
@@ -45,17 +58,19 @@ final class AdminAccountsViewModel {
         if let index = users.firstIndex(where: { $0.id == user.id }) { users[index] = user }
     }
 
-    func count(_ filter: AccountFilter) -> Int { Self.filtered(users, filter: filter, search: "").count }
+    func count(_ filter: AccountFilter) -> Int {
+        Self.filtered(users, filter: filter, search: "", deactivated: deactivated).count
+    }
 
     func shown(_ filter: AccountFilter, search: String) -> [AppUser] {
-        Self.filtered(users, filter: filter, search: search)
+        Self.filtered(users, filter: filter, search: search, deactivated: deactivated)
     }
 
     // MARK: Pure helpers (unit tested)
 
     /// Matches the name, the number (with or without spaces / +973) or the email.
     nonisolated static func filtered(_ users: [AppUser], filter: AccountFilter, search: String,
-                                     now: Date = .now) -> [AppUser] {
+                                     now: Date = .now, deactivated: Set<String> = []) -> [AppUser] {
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         var digits = query.filter(\.isNumber)
         // "+973 3455…" → "3455…" (Bahrain numbers never start with 973 themselves).
@@ -66,6 +81,7 @@ final class AdminAccountsViewModel {
                 case .all: true
                 case .restricted: user.isLimited(at: now)
                 case .admins: user.role == .admin
+                case .deactivated: user.role == .admin && deactivated.contains(user.id)
                 }
             }
             .filter { user in

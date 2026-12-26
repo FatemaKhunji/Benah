@@ -17,12 +17,8 @@ struct ReportProblemView: View {
     @State private var details = ""
     @State private var isSending = false
 
-    private let reasons = [
-        "A payment problem",
-        "A member is behaving badly",
-        "Wrong information in the group",
-        "Something else"
-    ]
+    /// The money reasons only where money moves (Jam'iya, Qattah), see ReportReason.
+    private var reasons: [String] { ReportReason.choices(for: module) }
 
     var body: some View {
         NavigationStack {

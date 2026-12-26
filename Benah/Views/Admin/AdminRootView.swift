@@ -69,7 +69,15 @@ struct AdminRootView: View {
             }
         }
         .environment(\.isSuperAdmin, staff?.isSuperAdmin ?? false)
-        .task {
+        // Every log in starts on Overview (not on the tab the last admin left open).
+        .onChange(of: session.currentUser?.id, initial: true) {
+            selection = .overview
+            accountsFilter = .all
+            stackIDs = [:]
+        }
+        // Runs again for each admin who logs in (not only the first one on this phone).
+        .task(id: session.currentUser?.id) {
+            staff = nil
             guard let me = session.currentUser?.id else { return }
             do {
                 for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {

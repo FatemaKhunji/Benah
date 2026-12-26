@@ -16,6 +16,7 @@ struct ProfileView: View {
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
     @State private var showSettings = false
+    @State private var showQuestions = false
 
     var body: some View {
         List {
@@ -55,10 +56,7 @@ struct ProfileView: View {
                 NavigationLink { PaymentHistoryView() } label: {
                     ProfileRow(icon: .card, title: "Payment history")
                 }
-                NavigationLink {
-                    ComingSoonView(title: "Privacy & security", icon: .shield,
-                                   message: "", note: "To be designed")
-                } label: {
+                NavigationLink { PrivacySecurityView() } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")
                 }
                 NavigationLink { AboutBenahView() } label: {
@@ -81,6 +79,13 @@ struct ProfileView: View {
         .tint(Color.benah.brandNavy)
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showSettings) { PreferencesView() }
+        .navigationDestination(isPresented: $showQuestions) { MyQuestionsView() }
+        .onChange(of: NotificationRouter.shared.pendingQuestions, initial: true) { _, on in
+            if on {
+                showQuestions = true
+                NotificationRouter.shared.pendingQuestions = false
+            }
+        }
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }

@@ -1,6 +1,10 @@
 // HowBenahWorksView.swift
-// Profile → Q&A: short questions and answers. Tap a question to open it;
-// opening another one closes the first. At the bottom, the user can ask their own.
+// Profile → Q&A: short questions and answers. Tap a question to open its answer;
+// opening another one closes the first. Below them: Ask a question and Your questions.
+//
+// 📘 Learning note: one open at a time
+// `openIndex` remembers which question is open. Each row gets a Binding that is true
+// only when its own number matches, so opening one closes the others by itself.
 
 import SwiftUI
 

@@ -28,6 +28,10 @@ struct RootView: View {
     @AppStorage("faceIDAsked") private var faceIDAsked = false
     /// Contacts + notifications explained once after sign-up (PermissionsView).
     @AppStorage("permissionsAsked") private var permissionsAsked = false
+    /// App lock (Profile → Privacy & security): saved on this phone only.
+    @AppStorage("appLockEnabled") private var appLockEnabled = false
+    /// Starts locked when the app opens with App lock on; locks again after the background.
+    @State private var isLocked = UserDefaults.standard.bool(forKey: "appLockEnabled")
 
     /// The account the widget shows, or nil when nobody is signed in.
     private var widgetUserId: String? {
@@ -84,6 +88,18 @@ struct RootView: View {
         // Today's Dynamic Island countdown can only start while the app is on screen.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { UpNextSync.appBecameActive() }
+            if phase == .background, appLockEnabled { isLocked = true }
         }
+        // Signed out: nothing to lock (logging in is the check).
+        .onChange(of: session.state) { _, state in
+            if state != .signedIn { isLocked = false }
+        }
+        .overlay {
+            if isLocked && appLockEnabled && session.state == .signedIn {
+                AppLockView(name: session.currentUser?.firstName ?? "") { isLocked = false }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: isLocked)
     }
 }

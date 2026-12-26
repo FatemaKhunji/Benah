@@ -256,7 +256,7 @@ final class AdminService {
         }
         try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
                                       title: "Benah Team replied", body: reply,
-                                      groupId: nil, from: admin.id)
+                                      groupId: nil, referenceId: "question", from: admin.id)
     }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,

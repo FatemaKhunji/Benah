@@ -1,5 +1,10 @@
 // AboutBenahView.swift
-// Profile → About Benah: what the app is, what each part does, and who made it.
+// Profile → About Benah: the logo and version, what Benah is for, what Jam'iya,
+// Lammah and Qattah do, and the team that made it.
+//
+// 📘 Learning note: the version number
+// `Bundle.main.infoDictionary` holds the values from the app's settings. The version
+// shown here is "CFBundleShortVersionString", the same number you see in Xcode.
 
 import SwiftUI
 

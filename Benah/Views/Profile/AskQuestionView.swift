@@ -1,6 +1,11 @@
 // AskQuestionView.swift
-// Profile → Q&A → Ask a question: the user writes a question and sends it.
-// It is saved as a Report (no group), so the administrators see it in their Reports list.
+// Profile → Q&A → Ask a question: the user writes a question and sends it to Benah Team.
+// It is saved as a Report with no group (isQuestion is true), so the administrators
+// see it in their Reports list and can reply.
+//
+// 📘 Learning note: reusing a model
+// A question has the same parts as a report (who sent it, the text, a status, a date),
+// so we reuse Report instead of making a new collection. `isQuestion` tells them apart.
 
 import SwiftUI
 

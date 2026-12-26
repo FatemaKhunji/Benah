@@ -103,6 +103,8 @@ struct JamiyaShare: Identifiable, Hashable, Sendable {
     var state: State
     /// The last answer was "I didn't receive it", and nothing was sent since.
     var rejected: JamiyaPayment?
+    /// The same, whoever sent it: the member, or someone covering them.
+    var refused: JamiyaPayment?
     /// The confirmed payment that settled it. Nil for a round marked as paid before payments were recorded.
     var paidBy: JamiyaPayment?
     /// The confirmed payment of whoever covered it. For the round it's paid: the receiver has the
@@ -228,7 +230,10 @@ extension Jamiya {
         } else if let waiting = payments.last(where: { $0.status == .sent }) {
             share.state = .waiting(waiting)
         } else {
-            if let last = payments.last, last.status == .rejected, last.payerId == member { share.rejected = last }
+            if let last = payments.last, last.status == .rejected {
+                share.refused = last
+                if last.payerId == member { share.rejected = last }
+            }
             if share.isDebt {
                 share.state = .owed
             } else if now > dueDate(ofRound: round) {
@@ -316,13 +321,32 @@ extension Jamiya {
         guard let userId else { return nil }
         func seesProof(_ payment: JamiyaPayment) -> Bool { [hostId, payment.payerId, payment.receiverId].contains(userId) }
         // Covered: paid, for the round. The debt to whoever covered opens from CoverDebts and Money owed.
-        if let cover = share.cover { return opensPaid && seesProof(cover) ? .payment(cover) : nil }
+        // The host also gets to a refused repayment from there.
+        if let cover = share.cover {
+            return seesProof(cover) && (opensPaid || userId == hostId && refusedPayment(of: share, for: userId) != nil) ? .payment(cover) : nil
+        }
         if let payment = share.waitingPayment, seesProof(payment) { return .payment(payment) }
         if share.isOpenDebt, share.memberId == userId || share.creditorId == userId { return .debt }
         // No covering after the last round.
         if status == .active, share.canBeCovered(by: userId) { return .cover }
         if opensPaid, let payment = share.paidBy, seesProof(payment) { return .payment(payment) }
-        return nil
+        // Nothing else to open: the payment that wasn't received.
+        return refusedPayment(of: share, for: userId).map { .payment($0) }
+    }
+
+    /// What a report about a payment that wasn't received starts with:
+    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received."
+    func reportLine(for payment: JamiyaPayment, name: (String) -> String) -> String {
+        let what = payment.kind == .repayment ? "repayment" : "payment"
+        let forWhom = payment.kind == .cover ? " for \(name(payment.memberId))" : ""
+        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): not received."
+    }
+
+    /// The last payment of this share, when the receiver said it didn't arrive: for the host and
+    /// whoever sent it, to look at its proof. Nil once a new one was sent, or it's settled.
+    func refusedPayment(of share: JamiyaShare, for userId: String?) -> JamiyaPayment? {
+        guard let userId, !share.isClosed, let payment = share.refused else { return nil }
+        return userId == hostId || userId == payment.payerId ? payment : nil
     }
 
     // MARK: - After the last round

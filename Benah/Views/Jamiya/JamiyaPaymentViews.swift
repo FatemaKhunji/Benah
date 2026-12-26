@@ -244,12 +244,16 @@ struct RecordPaymentView: View {
 struct PaymentDetailsView: View {
     let jamiya: Jamiya
     let payment: JamiyaPayment
+    /// Opened from another payment's details: Back instead of Close.
+    var isPushed = false
     let onDone: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var openRefused: JamiyaPayment?
+    @State private var showReport = false
     @State private var proof: JamiyaPaymentProof?
     @State private var proofFailed = false
     @State private var showScreenshot = false
@@ -269,6 +273,27 @@ struct PaymentDetailsView: View {
 
     /// Opened from a round that is over: nothing left to answer.
     private var isConfirmed: Bool { payment.status == .confirmed }
+    /// The receiver (or the host for them) said it didn't arrive. Only to look at.
+    private var isRefused: Bool { payment.status == .rejected }
+    private var badge: (text: String, tone: BadgeTone)? {
+        if isConfirmed { return ("Paid", .success) }
+        if isRefused { return ("Not received", .danger) }
+        return canAnswer ? nil : ("Sent", .info)
+    }
+    /// Covered, and the repayment to whoever covered it didn't arrive.
+    private var refusedRepayment: JamiyaPayment? {
+        guard payment.kind == .cover, isConfirmed,
+              let share = jamiya.ledger().share(round: payment.round, member: payment.memberId), share.cover?.id == payment.id
+        else { return nil }
+        return jamiya.refusedPayment(of: share, for: myId)
+    }
+    private var detail: String {
+        if isRefused {
+            let who = payment.answeredBy ?? payment.receiverId
+            return who == myId ? "You said it didn't arrive" : "\(names.firstName(who)) says it didn't arrive"
+        }
+        return payment.payerId == myId && !isConfirmed ? "\(receiverName) hasn't confirmed it yet" : says
+    }
     private var says: String {
         let whom = isReceiver ? "you" : receiverName
         if isConfirmed {
@@ -283,15 +308,26 @@ struct PaymentDetailsView: View {
     }
 
     var body: some View {
+        // This page stays open after a report: its "sent" message shows here, not behind it.
+        if isRefused { page.toastHost() } else { page }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 MemberRow(name: names.you(payment.payerId, me: myId),
-                          detail: payment.payerId == myId && !isConfirmed ? "\(receiverName) hasn't confirmed it yet" : says,
-                          badge: isConfirmed ? "Paid" : canAnswer ? nil : "Sent", badgeTone: isConfirmed ? .success : .info, avatarName: names.name(payment.payerId))
+                          detail: detail, badge: badge?.text, badgeTone: badge?.tone ?? .neutral, avatarName: names.name(payment.payerId))
                     .benahCard()
 
                 VStack(spacing: Space.s12) {
                     if isRepayment { InfoRow(label: "Debt", value: "\(jamiya.name), round \(payment.round)") }
+                    if isRefused {
+                        InfoRow(label: "Paid to", value: isReceiver ? "You" : names.name(payment.receiverId))
+                        if !isRepayment {
+                            InfoRow(label: "For", value: payment.kind == .cover
+                                    ? "\(payment.memberId == myId ? "You" : names.firstName(payment.memberId)), round \(payment.round)" : "Round \(payment.round)")
+                        }
+                    }
                     InfoRow(label: "Amount", value: jamiya.monthlyContribution.formatted())
                     InfoRow(label: "Paid by", value: payment.method.title)
                     if let reference = proof?.reference, !reference.isEmpty {
@@ -319,6 +355,13 @@ struct PaymentDetailsView: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                 }
+                if isRefused {
+                    Button("Report a problem") { showReport = true }
+                        .buttonStyle(.benah(.tertiary))
+                }
+                if let refusedRepayment {
+                    RefusedPaymentRow(payment: refusedRepayment, myId: myId) { openRefused = refusedRepayment }
+                }
             }
             .padding(Space.s20)
         }
@@ -339,7 +382,14 @@ struct PaymentDetailsView: View {
         .navigationTitle(canAnswer ? (isRepayment ? "Confirm repayment" : "Confirm payment")
                                    : (isRepayment ? "Repayment" : "Payment"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { CloseToolbar(close: onDone) }
+        .toolbar { if !isPushed { CloseToolbar(close: onDone) } }
+        .navigationDestination(item: $openRefused) {
+            PaymentDetailsView(jamiya: jamiya, payment: $0, isPushed: true, onDone: onDone)
+        }
+        .sheet(isPresented: $showReport) {
+            ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                              details: jamiya.reportLine(for: payment) { names.name($0) })
+        }
         .alert("Not received?", isPresented: $confirmRejection) {
             Button("Not received", role: .destructive) { Task { await answer(false) } }
             Button("Cancel", role: .cancel) {}
@@ -383,6 +433,19 @@ struct PaymentDetailsView: View {
         } catch {
             problem = JamiyaPaymentProblem.text(for: error, couldNot: "save your answer")
         }
+    }
+}
+
+/// In a debt's sheet, or a cover's details: opens the payment that wasn't received.
+private struct RefusedPaymentRow: View {
+    let payment: JamiyaPayment
+    let myId: String?
+    let open: () -> Void
+
+    var body: some View {
+        let whose = payment.payerId == myId ? "Your" : "\(MemberNames.shared.firstName(payment.payerId))'s"
+        QuietRow(title: "\(whose) \(payment.kind == .repayment ? "repayment" : "payment")",
+                 status: "Not received", color: Color.benah.danger, open: open)
     }
 }
 
@@ -671,6 +734,9 @@ private struct CoverSheet: View {
             DebtHeader(person: MemberNames.shared.name(share.memberId),
                        title: share.isDebt ? "\(member) owes \(receiver)" : "\(member) hasn't paid \(receiver) yet",
                        debt: debt)
+            if let refused = jamiya.refusedPayment(of: share, for: myId) {
+                RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
+            }
             VStack(spacing: Space.s8) {
                 Button("Cover \(member)'s payment") { form = .cover(share) }
                     .buttonStyle(.benah(.primary))
@@ -735,6 +801,9 @@ private struct DebtSheet: View {
         let first = names.firstName(person)
         SmallSheet {
             DebtHeader(person: names.name(person), title: iOwe ? "You owe \(first)" : "\(first) owes you", debt: debt)
+            if let refused = jamiya.refusedPayment(of: share, for: myId) {
+                RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
+            }
             VStack(spacing: Space.s8) {
                 SheetProblem(text: problem)
                 if iOwe { owingActions(share, first) } else { owedActions(share, first) }

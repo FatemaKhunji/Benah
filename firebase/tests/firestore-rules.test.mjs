@@ -197,6 +197,18 @@ await t('Bob takes back Alice\'s acceptance', 'deny', () => updateDoc(doc(B, 'ja
     }
   }
 }
+// A payment the receiver says didn't arrive: its proof stays readable for the payer and the host only.
+await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/refused1'),
+  { ...running, memberIds: ['alice', 'bob', 'carol', 'erin'], turns: { carol: 1, alice: 2, bob: 3, erin: 4 }, memberCount: 4, startDate: ago(10) }));
+for (const [kind, o] of [['share', {}], ['repayment', {}], ['cover', { memberId: 'erin' }]]) {
+  const id = `refused-${kind}`, path = `jamiyas/refused1/paymentProofs/${id}`;
+  await t(`Not received (${kind}): Bob sends it with its proof`, 'allow', () => sendWithProof(B, 'refused1', pay(id, { kind, method: 'benefitPay', hasProof: true, ...o })));
+  await t(`Not received (${kind}): Carol says it did not arrive`, 'allow', () => answer(C, 'refused1', id, 'carol', 'rejected'));
+  await t(`Not received (${kind}): Alice (host) reads its proof`, 'allow', () => getDoc(doc(A, path)));
+  await t(`Not received (${kind}): Bob (who paid) reads its proof`, 'allow', () => getDoc(doc(B, path)));
+  await t(`Not received (${kind}): Erin (another member) reads its proof`, 'deny', () => getDoc(doc(db('erin'), path)));
+  await t(`Not received (${kind}): Alice (host) answers it instead`, 'deny', () => answer(A, 'refused1', id, 'alice'));
+}
 // Covering a debt from an earlier round (round 3 runs; round 1 was Carol's turn).
 await env.withSecurityRulesDisabled(async (ctx) => {
   const f = ctx.firestore();

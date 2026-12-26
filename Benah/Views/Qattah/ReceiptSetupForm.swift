@@ -71,7 +71,7 @@ struct ReceiptSetupForm: View {
         .fullScreenCover(isPresented: $showCamera) {
             ReceiptCamera { pages in
                 showCamera = false
-                read(pages)
+                read(pages, cropToPaper: false) // the camera already crops
             }
             .ignoresSafeArea()
         }
@@ -80,7 +80,7 @@ struct ReceiptSetupForm: View {
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
                 photo = nil
-                if let data, let image = UIImage(data: data) { read([image]) } else {
+                if let data, let image = UIImage(data: data) { read([image], cropToPaper: true) } else {
                     viewModel.errorMessage = ReceiptScanner.Failure().localizedDescription
                 }
             }
@@ -344,13 +344,13 @@ struct ReceiptSetupForm: View {
     }
 
     /// Reads the photos' text and fills the item lines.
-    private func read(_ pages: [UIImage]) {
+    private func read(_ pages: [UIImage], cropToPaper: Bool) {
         guard !pages.isEmpty else { return }
         isReading = true
         Task {
             defer { isReading = false }
             do {
-                let rows = try await ReceiptScanner.rows(in: pages)
+                let rows = try await ReceiptScanner.rows(in: pages, cropToPaper: cropToPaper)
                 viewModel.applyScan(rows: rows)
                 if viewModel.items.isEmpty {
                     viewModel.errorMessage = "No prices found on this photo. Try again in good light, with the whole receipt in view."

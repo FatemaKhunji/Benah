@@ -332,47 +332,60 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(parsed.vat, .zero)
     }
 
-    private let marketItems: [ParsedReceipt.Line] = [
-        .init(name: "HARIBO MEGA ROULETTE 45GM", quantity: 1, unitPrice: Money(fils: 300), total: Money(fils: 300)),
-        .init(name: "FONZIES BIG RING CHEESE SNACK 60G", quantity: 2, unitPrice: Money(fils: 500), total: Money(fils: 1000)),
-        .init(name: "OKAY CHIPS SALTED 30GM", quantity: 4, unitPrice: Money(fils: 200), total: Money(fils: 800)),
-    ]
-    private let marketHeader = ["SL  Commodity  Qty  Price  Amt", "لا  اسم العنصر  الكمية  السعر  إجمالي"]
-    private let marketFooter = [
-        "Total Qty :  14.00", "Total Amount / المبلغ الإجمالي :  2.100", "Net Amount / كمية الشبكة  2.100",
-        "Pay By Card / الدفع عن طريق البطاقة  2.100", "Pay By BenefitPay /  0.000", "Balance/ توازن :  0.000",
+    /// The seven lines of the market receipt: (number and name, barcode, quantity, price, amount).
+    private let market: [(name: String, code: String, qty: Int, price: Int, total: Int)] = [
+        ("1  HARIBO MEGA ROULETTE 45GM", "8691216097056", 1, 300, 300),
+        ("2  FONZIES BIG RING CHEESE SNACK 60G", "9556072140058", 2, 500, 1000),
+        ("3  SKY CHIPS 22GM", "9501100015587", 1, 125, 125),
+        ("4  OKAY CHIPS SALTED 30GM", "2010100142294", 4, 200, 800),
+        ("5  TT PEACH ICE TEA 330ML", "6254000157231", 1, 300, 300),
+        ("6  AWAL STAR CHEESE CHIPS", "6084001191336", 3, 100, 300),
+        ("7  SUPER BLUEBERRY DRINK", "6251897001135", 2, 300, 600),
     ]
 
-    private func checkMarket(_ body: [String], file: StaticString = #filePath, line: UInt = #line) {
-        let parsed = ReceiptParser.parse(["CR No : 50532 -14", "Mob No : 33164567"] + marketHeader + body + marketFooter)
-        XCTAssertEqual(parsed.items, marketItems, file: file, line: line)
-        XCTAssertEqual(parsed.total, Money(fils: 2100), file: file, line: line)
+    private enum AmountRow { case barcode, name, own, after }
+
+    private func checkMarket(_ place: AmountRow, file: StaticString = #filePath, line: UInt = #line) {
+        var rows = ["CR No : 50532 -14", "Mob No : 33164567", "SL  Commodity  Qty  Price  Amt",
+                    "لا  اسم العنصر  الكمية  السعر  إجمالي"]
+        for item in market {
+            let amount = Money(fils: item.total).plainText
+            let numbers = "\(item.code)  \(item.qty).00  \(Money(fils: item.price).plainText)"
+            switch place {
+            case .barcode: rows += [item.name, numbers + "  " + amount]
+            case .name: rows += [item.name + "  " + amount, numbers]
+            case .own: rows += [item.name, amount, numbers]
+            case .after: rows += [item.name, numbers, amount]
+            }
+        }
+        rows += ["Total Qty :  14.00", "Total Amount / المبلغ الإجمالي :  3.425", "Net Amount / كمية الشبكة  3.425",
+                 "Pay By Card / الدفع عن طريق البطاقة  3.425", "Pay By BenefitPay /  0.000", "Balance/ توازن :  0.000"]
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items.map(\.name), market.map { String($0.name.dropFirst(3)) }, file: file, line: line)
+        XCTAssertEqual(parsed.items.map(\.quantity), market.map(\.qty), file: file, line: line)
+        XCTAssertEqual(parsed.items.map(\.unitPrice.fils), market.map(\.price), file: file, line: line)
+        XCTAssertEqual(parsed.items.map(\.total.fils), market.map(\.total), file: file, line: line)
+        XCTAssertEqual(parsed.total, Money(fils: 3425), file: file, line: line)
         XCTAssertEqual(parsed.discount, .zero, file: file, line: line)
     }
 
-    func testMarketReceiptWithTheAmountOnTheBarcodeRow() {
-        checkMarket([
-            "1  HARIBO MEGA ROULETTE 45GM", "8691216097056  1.00  0.300  0.300",
-            "2  FONZIES BIG RING CHEESE SNACK 60G", "9556072140058  2.00  0.500  1.000",
-            "4  OKAY CHIPS SALTED 30GM", "2010100142294  4.00  0.200  0.800",
-        ])
-    }
-
+    func testMarketReceiptWithTheAmountOnTheBarcodeRow() { checkMarket(.barcode) }
     /// The photo is a little tilted, so the amount can land on the name's row instead.
-    func testMarketReceiptWithTheAmountOnTheNameRow() {
-        checkMarket([
-            "1  HARIBO MEGA ROULETTE 45GM  0.300", "8691216097056  1.00  0.300",
-            "2  FONZIES BIG RING CHEESE SNACK 60G  1.000", "9556072140058  2.00  0.500",
-            "4  OKAY CHIPS SALTED 30GM  0.800", "2010100142294  4.00  0.200",
-        ])
+    func testMarketReceiptWithTheAmountOnTheNameRow() { checkMarket(.name) }
+    func testMarketReceiptWithTheAmountOnItsOwnRow() { checkMarket(.own) }
+    func testMarketReceiptWithTheAmountUnderTheNumbers() { checkMarket(.after) }
+
+    func testNetAmountWinsOverTheTotalBeforeIt() {
+        let parsed = ReceiptParser.parse(["Rice  4.000", "Total Amount  4.000", "Discount  0.500",
+                                          "Net Amount / كمية الشبكة  3.500"])
+        XCTAssertEqual(parsed.total, Money(fils: 3500))
     }
 
-    func testMarketReceiptWithTheAmountOnItsOwnRow() {
-        checkMarket([
-            "1  HARIBO MEGA ROULETTE 45GM", "0.300", "8691216097056  1.00  0.300",
-            "2  FONZIES BIG RING CHEESE SNACK 60G", "1.000", "9556072140058  2.00  0.500",
-            "4  OKAY CHIPS SALTED 30GM", "2010100142294  4.00  0.200", "0.800",
-        ])
+    func testPricesReadSlightlyWrong() {
+        XCTAssertEqual(ReceiptParser.split("Sauce  BHDO.400")?.price, Money(fils: 400))
+        XCTAssertEqual(ReceiptParser.split("Chips  0 800")?.price, Money(fils: 800))
+        let rows = ReceiptRows.group([at("Service Fee", 684, 1636, 148), at("BHDO.", 1025, 1628, 85, 25), at("160", 1062, 1659, 50, 25)])
+        XCTAssertEqual(ReceiptParser.parse(rows).service, Money(fils: 160))
     }
 
     // MARK: Shares from ticks

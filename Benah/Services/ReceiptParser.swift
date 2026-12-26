@@ -120,7 +120,7 @@ enum ReceiptParser {
             let saysTotal = hasWord(totalWords, in: words) || hasWord(finalTotalWords, in: words)
             let saysVat = hasWord(vatWords, in: words)
 
-            if saysTotal && hasWord(quantityWords, in: words) { // "Total Qty  14.00"
+            if saysTotal && hasWord(quantityWords, in: words) && !hasWord(finalTotalWords, in: words) { // "Total Qty  14.00"
                 isBelowItems = true
             } else if hasWord(subtotalWords, in: words) {
                 subtotal = amount
@@ -171,7 +171,7 @@ enum ReceiptParser {
                 let line = item(row, hasQuantityColumn: hasQuantityColumn, nameAbove: nameAbove)
                 // Numbers with no name of their own may belong to the line just added.
                 if nameAbove == nil, !hasLetters(row.label), let last = result.items.last,
-                   let merged = merge(line, into: last) {
+                   let merged = merge(line, into: last, printedQuantity: !row.numbers.isEmpty) {
                     result.items[result.items.count - 1] = merged
                     continue
                 }
@@ -197,10 +197,11 @@ enum ReceiptParser {
     /// Some receipts print one line in two rows: the name with the amount, then the
     /// quantity and price (or the other way round). Returns the single line, or nil when
     /// the two don't add up.
-    private static func merge(_ line: ParsedReceipt.Line, into last: ParsedReceipt.Line) -> ParsedReceipt.Line? {
+    private static func merge(_ line: ParsedReceipt.Line, into last: ParsedReceipt.Line,
+                              printedQuantity: Bool) -> ParsedReceipt.Line? {
         var merged = last
         if line.total == last.total {
-            if line.quantity > 1 { merged.quantity = line.quantity; merged.unitPrice = line.unitPrice }
+            if printedQuantity { merged.quantity = line.quantity; merged.unitPrice = line.unitPrice }
         } else if line.quantity > 1, line.total * line.quantity == last.total {
             merged.quantity = line.quantity
             merged.unitPrice = line.total
@@ -375,7 +376,10 @@ enum ReceiptParser {
         } else if let front = name.range(of: "^\\d{1,3}\\s*[xX×*]\\s*(?=\\S)|^\\d{1,2}\\s+(?=\\D)", options: .regularExpression) {
             let number = Int(name[front].filter(\.isNumber))
             name = String(name[front.upperBound...])
-            quantity = quantity ?? number
+            // With a quantity column, a bare number in front is only the line's number.
+            if !hasQuantityColumn || name[front].contains(where: { "xX×*".contains($0) }) {
+                quantity = quantity ?? number
+            }
         }
         if !hasLetters(name) { name = "" }
 
@@ -429,6 +433,8 @@ enum ReceiptParser {
             }
         }
         let steps: [(String, String)] = [
+            ("(?i)(?<=BHD|BD)\\s?O(?=[.,\\s]?\\d)", "0"),                     // "BHDO.160"
+            ("(?<!\\S)0 (?=\\d{3}(?!\\S))", "0."),                           // "0 800": a faint dot
             ("(?i)(?<!\\p{L})(?:BHD|BD|B\\.D\\.?|د\\s?\\.\\s?ب\\.?)(?!\\p{L})", " "),
             ("[._\\-]{2,}", " "),                                        // "Juice ...... 1.000"
             ("(?<![\\d.,])\\d{8,14}(?![\\d.,])", " "),                      // barcodes

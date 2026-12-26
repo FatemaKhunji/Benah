@@ -47,7 +47,7 @@ enum ReceiptRows {
         var index = 0
         while index < result.count {
             let top = result[index]
-            let startsPrice = top.text.range(of: "(?:(?:BHD|BD)\\s*\\d{1,4}\\s?[.,]?|\\d[.,])$", options: .regularExpression) != nil
+            let startsPrice = top.text.range(of: "(?:(?:BHD|BD)\\s*[\\dO]{1,4}\\s?[.,]?|\\d[.,])$", options: .regularExpression) != nil
             let rest = !startsPrice ? nil : result.indices.dropFirst(index + 1).first { other in
                 let box = result[other].box
                 return result[other].text.range(of: "^[.,]?\\s?\\d{3}$", options: .regularExpression) != nil
@@ -57,6 +57,7 @@ enum ReceiptRows {
             }
             if let rest {
                 var text = top.text.trimmingCharacters(in: CharacterSet(charactersIn: " .,"))
+                text = text.replacingOccurrences(of: "(BHD|BD)\\s*O", with: "$10", options: .regularExpression)
                 text += "." + result[rest].text.filter(\.isNumber)
                 result[index] = Block(text: text, box: top.box)
                 result.remove(at: rest)

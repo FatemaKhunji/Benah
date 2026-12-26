@@ -31,21 +31,24 @@ enum ReceiptRows {
                 rows.append([block])
             }
         }
+        // An Arabic receipt may still have an English name on a row: "0.300 … Pepsi".
+        let isArabicReceipt = blocks.contains { hasArabic($0.text) }
         return rows.map { row in
-            readingOrder(row.sorted { $0.box.minX < $1.box.minX }.map(\.text)).joined(separator: "  ")
+            readingOrder(row.sorted { $0.box.minX < $1.box.minX }.map(\.text), isArabicReceipt: isArabicReceipt)
+                .joined(separator: "  ")
         }
     }
 
-    /// `texts` come left to right. A price on the left and words on the right is a
+    /// `texts` come left to right. On an Arabic receipt, a price on the left and words on the right is a
     /// right-to-left row, so it is turned round. Otherwise only neighbouring Arabic pieces
     /// swap, because Arabic words are read from the right.
-    static func readingOrder(_ texts: [String]) -> [String] {
+    static func readingOrder(_ texts: [String], isArabicReceipt: Bool) -> [String] {
         guard let first = texts.first, let last = texts.last, texts.count > 1 else { return texts }
-        if ReceiptParser.hasPrice(first), !ReceiptParser.hasPrice(last) { return texts.reversed() }
+        if isArabicReceipt, ReceiptParser.hasPrice(first), !ReceiptParser.hasPrice(last) { return texts.reversed() }
         var result: [String] = []
         var arabic: [String] = []
         for text in texts {
-            if isArabic(text) {
+            if hasArabic(text), !hasLatin(text) {
                 arabic.append(text)
             } else {
                 result += arabic.reversed()
@@ -56,8 +59,12 @@ enum ReceiptRows {
         return result + arabic.reversed()
     }
 
-    private static func isArabic(_ text: String) -> Bool {
-        text.range(of: "\\p{Arabic}", options: .regularExpression) != nil
-            && text.range(of: "[A-Za-z]", options: .regularExpression) == nil
+    /// Arabic letters (not only Arabic digits).
+    static func hasArabic(_ text: String) -> Bool {
+        text.range(of: "[\\p{Arabic}&&\\p{L}]", options: .regularExpression) != nil
+    }
+
+    private static func hasLatin(_ text: String) -> Bool {
+        text.range(of: "[A-Za-z]", options: .regularExpression) != nil
     }
 }

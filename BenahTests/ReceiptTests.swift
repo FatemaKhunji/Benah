@@ -255,6 +255,48 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(parsed.total, Money(fils: 2000))
     }
 
+    func testBilingualRowsWithThePriceInTheMiddle() {
+        let rows = ReceiptRows.group([
+            block("Chicken", x: 0.05, y: 0.8), block("2.000", x: 0.45, y: 0.8), block("دجاج", x: 0.8, y: 0.8),
+            block("Shawarma", x: 0.05, y: 0.75), block("2", x: 0.3, y: 0.75), block("1.500", x: 0.4, y: 0.75),
+            block("3.000", x: 0.55, y: 0.75), block("شاورما", x: 0.8, y: 0.75),
+            block("VAT 10%", x: 0.05, y: 0.7), block("0.500", x: 0.45, y: 0.7), block("ضريبة 10%", x: 0.8, y: 0.7),
+            block("Total", x: 0.05, y: 0.6), block("5.500", x: 0.45, y: 0.6), block("الإجمالي", x: 0.8, y: 0.6),
+            block("Cash", x: 0.05, y: 0.5), block("10.000", x: 0.45, y: 0.5), block("نقدا", x: 0.8, y: 0.5),
+        ])
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items, [
+            .init(name: "Chicken دجاج", quantity: 1, unitPrice: Money(fils: 2000), total: Money(fils: 2000)),
+            .init(name: "Shawarma شاورما", quantity: 2, unitPrice: Money(fils: 1500), total: Money(fils: 3000)),
+        ])
+        XCTAssertEqual(parsed.vat, Money(fils: 500))
+        XCTAssertFalse(parsed.vatIncluded)
+        XCTAssertEqual(parsed.total, Money(fils: 5500))
+    }
+
+    func testPriceInTheMiddleReadAsOneBlock() {
+        XCTAssertEqual(ReceiptParser.parse(["Tea  0.500", "Total 0.500 الإجمالي"]).total, Money(fils: 500))
+        XCTAssertNil(ReceiptParser.split("Save 1.000 today"))
+        XCTAssertNil(ReceiptParser.split("1.500 each"))
+    }
+
+    // MARK: Words and numbers that look like something else
+
+    func testQuantityColumnBeforeTheNames() {
+        let header = "Qty  Description  Amount"
+        XCTAssertEqual(line("1 Pepsi 330  0.300", header: header),
+                       .init(name: "Pepsi 330", quantity: 1, unitPrice: Money(fils: 300), total: Money(fils: 300)))
+        XCTAssertEqual(line("2 Combo 3  5.000", header: header),
+                       .init(name: "Combo 3", quantity: 2, unitPrice: Money(fils: 2500), total: Money(fils: 5000)))
+        XCTAssertEqual(line("Pepsi 330  0.300", header: "Item  Qty  Amount")?.quantity, 1)
+    }
+
+    func testLessSugarIsNotADiscount() {
+        let parsed = ReceiptParser.parse(["Karak less sugar  0.300", "Total  0.300"])
+        XCTAssertEqual(parsed.items.map(\.name), ["Karak less sugar"])
+        XCTAssertEqual(parsed.discount, .zero)
+    }
+
     // MARK: Shares from ticks
 
     private func receipt(claims: [String: [String]], extras: Int = 0) -> Qattah {

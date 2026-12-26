@@ -220,7 +220,7 @@ struct QattahSetupForm: View {
                 }
             }
             HStack(spacing: Space.s8) {
-                Stepper(value: item.quantity, in: 1...99) {
+                Stepper(value: item.quantity, in: 1...999) {
                     Text("\(value.quantity) ×")
                         .foregroundStyle(Color.benah.textSecondary)
                 }

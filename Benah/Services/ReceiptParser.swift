@@ -51,7 +51,7 @@ enum ReceiptParser {
     private static let totalWords = ["total", "الاجمالي", "المجموع"]
     private static let vatWords = ["vat", "tax", "ضريبة", "الضريبة", "القيمة المضافة"]
     private static let serviceWords = ["service", "delivery", "packing", "packaging", "خدمة", "الخدمة", "توصيل", "التوصيل"]
-    private static let discountWords = ["discount", "disc", "coupon", "voucher", "less", "خصم", "الخصم", "تخفيض"]
+    private static let discountWords = ["discount", "disc", "coupon", "voucher", "خصم", "الخصم", "تخفيض"]
     private static let roundingWords = ["rounding", "round off", "تقريب"]
     /// How it was paid, change and loyalty points: never an item and never the total.
     private static let paymentWords = ["cash", "change", "card", "visa", "master", "mastercard", "mada", "benefit",
@@ -61,7 +61,8 @@ enum ReceiptParser {
     private static let includedWords = ["incl", "including", "inclusive", "included", "inc", "with", "شامل", "شاملة", "مع"]
     private static let afterWords = ["after", "بعد"]
     private static let quantityWords = ["qty", "quantity", "الكمية", "كمية", "العدد"]
-    private static let headerWords = quantityWords + ["item", "description", "price", "amount", "الصنف", "السعر", "المبلغ"]
+    private static let nameHeaderWords = ["item", "items", "description", "الصنف", "البيان"]
+    private static let headerWords = quantityWords + nameHeaderWords + ["price", "amount", "السعر", "المبلغ"]
 
     // MARK: Reading the rows
 
@@ -73,6 +74,8 @@ enum ReceiptParser {
         var subtotal: Money?
         var vatSaysIncluded = false
         var discountRow = -1
+        /// The header has a quantity column after the names. (A column before them needs
+        /// nothing: "2 Juice" is understood by itself, and "1 Pepsi 330" stays one Pepsi 330.)
         var hasQuantityColumn = false
         /// Below the subtotal or total there are no more items (VAT tables, card slips…).
         var isBelowItems = false
@@ -84,7 +87,9 @@ enum ReceiptParser {
                 let text = clean(raw)
                 let words = plain(text)
                 if headerWords.filter({ hasWord([$0], in: words) }).count >= 2 {
-                    hasQuantityColumn = hasQuantityColumn || hasWord(quantityWords, in: words)
+                    if let quantityAt = position(of: quantityWords, in: words) {
+                        hasQuantityColumn = quantityAt > (position(of: nameHeaderWords, in: words) ?? words.startIndex)
+                    }
                     nameAbove = nil
                 } else if hasLetters(text), !isBelowItems {
                     // "TABP779   4.900" with the real name on the row under it.
@@ -240,17 +245,26 @@ enum ReceiptParser {
     }
 
     /// "2 x Juice  1.000" → label "2 x Juice", BHD 1.000. nil when there is no price at the
-    /// end (or, on a right-to-left row, at the start).
+    /// end. In rows with Arabic the price may also be at the start or between two names.
     static func split(_ raw: String) -> Row? {
         var tokens = clean(raw).split(separator: " ").map(String.init)
         guard let last = tokens.last else { return nil }
         if price(last) == nil {
-            // Right-to-left: "6.000 3.000 2 شاورما" → "شاورما 2 3.000 6.000".
-            guard let first = tokens.first, price(first) != nil else { return nil }
-            let numbers = tokens.prefix { price($0) != nil || quantity($0) != nil }
-            // In English a number in front is a price only when it's all there is before the name.
-            tokens = Array(tokens.dropFirst(numbers.count)) + numbers.reversed()
-            if tokens.last.flatMap(price) == nil { return nil }
+            // "3.000 1.500 2 شاورما" and "Shawarma 2 1.500 3.000 شاورما": move the numbers to
+            // the end. Only with Arabic: "1.500 each" is not an item.
+            guard ReceiptRows.hasArabic(raw), let at = tokens.lastIndex(where: { price($0) != nil }) else { return nil }
+            func isNumber(_ token: String) -> Bool { price(token) != nil || quantity(token) != nil }
+            var start = at, end = at + 1
+            while start > 0, isNumber(tokens[start - 1]) { start -= 1 }
+            while end < tokens.count, isNumber(tokens[end]) { end += 1 }
+            var numbers = Array(tokens[start..<end])
+            tokens.removeSubrange(start..<end)
+            // The amount goes last. Printed from the right, it comes first.
+            let prices = numbers.compactMap(price)
+            if let first = prices.first, let last = prices.last,
+               start == 0 || price(numbers[numbers.count - 1]) == nil || first > last { numbers.reverse() }
+            guard numbers.last.flatMap(price) != nil else { return nil }
+            tokens += numbers
         }
 
         var prices: [Money] = []      // from the right
@@ -276,6 +290,9 @@ enum ReceiptParser {
                    numbers: numbers.map(\.value).reversed(), hasQuantitySign: hasSign)
     }
 
+    /// A bigger number without an "x" is a size, like the 330 of "Pepsi 330".
+    private static let mostWithoutSign = 99
+
     /// Works out the quantity and unit price of an item row.
     private static func item(_ row: Row, hasQuantityColumn: Bool, nameAbove: String?) -> ParsedReceipt.Line {
         var numbers = row.numbers
@@ -283,12 +300,12 @@ enum ReceiptParser {
         if let unit = row.unitPrice, unit > .zero {
             if let index = numbers.lastIndex(where: { isSame(unit * $0, row.price, count: $0) }) {
                 quantity = numbers.remove(at: index)
-            } else if !numbers.isEmpty {
+            } else if let last = numbers.last, last <= mostWithoutSign {
                 quantity = numbers.removeLast()
             } else if row.price.fils % unit.fils == 0, (2...99).contains(row.price.fils / unit.fils) {
                 quantity = row.price.fils / unit.fils
             }
-        } else if !numbers.isEmpty, row.hasQuantitySign || hasQuantityColumn || row.label.isEmpty {
+        } else if let last = numbers.last, row.hasQuantitySign || (last <= mostWithoutSign && (hasQuantityColumn || row.label.isEmpty)) {
             quantity = numbers.removeLast()
         }
         // What wasn't the quantity is part of the name: "Combo 3", "Pepsi 330".
@@ -387,6 +404,11 @@ enum ReceiptParser {
             let pattern = "(?<!\\p{L})" + NSRegularExpression.escapedPattern(for: word) + "(?!\\p{L})"
             return text.range(of: pattern, options: .regularExpression) != nil
         }
+    }
+
+    /// Where the first of these words is in the text.
+    private static func position(of words: [String], in text: String) -> String.Index? {
+        words.compactMap { hasWord([$0], in: text) ? text.range(of: $0)?.lowerBound : nil }.min()
     }
 
     private static func hasLetters(_ text: String) -> Bool {

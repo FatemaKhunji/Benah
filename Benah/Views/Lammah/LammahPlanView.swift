@@ -221,7 +221,7 @@ struct LammahPlanView: View {
                     }
                     .buttonStyle(.plain)
                 } else if isHost && !showsForm {
-                    Text("To collect the money, create a Qattah and pick this Lammah under Live groups.")
+                    Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }

@@ -34,10 +34,6 @@ struct PeoplePicker: View {
     /// Show the person's saved groups (Your groups, task H5) as chips: one tap ticks
     /// everyone in the group. Off inside the group editor itself.
     var showsSavedGroups: Bool = true
-    /// How saved groups look: small chips (Jam'iya, Qattah) or a "My Groups" row of
-    /// circles with the group's initials (Lammah).
-    var groupsStyle: GroupsStyle = .chips
-    enum GroupsStyle { case chips, circles }
     /// The tapped groups, when the screen around the picker needs to remember them
     /// (going back a step in a flow). nil = the picker remembers them itself.
     var groupPicks: Binding<GroupPicks>? = nil
@@ -189,16 +185,10 @@ struct PeoplePicker: View {
     private var contactList: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             if showsMe || !selected.isEmpty { pickedFaces }
-            if showsSavedGroups && inviteNow == nil && !savedGroups.isEmpty {
-                switch groupsStyle {
-                case .chips: groupChips
-                case .circles: groupCircles
-                }
-            }
             if showsSavedGroups && inviteNow == nil {
-                LiveGroupsRow(groups: liveGroups, selected: selected, picks: picks,
-                              alreadyIn: alreadyIn) { group, members, allPicked in
-                    tapList(group.id, name: group.name, members: members, allPicked: allPicked)
+                GroupsRow(saved: savedGroups, live: liveGroups, selected: selected, picks: picks,
+                          myId: myId, alreadyIn: alreadyIn) { id, name, members, allPicked in
+                    tapList(id, name: name, members: members, allPicked: allPicked)
                 }
             }
             searchBar
@@ -450,89 +440,7 @@ struct PeoplePicker: View {
         }
     }
 
-    // MARK: Saved groups (Your groups, task H5)
-
-    /// "Family · 5", "Uni friends · 3": tap to tick everyone in the group (as many as fit).
-    private var groupChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s8) {
-                ForEach(savedGroups) { group in
-                    let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
-                    let allPicked = picks.isPicked(group.id, members: members, selected: selected)
-                    Button {
-                        tapList(group.id, name: group.name, members: members, allPicked: allPicked)
-                    } label: {
-                        HStack(spacing: 6) {
-                            BenahIconView(allPicked ? .check : .users, size: 14)
-                            Text("\(group.name) · \(members.count)").benahFont(.labelM)
-                        }
-                        .foregroundStyle(allPicked ? Color.benah.textOnBrand : Color.benah.brandNavy)
-                        .padding(.horizontal, Space.s12)
-                        .frame(height: 36)
-                        .background(allPicked ? Color.benah.brandNavy : Color.benah.brandNavyTint, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(members.isEmpty)
-                    .accessibilityLabel("\(group.name), \(members.count) people")
-                    .accessibilityHint(allPicked ? "Untick everyone on this list" : "Tick everyone on this list")
-                }
-            }
-        }
-    }
-
-    /// "My Groups": a row of circles (initials + name + people count). Tap one to tick
-    /// everyone in it, tap again to untick; a ring and a tick show it is picked.
-    private var groupCircles: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text("My Groups")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Space.s12) {
-                    ForEach(savedGroups) { group in
-                        let members = group.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
-                        let allPicked = picks.isPicked(group.id, members: members, selected: selected)
-                        Button {
-                            tapList(group.id, name: group.name, members: members, allPicked: allPicked)
-                        } label: {
-                            groupCircle(group, peopleCount: members.count, isPicked: allPicked)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(members.isEmpty)
-                        .opacity(members.isEmpty ? 0.5 : 1)
-                        .accessibilityLabel("\(group.name), \(members.count) people")
-                        .accessibilityHint(allPicked ? "Untick everyone in this group" : "Tick everyone in this group")
-                        .accessibilityAddTraits(allPicked ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
-    private func groupCircle(_ group: SavedGroup, peopleCount: Int, isPicked: Bool) -> some View {
-        VStack(spacing: 6) {
-            AvatarView(initials: group.name.initials, size: .large)
-                .overlay {
-                    if isPicked { Circle().strokeBorder(Color.benah.brandNavy, lineWidth: 2.5) }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if isPicked {
-                        BenahIconView(.check, size: 10)
-                            .foregroundStyle(Color.benah.textOnBrand)
-                            .frame(width: 20, height: 20)
-                            .background(Color.benah.brandNavy, in: Circle())
-                            .offset(x: 2, y: 2)
-                    }
-                }
-            Text(group.name)
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-                .lineLimit(1)
-        }
-        .frame(width: 72)
-    }
+    // MARK: Saved groups (Your groups, task H5) and Live groups
 
     /// All ticked → untick them all. They all fit → tick them all. Too many for the places
     /// left → ask which ones (ListMemberChooser), instead of quietly ticking the first few.

@@ -1,5 +1,6 @@
-// LiveGroupsRow.swift
-// "Live groups" circles, shown wherever people are picked. One tap ticks everyone in that Lammah.
+// GroupsRow.swift
+// "My Groups": one row of circles wherever people are picked, holding my saved groups and the
+// Live groups (made from my Lammahs, marked with a green dot). One tap ticks everyone in one.
 
 import SwiftUI
 
@@ -26,46 +27,75 @@ struct GroupPicks: Equatable, Sendable {
     }
 }
 
-struct LiveGroupsRow: View {
-    let groups: [LammahLiveGroup]
+struct GroupsRow: View {
+    var saved: [SavedGroup] = []
+    var live: [LammahLiveGroup] = []
     let selected: Set<String>
     let picks: GroupPicks
+    /// Left out of every group (I'm always included already).
+    var myId: String? = nil
     /// People who can't be picked again.
     var alreadyIn: [String] = []
-    let onTap: (_ group: LammahLiveGroup, _ members: [String], _ allPicked: Bool) -> Void
+    let onTap: (_ id: String, _ name: String, _ members: [String], _ allPicked: Bool) -> Void
+
+    private struct Item: Identifiable {
+        let id: String
+        let name: String
+        let personIds: [String]
+        let isLive: Bool
+    }
+
+    private var items: [Item] {
+        saved.map { Item(id: $0.id, name: $0.name, personIds: $0.personIds, isLive: false) }
+            + live.map { Item(id: $0.id, name: $0.name, personIds: $0.personIds, isLive: true) }
+    }
 
     var body: some View {
-        if !groups.isEmpty {
+        if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s8) {
-                Text("Live groups")
+                Text("My Groups")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: Space.s12) {
-                        ForEach(groups) { group in circle(group) }
+                        ForEach(items) { item in circle(item) }
                     }
                     .padding(.vertical, 4)
                 }
-                Text("From your Lammahs. Each one is removed a day after it ends.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !live.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                        Circle().fill(Color.benah.success).frame(width: 8, height: 8)
+                        Text("Live group from your Lammah. It's removed a day after it ends.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
     }
 
-    /// The group's picture (its initials) over its name; a ring and a tick show it is picked.
-    private func circle(_ group: LammahLiveGroup) -> some View {
-        let members = group.personIds.filter { !alreadyIn.contains($0) }
-        let allPicked = picks.isPicked(group.id, members: members, selected: selected)
+    /// The group's picture (its initials) over its name; a ring and a tick show it is picked,
+    /// and a green dot shows it is a Live group.
+    private func circle(_ item: Item) -> some View {
+        let members = item.personIds.filter { $0 != myId && !alreadyIn.contains($0) }
+        let allPicked = picks.isPicked(item.id, members: members, selected: selected)
         return Button {
-            onTap(group, members, allPicked)
+            onTap(item.id, item.name, members, allPicked)
         } label: {
             VStack(spacing: 6) {
-                AvatarView(initials: group.name.initials, size: .large)
+                AvatarView(initials: item.name.initials, size: .large)
                     .overlay {
                         if allPicked { Circle().strokeBorder(Color.benah.brandNavy, lineWidth: 2.5) }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if item.isLive {
+                            Circle()
+                                .fill(Color.benah.success)
+                                .frame(width: 14, height: 14)
+                                .overlay { Circle().strokeBorder(Color.benah.bgSurface, lineWidth: 2) }
+                        }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if allPicked {
@@ -76,7 +106,7 @@ struct LiveGroupsRow: View {
                                 .offset(x: 2, y: 2)
                         }
                     }
-                Text(group.name)
+                Text(item.name)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
                     .lineLimit(1)
@@ -86,7 +116,8 @@ struct LiveGroupsRow: View {
         .buttonStyle(.plain)
         .disabled(members.isEmpty)
         .opacity(members.isEmpty ? 0.5 : 1)
-        .accessibilityLabel("\(group.name), \(members.count) people")
+        .accessibilityLabel("\(item.name), \(item.isLive ? "live group, " : "")\(members.count) people")
+        .accessibilityHint(allPicked ? "Untick everyone in this group" : "Tick everyone in this group")
         .accessibilityAddTraits(allPicked ? .isSelected : [])
     }
 }

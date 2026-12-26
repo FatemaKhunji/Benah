@@ -400,7 +400,7 @@ struct CreateLammahFlow: View {
                     .accessibilityLabel("\(invitees.count) of \(LammahRules.minInvites) to \(LammahRules.maxInvites) people invited")
             }
             PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true,
-                         groupsStyle: .circles, groupPicks: $groupPicks)
+                         groupPicks: $groupPicks)
         }
     }
 

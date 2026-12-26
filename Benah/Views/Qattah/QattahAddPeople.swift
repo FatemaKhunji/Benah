@@ -17,6 +17,7 @@ struct QattahAddPeople: View {
     @State private var numberText = ""
     @State private var lookup: Lookup = .idle
     @State private var showContacts = false
+    @State private var savedGroups: [SavedGroup] = []
     @State private var liveGroups: [LammahLiveGroup] = []
     /// Shared with the contacts sheet, so both mark the same groups.
     @State private var groupPicks = GroupPicks()
@@ -34,13 +35,15 @@ struct QattahAddPeople: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             numberField
             result
-            LiveGroupsRow(groups: liveGroups, selected: viewModel.selectedIds, picks: groupPicks) { group, members, allPicked in
+            GroupsRow(saved: savedGroups, live: liveGroups, selected: viewModel.selectedIds,
+                      picks: groupPicks, myId: session.userId) { id, _, members, allPicked in
                 if allPicked {
-                    viewModel.selectedIds.subtract(groupPicks.unpick(group.id, members: members,
+                    viewModel.selectedIds.subtract(groupPicks.unpick(id, members: members,
                                                                      selected: viewModel.selectedIds))
                 } else {
-                    groupPicks.pick(group.id, members: members)
+                    groupPicks.pick(id, members: members)
                     viewModel.selectedIds.formUnion(members)
+                    Task { await viewModel.loadNames() }
                 }
             }
             addedPeople
@@ -48,7 +51,10 @@ struct QattahAddPeople: View {
         .sheet(isPresented: $showContacts) { contactsSheet }
         .task(id: digits) { await search() }
         .task {
-            if let myId = session.userId { liveGroups = await LammahLiveGroup.load(for: myId, from: session.store) }
+            guard let myId = session.userId else { return }
+            let groups = (try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: myId))) ?? []
+            savedGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            liveGroups = await LammahLiveGroup.load(for: myId, from: session.store)
         }
     }
 

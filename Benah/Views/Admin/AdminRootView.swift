@@ -75,7 +75,9 @@ struct AdminRootView: View {
             accountsFilter = .all
             stackIDs = [:]
         }
-        .task {
+        // Runs again for each admin who logs in (not only the first one on this phone).
+        .task(id: session.currentUser?.id) {
+            staff = nil
             guard let me = session.currentUser?.id else { return }
             do {
                 for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {

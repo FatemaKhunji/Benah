@@ -52,7 +52,10 @@ struct RootView: View {
                         faceIDAsked = true
                     }
                 case .signedIn where session.isAdmin:
+                    // A fresh admin screen for each account: nothing is kept from the last admin
+                    // (their tab, their super admin status).
                     AdminRootView()
+                        .id(session.userId)
                 case .signedIn where session.isNewSignUp && !permissionsAsked:
                     PermissionsView {
                         permissionsAsked = true

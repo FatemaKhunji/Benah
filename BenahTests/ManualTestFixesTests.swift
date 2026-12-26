@@ -146,4 +146,24 @@ final class InviteListDedupeTests: XCTestCase {
         XCTAssertEqual(shown.map(\.id), ["anna-55228243", "kate-55553695"],
                        "Huda once (not twice from two cards), Anna's landline hidden, Kate once")
     }
+
+    // MARK: Searching a number: "not on Benah" only when the search really ended that way
+
+    func testANumberSearchTellsFailedFromNotOnBenah() async {
+        let sara = AppUser(id: "sara", firstName: "Sara", surname: "Ali", phone: "39000000")
+        let offline = NSError(domain: "FIRFirestoreErrorDomain", code: 14)
+        let denied = NSError(domain: "FIRFirestoreErrorDomain", code: 7)
+        let found = await PhoneContacts.lookUp(owner: { "sara" }, profile: { _ in sara })
+        XCTAssertEqual(found, .found(sara))
+        let nobody = await PhoneContacts.lookUp(owner: { nil }, profile: { _ in sara })
+        XCTAssertEqual(nobody, .notOnBenah)
+        let noProfile = await PhoneContacts.lookUp(owner: { "sara" }, profile: { _ in nil })
+        XCTAssertEqual(noProfile, .notOnBenah)
+        let failed = await PhoneContacts.lookUp(owner: { throw offline }, profile: { _ in sara })
+        XCTAssertEqual(failed, .failed)
+        let failedLater = await PhoneContacts.lookUp(owner: { "sara" }, profile: { _ in throw offline })
+        XCTAssertEqual(failedLater, .failed)
+        let hidden = await PhoneContacts.lookUp(owner: { "sara" }, profile: { _ in throw denied })
+        XCTAssertEqual(hidden, .notOnBenah)
+    }
 }

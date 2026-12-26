@@ -72,17 +72,7 @@ struct GroupMenu: View {
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: groupId, groupName: groupName, module: module)
         }
-        .sheet(isPresented: $showRules) {
-            NavigationStack {
-                JamiyaRulesView()
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button { showRules = false } label: { BenahIconView(.close, size: 18) }
-                                .accessibilityLabel("Close")
-                        }
-                    }
-            }
-        }
+        .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
         .alert("Leave \(groupName)?", isPresented: $confirmLeave) {
             Button("Leave", role: .destructive) {
                 Task { await onLeave?() }

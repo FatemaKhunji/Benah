@@ -574,7 +574,7 @@ enum UpNextFormat {
     /// The large widget's second line. The day is on the right, so it isn't repeated here.
     static func weekStatus(_ item: UpNextItem) -> String {
         switch item.step {
-        case .payJamiya: "Payment due"
+        case .payJamiya: "Unpaid"
         case .jamiyaNextPayment: "Next payment"
         case .jamiyaStarts: "Starts · \(item.detail)"
         case .jamiyaInvitation: "New invitation"
@@ -665,7 +665,7 @@ enum UpNextFormat {
         switch item.step {
         case .payJamiya:
             guard let due = item.date else {
-                return UpNextLine(headline: "Pay now", trailing: "Pay now", lockLine: "Payment due", urgent: true)
+                return UpNextLine(headline: "Pay now", trailing: "Pay now", lockLine: "Unpaid", urgent: true)
             }
             let daysLeft = days(from: now, to: due)
             if daysLeft < 0 {

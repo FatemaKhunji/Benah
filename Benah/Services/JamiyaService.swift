@@ -288,7 +288,7 @@ struct JamiyaService {
         let others = lostTurns.value.filter { $0.key != myId }
         for (uid, turn) in others {
             await notify([uid], kind: .general, title: "Pick a new turn in \(jamiya.name)",
-                         body: "It now has \(memberCount) members, so turn \(turn) is gone. Choose a new turn.",
+                         body: "It now has \(memberCount) members, so round \(turn) is gone. Choose a new turn.",
                          jamiya: jamiya)
         }
     }
@@ -325,6 +325,9 @@ struct JamiyaService {
 
     // MARK: - J3 · Invitations (invited member)
 
+    /// Told to the host once, with the news that the last person joined.
+    private static let newDateNeeded = "Everyone's in, but the start date has passed. Pick a new one so it can start."
+
     func acceptInvitation(_ jamiyaId: String) async throws {
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
@@ -332,7 +335,8 @@ struct JamiyaService {
             jamiya.acceptRules(as: myId)
         }
         await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
-                     body: "\(jamiya.joinedIds.count) of \(jamiya.memberCount) members have joined.", jamiya: jamiya)
+                     body: jamiya.needsNewStartDate ? Self.newDateNeeded
+                        : "\(jamiya.joinedIds.count) of \(jamiya.memberCount) members have joined.", jamiya: jamiya)
     }
 
     func declineInvitation(_ jamiyaId: String) async throws {
@@ -375,7 +379,8 @@ struct JamiyaService {
             jamiya.acceptRules(as: myId)
         }
         await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
-                     body: "They used your join code. \(jamiya.joinedIds.count) of \(jamiya.memberCount) members are in.",
+                     body: jamiya.needsNewStartDate ? Self.newDateNeeded
+                        : "They used your join code. \(jamiya.joinedIds.count) of \(jamiya.memberCount) members are in.",
                      jamiya: jamiya)
     }
 
@@ -454,7 +459,7 @@ struct JamiyaService {
     // MARK: - J7 · Active round
 
     func remind(_ userIds: [String], in jamiya: Jamiya) async {
-        await notify(userIds, kind: .reminder, title: "Reminder: \(jamiya.name) payment due",
+        await notify(userIds, kind: .reminder, title: "Reminder: your \(jamiya.name) payment is unpaid",
                      body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) is due \(jamiya.dueDate(ofRound: jamiya.currentRound).benahDay).",
                      jamiya: jamiya)
     }
@@ -598,6 +603,7 @@ struct JamiyaService {
         }
         await notify([userId], kind: .swapAccepted, title: "You swapped turns with \(me.fullName)",
                      body: "Your turn is now \(jamiya.roundText(jamiya.turns[userId] ?? 0)).", jamiya: jamiya)
+        await tellHostAboutSwap(me.id, userId, in: jamiya)
         let others = (request.acceptedIds ?? []).filter { $0 != userId }
         await notify(others, kind: .general, title: "\(me.firstName) swapped with someone else",
                      body: "Your turn stays the same. Thanks for offering.", jamiya: jamiya)
@@ -634,6 +640,7 @@ struct JamiyaService {
                 await notify([myId], kind: .swapAccepted, title: "You swapped turns with \(askerName)",
                              body: "Your turn is now \(jamiya.roundText(jamiya.turns[myId] ?? 0)).",
                              jamiya: jamiya, includingMe: true)
+                await tellHostAboutSwap(current.fromUserId, myId, in: jamiya)
                 await invalidateOutdated(in: jamiya)
             } else {
                 try await changeSwap(current, in: jamiyaId) { updated in
@@ -661,6 +668,21 @@ struct JamiyaService {
                              body: "Open \(jamiya.name) to choose who to swap with.", jamiya: jamiya)
             }
         }
+    }
+
+    /// The order changed: the host hears about it too, unless they are one of the two.
+    private func tellHostAboutSwap(_ a: String, _ b: String, in jamiya: Jamiya) async {
+        guard ![a, b].contains(jamiya.hostId), let roundA = jamiya.turns[a], let roundB = jamiya.turns[b] else { return }
+        await notify([jamiya.hostId], kind: .swapAccepted,
+                     title: Self.swapNotice(await name(of: a), await name(of: b), rounds: [roundA, roundB]),
+                     body: jamiya.name, jamiya: jamiya)
+    }
+
+    /// "Abbas and Noor swapped rounds 2 and 3" (full names when the first names are the same).
+    nonisolated static func swapNotice(_ a: String, _ b: String, rounds: [Int]) -> String {
+        func first(_ name: String) -> String { name.split(separator: " ").first.map(String.init) ?? name }
+        let same = first(a) == first(b)
+        return "\(same ? a : first(a)) and \(same ? b : first(b)) swapped rounds \(rounds.sorted().map(String.init).joined(separator: " and "))"
     }
 
     func cancel(_ request: SwapRequest, in jamiyaId: String) async throws {

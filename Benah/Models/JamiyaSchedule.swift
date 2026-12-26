@@ -53,7 +53,26 @@ extension Jamiya {
 
     /// Waiting, everyone's in, and the start date has come: time to start automatically.
     func isDueToStart(now: Date = .now) -> Bool {
-        status == .waiting && everyoneJoined && (startDate.map { $0 <= now } ?? false)
+        status == .waiting && everyoneJoined && (startDate.map { $0 <= now } ?? false) && !needsNewStartDate(now: now)
+    }
+
+    /// Everyone's in, but the last person joined after the start day: it waits for the host to
+    /// pick a new date, so nobody starts late or in debt. If it was full in time, it still starts
+    /// by itself, even when nobody opens the app until later.
+    func needsNewStartDate(now: Date = .now) -> Bool {
+        guard status == .waiting, everyoneJoined, let startDate else { return false }
+        let startDay = BenahTime.startOfDay(startDate)
+        guard startDay < BenahTime.startOfDay(now) else { return false }
+        // Not known for everyone (joined with an older version): ask for a new date, to be safe.
+        guard let fullSince else { return true }
+        return BenahTime.startOfDay(fullSince) > startDay
+    }
+
+    /// When the last member joined: each one accepts the rules as they join.
+    /// Nil if that wasn't saved for someone. (The host is in from the start.)
+    private var fullSince: Date? {
+        let joined = memberIds.filter { $0 != hostId }.map { rulesAccepted?[$0] }
+        return joined.contains(nil) ? nil : joined.compactMap(\.self).max()
     }
 
     /// Unpaid after this round's due date (not while a payment is waiting for its answer).
@@ -90,6 +109,7 @@ extension Jamiya {
     var hasNotStartedYet: Bool { hasNotStartedYet(now: .now) }
     var isDueToStart: Bool { isDueToStart(now: .now) }
     var startsInText: String { startsInText(now: .now) }
+    var needsNewStartDate: Bool { needsNewStartDate(now: .now) }
 
     /// Remembers that this member accepted this Jam'iya's rules (before joining).
     mutating func acceptRules(as userId: String) {

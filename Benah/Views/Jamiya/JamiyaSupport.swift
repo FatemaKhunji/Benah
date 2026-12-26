@@ -51,6 +51,39 @@ extension Jamiya {
     /// "Round 3 · Feb 2027"
     func roundText(_ round: Int) -> String { "Round \(round) · \(shortMonth(ofRound: round))" }
 
+    /// "Round 3 (Mar 2027)", inside a sentence.
+    func roundInText(_ round: Int) -> String { "round \(round) (\(shortMonth(ofRound: round)))" }
+
+    /// What accepting a swap changes for me. `chooses`: the person who asked, when they still
+    /// pick one of the members who accept.
+    func swapChange(from mine: Int, to theirs: Int, chooses asker: String? = nil) -> String {
+        "\(asker.map { "If \($0) picks you, you'll" } ?? "You'll") get \(roundInText(theirs)) instead of \(roundInText(mine))."
+    }
+
+    /// The line under the name on a Jam'iya card.
+    func cardDetail(for myId: String?) -> String {
+        if let myId, invited.contains(myId) { return "" }
+        switch status {
+        case .waiting:
+            return "\(joinedIds.count) of \(memberCount) joined"
+        case .active:
+            // The round lived in the removed status badge, so it leads this line now.
+            let now = hasNotStartedYet ? startsInText : "Round \(currentRound) of \(memberCount)"
+            if let myId, !paymentsToAnswer(by: myId).isEmpty { return "\(now) · A payment to check" }
+            if let myId, hasDebt(myId) { return "\(now) · You owe money" }
+            if let myId, isLate(myId) { return "\(now) · Your payment is late" }
+            if let myId, let mine = turns[myId] {
+                // My round is this one: the line already names it.
+                return mine == currentRound && !hasNotStartedYet ? "\(now) · Your turn"
+                    : "\(now) · Your turn: round \(mine), \(shortMonth(ofRound: mine))"
+            }
+            return "\(now) · \(roundProgress.done) of \(roundProgress.total) paid"
+        case .completed:
+            if let myId, hasDebt(myId) { return "Completed · you still owe money" }
+            return "All \(memberCount) rounds done"
+        }
+    }
+
     /// A turn can be swapped until its payout has happened.
     func canSwap(round: Int) -> Bool {
         status == .completed ? false : (status == .waiting || round > currentRound)
@@ -72,6 +105,8 @@ extension Date {
     /// "Thu, 10 Dec 2026" style date used across the Jam'iya screens.
     var benahDay: String { formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().inBahrain) }
     /// "Thu 5 Mar" in Bahrain time.
+    /// "26 Dec"
+    var benahDayMonth: String { formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain) }
     var benahShortDay: String { formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) }
 }
 
@@ -108,6 +143,19 @@ final class MemberNames {
 
     func name(_ id: String) -> String { names[id] ?? "Member" }
     func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
+
+    /// In lists of payments: just "You" for me, so it never wraps.
+    func you(_ id: String, me: String?) -> String { id == me ? "You" : name(id) }
+
+    /// The first name, or the full name when someone else in `people` shares it.
+    func shortName(_ id: String, among people: [String]) -> String {
+        people.contains { $0 != id && firstName($0) == firstName(id) } ? name(id) : firstName(id)
+    }
+
+    /// Two people in one sentence: first names, or full names when the first names are the same.
+    func pair(_ a: String, _ b: String) -> (String, String) {
+        firstName(a) == firstName(b) ? (name(a), name(b)) : (firstName(a), firstName(b))
+    }
 
     /// "<full name> (You)" for me, the name for everyone else.
     func display(_ id: String, me: String?) -> String { id == me ? "\(name(id)) (You)" : name(id) }
@@ -189,26 +237,42 @@ struct BottomActionBar<Content: View>: View {
 struct JamiyaTitle: View {
     let title: String
     var subtitle: String? = nil
+    /// Under the title, and only when it says something the page doesn't show already.
     var badge: String? = nil
     var badgeTone: BadgeTone = .neutral
+    /// For VoiceOver, when there is no badge.
+    var spokenState: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            HStack(alignment: .top, spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.title1)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if let badge { StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize().padding(.top, 6) }
-            }
+            Text(title)
+                .benahFont(.title1)
+                .foregroundStyle(Color.benah.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityValue(spokenState ?? "")
             if let subtitle {
                 Text(subtitle)
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
             }
+            if let badge { StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize() }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// At least 44 × 44, around the middle of whatever it's put on.
+private struct LargeTapArea: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: min(0, (rect.width - 44) / 2), dy: min(0, (rect.height - 44) / 2)))
+    }
+}
+
+extension View {
+    /// Makes a small button easy to tap without making it look bigger or moving anything.
+    /// Goes on the button's label, not on the button.
+    func largeTapArea() -> some View { contentShape(LargeTapArea()) }
 }
 
 /// Coloured message card, e.g. "You've joined Office Circle".
@@ -439,6 +503,8 @@ struct MemberRow: View {
     var badgeTone: BadgeTone = .neutral
     /// What VoiceOver says for the badge, when the written one is short ("Owes" → "Owes you").
     var badgeSpoken: String? = nil
+    /// Whose initials the circle shows when `name` is "You".
+    var avatarName: String? = nil
     /// Host only, for an invited member who hasn't answered: a small bell to remind them.
     var onRemind: (() -> Void)? = nil
 
@@ -457,7 +523,7 @@ struct MemberRow: View {
     var body: some View {
         HStack(spacing: Space.s12) {
             HStack(spacing: Space.s12) {
-                AvatarView(initials: name.initials)
+                AvatarView(initials: (avatarName ?? name).initials)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                     if !detail.isEmpty {
@@ -466,7 +532,7 @@ struct MemberRow: View {
                     if badgeBelow { badgeView.padding(.top, 2) }
                 }
                 .multilineTextAlignment(.leading) // also inside a Button, which centres wrapped text
-                Spacer(minLength: Space.s8)
+                Spacer(minLength: 0) // the 12 pt on each side is enough room
                 if !badgeBelow { badgeView }
             }
             .accessibilityElement(children: .combine)

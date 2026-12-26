@@ -47,7 +47,7 @@ struct WaitingRoomView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 JamiyaTitle(title: jamiya.name,
                             subtitle: isHost ? nil : "Hosted by \(hostName)",
-                            badge: "Waiting to start", badgeTone: .warning)
+                            spokenState: "Waiting to start")
 
                 if isInvited {
                     invitationCard
@@ -182,9 +182,9 @@ struct WaitingRoomView: View {
                 Text("Details").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                 Spacer()
                 if isHost {
-                    Button("Edit") { showEdit = true }
-                        .benahFont(.labelM)
-                        .foregroundStyle(Color.benah.brandNavy)
+                    Button { showEdit = true } label: {
+                        Text("Edit").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy).largeTapArea()
+                    }
                         .accessibilityLabel("Edit details")
                 }
             }
@@ -231,6 +231,7 @@ struct WaitingRoomView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .frame(width: 36, height: 36)
                     .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
+                    .largeTapArea()
             }
             .accessibilityLabel("Copy join code")
             ShareLink(item: shareText) {
@@ -238,6 +239,7 @@ struct WaitingRoomView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .frame(width: 36, height: 36)
                     .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
+                    .largeTapArea()
             }
             .accessibilityLabel("Share join code")
         }
@@ -347,7 +349,7 @@ struct WaitingRoomView: View {
 
     private func memberBadge(_ uid: String) -> (text: String, tone: BadgeTone) {
         if jamiya.invited.contains(uid) { return ("Invited", .neutral) }
-        if let turn = jamiya.turns[uid] { return ("Turn \(turn)", .jamiya) }
+        if let turn = jamiya.turns[uid] { return ("Round \(turn)", .jamiya) }
         return ("No turn yet", .neutral)
     }
 
@@ -365,7 +367,15 @@ struct WaitingRoomView: View {
     private var startNotice: some View {
         let date = jamiya.firstPayoutDate.benahShortDay
         let missing = jamiya.memberCount - jamiya.joinedIds.count
-        if jamiya.everyoneJoined {
+        if jamiya.needsNewStartDate {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                NoticeCard(icon: .calendar,
+                           title: isHost ? "Pick a new start date" : "Waiting for \(hostName) to pick a new start date",
+                           message: "Everyone's in, but the start date has passed.",
+                           tone: .warning)
+                if isHost { newDateButton }
+            }
+        } else if jamiya.everyoneJoined {
             NoticeCard(icon: .check, title: "Everyone's in · starts automatically on \(date)",
                        message: jamiya.freeTurns.isEmpty ? nil
                            : "Anyone without a turn by then gets a free one at random.",
@@ -381,12 +391,14 @@ struct WaitingRoomView: View {
                                : (isHost ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Pick a new start date."
                                          : "\(missing) place\(missing == 1 ? " is" : "s are") still open. \(hostName) will pick a new date."),
                            tone: .warning)
-                if isHost {
-                    Button("Pick a new start date") { showDateEdit = true }
-                        .buttonStyle(.benah(.secondary))
-                }
+                if isHost { newDateButton }
             }
         }
+    }
+
+    private var newDateButton: some View {
+        Button("Pick a new start date") { showDateEdit = true }
+            .buttonStyle(.benah(.secondary))
     }
 
     // MARK: - Bottom bar (only to choose a turn; changing it is in the ⋯ menu)

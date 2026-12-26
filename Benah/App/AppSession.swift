@@ -160,6 +160,7 @@ final class AppSession {
         // while still signed in (the rules only let the owner delete it).
         if let uid = userId {
             LocalNotifier.shared.stop()
+            JamiyaReminders.signedOut()
             await DeviceRegistry.unregister(userId: uid, store: store)
         }
         do {

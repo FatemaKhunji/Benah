@@ -26,6 +26,7 @@ enum UpNextSync {
                                                         whereArray: "memberIds", contains: uid) {
                         state.jamiyas = items
                         state.publish()
+                        JamiyaReminders.jamiyasChanged(items, store: store)
                     }
                 } catch {}
             }
@@ -58,6 +59,7 @@ enum UpNextSync {
     /// have changed since the last update.
     static func appBecameActive() {
         current?.syncLiveActivity()
+        JamiyaReminders.refresh() // notifications may have been allowed or turned off in Settings
     }
 
     /// The latest lists from Firestore, and what was saved last.
@@ -91,6 +93,7 @@ enum UpNextSync {
 
     /// Signed out: the widget goes back to "Open Benah".
     static func clear() {
+        JamiyaReminders.signedOut()
         LiveActivitySync.endAll()
         guard UpNextStore.load() != nil else { return }
         UpNextStore.clear()

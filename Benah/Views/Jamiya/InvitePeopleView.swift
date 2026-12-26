@@ -146,10 +146,12 @@ struct PeoplePicker: View {
                 Text("You're sharing some contacts.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 Spacer(minLength: Space.s8)
-                Button("Add more") { showAccessPicker = true }
-                    .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
-                Button("Settings") { openSettings() }
-                    .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
+                Button { showAccessPicker = true } label: {
+                    Text("Add more").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy).largeTapArea()
+                }
+                Button { openSettings() } label: {
+                    Text("Settings").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy).largeTapArea()
+                }
                     .accessibilityLabel("Manage shared contacts or allow all in Settings")
             }
         case .denied:
@@ -218,7 +220,7 @@ struct PeoplePicker: View {
                 .accessibilityLabel("Search contacts")
             if !search.isEmpty {
                 Button { search = "" } label: {
-                    BenahIconView(.close, size: 14).foregroundStyle(Color.benah.textTertiary)
+                    BenahIconView(.close, size: 14).foregroundStyle(Color.benah.textTertiary).largeTapArea()
                 }
                 .accessibilityLabel("Clear search")
             }
@@ -371,6 +373,7 @@ struct PeoplePicker: View {
                         .padding(.horizontal, Space.s12)
                         .padding(.vertical, 6)
                         .background(Color.benah.brandNavyTint, in: Capsule())
+                        .largeTapArea()
                     }
                     .buttonStyle(.plain)
                     .disabled(sendingTo != nil || placesLeft - invitedHere.count <= 0)
@@ -428,6 +431,7 @@ struct PeoplePicker: View {
                         .padding(.horizontal, Space.s12)
                         .padding(.vertical, 6)
                         .background(Color.benah.brandNavyTint, in: Capsule())
+                        .largeTapArea()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(shareText == nil ? "Invite \(contact.name) to Benah"

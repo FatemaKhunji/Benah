@@ -23,6 +23,8 @@ struct BenahButtonStyle: ButtonStyle {
     var size: Size = .large
     /// Large buttons stretch to the full width by default, like the Figma bottom action bar.
     var fullWidth: Bool = true
+    /// A small button that can be tapped a little outside its edges (see largeTapArea).
+    var hasLargeTapArea = false
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,7 +56,7 @@ struct BenahButtonStyle: ButtonStyle {
             .frame(height: size == .large ? 52 : 36)
             .frame(maxWidth: fullWidth && size == .large ? .infinity : nil)
             .background(background, in: RoundedRectangle(cornerRadius: size == .large ? 16 : 12, style: .continuous))
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: hasLargeTapArea ? -4 : 0)) // 36 → 44 pt
             // Micro-interaction from the Handoff page: darken + scale to 0.98 on press.
             .overlay {
                 RoundedRectangle(cornerRadius: size == .large ? 16 : 12, style: .continuous)
@@ -68,8 +70,8 @@ struct BenahButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == BenahButtonStyle {
     static func benah(_ kind: BenahButtonStyle.Kind = .primary,
                       size: BenahButtonStyle.Size = .large,
-                      fullWidth: Bool = true) -> BenahButtonStyle {
-        BenahButtonStyle(kind: kind, size: size, fullWidth: fullWidth)
+                      fullWidth: Bool = true, hasLargeTapArea: Bool = false) -> BenahButtonStyle {
+        BenahButtonStyle(kind: kind, size: size, fullWidth: fullWidth, hasLargeTapArea: hasLargeTapArea)
     }
 }
 

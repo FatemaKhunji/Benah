@@ -212,7 +212,7 @@ struct CreateJamiyaFlow: View {
                 Button("Save") { Task { await save() } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(ListFormatter.localizedString(byJoining: lostTurnNames)) chose a turn above \(memberCount). They'll be asked to pick again.")
+                Text("\(ListFormatter.localizedString(byJoining: lostTurnNames)) chose a round above \(memberCount). They'll be asked to pick again.")
             }
         }
         .toastHost()
@@ -295,15 +295,18 @@ struct CreateJamiyaFlow: View {
                         .benahFont(.captionStrong)
                         .foregroundStyle(Color.benah.danger)
                     if let limit = fix(for: issue) {
-                        Button("Use \(wholeDinars(limit))") {
+                        Button {
                             amountText = String(limit.fils / 1000)
                             amountFocused = false
+                        } label: {
+                            Text("Use \(wholeDinars(limit))")
+                                .benahFont(.labelM)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .padding(.horizontal, Space.s16)
+                                .padding(.vertical, Space.s8)
+                                .background(Color.benah.brandNavyTint, in: Capsule())
+                                .largeTapArea()
                         }
-                        .benahFont(.labelM)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .padding(.horizontal, Space.s16)
-                        .padding(.vertical, Space.s8)
-                        .background(Color.benah.brandNavyTint, in: Capsule())
                     }
                 } else {
                     Text(limitsNote)
@@ -315,16 +318,19 @@ struct CreateJamiyaFlow: View {
                 HStack(spacing: Space.s8) {
                     ForEach(amountMode.quickPicks, id: \.self) { value in
                         let isPicked = typedAmount == Money(dinars: value)
-                        Button("\(value)") {
+                        Button {
                             amountText = String(value)
                             amountFocused = false
+                        } label: {
+                            Text("\(value)")
+                                .benahFont(.labelM)
+                                .foregroundStyle(isPicked ? Color.benah.textOnBrand : Color.benah.textPrimary)
+                                .padding(.horizontal, Space.s16)
+                                .padding(.vertical, Space.s8)
+                                .background(isPicked ? Color.benah.brandNavy : Color.clear, in: Capsule())
+                                .overlay { Capsule().strokeBorder(isPicked ? Color.clear : Color.benah.borderStrong) }
+                                .largeTapArea()
                         }
-                        .benahFont(.labelM)
-                        .foregroundStyle(isPicked ? Color.benah.textOnBrand : Color.benah.textPrimary)
-                        .padding(.horizontal, Space.s16)
-                        .padding(.vertical, Space.s8)
-                        .background(isPicked ? Color.benah.brandNavy : Color.clear, in: Capsule())
-                        .overlay { Capsule().strokeBorder(isPicked ? Color.clear : Color.benah.borderStrong) }
                         .accessibilityLabel("BHD \(value)")
                     }
                 }
@@ -394,7 +400,7 @@ struct CreateJamiyaFlow: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 36)
                         .background(isSelected ? Color.benah.jamiyaSolid : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
+                        .largeTapArea()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -616,7 +622,7 @@ struct CompactStepper: View {
                 .foregroundStyle(enabled ? Color.benah.textPrimary : Color.benah.textTertiary)
                 .frame(width: 36, height: 36)
                 .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
-                .contentShape(Circle())
+                .largeTapArea()
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

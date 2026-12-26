@@ -4,7 +4,7 @@
 //   • Q3 custom split:         an amount per person that must add up to the total
 //   • Q4 target collection:    collect towards a goal
 //   • Q5 flexible collection:  no target, people give what they want
-//   • R1–R4 scanned receipt:   scan, fix the lines, send; everyone ticks their items
+//   • R1–R4 scanned receipt:   scan, fix the lines, send; everyone chooses and pays
 //
 // The host is always included. Members are picked with the shared PeoplePicker (the
 // phone's contacts that are on Benah), the same one Jam'iya uses.
@@ -291,7 +291,7 @@ final class QattahSetupViewModel {
         case .target:
             qattah.target = amount
         case .itemised:
-            // No shares yet: everyone ticks their items, then the host finalises.
+            // No shares yet: everyone chooses what they had and pays.
             qattah = draftQattah(id: qattah.id)
         case .flexible:
             break
@@ -307,7 +307,7 @@ final class QattahSetupViewModel {
             let body: String = switch kind {
             case .equal, .custom: "Your share is ready to pay."
             case .target: "Help reach \((amount ?? .zero).formatted())."
-            case .itemised: "Tick the items you had."
+            case .itemised: "Choose what you had and pay."
             default: "Give any amount you like."
             }
             try? await session.notifications.send(

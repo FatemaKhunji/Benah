@@ -2,7 +2,7 @@
 // Tasks R1–R2: creating a receipt Qattah.
 //   1. who is in it
 //   2. scan the receipt
-//   3. check the items (each person ticks their own once it's sent; the host doesn't assign)
+//   3. check the items (each person chooses their own once it's sent; the host doesn't assign)
 //   4. check the total, review and send
 
 import SwiftUI
@@ -213,7 +213,7 @@ struct ReceiptSetupForm: View {
         } header: {
             Text("Receipt items")
         } footer: {
-            Text("Tap a line to correct it, swipe left to remove it. Once sent, everyone ticks what they had.")
+            Text("Tap a line to correct it, swipe left to remove it. Once sent, everyone chooses what they had and pays.")
         }
     }
 
@@ -435,7 +435,7 @@ private struct ReceiptReviewSheet: View {
                 } header: {
                     Text("Sent to")
                 } footer: {
-                    Text("Each person ticks what they had. Shares are worked out when you finalise.")
+                    Text("Each person chooses what they had and pays straight away. You confirm yours in the Qattah.")
                 }
             }
             .scrollContentBackground(.hidden)

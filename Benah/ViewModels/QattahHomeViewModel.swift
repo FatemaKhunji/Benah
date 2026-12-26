@@ -121,11 +121,8 @@ final class QattahHomeViewModel {
             return qattah.votes[uid] == nil
         }
         switch qattah.kind {
-        case .equal, .custom:
+        case .equal, .custom, .itemised:
             return !qattah.hasPaid(uid)
-        case .itemised:
-            // Still ticking: hasn't ticked anything yet. Finalised: hasn't paid their share.
-            return qattah.isPicking ? (qattah.claims[uid] ?? []).isEmpty : !qattah.hasPaid(uid)
         case .target, .flexible:
             // Contributions are voluntary, so not giving is never "overdue".
             return false
@@ -149,11 +146,9 @@ final class QattahHomeViewModel {
         case .equal, .custom:
             return qattah.hasPaid(uid) ? .paid : .unpaid
         case .itemised:
-            if qattah.isPicking {
-                // Still ticking: nothing to pay yet. No badge once I've ticked my items.
-                return needsAction(qattah, uid: uid) && qattah.status == .open ? .actionNeeded : nil
-            }
-            return qattah.hasPaid(uid) ? .paid : .unpaid
+            if qattah.hasPaid(uid) { return .paid }
+            guard qattah.isPicking else { return .unpaid }
+            return qattah.isFinished ? nil : .actionNeeded // hasn't chosen yet
         case .target, .flexible:
             return (qattah.paid[uid] ?? .zero) > .zero ? .paid : .notYet
         }
@@ -172,13 +167,8 @@ final class QattahHomeViewModel {
         let isHost = qattah.hostId == uid
         let myShare = qattah.shares[uid] ?? .zero
         switch qattah.kind {
-        case .itemised where qattah.isPicking:
-            if isHost {
-                let ticked = qattah.items.count - qattah.unpickedItems.count
-                return "\(ticked) of \(qattah.items.count) items ticked"
-            }
-            let mine = (qattah.claims[uid] ?? []).count
-            return mine == 0 ? "Tick the items you had" : "You ticked \(mine) · waiting for the host"
+        case .itemised where qattah.isPicking && !isHost && !qattah.hasPaid(uid):
+            return qattah.isFinished ? "You didn't choose anything" : "Choose what you had and pay"
         case .equal, .custom, .itemised:
             if isHost { return "\(qattah.collected.formatted()) of \(Self.number(qattah.total)) paid" }
             return qattah.hasPaid(uid) ? "You paid \(myShare.formatted())" : "Your share \(myShare.formatted())"
@@ -189,9 +179,9 @@ final class QattahHomeViewModel {
         }
     }
 
-    /// The host's bar while it's open; nil for flexible, receipts being ticked and finished ones.
+    /// The host's bar while it's open; nil for flexible and finished ones.
     private func progress(for qattah: Qattah) -> Double? {
-        guard !qattah.isFinished, !qattah.isPicking, qattah.kind != .flexible else { return nil }
+        guard !qattah.isFinished, qattah.kind != .flexible else { return nil }
         let goal = (qattah.kind == .target ? qattah.target : qattah.total) ?? .zero
         guard goal > .zero else { return nil }
         return min(1, Double(qattah.collected.fils) / Double(goal.fils))

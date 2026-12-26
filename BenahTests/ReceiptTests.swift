@@ -24,7 +24,7 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(qattah.shares["b"], Money(fils: 2000))
         XCTAssertNil(qattah.lastRemindedAt)
         XCTAssertEqual(qattah.discount, .zero)
-        XCTAssertEqual(qattah.excludedItems, [])
+        XCTAssertEqual(qattah.picks, [:])
         XCTAssertEqual(qattah.items.first?.lineTotal, Money(fils: 3000))
     }
 
@@ -388,78 +388,104 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(ReceiptParser.parse(rows).service, Money(fils: 160))
     }
 
-    // MARK: Shares from ticks
+    // MARK: Choosing and paying
 
-    private func receipt(claims: [String: [String]], extras: Int = 0) -> Qattah {
+    private let one = ReceiptItem.partsPerPiece
+
+    private func receipt(extras: Int = 0, discount: Int = 0) -> Qattah {
         var qattah = Qattah(id: "q", title: "Dinner", kind: .itemised, hostId: "h", participantIds: ["h", "a", "b"])
         qattah.items = [
-            ReceiptItem(id: "1", name: "Grill", unitPrice: Money(fils: 3000)),
-            ReceiptItem(id: "2", name: "Juice", unitPrice: Money(fils: 1000)),
-            ReceiptItem(id: "3", name: "Salad", unitPrice: Money(fils: 1500)),
+            ReceiptItem(id: "chips", name: "Chips", unitPrice: Money(fils: 200), quantity: 4),
+            ReceiptItem(id: "pizza", name: "Pizza", unitPrice: Money(fils: 3200)),
         ]
         qattah.extras = Money(fils: extras)
-        qattah.total = qattah.itemsTotal + qattah.extras
-        qattah.claims = claims
+        qattah.discount = Money(fils: discount)
+        qattah.total = qattah.billTotal
         return qattah
     }
 
-    func testSharedItemIsSplitAndVatIsProportional() {
-        let qattah = receipt(claims: ["h": ["1"], "a": ["2", "3"], "b": ["3"]], extras: 550)
-        let shares = qattah.itemisedShares()
-        // Items: h 3.000, a 1.000 + 0.750, b 0.750 → VAT 0.550 in the same proportion.
-        XCTAssertEqual(shares["h"], Money(fils: 3300))
-        XCTAssertEqual(shares["a"], Money(fils: 1925))
-        XCTAssertEqual(shares["b"], Money(fils: 825))
-        XCTAssertEqual(shares.values.reduce(.zero, +), qattah.total)
+    /// Pays what the choice costs, like the pay screen does.
+    private func pay(_ choice: [String: Int], by person: String, in qattah: inout Qattah) throws {
+        var preview = qattah
+        let due = try preview.choose(choice, by: person)
+        try QattahPaymentService.apply(due, for: choice, by: person, to: &qattah)
     }
 
-    func testItemsNobodyTickedAreSharedByEveryone() {
-        let qattah = receipt(claims: ["a": ["2"]])
-        let shares = qattah.itemisedShares()
-        // Nobody ticked the grill (3.000) or salad (1.500): split three ways. The juice is a's.
-        XCTAssertEqual(shares["a"], Money(fils: 1000 + 1000 + 500))
-        XCTAssertEqual(shares["h"], Money(fils: 1000 + 500))
-        XCTAssertEqual(shares["b"], Money(fils: 1000 + 500))
-        XCTAssertEqual(shares.values.reduce(.zero, +), qattah.total)
-        XCTAssertEqual(qattah.unpickedItems.map(\.id), ["1", "3"])
+    func testEachPersonPaysForTheQuantityTheyHad() throws {
+        var qattah = receipt()
+        XCTAssertTrue(qattah.isPicking)
+        try pay(["chips": one], by: "a", in: &qattah)
+        XCTAssertEqual(qattah.paid["a"], Money(fils: 200))
+        XCTAssertEqual(qattah.partsLeft(of: qattah.items[0]), 3 * one)
+        // Paying needs nobody else: b can pay too, and it isn't settled until all is chosen.
+        try pay(["chips": 3 * one], by: "b", in: &qattah)
+        XCTAssertEqual(qattah.paid["b"], Money(fils: 600))
+        XCTAssertTrue(qattah.isPicking)
+        XCTAssertFalse(qattah.isSettled)
+        XCTAssertEqual(qattah.amountLeft, Money(fils: 3200))
     }
 
-    func testEstimateLeavesOutUntickedItems() {
-        let qattah = receipt(claims: ["a": ["2"]])
-        XCTAssertEqual(qattah.estimate(for: "a"), Money(fils: 1000))
-        XCTAssertEqual(qattah.estimate(for: "b"), .zero)
+    func testAPieceCanBeSharedAndTheBillAddsUpExactly() throws {
+        var qattah = receipt(extras: 401, discount: 100)
+        try pay(["pizza": one / 3, "chips": one], by: "a", in: &qattah)
+        try pay(["pizza": one / 3, "chips": 2 * one], by: "b", in: &qattah)
+        XCTAssertEqual(try qattah.choose(["pizza": one / 3, "chips": one], by: "h"), qattah.shares["h"])
+        qattah.paid["h"] = qattah.shares["h"]
+        XCTAssertTrue(qattah.isSettled)
+        XCTAssertEqual(qattah.collected, qattah.total)
     }
 
-    func testDiscountIsSharedInProportion() {
-        var qattah = receipt(claims: ["h": ["1"], "a": ["2"], "b": ["3"]])
-        qattah.discount = Money(fils: 550) // a tenth of 5.500
-        qattah.total = qattah.billTotal
-        XCTAssertEqual(qattah.itemisedShares(), ["h": Money(fils: 2700), "a": Money(fils: 900), "b": Money(fils: 1350)])
-        XCTAssertEqual(qattah.estimate(for: "a"), Money(fils: 900))
+    func testNobodyCanTakeMoreThanIsLeft() throws {
+        var qattah = receipt()
+        try pay(["chips": 3 * one], by: "a", in: &qattah)
+        XCTAssertThrowsError(try pay(["chips": 2 * one], by: "b", in: &qattah)) {
+            XCTAssertEqual($0 as? Qattah.ChoiceError, .notEnoughLeft("Chips"))
+        }
+        XCTAssertNil(qattah.paid["b"])
     }
 
-    func testHostDecidesAboutUnclaimedItems() {
-        // Nobody ticked the grill (1) or the salad (3).
-        var qattah = receipt(claims: ["a": ["2"]], extras: 550)
-        XCTAssertTrue(qattah.resolveUnclaimed(["1": .person("b"), "3": .leaveOut]))
-        let shares = qattah.itemisedShares()
-        XCTAssertEqual(shares["a"], Money(fils: 1100))
-        XCTAssertEqual(shares["b"], Money(fils: 3300))
-        XCTAssertEqual(shares["h"], .zero)
-        XCTAssertTrue(qattah.unpickedItems.isEmpty)
+    func testAMemberCanAddMoreButNotTakeBack() throws {
+        var qattah = receipt()
+        try pay(["chips": one], by: "a", in: &qattah)
+        try pay(["chips": 2 * one], by: "a", in: &qattah)
+        XCTAssertEqual(qattah.paid["a"], Money(fils: 400))
+        XCTAssertThrowsError(try qattah.choose(["chips": one], by: "a")) {
+            XCTAssertEqual($0 as? Qattah.ChoiceError, .alreadyPaid)
+        }
     }
 
-    func testEveryUnclaimedItemNeedsAChoice() {
-        var qattah = receipt(claims: ["a": ["2"]])
-        XCTAssertFalse(qattah.resolveUnclaimed(["1": .everyone]))
-        XCTAssertFalse(qattah.resolveUnclaimed(["1": .everyone, "3": .person("stranger")]))
+    func testTheHostCanChangeTheirChoice() throws {
+        var qattah = receipt()
+        _ = try qattah.choose(["pizza": one], by: "h")
+        XCTAssertEqual(qattah.shares["h"], Money(fils: 3200))
+        _ = try qattah.choose(["chips": one], by: "h")
+        XCTAssertEqual(qattah.shares["h"], Money(fils: 200))
+        _ = try qattah.choose([:], by: "h")
+        XCTAssertNil(qattah.shares["h"])
+        XCTAssertTrue(qattah.isPicking)
     }
 
-    func testSharesAlwaysAddUpExactly() {
-        let qattah = receipt(claims: ["h": ["1", "2"], "a": ["2", "3"], "b": ["1", "3"]], extras: 777)
-        XCTAssertEqual(qattah.itemisedShares().values.reduce(.zero, +), qattah.total)
-        var discounted = qattah
-        discounted.discount = Money(fils: 1333)
-        XCTAssertEqual(discounted.itemisedShares().values.reduce(.zero, +), discounted.billTotal)
+    func testAWrongAmountIsNotCharged() throws {
+        var qattah = receipt()
+        XCTAssertThrowsError(try QattahPaymentService.apply(Money(fils: 1), for: ["pizza": one], by: "a", to: &qattah))
+        XCTAssertThrowsError(try QattahPaymentService.apply(Money(fils: 1), for: nil, by: "a", to: &qattah))
+        qattah.status = .closed
+        XCTAssertThrowsError(try QattahPaymentService.apply(Money(fils: 3200), for: ["pizza": one], by: "a", to: &qattah))
+        XCTAssertNil(qattah.paid["a"])
+    }
+
+    func testAReceiptFinalisedByAnOlderVersionStillWorks() throws {
+        var qattah = receipt()
+        qattah.shares = ["h": .zero, "a": Money(fils: 3000), "b": Money(fils: 1000)]
+        qattah.paid = ["h": .zero]
+        XCTAssertFalse(qattah.isPicking)
+        try QattahPaymentService.apply(Money(fils: 3000), for: nil, by: "a", to: &qattah)
+        XCTAssertFalse(qattah.isSettled)
+        try QattahPaymentService.apply(Money(fils: 1000), for: nil, by: "b", to: &qattah)
+        XCTAssertTrue(qattah.isSettled)
+    }
+
+    func testPartsAreShownAsFractions() {
+        XCTAssertEqual([0, one, one / 2, one * 3 / 2, one / 3, 2 * one].map(ReceiptItem.text(parts:)), ["0", "1", "½", "1½", "⅓", "2"])
     }
 }

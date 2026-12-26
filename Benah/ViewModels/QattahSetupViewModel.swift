@@ -192,6 +192,8 @@ final class QattahSetupViewModel {
     /// Each person's share of the lines assigned to them, with their part of VAT, service
     /// and discount.
     var assignedAmounts: [String: Money] {
+        // Huge typed prices would overflow the share maths.
+        guard receiptTotal <= Qattah.maximum else { return [:] }
         let draft = draftQattah(id: "draft")
         return Dictionary(uniqueKeysWithValues: participantIds.map { ($0, draft.estimate(for: $0)) })
     }
@@ -222,7 +224,7 @@ final class QattahSetupViewModel {
     var validationMessage: String? {
         if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give it a name." }
         if kind == .itemised {
-            if items.isEmpty { return "Scan the receipt or add the items." }
+            if items.isEmpty { return "Scan the receipt." }
             if items.contains(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
                 return "Give every item a name."
             }

@@ -244,7 +244,6 @@ final class AdminAccountsGroupsTests: XCTestCase {
                      person("m", "Maryam")]
         XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .deactivated, search: "",
                                                        deactivated: ["g", "m"]).map(\.id), ["g"])
-        XCTAssertFalse(AccountFilter.visible(isSuperAdmin: false).contains(.deactivated))
-        XCTAssertTrue(AccountFilter.visible(isSuperAdmin: true).contains(.deactivated))
+        XCTAssertFalse(AccountFilter.tabs.contains(.deactivated), "A filter inside Admins, not a tab")
     }
 }

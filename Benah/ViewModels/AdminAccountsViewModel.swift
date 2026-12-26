@@ -9,7 +9,8 @@ import Observation
 
 enum AccountFilter: String, CaseIterable, Identifiable, Sendable {
     case all, restricted, admins
-    /// Admins the super admin deactivated (only the super admin sees this filter).
+    /// Admins the super admin deactivated: the filter button under Admins, shown only to
+    /// the super admin and only while someone is deactivated.
     case deactivated
     var id: String { rawValue }
     var title: String {
@@ -21,10 +22,8 @@ enum AccountFilter: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The filters this admin can use.
-    static func visible(isSuperAdmin: Bool) -> [AccountFilter] {
-        isSuperAdmin ? allCases : [.all, .restricted, .admins]
-    }
+    /// The tabs at the top (Deactivated is a filter inside Admins, not a tab).
+    static let tabs: [AccountFilter] = [.all, .restricted, .admins]
 }
 
 @Observable @MainActor

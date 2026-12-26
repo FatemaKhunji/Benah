@@ -410,6 +410,20 @@ extension LammahService {
         }
     }
 
+    /// Host: adds or removes places during the vote, and the vote starts again with them.
+    func editVenues(_ lammahId: String, venues: [Venue]) async throws {
+        let myId = me.id
+        guard (2...8).contains(venues.count) else { throw LammahError.invalid("Pick 2 to 8 places to vote on") }
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
+            lammah.venues = venues
+            lammah.venueVotes = [:]
+        }
+        await notify(lammah.memberIds, kind: .voteOpen, title: "The places changed for \(lammah.title)",
+                     body: "Vote again: \(venues.count) places to choose from.", lammah: lammah)
+    }
+
     /// Host: members can now vote on the places.
     func openVenueVote(_ lammahId: String) async throws {
         let myId = me.id
@@ -430,6 +444,8 @@ extension LammahService {
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
             guard lammah.venues.contains(where: { $0.id == venueId }) else { throw LammahError.invalid("That place was removed") }
+            // A tie closes the vote, as with dates: it is the host's turn.
+            guard lammah.venueTie.isEmpty else { throw LammahError.invalid("Voting is over. The host is choosing.") }
             lammah.venueVotes[myId] = venueId
             // Everyone has voted: a clear winner is confirmed by the app.
             lammah.settleVenueVote()
@@ -444,7 +460,7 @@ extension LammahService {
         if !tied.isEmpty {
             let names = tied.map(\.name).joined(separator: " and ")
             await notify([lammah.hostId], kind: .voteResults, title: "It's a tie in \(lammah.title)",
-                         body: "\(names) have the same votes. Confirm the place you choose, or add a new one.",
+                         body: "\(names) have the same votes. Choose one, or change the places.",
                          lammah: lammah)
         }
     }

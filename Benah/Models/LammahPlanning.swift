@@ -78,7 +78,8 @@ extension Lammah {
     /// The places tied for the most votes once everyone has voted. Empty when voting isn't
     /// finished or there is one clear winner. The host then chooses one, or adds a new place.
     var venueTie: [Venue] {
-        guard everyoneVotedOnVenue else { return [] }
+        // As with dates, nothing is decided while someone invited hasn't joined.
+        guard invitedIds.isEmpty, everyoneVotedOnVenue else { return [] }
         let counts = venueVoteCounts
         guard let top = counts.first?.voterIds.count, top > 0 else { return [] }
         let leaders = counts.filter { $0.voterIds.count == top }

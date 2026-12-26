@@ -351,11 +351,10 @@ struct LammahDateVoteView: View {
             try await service.chooseTiedDay(lammah.id, day: day)
             showPopup = false
             // The screen switches to the next step by itself, so the dialog is kept outside this view.
+            let next = lammah.confirmedVenueId == nil ? "Next, choose where to meet." : "Everything is set. See the plan."
             LammahDateConfirmedNotice.shared.current = LammahDateConfirmedNotice.Notice(
-                lammahTitle: lammah.title,
-                dayText: day.lammahLongDay,
-                memberCount: lammah.memberIds.count,
-                choosesPlaceNext: lammah.confirmedVenueId == nil)
+                heading: "Date confirmed",
+                message: "\(lammah.title) is on \(day.lammahLongDay). All \(lammah.memberIds.count) members have been notified. \(next)")
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
@@ -372,10 +371,8 @@ final class LammahDateConfirmedNotice {
     static let shared = LammahDateConfirmedNotice()
 
     struct Notice: Equatable {
-        let lammahTitle: String
-        let dayText: String
-        let memberCount: Int
-        let choosesPlaceNext: Bool
+        let heading: String
+        let message: String
     }
 
     var current: Notice?
@@ -394,11 +391,10 @@ private struct LammahDateConfirmedDialog: ViewModifier {
                             .foregroundStyle(Color.benah.success)
                             .frame(width: 64, height: 64)
                             .background(Color.benah.successTint, in: Circle())
-                        Text("Date confirmed")
+                        Text(notice.heading)
                             .benahFont(.title2)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text("\(notice.lammahTitle) is on \(notice.dayText). All \(notice.memberCount) members have been notified. "
-                             + (notice.choosesPlaceNext ? "Next, choose where to meet." : "Everything is set. See the plan."))
+                        Text(notice.message)
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                             .multilineTextAlignment(.center)

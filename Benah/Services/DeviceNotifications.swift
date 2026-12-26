@@ -52,7 +52,8 @@ enum DeviceNotificationContent {
         guard kinds.contains(notification.kind) else { return nil }
         let headline: String
         switch notification.kind {
-        case .invitation: headline = "New Jam'iya invitation"
+        // Named after the group's own module: Lammah sends invitations too.
+        case .invitation: headline = notification.module.map { "New \($0.displayName) invitation" } ?? "New invitation"
         case .invitationReminder: headline = "Invitation reminder"
         case .swapRequest: headline = "Turn swap request"
         case .swapAccepted: headline = "Turn swap accepted"

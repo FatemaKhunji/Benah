@@ -315,6 +315,26 @@ final class AdminService {
         await log(.endAnnouncement, target: .app, id: announcement.id, name: announcement.title, note: nil)
     }
 
+    // MARK: - Admins (super admin only)
+
+    /// Turns another admin's access off (they can't open the admin screens or read any
+    /// member data) or back on. Only the super admin may; the rules check it too.
+    func setAdminAccess(_ isOn: Bool, for staff: AppUser) async throws {
+        guard staff.id != admin.id else { throw AdminError.blocked("You can't turn off your own admin account.") }
+        let path = FirestorePath.admin(staff.id)
+        let current = try await store.get(StaffRecord.self, at: path)
+        guard current?.isSuperAdmin != true else { throw AdminError.blocked("The super admin can't be turned off.") }
+        _ = try await store.update(StaffRecord.self, at: path) { $0.active = isOn }
+        await log(isOn ? .reactivateAdmin : .deactivateAdmin, target: .user, id: staff.id,
+                  name: staff.fullName, note: nil)
+    }
+
+    /// The staff record of an admin, or nil (no document, or not allowed to read it).
+    static func staffRecord(for userId: String, store: DataStore) async -> StaffRecord? {
+        let saved = try? await store.get(StaffRecord.self, at: FirestorePath.admin(userId))
+        return saved
+    }
+
     // MARK: - Action log
 
     private func log(_ kind: AdminAction.Kind, target: AdminAction.Target, id: String, name: String,

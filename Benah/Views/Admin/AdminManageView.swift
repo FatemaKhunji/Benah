@@ -10,6 +10,7 @@ import SwiftUI
 
 struct AdminManageView: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
     @State private var announcements: [Announcement] = []
     @State private var pauseTarget: Module?
@@ -43,7 +44,9 @@ struct AdminManageView: View {
             announcementsSection
             Section {
                 NavigationLink { AdminActionLogView() } label: {
-                    ProfileRow(icon: .clock, title: "Action log", subtitle: "Every admin action: who, what, when")
+                    ProfileRow(icon: .clock, title: "Action log",
+                               subtitle: isSuperAdmin ? "Every admin action: who, what, when"
+                                                      : "Your admin actions: what, when")
                 }
             }
         }
@@ -282,6 +285,8 @@ struct AdminAnnouncementSheet: View {
 
 struct AdminActionLogView: View {
     @Environment(AppSession.self) private var session
+    /// The super admin reads every line; other admins only their own (the rules check it).
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var entries: [AdminAction] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -289,7 +294,8 @@ struct AdminActionLogView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: "Every admin action", title: "Action log")
+                AdminHeader(overline: isSuperAdmin ? "Every admin action" : "Your admin actions",
+                            title: "Action log")
                     .adminListHeaderRow()
             }
             if let error {
@@ -322,7 +328,9 @@ struct AdminActionLogView: View {
                     }
                 }
             } footer: {
-                Text("Lines can't be changed or deleted, not even by an admin.")
+                Text(isSuperAdmin
+                     ? "Lines can't be changed or deleted, not even by an admin."
+                     : "Lines can't be changed or deleted. Only the super admin sees every admin's actions.")
             }
         }
         .listStyle(.insetGrouped)
@@ -331,13 +339,20 @@ struct AdminActionLogView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: isSuperAdmin) { await load() }
     }
 
     private func load() async {
         do {
-            entries = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog)
-                .sorted { $0.createdAt > $1.createdAt }
+            let all: [AdminAction]
+            if isSuperAdmin {
+                all = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog)
+            } else {
+                guard let me = session.currentUser?.id else { return }
+                all = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
+                                                   whereField: "adminId", equals: me)
+            }
+            entries = all.sorted { $0.createdAt > $1.createdAt }
             error = nil
         } catch {
             self.error = "Couldn't load the action log."

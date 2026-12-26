@@ -42,7 +42,16 @@ enum AdminTab: String, CaseIterable, Identifiable {
     }
 }
 
+extension EnvironmentValues {
+    /// true for the one super admin (admins/{uid}.superAdmin): sees every admin's actions
+    /// and can turn other admins off. Normal admins see only their own actions.
+    @Entry var isSuperAdmin = false
+}
+
 struct AdminRootView: View {
+    @Environment(AppSession.self) private var session
+    /// admins/{my uid}, live: if the super admin turns this account off, it closes at once.
+    @State private var staff: StaffRecord?
     @State private var selection: AdminTab = .overview
     /// Which accounts the Accounts tab shows (the Overview's "Restricted" number opens it filtered).
     @State private var accountsFilter: AccountFilter = .all
@@ -51,6 +60,27 @@ struct AdminRootView: View {
     @State private var stackIDs: [AdminTab: Int] = [:]
 
     var body: some View {
+        Group {
+            if staff?.isActive == false {
+                AdminTurnedOffView()
+            } else {
+                tabs
+            }
+        }
+        .environment(\.isSuperAdmin, staff?.isSuperAdmin ?? false)
+        .task {
+            guard let me = session.currentUser?.id else { return }
+            do {
+                for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {
+                    staff = saved
+                }
+            } catch {
+                staff = await AdminService.staffRecord(for: me, store: session.store)
+            }
+        }
+    }
+
+    private var tabs: some View {
         ZStack(alignment: .bottom) {
             // The system TabView keeps each tab alive; its own bar is hidden and the floating
             // Benah bar is drawn instead, exactly like MainTabView.
@@ -86,6 +116,34 @@ struct AdminRootView: View {
         case .profile:
             AdminProfileView()
         }
+    }
+}
+
+/// Shown instead of the admin tabs when the super admin turned this account off.
+struct AdminTurnedOffView: View {
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        VStack(spacing: Space.s16) {
+            Spacer()
+            BenahIconView(.ban, size: 40)
+                .foregroundStyle(Color.benah.textSecondary)
+            Text("Your admin access is turned off")
+                .benahFont(.title2)
+                .foregroundStyle(Color.benah.textPrimary)
+                .multilineTextAlignment(.center)
+            Text("The super admin turned this account off. Ask them to turn it back on.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+            Spacer()
+            Button("Sign out") { Task { await session.signOut() } }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.benah.brandNavy)
+        }
+        .padding(Space.s24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .benahScreenBackground()
     }
 }
 

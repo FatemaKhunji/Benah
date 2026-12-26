@@ -224,4 +224,17 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("h", in: group), "Host · Turn 1 · Paid this round")
         XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("a", in: group), "Turn 2 · Not paid yet")
     }
+
+    // Super admin (task X3): who sees every admin's actions, and who is turned off.
+    func testStaffRecordSuperAdminAndTurnedOff() {
+        XCTAssertEqual(FirestorePath.admin("sarah"), "admins/sarah")
+        let normal = StaffRecord(name: "Benah Admin · Gina")
+        XCTAssertFalse(normal.isSuperAdmin)
+        XCTAssertTrue(normal.isActive, "No 'active' field means the admin is on")
+        XCTAssertTrue(StaffRecord(superAdmin: true).isSuperAdmin)
+        XCTAssertFalse(StaffRecord(active: false).isActive)
+        XCTAssertEqual(AdminAction(id: "1", kind: .deactivateAdmin, adminId: "s", adminName: "Sarah A",
+                                   target: .user, targetId: "g", targetName: "Gina").title,
+                       "Turned off an admin")
+    }
 }

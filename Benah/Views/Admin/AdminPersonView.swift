@@ -19,6 +19,8 @@ struct AdminPersonView: View {
     @State private var model: AdminPersonViewModel?
     /// For an administrator's page: their lines in the action log, newest first.
     @State private var staffLog: [AdminAction]?
+    /// The private reason, read from restrictions/{uid} (not the public profile).
+    @State private var restrictionNote: String?
     @State private var showRestrict = false
     @State private var confirmLift = false
     @State private var isWorking = false
@@ -57,6 +59,9 @@ struct AdminPersonView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.load() }
         .task {
+            if user.status == .limited {
+                restrictionNote = await AdminService.restrictionNote(for: user.id, store: session.store)
+            }
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
             if let model { await model.load(); return }
@@ -96,7 +101,7 @@ struct AdminPersonView: View {
                     StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
                 }
                 if let text = AdminAccountsViewModel.restrictionText(for: user) {
-                    Text(text + (user.restrictionNote.map { ". Reason: \($0)" } ?? ""))
+                    Text(text + (restrictionNote.map { ". Reason: \($0)" } ?? ""))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.danger)
                         .multilineTextAlignment(.center)
@@ -262,6 +267,7 @@ struct AdminPersonView: View {
         defer { isWorking = false }
         do {
             user = try await service.restrict(user, for: length, note: note)
+            restrictionNote = AdminService.clean(note)
             onChange(user)
             error = nil
             done = (AdminAccountsViewModel.restrictionText(for: user) ?? "Restricted")
@@ -285,6 +291,7 @@ struct AdminPersonView: View {
         defer { isWorking = false }
         do {
             user = try await service.unrestrict(user)
+            restrictionNote = nil
             onChange(user)
             error = nil
             done = "The restriction was lifted. \(user.firstName) was told by a notification."

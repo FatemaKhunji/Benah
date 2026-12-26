@@ -1,12 +1,10 @@
 // ReceiptScanner.swift
 // Tasks R1–R2: reads the text on a receipt photo with Apple Vision, on the phone (nothing
 // is uploaded). Returns one string per printed row, for ReceiptParser.
-//
-// 📘 Learning note: why rows have to be rebuilt
-// Vision finds blocks of text and where they are on the photo. On a receipt the item name
-// and its price are often far apart, so Vision returns them as two blocks. Blocks whose
-// middle is at about the same height are put back together, left to right, into one row.
+// (ReceiptRows puts the text back into rows.)
 
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import UIKit
 import Vision
 
@@ -15,58 +13,71 @@ enum ReceiptScanner {
         var errorDescription: String? { "Couldn't read this photo. Try again in good light, with the whole receipt in view." }
     }
 
-    /// The text rows of every page, top to bottom.
-    static func rows(in images: [UIImage]) async throws -> [String] {
+    /// The text rows of every page, top to bottom. A photo from the library is cut down to
+    /// the receipt first; pages from the document camera already are.
+    static func rows(in images: [UIImage], cropToPaper: Bool) async throws -> [String] {
         var all: [String] = []
         for image in images {
-            all += try await Self.rows(in: image)
+            all += try await Self.rows(in: image, cropToPaper: cropToPaper)
         }
         return all
     }
 
-    private static func rows(in image: UIImage) async throws -> [String] {
-        guard let cgImage = image.cgImage else { throw Failure() }
+    private static func rows(in image: UIImage, cropToPaper: Bool) async throws -> [String] {
+        guard let original = image.cgImage else { throw Failure() }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
         // Vision is slow on big photos: run it away from the main thread.
         return try await Task.detached(priority: .userInitiated) {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            // Prices and dish names aren't dictionary words: don't "correct" them.
-            request.usesLanguageCorrection = false
-            let wanted = ["en-US", "ar-SA"]
-            let supported = (try? request.supportedRecognitionLanguages()) ?? ["en-US"]
-            request.recognitionLanguages = wanted.filter(supported.contains)
-            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation)
-            try handler.perform([request])
-            let blocks = (request.results ?? []).compactMap { observation -> Block? in
-                guard let text = observation.topCandidates(1).first?.string else { return nil }
-                return Block(text: text, box: observation.boundingBox)
+            // A photo may show the table and other receipts too: keep only the receipt.
+            if cropToPaper, let paper = cropped(original, orientation) {
+                let rows = try read(paper, .up)
+                // A wrong crop must not lose the receipt: then the whole photo is read.
+                if !ReceiptParser.parse(rows).items.isEmpty { return log(rows, "cropped to the paper") }
             }
-            return group(blocks)
+            return log(try read(original, orientation), "whole image")
         }.value
     }
 
-    /// One piece of text and where it is (Vision's box: 0…1, origin at the bottom left).
-    struct Block {
-        let text: String
-        let box: CGRect
+    private nonisolated static func read(_ image: CGImage, _ orientation: CGImagePropertyOrientation) throws -> [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        // Prices and dish names aren't dictionary words: don't "correct" them.
+        request.usesLanguageCorrection = false
+        let wanted = ["en-US", "ar-SA"]
+        let supported = (try? request.supportedRecognitionLanguages()) ?? ["en-US"]
+        request.recognitionLanguages = wanted.filter(supported.contains)
+        try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+        let blocks = (request.results ?? []).compactMap { observation -> ReceiptRows.Block? in
+            guard let text = observation.topCandidates(1).first?.string else { return nil }
+            return ReceiptRows.Block(text: text, box: observation.boundingBox)
+        }
+        return ReceiptRows.group(blocks)
     }
 
-    /// Puts blocks at the same height into one row, left to right; rows top to bottom.
-    static func group(_ blocks: [Block]) -> [String] {
-        let sorted = blocks.sorted { $0.box.midY > $1.box.midY }
-        var rows: [[Block]] = []
-        for block in sorted {
-            if let last = rows.last?.last,
-               abs(last.box.midY - block.box.midY) < max(last.box.height, block.box.height) * 0.6 {
-                rows[rows.count - 1].append(block)
-            } else {
-                rows.append([block])
-            }
-        }
-        return rows.map { row in
-            row.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: "  ")
-        }
+    private nonisolated static func log(_ rows: [String], _ source: String) -> [String] {
+        #if DEBUG
+        // Shown in Xcode's console, to see why a receipt was read wrongly.
+        print("Receipt rows (\(source)):\n" + rows.joined(separator: "\n"))
+        #endif
+        return rows
+    }
+
+    /// The receipt cut out of the photo and straightened. nil when no paper is clearly found.
+    private nonisolated static func cropped(_ image: CGImage, _ orientation: CGImagePropertyOrientation) -> CGImage? {
+        let request = VNDetectDocumentSegmentationRequest()
+        try? VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+        guard let paper = request.results?.first, paper.confidence > 0.8,
+              paper.boundingBox.width * paper.boundingBox.height > 0.15 else { return nil }
+        let upright = CIImage(cgImage: image).oriented(orientation)
+        let size = upright.extent.size
+        func point(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * size.width, y: p.y * size.height) }
+        let filter = CIFilter.perspectiveCorrection()
+        filter.inputImage = upright
+        filter.topLeft = point(paper.topLeft)
+        filter.topRight = point(paper.topRight)
+        filter.bottomLeft = point(paper.bottomLeft)
+        filter.bottomRight = point(paper.bottomRight)
+        return filter.outputImage.flatMap { CIContext().createCGImage($0, from: $0.extent) }
     }
 }
 

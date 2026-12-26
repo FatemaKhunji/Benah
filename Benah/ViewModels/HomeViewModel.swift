@@ -367,18 +367,17 @@ struct HomeActivity: Identifiable, Hashable {
         icon = .qattah
         title = qattah.title
         createdAt = qattah.createdAt
-        let paidCount = qattah.participantIds.filter { qattah.hasPaid($0) }.count
-        let goal = qattah.target ?? qattah.total
-        subtitle = qattah.isPicking
-            ? "\(qattah.total.formatted()) receipt · tick your items"
-            : "\(qattah.collected.formatted()) of \(goal.formatted()) · \(paidCount) of \(qattah.participantIds.count) paid"
+        // A flexible collection has no goal, so no "of BHD 0.000".
+        let goal = qattah.kind == .flexible ? "collected" : "of \((qattah.target ?? qattah.total).formatted())"
+        subtitle = "\(qattah.collected.formatted()) \(goal) · \(qattah.peopleText)"
         if qattah.status == .voting {
             badge = "Voting"
             badgeTone = .qattah
-        } else if qattah.isPicking {
-            // Receipt bill: people are still ticking their items, nobody owes anything yet.
-            badge = "Tick items"
+        } else if qattah.isPicking, qattah.shares[uid] == nil {
+            // Receipt: I haven't chosen what I had yet.
+            badge = "Choose items"
             badgeTone = .qattah
+            needsAction = uid != qattah.hostId
         } else if let share = qattah.shares[uid], !qattah.hasPaid(uid) {
             badge = "You owe \(share.formatted())"
             badgeTone = .warning

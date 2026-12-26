@@ -74,8 +74,7 @@ struct HomeView: View {
             .padding(.top, Space.s4)
             .padding(.bottom, 120) // room for the floating tab bar
             .frame(maxWidth: 700)  // stays readable on iPad
-            // Pin the content to the screen width so it can never be dragged sideways.
-            .containerRelativeFrame(.horizontal)
+            .modifier(FitsScreenWidth())
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .benahScreenBackground()
@@ -377,5 +376,20 @@ private struct AllActivitiesView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .hidesBenahTabBar()
+    }
+}
+
+/// iPhone: pins the content to the screen width so it can never be dragged sideways.
+/// iPad: takes the room next to the sidebar (the "container" there is the whole screen,
+/// so pinning to it pushed the cards under the sidebar and off the right edge).
+private struct FitsScreenWidth: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        if sizeClass == .regular {
+            content.frame(maxWidth: .infinity)
+        } else {
+            content.containerRelativeFrame(.horizontal)
+        }
     }
 }

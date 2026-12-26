@@ -315,11 +315,6 @@ struct LammahAvailabilityView: View {
             // The days to vote on are picked by the app (see Lammah.datePlan).
             BottomActionBar {
                 let waitingCount = lammah.waitingForAvailabilityIncludingInvited.count
-                if waitingCount > 0 {
-                    Text("Waiting for \(waitingCount) \(waitingCount == 1 ? "person" : "people") to share their days")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
                 Button {
                     Task {
                         if lammah.canSelectAgreedDate { await selectAgreedDate() } else { await startVote() }

@@ -69,6 +69,12 @@ struct AdminRootView: View {
             }
         }
         .environment(\.isSuperAdmin, staff?.isSuperAdmin ?? false)
+        // Every log in starts on Overview (not on the tab the last admin left open).
+        .onChange(of: session.currentUser?.id, initial: true) {
+            selection = .overview
+            accountsFilter = .all
+            stackIDs = [:]
+        }
         .task {
             guard let me = session.currentUser?.id else { return }
             do {

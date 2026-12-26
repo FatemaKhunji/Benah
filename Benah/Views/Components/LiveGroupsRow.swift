@@ -1,5 +1,5 @@
 // LiveGroupsRow.swift
-// "Live groups" chips, shown wherever people are picked. One tap ticks everyone in that Lammah.
+// "Live groups" circles, shown wherever people are picked. One tap ticks everyone in that Lammah.
 
 import SwiftUI
 
@@ -18,34 +18,50 @@ struct LiveGroupsRow: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.s8) {
-                        ForEach(groups) { group in chip(group) }
+                    HStack(alignment: .top, spacing: Space.s12) {
+                        ForEach(groups) { group in circle(group) }
                     }
+                    .padding(.vertical, 4)
                 }
                 Text("From your Lammahs. Each one is removed a day after it ends.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func chip(_ group: LammahLiveGroup) -> some View {
+    /// The group's picture (its initials) over its name; a ring and a tick show it is picked.
+    private func circle(_ group: LammahLiveGroup) -> some View {
         let members = group.personIds.filter { !alreadyIn.contains($0) }
         let allPicked = !members.isEmpty && members.allSatisfy(selected.contains)
         return Button {
             onTap(group, members, allPicked)
         } label: {
-            HStack(spacing: 6) {
-                BenahIconView(allPicked ? .check : .users, size: 14)
-                Text("\(group.name) · \(members.count)").benahFont(.labelM)
+            VStack(spacing: 6) {
+                AvatarView(initials: group.name.initials, size: .large)
+                    .overlay {
+                        if allPicked { Circle().strokeBorder(Color.benah.brandNavy, lineWidth: 2.5) }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if allPicked {
+                            BenahIconView(.check, size: 10)
+                                .foregroundStyle(Color.benah.textOnBrand)
+                                .frame(width: 20, height: 20)
+                                .background(Color.benah.brandNavy, in: Circle())
+                                .offset(x: 2, y: 2)
+                        }
+                    }
+                Text(group.name)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .lineLimit(1)
             }
-            .foregroundStyle(allPicked ? Color.benah.textOnBrand : Color.benah.brandNavy)
-            .padding(.horizontal, Space.s12)
-            .frame(height: 36)
-            .background(allPicked ? Color.benah.brandNavy : Color.benah.brandNavyTint, in: Capsule())
+            .frame(width: 72)
         }
         .buttonStyle(.plain)
         .disabled(members.isEmpty)
+        .opacity(members.isEmpty ? 0.5 : 1)
         .accessibilityLabel("\(group.name), \(members.count) people")
         .accessibilityAddTraits(allPicked ? .isSelected : [])
     }

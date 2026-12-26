@@ -33,7 +33,7 @@ struct PersonalDetailsView: View {
                     .confirmationDialog("Discard changes?", isPresented: $confirmDiscard,
                                         titleVisibility: .visible) {
                         Button("Discard changes", role: .destructive) { dismiss() }
-                        Button("Keep editing", role: .cancel) {}
+                        Button("Keep editing") {}
                     } message: {
                         Text("Your changes haven't been saved.")
                     }
@@ -59,9 +59,9 @@ struct PersonalDetailsView: View {
                     .padding(.bottom, Space.s8)
 
                 BenahTextField(label: "First name", text: $viewModel.firstName, isRequired: true,
-                               error: viewModel.firstNameError)
+                               error: viewModel.firstNameError ?? (viewModel.firstNameRejected ? "Please use letters only, no numbers or symbols" : nil))
                 BenahTextField(label: "Surname", text: $viewModel.surname, isRequired: true,
-                               error: viewModel.surnameError)
+                               error: viewModel.surnameError ?? (viewModel.surnameRejected ? "Please use letters only, no numbers or symbols" : nil))
                 BenahTextField(label: "Mobile number", text: .constant(viewModel.formattedPhone),
                                helper: "Used to sign in")
                     .disabled(true)

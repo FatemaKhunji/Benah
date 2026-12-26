@@ -1,5 +1,5 @@
 // PreferencesView.swift
-// Profile → Preferences (Figma: LanguageNotifications).
+// Profile → Preferences (opened from the icon at the top right of Profile).
 // Language and notification switches are saved in your profile (Firestore);
 // Appearance is saved on this phone. Changes apply straight away, like iOS Settings.
 
@@ -13,52 +13,26 @@ struct PreferencesView: View {
     var showsMemberNotifications = true
 
     var body: some View {
-        List {
+        ScrollView {
             if let viewModel {
-                Section {
-                    Picker("Language", selection: languageBinding(viewModel)) {
-                        Text("English").tag(AppUser.Language.english)
-                        Text(verbatim: "العربية").tag(AppUser.Language.arabic)
+                VStack(alignment: .leading, spacing: Space.s24) {
+                    languageSection(viewModel)
+                    appearanceSection
+                    if showsMemberNotifications {
+                        notificationsSection(viewModel)
                     }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("Language")
-                }
-
-                Section("Appearance") {
-                    Picker("Appearance", selection: $appearance) {
-                        ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                if showsMemberNotifications {
-                Section("Notifications") {
-                    ForEach(NotificationTopic.allCases) { topic in
-                        Toggle(isOn: topicBinding(viewModel, topic)) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(topic.title)
-                                    .benahFont(.bodyMStrong)
-                                    .foregroundStyle(Color.benah.textPrimary)
-                                Text(topic.subtitle)
-                                    .benahFont(.caption)
-                                    .foregroundStyle(Color.benah.textSecondary)
-                            }
-                        }
-                        .tint(Color.benah.brandNavy)
+                    if let error = viewModel.errorMessage {
+                        Text(error)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.danger)
                     }
                 }
-                }
-
-                if let error = viewModel.errorMessage {
-                    Section {
-                        Text(error).foregroundStyle(Color.benah.danger)
-                    }
-                }
+                .padding(Space.s20)
+                .padding(.bottom, 80)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .navigationTitle("Preferences")
         .navigationBarTitleDisplayMode(.inline)
@@ -68,6 +42,167 @@ struct PreferencesView: View {
         }
     }
 
+    // MARK: Sections
+
+    private func languageSection(_ viewModel: PreferencesViewModel) -> some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            sectionTitle("Language")
+            card {
+                Picker("Language", selection: languageBinding(viewModel)) {
+                    Text("English").tag(AppUser.Language.english)
+                    Text(verbatim: "العربية").tag(AppUser.Language.arabic)
+                }
+                .pickerStyle(.segmented)
+                .padding(.vertical, Space.s12)
+            }
+        }
+    }
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            sectionTitle("Appearance")
+            card {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.vertical, Space.s12)
+            }
+        }
+    }
+    
+    private func notificationsSection(_ viewModel: PreferencesViewModel) -> some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            sectionTitle("Notifications")
+            card {
+                toggleRow(icon: "bell", title: "All notifications", subtitle: nil,
+                          isOn: Binding(get: { viewModel.allNotificationsOn },
+                                        set: { on in Task { await viewModel.setAllNotifications(on) } }))
+            }
+            card {
+                ForEach(Array(NotificationTopic.allCases.enumerated()), id: \.element.id) { index, topic in
+                    if index > 0 { Divider() }
+                    toggleRow(icon: icon(for: topic), title: topic.title, subtitle: topic.subtitle,
+                              isOn: topicBinding(viewModel, topic))
+                }
+            }
+            .disabled(!viewModel.allNotificationsOn)
+            .opacity(viewModel.allNotificationsOn ? 1 : 0.5)
+        }
+    }
+
+    // MARK: Pieces
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .benahFont(.labelM)
+            .foregroundStyle(Color.benah.textSecondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A white rounded box that holds rows.
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .padding(.horizontal, Space.s16)
+            .background(Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    /// A tappable choice card (language or appearance); the chosen one has a navy border.
+    private func optionCard<Preview: View>(isSelected: Bool, label: String,
+                                           action: @escaping () -> Void,
+                                           @ViewBuilder preview: () -> Preview) -> some View {
+        Button(action: action) {
+            VStack(spacing: Space.s8) {
+                preview()
+                HStack(spacing: 4) {
+                    Text(verbatim: label).benahFont(.bodyMStrong)
+                    if isSelected {
+                        Image(systemName: "checkmark").font(.caption.bold())
+                    }
+                }
+            }
+            .foregroundStyle(Color.benah.textPrimary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Space.s12)
+            .background(isSelected ? Color.benah.brandNavyTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                    .strokeBorder(isSelected ? Color.benah.brandNavy : Color.benah.borderStrong,
+                                  lineWidth: isSelected ? 2 : 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// A small light, dark or half-and-half box that shows how each Appearance looks.
+    @ViewBuilder
+    private func appearancePreview(_ option: AppAppearance) -> some View {
+        let dark = Color(white: 0.17)
+        switch option {
+        case .system: swatch(.white, dark)
+        case .light: swatch(.white, .white)
+        case .dark: swatch(dark, dark)
+        }
+    }
+
+    private func swatch(_ left: Color, _ right: Color) -> some View {
+        HStack(spacing: 0) {
+            left
+            right
+        }
+        .frame(height: 36)
+        .padding(.horizontal, Space.s12)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.benah.borderDefault, lineWidth: 1)
+                .padding(.horizontal, Space.s12)
+        }
+    }
+
+    private func toggleRow(icon: String, title: String, subtitle: String?,
+                           isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: Space.s12) {
+                Image(systemName: icon)
+                    .font(.body)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 32, height: 32)
+                    .background(Color.benah.brandNavyTint,
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                }
+            }
+        }
+        .tint(Color.benah.brandNavy)
+        .padding(.vertical, Space.s12)
+    }
+
+    private func icon(for topic: NotificationTopic) -> String {
+        switch topic {
+        case .paymentReminders: "creditcard"
+        case .invitations: "person.badge.plus"
+        case .lammahUpdates: "calendar"
+        case .swapRequests: "arrow.left.arrow.right"
+        case .collectionUpdates: "banknote"
+        }
+    }
+    
+    private func languageBinding(_ viewModel: PreferencesViewModel) -> Binding<AppUser.Language> {
+        Binding(get: { viewModel.language },
+                set: { language in Task { await viewModel.setLanguage(language) } })
+    }
 
     // 📘 Learning note: a custom Binding
     // A Toggle needs a Binding (get + set). Here "set" saves to the profile instead of
@@ -75,10 +210,5 @@ struct PreferencesView: View {
     private func topicBinding(_ viewModel: PreferencesViewModel, _ topic: NotificationTopic) -> Binding<Bool> {
         Binding(get: { viewModel.isOn(topic) },
                 set: { on in Task { await viewModel.set(topic, on: on) } })
-    }
-
-    private func languageBinding(_ viewModel: PreferencesViewModel) -> Binding<AppUser.Language> {
-        Binding(get: { viewModel.language },
-                set: { language in Task { await viewModel.setLanguage(language) } })
     }
 }

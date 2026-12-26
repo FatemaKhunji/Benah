@@ -272,15 +272,9 @@ struct LammahCalendar: View {
                     HStack(spacing: 4) {
                         if showsWeekBoxes { weekBox(week) }
                         ForEach(week, id: \.self) { day in
-                            if isInShownMonth(day) {
-                                cell(day)
-                            } else if showsWeekBoxes {
-                                // A whole week can run into the next month: show those days,
-                                // faded, so it's clear they are picked too.
-                                cell(day).opacity(isSelected(day) ? 0.7 : 0.45)
-                            } else {
-                                Color.clear.frame(maxWidth: .infinity, minHeight: 44)
-                            }
+                            // Other months' days stay hidden. A whole week still picks them,
+                            // and they show as picked when you move to their month.
+                            if isInShownMonth(day) { cell(day) } else { Color.clear.frame(maxWidth: .infinity, minHeight: 44) }
                         }
                     }
                 }

@@ -1,0 +1,75 @@
+// ReportReasons.swift
+// Task X2 (Sarah Aljannusani, with Ghufran's "Report a problem", G2): the kinds of report a
+// member can send, and which of them are about money.
+
+import Foundation
+
+enum ReportReason {
+    // Money (Jam'iya and Qattah)
+    static let paidNotConfirmed = "I paid but it isn't confirmed"
+    static let notPaying = "Someone isn't paying"
+    static let wrongAmount = "Wrong amount or share"
+    static let fakeProof = "Scam or fake proof"
+    // Everything else
+    static let behaviour = "A member is behaving badly"
+    static let wrongInfo = "Wrong information in the group"
+    static let other = "Something else"
+
+    /// Before the money reasons were split up (older reports).
+    static let legacyPayment = "A payment problem"
+
+    static let payment = [paidNotConfirmed, notPaying, wrongAmount, fakeProof]
+    static let general = [behaviour, wrongInfo, other]
+
+    /// What "Report a problem" offers: a Lammah has no money in it.
+    static func choices(for module: Module?) -> [String] {
+        module == .lammah ? general : payment + general
+    }
+
+    static func isPayment(_ reason: String) -> Bool {
+        payment.contains(reason) || reason == legacyPayment
+    }
+}
+
+/// Reports tab: whose reports.
+enum ReportTab: String, CaseIterable, Identifiable, Sendable {
+    /// Open and nobody has taken it yet.
+    case new
+    /// Open and taken by me.
+    case mine
+    /// Everything, open and resolved, by anyone.
+    case all
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .new: "New"
+        case .mine: "Mine"
+        case .all: "All"
+        }
+    }
+}
+
+/// Reports tab: what they're about.
+enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
+    case any, jamiya, lammah, qattah, payment
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .any: "All"
+        case .jamiya: "Jam'iya"
+        case .lammah: "Lammah"
+        case .qattah: "Qattah"
+        case .payment: "Payment problems"
+        }
+    }
+
+    func matches(_ report: Report) -> Bool {
+        switch self {
+        case .any: true
+        case .jamiya: report.module == .jamiya
+        case .lammah: report.module == .lammah
+        case .qattah: report.module == .qattah
+        case .payment: ReportReason.isPayment(report.reason)
+        }
+    }
+}

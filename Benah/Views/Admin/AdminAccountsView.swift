@@ -11,6 +11,7 @@ import SwiftUI
 struct AdminAccountsView: View {
     @Binding var filter: AccountFilter
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var model: AdminAccountsViewModel?
     @State private var search = ""
 
@@ -25,7 +26,7 @@ struct AdminAccountsView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
                 Picker("Show", selection: $filter) {
-                    ForEach(AccountFilter.allCases) { option in
+                    ForEach(AccountFilter.visible(isSuperAdmin: isSuperAdmin)) { option in
                         Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
                     }
                 }
@@ -52,7 +53,8 @@ struct AdminAccountsView: View {
                         NavigationLink {
                             AdminPersonView(user: person) { saved in model?.replace(saved) }
                         } label: {
-                            AdminPersonRow(user: person)
+                            AdminPersonRow(user: person,
+                                           isDeactivated: model?.deactivated.contains(person.id) ?? false)
                         }
                     }
                 }
@@ -66,14 +68,14 @@ struct AdminAccountsView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await model?.load() }
-        .task {
+        .refreshable { await model?.load(isSuperAdmin: isSuperAdmin) }
+        .task(id: isSuperAdmin) {
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
-            if let model { await model.load(); return }
+            if let model { await model.load(isSuperAdmin: isSuperAdmin); return }
             let model = AdminAccountsViewModel(store: session.store)
             self.model = model
-            await model.load()
+            await model.load(isSuperAdmin: isSuperAdmin)
         }
     }
 }
@@ -81,10 +83,12 @@ struct AdminAccountsView: View {
 /// Initials, name, number and Active / Restricted / Admin.
 struct AdminPersonRow: View {
     let user: AppUser
+    var isDeactivated = false
 
-    private var status: String { AdminAccountsViewModel.statusText(for: user) }
+    private var status: String { isDeactivated ? "Deactivated" : AdminAccountsViewModel.statusText(for: user) }
     private var tone: BadgeTone {
         switch status {
+        case "Deactivated": .neutral
         case "Admin": .brand
         case "Restricted": .danger
         default: .success

@@ -238,4 +238,13 @@ final class AdminAccountsGroupsTests: XCTestCase {
                                    target: .user, targetId: "g", targetName: "Gina").title,
                        "Deactivated an admin")
     }
+
+    func testDeactivatedFilterShowsOnlyDeactivatedAdmins() {
+        let users = [person("g", "Ghufran", role: .admin), person("f", "Fatima", role: .admin),
+                     person("m", "Maryam")]
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .deactivated, search: "",
+                                                       deactivated: ["g", "m"]).map(\.id), ["g"])
+        XCTAssertFalse(AccountFilter.visible(isSuperAdmin: false).contains(.deactivated))
+        XCTAssertTrue(AccountFilter.visible(isSuperAdmin: true).contains(.deactivated))
+    }
 }

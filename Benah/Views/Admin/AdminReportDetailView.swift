@@ -104,7 +104,41 @@ struct AdminReportDetailView: View {
 
     // MARK: Decide
 
+    /// Who is working on it: Take this report · You're handling it · Fatima is handling it.
+    @ViewBuilder private var handling: some View {
+        Section {
+            if let handler = report.handlerId {
+                if handler == myId {
+                    Label("You're handling this report", systemImage: "person.crop.circle.badge.checkmark")
+                        .foregroundStyle(Color.benah.brandNavy)
+                    Button("Give it back") { Task { await release() } }
+                        .disabled(isWorking)
+                } else {
+                    Label("\(report.handlerName ?? "Another admin") is handling this report",
+                          systemImage: "person.crop.circle")
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            } else {
+                Button { Task { await take() } } label: {
+                    HStack {
+                        Spacer()
+                        if isWorking { ProgressView() } else { Text("Take this report").benahFont(.bodyMStrong) }
+                        Spacer()
+                    }
+                }
+                .disabled(isWorking)
+            }
+        } footer: {
+            if report.handlerId == nil {
+                Text("It moves to your Mine list, and the other admins see that you have it.")
+            } else if report.handlerId != myId {
+                Text("Check with them before you resolve it, so you don't both deal with it.")
+            }
+        }
+    }
+
     @ViewBuilder private var decision: some View {
+        handling
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
                 Button { outcome = option } label: {
@@ -198,6 +232,10 @@ struct AdminReportDetailView: View {
     private var result: some View {
         Section("How it was resolved") {
             LabeledContent("Outcome", value: report.outcome?.title ?? "Resolved")
+            if let by = report.resolvedByName { LabeledContent("Resolved by", value: by) }
+            if let handler = report.handlerName, handler != report.resolvedByName {
+                LabeledContent("Handled by", value: handler)
+            }
             if let about = report.aboutName { LabeledContent("About", value: about) }
             if let note = report.adminNote, !note.isEmpty { LabeledContent("Note", value: note) }
             if let date = report.resolvedAt {
@@ -237,6 +275,34 @@ struct AdminReportDetailView: View {
         if aboutId == nil { aboutId = report.aboutUserId }
     }
 
+    private var myId: String? { session.currentUser?.id }
+
+    private func take() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            report = try await service.take(report)
+            error = nil
+            done = "It's yours. You'll find it under Mine."
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func release() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            report = try await service.release(report)
+            error = nil
+            done = "Given back. It's in New again for any admin."
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func resolve() async {
         guard let service = session.adminService else { return }
         guard await AdminService.confirmWithFaceID("Resolve this report") else {
@@ -248,7 +314,8 @@ struct AdminReportDetailView: View {
         do {
             let now = Date.now
             try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
-            AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now)
+            AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now,
+                                   by: myId, name: session.currentUser?.fullName)
             done = "Resolved: \(outcome.title.lowercased()). \(report.reporterName) was told."
             error = nil
         } catch {

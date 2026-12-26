@@ -1,7 +1,8 @@
 // AdminReportsView.swift
 // Task X2 (Sarah Aljannusani): the Reports tab.
 //
-//   Open · Resolved, newest first, live (a new "Report a problem" appears by itself)
+//   New · Mine · All (newest first, live), and what they're about: All · Jam'iya ·
+//   Lammah · Qattah · Payment problems. "Take this report" moves one from New to Mine.
 //   → a report (AdminReportDetailView): what was reported, in which group, by whom, and
 //     the three outcomes: No action needed · Send a warning · Restrict the account.
 //
@@ -20,9 +21,11 @@ struct AdminReportsView: View {
     @State private var reports: [Report] = []
     @State private var isLoading = true
     @State private var error: String?
-    @State private var filter: ReportFilter = .open
+    @State private var tab: ReportTab = .new
+    @State private var topic: ReportTopic = .any
 
-    private var shown: [Report] { AdminReportsView.filtered(reports, filter) }
+    private var myId: String { session.currentUser?.id ?? "" }
+    private var shown: [Report] { AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId) }
 
     var body: some View {
         List {
@@ -31,14 +34,24 @@ struct AdminReportsView: View {
                     .adminListHeaderRow()
             }
             Section {
-                Picker("Show", selection: $filter) {
-                    ForEach(ReportFilter.allCases) { f in
-                        Text("\(f.title) · \(AdminReportsView.filtered(reports, f).count)").tag(f)
+                Picker("Show", selection: $tab) {
+                    ForEach(ReportTab.allCases) { t in
+                        Text(t == .all ? t.title
+                             : "\(t.title) · \(AdminReportsView.shown(reports, tab: t, topic: .any, me: myId).count)").tag(t)
                     }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Space.s8) {
+                        ForEach(ReportTopic.allCases) { option in
+                            AdminFilterChip(title: option.title, isOn: option == topic) { topic = option }
+                        }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
             }
 
             if let error {
@@ -50,9 +63,7 @@ struct AdminReportsView: View {
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if shown.isEmpty {
-                    Text(filter == .open
-                         ? "No open reports. When someone uses \"Report a problem\" in a group, it shows here."
-                         : "No resolved reports yet.")
+                    Text(AdminReportsView.emptyText(tab: tab, topic: topic))
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
@@ -60,7 +71,7 @@ struct AdminReportsView: View {
                         NavigationLink {
                             AdminReportDetailView(report: report)
                         } label: {
-                            AdminReportRow(report: report)
+                            AdminReportRow(report: report, me: myId)
                         }
                     }
                 }
@@ -86,6 +97,29 @@ struct AdminReportsView: View {
         }
     }
 
+    /// New: open, nobody took it. Mine: open, I took it. All: everything. Newest first.
+    nonisolated static func shown(_ reports: [Report], tab: ReportTab, topic: ReportTopic, me: String) -> [Report] {
+        reports
+            .filter { report in
+                switch tab {
+                case .new: report.status == .open && report.handlerId == nil
+                case .mine: report.status == .open && report.handlerId == me
+                case .all: true
+                }
+            }
+            .filter(topic.matches)
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    nonisolated static func emptyText(tab: ReportTab, topic: ReportTopic) -> String {
+        if topic != .any { return "Nothing here for \(topic.title)." }
+        switch tab {
+        case .new: return "No new reports. When someone uses \"Report a problem\" in a group, it shows here."
+        case .mine: return "You haven't taken any reports. Open one in New and tap \"Take this report\"."
+        case .all: return "No reports yet."
+        }
+    }
+
     /// Open: oldest first would bury new ones, so newest first in both lists.
     nonisolated static func filtered(_ reports: [Report], _ filter: ReportFilter) -> [Report] {
         reports
@@ -98,6 +132,7 @@ struct AdminReportsView: View {
 /// What was reported, where, and how long ago (or how it was resolved).
 struct AdminReportRow: View {
     let report: Report
+    var me: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
@@ -118,7 +153,11 @@ struct AdminReportRow: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .lineLimit(1)
                 if let outcome = report.outcome, report.status == .resolved {
-                    Text(outcome.title)
+                    Text(outcome.title + (report.resolvedByName.map { " · by \($0)" } ?? ""))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.brandNavy)
+                } else if let handler = report.handlerName {
+                    Text(report.handlerId == me ? "You're handling it" : "\(handler) is handling it")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.brandNavy)
                 }
@@ -130,5 +169,26 @@ struct AdminReportRow: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small round filter button (Reports: All · Jam'iya · Lammah · Qattah · Payment problems).
+struct AdminFilterChip: View {
+    let title: String
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .benahFont(.labelS)
+                .padding(.horizontal, Space.s12)
+                .padding(.vertical, 6)
+                .foregroundStyle(isOn ? Color.white : Color.benah.textPrimary)
+                .background(Capsule().fill(isOn ? Color.benah.brandNavy : Color.benah.bgSurface))
+                .overlay(Capsule().strokeBorder(isOn ? Color.clear : Color.benah.borderDefault, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

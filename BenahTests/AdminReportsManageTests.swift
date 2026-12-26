@@ -75,4 +75,46 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(entry.title, "Removed a member")
         XCTAssertEqual(AdminActionLogView.line(for: entry), "By Benah Admin · Noor Ahmed · Family circle · Fake name")
     }
+
+    // MARK: Take this report · New · Mine · All · topics
+
+    func testTakeMovesAReportFromNewToMine() throws {
+        var r = report("a")
+        try AdminService.taking(&r, by: "sarah", name: "Sarah Aljannusani")
+        XCTAssertEqual(r.handlerName, "Sarah Aljannusani")
+        let all = [r, report("b", hoursAgo: 2)]
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "sarah").map(\.id), ["b"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .mine, topic: .any, me: "sarah").map(\.id), ["a"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .mine, topic: .any, me: "fatima").map(\.id), [],
+                       "Someone else's report isn't in my Mine list")
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .all, topic: .any, me: "fatima").count, 2)
+    }
+
+    func testCantTakeAReportSomeoneElseHas() throws {
+        var r = report("a")
+        try AdminService.taking(&r, by: "fatima", name: "Fatima Ahmed")
+        XCTAssertThrowsError(try AdminService.taking(&r, by: "sarah", name: "Sarah Aljannusani"))
+        XCTAssertEqual(r.handlerId, "fatima")
+        var done = report("d", open: false)
+        XCTAssertThrowsError(try AdminService.taking(&done, by: "sarah", name: "Sarah"))
+    }
+
+    func testResolvingSavesWhoResolvedIt() {
+        var r = report("a")
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: nil, at: base, by: "sarah", name: "Sarah A")
+        XCTAssertEqual(r.resolvedByName, "Sarah A")
+        XCTAssertEqual(r.handlerId, "sarah", "Resolved without taking it first: the resolver handled it")
+    }
+
+    func testTopicsAndPaymentReasons() {
+        var lammah = report("l"); lammah.module = .lammah; lammah.reason = ReportReason.behaviour
+        var proof = report("p"); proof.reason = ReportReason.fakeProof
+        let old = report("o")   // "A payment problem", from before the reasons were split
+        let all = [lammah, proof, old]
+        XCTAssertEqual(Set(AdminReportsView.shown(all, tab: .all, topic: .payment, me: "").map(\.id)), ["p", "o"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .all, topic: .lammah, me: "").map(\.id), ["l"])
+        XCTAssertFalse(ReportReason.choices(for: .lammah).contains(ReportReason.notPaying),
+                       "A Lammah has no money in it")
+        XCTAssertTrue(ReportReason.choices(for: .qattah).contains(ReportReason.paidNotConfirmed))
+    }
 }

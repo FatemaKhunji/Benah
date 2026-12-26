@@ -8,8 +8,8 @@
 import SwiftUI
 
 extension Venue {
-    /// "Free" or "BHD 180.000".
-    var lammahCostText: String { cost.map { $0.price.formatted() } ?? "Free" }
+    /// "No shared cost" or "BHD 180.000".
+    var lammahCostText: String { cost.map { $0.price.formatted() } ?? "No shared cost" }
 
     /// A link that opens in Maps or the browser, or nil when the text isn't a usable link.
     var lammahMapURL: URL? {

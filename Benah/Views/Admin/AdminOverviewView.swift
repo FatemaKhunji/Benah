@@ -142,6 +142,7 @@ struct AdminOverviewView: View {
             switch todo.kind {
             case .newReports: todoIcon(.flag, tint: Color.benah.dangerTint, color: Color.benah.danger)
             case .appeals: todoIcon(.shield, tint: Color.benah.warningTint, color: Color.benah.warning)
+            case .questions: todoIcon(.info, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .mine: todoIcon(.user, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .announcement: todoIcon(.message, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             }

@@ -83,6 +83,7 @@ struct AdminNotificationsView: View {
         switch kind {
         case .newReport: .flag
         case .newAppeal: .shield
+        case .newQuestion: .info
         case .resolved: .check
         case .announcementEnded: .message
         }
@@ -92,6 +93,7 @@ struct AdminNotificationsView: View {
         switch kind {
         case .newReport: Color.benah.dangerTint
         case .newAppeal: Color.benah.warningTint
+        case .newQuestion: Color.benah.brandNavyTint
         case .resolved: Color.benah.successTint
         case .announcementEnded: Color.benah.brandNavyTint
         }
@@ -101,6 +103,7 @@ struct AdminNotificationsView: View {
         switch kind {
         case .newReport: Color.benah.danger
         case .newAppeal: Color.benah.warning
+        case .newQuestion: Color.benah.brandNavy
         case .resolved: Color.benah.success
         case .announcementEnded: Color.benah.brandNavy
         }

@@ -164,4 +164,35 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Reason: Didn't pay twice")
         XCTAssertEqual(AdminService.appealReason("Restriction kept"), "")
     }
+
+    // MARK: Questions (Ghufran's Ask a question, taken like a report)
+
+    private func question(_ id: String) -> Report {
+        var q = report(id); q.module = nil; q.groupId = nil; q.groupName = nil
+        q.reason = "How do turns work?"; q.isQuestion = true
+        return q
+    }
+
+    func testQuestionsHaveTheirOwnFilter() {
+        let all = [question("q"), report("r")]
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .all, topic: .question, me: "").map(\.id), ["q"])
+        XCTAssertEqual(question("q").noun, "question")
+        XCTAssertEqual(report("r").noun, "report")
+    }
+
+    func testQuestionsAreTakenLikeReports() throws {
+        var q = question("q")
+        try AdminService.taking(&q, by: "fatima", name: "Fatima Ahmed")
+        XCTAssertThrowsError(try AdminService.taking(&q, by: "sarah", name: "Sarah"), "Someone else has it")
+        XCTAssertEqual(AdminReportsView.shown([q], tab: .mine, topic: .any, me: "fatima").map(\.id), ["q"])
+    }
+
+    func testNeedsYouCountsQuestionsSeparately() {
+        let todos = AdminNeedsYou.todos(reports: [question("q"), report("r")], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(todos.map(\.kind), [.newReports, .questions])
+        XCTAssertEqual(todos.first?.title, "1 new report", "The question isn't counted as a report")
+        var mine = question("m"); mine.handlerId = "sarah"
+        let mineTodo = AdminNeedsYou.todos(reports: [mine], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(mineTodo.first?.title, "1 question you're answering")
+    }
 }

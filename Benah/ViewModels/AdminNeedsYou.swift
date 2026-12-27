@@ -7,7 +7,7 @@ import Foundation
 
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReports, mine, appeals, announcement }
+    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement }
     enum Goal: Equatable, Sendable { case reports(ReportTab), manage }
 
     let kind: Kind
@@ -19,7 +19,7 @@ struct AdminTodo: Identifiable, Equatable, Sendable {
 
 /// One line on the Notifications page (the bell).
 struct AdminNotice: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReport, newAppeal, resolved, announcementEnded }
+    enum Kind: String, Sendable { case newReport, newAppeal, newQuestion, resolved, announcementEnded }
 
     let kind: Kind
     let date: Date
@@ -39,7 +39,8 @@ enum AdminNeedsYou {
         let open = reports.filter { $0.status == .open }
         let new = open.filter { $0.handlerId == nil }
         let appeals = new.filter(\.isAppeal)
-        let newReports = new.filter { !$0.isAppeal }
+        let questions = new.filter(\.isAsk)
+        let newReports = new.filter { !$0.isAppeal && !$0.isAsk }
         if !newReports.isEmpty {
             let money = newReports.filter { ReportReason.isPayment($0.reason) }.count
             items.append(AdminTodo(kind: .newReports,
@@ -54,11 +55,23 @@ enum AdminNeedsYou {
                                    detail: "Restricted members asking for a review",
                                    goal: .reports(.new)))
         }
-        let mine = open.filter { $0.handlerId == me }.count
-        if mine > 0 {
+        if !questions.isEmpty {
+            items.append(AdminTodo(kind: .questions,
+                                   title: questions.count == 1 ? "1 new question" : "\(questions.count) new questions",
+                                   detail: "Members asking the Benah team",
+                                   goal: .reports(.new)))
+        }
+        let mine = open.filter { $0.handlerId == me }
+        if !mine.isEmpty {
+            let asks = mine.filter(\.isAsk).count
+            let title: String = switch (mine.count - asks, asks) {
+            case (_, 0): mine.count == 1 ? "1 report you're handling" : "\(mine.count) reports you're handling"
+            case (0, _): asks == 1 ? "1 question you're answering" : "\(asks) questions you're answering"
+            default: "\(mine.count) you're handling"
+            }
             items.append(AdminTodo(kind: .mine,
-                                   title: mine == 1 ? "1 report you're handling" : "\(mine) reports you're handling",
-                                   detail: "Resolve them when you're done",
+                                   title: title,
+                                   detail: asks == mine.count ? "Reply when you're ready" : "Resolve them when you're done",
                                    goal: .reports(.mine)))
         }
         let showing = announcements.filter { $0.isShowing(at: now) }
@@ -82,15 +95,21 @@ enum AdminNeedsYou {
         for r in reports {
             if r.createdAt >= since {
                 let place = r.groupName ?? "From \(r.reporterName)"
-                items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
-                                         title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
-                                         detail: r.isAppeal ? "Please review my restriction" : place,
-                                         reportId: r.id))
+                if r.isAsk {
+                    items.append(AdminNotice(kind: .newQuestion, date: r.createdAt,
+                                             title: "New question from \(r.reporterName)",
+                                             detail: r.reason, reportId: r.id))
+                } else {
+                    items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
+                                             title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
+                                             detail: r.isAppeal ? "Please review my restriction" : place,
+                                             reportId: r.id))
+                }
             }
             if r.status == .resolved, let done = r.resolvedAt, done >= since,
                let by = r.resolvedById, by != me {
                 items.append(AdminNotice(kind: .resolved, date: done,
-                                         title: "\(r.resolvedByName ?? "An admin") resolved a report",
+                                         title: "\(r.resolvedByName ?? "An admin") \(r.isAsk ? "answered a question" : "resolved a report")",
                                          detail: r.reason, reportId: r.id))
             }
         }

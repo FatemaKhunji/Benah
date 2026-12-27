@@ -2,7 +2,8 @@
 // Task X2 (Sarah Aljannusani): the Reports tab.
 //
 //   New · Mine · All (newest first, live), and what they're about: All · Jam'iya ·
-//   Lammah · Qattah · Payment problems. "Take this report" moves one from New to Mine.
+//   Lammah · Qattah · Payment problems · Appeals · Questions. "Take this report" (or
+//   "Take this question") moves one from New to Mine.
 //   → a report (AdminReportDetailView): what was reported, in which group, by whom, and
 //     the three outcomes: No action needed · Send a warning · Restrict the account.
 //
@@ -154,7 +155,7 @@ struct AdminReportRow: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .lineLimit(1)
                 if let outcome = report.outcome, report.status == .resolved {
-                    Text(outcome.title + (report.resolvedByName.map { " · by \($0)" } ?? ""))
+                    Text((report.isAsk ? "Answered" : outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.brandNavy)
                 } else if let handler = report.handlerName {
@@ -173,7 +174,8 @@ struct AdminReportRow: View {
     }
 }
 
-/// A small round filter button (Reports: All · Jam'iya · Lammah · Qattah · Payment problems).
+/// A small round filter button (Reports: All · Jam'iya · Lammah · Qattah · Payment problems ·
+/// Appeals · Questions).
 struct AdminFilterChip: View {
     let title: String
     let isOn: Bool

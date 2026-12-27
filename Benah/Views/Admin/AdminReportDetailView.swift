@@ -72,7 +72,10 @@ struct AdminReportDetailView: View {
         Section {
             VStack(alignment: .leading, spacing: Space.s8) {
                 HStack {
-                    StatusBadge(isOpen ? "Open" : "Resolved", tone: isOpen ? .warning : .neutral)
+                    StatusBadge(isOpen ? "Open" : (report.isAsk ? "Answered" : "Resolved"), tone: isOpen ? .warning : .neutral)
+                    if report.isAsk {
+                        StatusBadge("Question", tone: .neutral, showsDot: false)
+                    }
                     if let module = report.module {
                         StatusBadge(module.displayName, tone: module.badgeTone, showsDot: false)
                     }
@@ -108,16 +111,17 @@ struct AdminReportDetailView: View {
     // MARK: Decide
 
     /// Who is working on it: Take this report · You're handling it · Fatima is handling it.
+    /// The same for a question ("Take this question").
     @ViewBuilder private var handling: some View {
         Section {
             if let handler = report.handlerId {
                 if handler == myId {
-                    Label("You're handling this report", systemImage: "person.crop.circle.badge.checkmark")
+                    Label("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark")
                         .foregroundStyle(Color.benah.brandNavy)
                     Button("Give it back") { Task { await release() } }
                         .disabled(isWorking)
                 } else {
-                    Label("\(report.handlerName ?? "Another admin") is handling this report",
+                    Label("\(report.handlerName ?? "Another admin") is handling this \(report.noun)",
                           systemImage: "person.crop.circle")
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -125,7 +129,7 @@ struct AdminReportDetailView: View {
                 Button { Task { await take() } } label: {
                     HStack {
                         Spacer()
-                        if isWorking { ProgressView() } else { Text("Take this report").benahFont(.bodyMStrong) }
+                        if isWorking { ProgressView() } else { Text("Take this \(report.noun)").benahFont(.bodyMStrong) }
                         Spacer()
                     }
                 }
@@ -133,9 +137,12 @@ struct AdminReportDetailView: View {
             }
         } footer: {
             if report.handlerId == nil {
-                Text("Take it first to resolve it. It moves to your Mine list, and the other admins see that you have it.")
+                Text(report.isAsk
+                     ? "Take it first to answer it. It moves to your Mine list, and the other admins see that you have it."
+                     : "Take it first to resolve it. It moves to your Mine list, and the other admins see that you have it.")
             } else if report.handlerId != myId {
-                Text("Only the admin handling a report can resolve it.")
+                Text(report.isAsk ? "Only the admin handling a question can answer it."
+                                  : "Only the admin handling a report can resolve it.")
             }
         }
     }
@@ -273,33 +280,46 @@ struct AdminReportDetailView: View {
     
     // MARK: A question from a member (Profile → Q&A → Ask a question)
 
+    /// Like a report: take it first, then only you can answer it.
     @ViewBuilder private var questionSection: some View {
         if let reply = report.reply {
-            Section("Your reply") {
+            Section("Reply") {
                 Text(reply).benahFont(.bodyM)
+                if let by = report.resolvedByName {
+                    LabeledContent("Answered by", value: by)
+                }
                 if let date = report.repliedAt {
                     LabeledContent("Sent", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
                 }
             }
+        } else if isOpen {
+            handling
+            if report.handlerId != nil, report.handlerId == myId {
+                replyForm
+            }
         } else {
-            Section {
-                TextField("Write your reply", text: $replyText, axis: .vertical)
-                    .lineLimit(3...8)
-            } header: {
-                Text("Reply")
-            } footer: {
-                Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A.")
-            }
-            Section {
-                Button { Task { await sendReply() } } label: {
-                    HStack {
-                        Spacer()
-                        if isWorking { ProgressView() } else { Text("Send reply").benahFont(.bodyMStrong) }
-                        Spacer()
-                    }
+            result
+        }
+    }
+
+    @ViewBuilder private var replyForm: some View {
+        Section {
+            TextField("Write your reply", text: $replyText, axis: .vertical)
+                .lineLimit(3...8)
+        } header: {
+            Text("Reply")
+        } footer: {
+            Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A.")
+        }
+        Section {
+            Button { Task { await sendReply() } } label: {
+                HStack {
+                    Spacer()
+                    if isWorking { ProgressView() } else { Text("Send reply").benahFont(.bodyMStrong) }
+                    Spacer()
                 }
-                .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
@@ -363,6 +383,8 @@ struct AdminReportDetailView: View {
             report.status = .resolved
             report.outcome = .noAction
             report.resolvedAt = now
+            report.resolvedById = myId
+            report.resolvedByName = session.currentUser?.fullName
             done = "Reply sent. \(report.reporterName) was told."
             error = nil
         } catch {

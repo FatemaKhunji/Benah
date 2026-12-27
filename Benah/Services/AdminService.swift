@@ -281,16 +281,30 @@ final class AdminService {
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !answer.isEmpty else { throw AdminError.blocked("Write a reply first.") }
         let reply = String(answer.prefix(500))
+        // Like a report: only the admin who took the question answers it.
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This question was already answered.") }
+        guard current?.handlerId == admin.id else {
+            throw AdminError.blocked(current?.handlerId == nil
+                ? "Take this question first."
+                : "\(current?.handlerName ?? "Another admin") is answering this question.")
+        }
+        let me = (id: admin.id, name: admin.fullName)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
             saved.reply = reply
             saved.repliedAt = now
             saved.status = .resolved
             saved.outcome = .noAction
             saved.resolvedAt = now
+            saved.resolvedById = me.id
+            saved.resolvedByName = me.name
         }
         try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
                                       title: "Benah Team replied", body: reply,
                                       groupId: nil, referenceId: "question", from: admin.id)
+        await log(.answerQuestion, target: .report, id: report.id, name: report.reason,
+                  personId: report.reporterId, personName: report.reporterName,
+                  note: String(reply.prefix(120)))
     }
 
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
@@ -331,9 +345,11 @@ final class AdminService {
     }
 
     nonisolated static func taking(_ report: inout Report, by adminId: String, name: String) throws {
-        guard report.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard report.status == .open else {
+            throw AdminError.blocked(report.isAsk ? "This question was already answered." : "This report is already resolved.")
+        }
         if let other = report.handlerId, other != adminId {
-            throw AdminError.blocked("\(report.handlerName ?? "Another admin") is already handling this report.")
+            throw AdminError.blocked("\(report.handlerName ?? "Another admin") is already handling this \(report.noun).")
         }
         report.handlerId = adminId
         report.handlerName = name

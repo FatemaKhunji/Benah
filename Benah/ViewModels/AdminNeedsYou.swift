@@ -52,7 +52,7 @@ enum AdminNeedsYou {
         if !appeals.isEmpty {
             items.append(AdminTodo(kind: .appeals,
                                    title: appeals.count == 1 ? "1 appeal waiting" : "\(appeals.count) appeals waiting",
-                                   detail: "Restricted members asking for a review",
+                                   detail: "Restricted members making an appeal",
                                    goal: .reports(.new)))
         }
         if !questions.isEmpty {

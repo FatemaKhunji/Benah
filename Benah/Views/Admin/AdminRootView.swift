@@ -104,8 +104,7 @@ struct AdminRootView: View {
             TabView(selection: $selection) {
                 ForEach(AdminTab.allCases) { tab in
                     NavigationStack { screen(for: tab) }
-                        // Room for the floating bar under every screen of the tab.
-                        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
+                        // Each admin screen leaves room for the floating bar itself (adminTabBarRoom).
                         .id(stackIDs[tab, default: 0])
                         .tag(tab)
                         .toolbar(.hidden, for: .tabBar)
@@ -137,6 +136,22 @@ struct AdminRootView: View {
 }
 
 /// The floating glass bar, the same as BenahTabBar but with the admin's five tabs.
+extension View {
+    /// Space at the end of an admin screen, so the last row can scroll above the floating
+    /// tab bar instead of hiding under it (like the member screens).
+    func adminTabBarRoom() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 96) }
+    }
+
+    /// A main action in an admin list (Take this report, Resolve report…): a real Benah
+    /// button on its own row, instead of blue text.
+    func adminActionButton(_ kind: BenahButtonStyle.Kind = .primary) -> some View {
+        buttonStyle(.benah(kind))
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+    }
+}
+
 struct AdminTabBar: View {
     @Binding var selection: AdminTab
     var onReselect: (AdminTab) -> Void = { _ in }

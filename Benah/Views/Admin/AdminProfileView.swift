@@ -51,6 +51,7 @@ struct AdminProfileView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Profile")
         .toolbar(.hidden, for: .navigationBar)

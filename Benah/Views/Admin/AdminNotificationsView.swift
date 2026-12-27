@@ -38,6 +38,7 @@ struct AdminNotificationsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

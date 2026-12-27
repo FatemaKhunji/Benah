@@ -44,6 +44,7 @@ struct AdminOverviewView: View {
             .frame(maxWidth: .infinity)
         }
         .benahScreenBackground()
+        .adminTabBarRoom()
         .navigationTitle("Overview")
         .toolbar(.hidden, for: .navigationBar)   // the greeting is the header, like the member tabs
         .refreshable { await model?.loadCounts() }

@@ -51,6 +51,7 @@ struct AdminReportDetailView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -119,6 +120,7 @@ struct AdminReportDetailView: View {
                     Label("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark")
                         .foregroundStyle(Color.benah.brandNavy)
                     Button("Give it back") { Task { await release() } }
+                        .adminActionButton(.secondary)
                         .disabled(isWorking)
                 } else {
                     Label("\(report.handlerName ?? "Another admin") is handling this \(report.noun)",
@@ -127,12 +129,9 @@ struct AdminReportDetailView: View {
                 }
             } else {
                 Button { Task { await take() } } label: {
-                    HStack {
-                        Spacer()
-                        if isWorking { ProgressView() } else { Text("Take this \(report.noun)").benahFont(.bodyMStrong) }
-                        Spacer()
-                    }
+                    if isWorking { ProgressView() } else { Text("Take this \(report.noun)") }
                 }
+                .adminActionButton()
                 .disabled(isWorking)
             }
         } footer: {
@@ -162,19 +161,22 @@ struct AdminReportDetailView: View {
                 Text(AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted")
                     .foregroundStyle(Color.benah.danger)
                 Button { Task { await decideAppeal(lift: true) } } label: {
-                    Label("Lift the restriction", systemImage: "checkmark.circle")
+                    Text("Lift the restriction")
                 }
+                .adminActionButton()
                 .disabled(isWorking)
                 Button { Task { await decideAppeal(lift: false) } } label: {
-                    Label("Keep the restriction", systemImage: "xmark.circle")
+                    Text("Keep the restriction")
                 }
+                .adminActionButton(.secondary)
                 .disabled(isWorking)
             } else if person != nil {
                 Text("\(report.aboutName ?? "This member") isn't restricted any more.")
                     .foregroundStyle(Color.benah.textSecondary)
                 Button { Task { await decideAppeal(lift: false) } } label: {
-                    Label("Close the appeal", systemImage: "checkmark")
+                    Text("Close the appeal")
                 }
+                .adminActionButton()
                 .disabled(isWorking)
             } else {
                 Text("Loading the member…").foregroundStyle(Color.benah.textSecondary)
@@ -266,12 +268,9 @@ struct AdminReportDetailView: View {
 
         Section {
             Button { error = nil; confirm = true } label: {
-                HStack {
-                    Spacer()
-                    if isWorking { ProgressView() } else { Text("Resolve report").benahFont(.bodyMStrong) }
-                    Spacer()
-                }
+                if isWorking { ProgressView() } else { Text("Resolve report") }
             }
+            .adminActionButton()
             .disabled(isWorking || (outcome.needsPerson && person == nil))
         } footer: {
             Text("Asks for Face ID and is saved in the action log.")
@@ -313,12 +312,9 @@ struct AdminReportDetailView: View {
         }
         Section {
             Button { Task { await sendReply() } } label: {
-                HStack {
-                    Spacer()
-                    if isWorking { ProgressView() } else { Text("Send reply").benahFont(.bodyMStrong) }
-                    Spacer()
-                }
+                if isWorking { ProgressView() } else { Text("Send reply") }
             }
+            .adminActionButton()
             .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }

@@ -46,6 +46,7 @@ struct AdminGroupDetailView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("")   // the header card shows which group, like the member pages
         .navigationBarTitleDisplayMode(.inline)

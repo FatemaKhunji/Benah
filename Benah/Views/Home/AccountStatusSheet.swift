@@ -58,13 +58,14 @@ struct AccountStatusSheet: View {
                     }
                     Section {
                         if let openAppeal {
-                            Label("Review requested \(openAppeal.createdAt.formatted(.relative(presentation: .named)))",
+                            Label("Appeal sent \(openAppeal.createdAt.formatted(.relative(presentation: .named)))",
                                   systemImage: "clock")
                                 .foregroundStyle(Color.benah.textSecondary)
                         } else {
                             Button { showAppeal = true } label: {
-                                Label("Ask for a review", systemImage: "arrow.uturn.backward.circle")
+                                Text("Make an appeal")
                             }
+                            .adminActionButton()
                         }
                     } footer: {
                         Text(openAppeal == nil
@@ -126,7 +127,7 @@ struct AccountStatusSheet: View {
     }
 }
 
-/// "Ask for a review": why the restriction should be looked at again.
+/// "Make an appeal": why the restriction should be looked at again.
 struct AppealSheet: View {
     let onSend: (String) async -> Bool
     @Environment(\.dismiss) private var dismiss
@@ -149,7 +150,7 @@ struct AppealSheet: View {
                                 : "A Benah administrator reads it and tells you what they decided.")
                 }
             }
-            .navigationTitle("Ask for a review")
+            .navigationTitle("Make an appeal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

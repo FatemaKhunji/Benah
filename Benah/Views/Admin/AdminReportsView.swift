@@ -82,6 +82,7 @@ struct AdminReportsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Reports")
         .toolbar(.hidden, for: .navigationBar)

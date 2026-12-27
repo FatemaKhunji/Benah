@@ -282,4 +282,11 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertFalse(DeviceNotificationContent.make(for: outcome)?.body.contains("Ali") ?? true,
                        "The banner never shows what was decided")
     }
+
+    // MARK: Group under review
+
+    func testReviewMessageSaysWhyYouCantJoin() {
+        XCTAssertEqual(GroupReviewError.underReview.errorDescription, GroupReview.blockedMessage)
+        XCTAssertTrue(GroupReview.blockedMessage.contains("under review"))
+    }
 }

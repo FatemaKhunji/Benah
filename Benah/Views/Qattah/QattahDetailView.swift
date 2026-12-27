@@ -34,6 +34,8 @@ struct QattahDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // An administrator is looking at this group (task X2).
+        .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: qattahId) }
         .benahScreenBackground()
         // Its own name is the big title on the page, once loaded.
         .navigationTitle(viewModel?.qattah == nil ? title : "Qattah")

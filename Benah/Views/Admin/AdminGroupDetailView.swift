@@ -25,6 +25,8 @@ struct AdminGroupDetailView: View {
     @State private var isWorking = false
     @State private var error: String?
     @State private var done: String?
+    /// Under review: nobody new can join while an admin looks at it (running groups too).
+    @State private var review: GroupReview?
 
     private var current: AdminGroup { model?.group ?? group }
 
@@ -57,6 +59,13 @@ struct AdminGroupDetailView: View {
             let model = AdminGroupDetailViewModel(store: session.store, group: group)
             self.model = model
             await loadMissingNames()
+        }
+        .task(id: group.id) {
+            do {
+                for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
+                    review = item
+                }
+            } catch {}
         }
         .sheet(isPresented: $showRemove) {
             AdminRemoveMemberSheet(group: current, names: names) { userId, note in
@@ -165,6 +174,15 @@ struct AdminGroupDetailView: View {
                 } icon: {
                     BenahIconView(.info, size: 16).foregroundStyle(Color.benah.brandNavy)
                 }
+                // Works on running groups too: it doesn't touch members, turns or payments.
+                Button { Task { await toggleReview() } } label: {
+                    actionRow(review == nil ? "Put under review" : "End the review",
+                              detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). People can join again after." }
+                                ?? "Nobody new can join while you look at it. Members see a banner; payments carry on.",
+                              icon: .shield)
+                }
+                .disabled(isWorking)
+
                 Button { error = nil; showRemove = true } label: {
                     actionRow("Remove a member",
                               detail: current.removeBlockedReason ?? "Choose who. They and the host are told.",
@@ -249,6 +267,19 @@ struct AdminGroupDetailView: View {
         let group = current
         return await run("Remove \(person) from \(group.name)", success: "\(person) was removed.") { service in
             try await service.removeMember(userId, name: person, from: group, note: note)
+        }
+    }
+
+    private func toggleReview() async {
+        let group = current
+        if review == nil {
+            _ = await run("Put \(group.name) under review", success: "Under review. The members were told.") { service in
+                try await service.startReview(of: group)
+            }
+        } else {
+            _ = await run("End the review of \(group.name)", success: "The review ended. People can join again.") { service in
+                try await service.endReview(of: group)
+            }
         }
     }
 

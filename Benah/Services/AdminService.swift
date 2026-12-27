@@ -469,6 +469,29 @@ final class AdminService {
     /// decision): tapping it in Notifications shows the whole message instead of the group.
     nonisolated static let adminMessageReference = "adminMessage"
 
+    // MARK: - Group under review
+
+    /// A running group with a problem: nobody new can join while an admin looks at it. The
+    /// members are told, and see a banner in the group. Payments carry on.
+    func startReview(of group: AdminGroup) async throws {
+        try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
+                            at: FirestorePath.groupReview(group.id))
+        try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
+                                      title: "\(group.name) is under review",
+                                      body: "A Benah administrator is looking at this group. Nobody new can join for now. Your payments and turns work as usual.",
+                                      groupId: group.id, referenceId: Self.adminMessageReference, from: admin.id)
+        await log(.startReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
+    }
+
+    func endReview(of group: AdminGroup) async throws {
+        try await store.delete(at: FirestorePath.groupReview(group.id))
+        try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
+                                      title: "\(group.name) is back to normal",
+                                      body: "The Benah team finished looking at this group. People can join it again.",
+                                      groupId: group.id, referenceId: Self.adminMessageReference, from: admin.id)
+        await log(.endReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
+    }
+
     // MARK: - Remind the host
 
     /// A payment report: asks the group's host to check that payment and confirm it if they

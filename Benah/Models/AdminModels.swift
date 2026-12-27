@@ -21,6 +21,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case answerQuestion
         /// A payment report: the host was asked to check the payment.
         case remindHost
+        /// A running group with a problem: nobody new can join while an admin looks at it.
+        case startReview, endReview
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -322,6 +324,8 @@ extension AdminAction {
         case .reactivateAdmin: "Reactivated an admin"
         case .answerQuestion: "Answered a question"
         case .remindHost: "Asked a host to check a payment"
+        case .startReview: "Put a group under review"
+        case .endReview: "Ended a group's review"
         }
     }
 }
@@ -430,6 +434,34 @@ struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
     /// The administrator who restricted the account.
     var adminId: String
     var createdAt: Date = .now
+}
+
+// MARK: - Group under review
+
+/// groupReviews/{groupId}: an administrator is looking at this group (a running group with a
+/// problem). Nobody new can join it or accept an invitation, and its members see a banner.
+/// Existing members, payments and history carry on as usual. Deleted when the review ends.
+struct GroupReview: Codable, Identifiable, Hashable, Sendable {
+    /// The group's id (same as the document id).
+    var id: String
+    var module: Module
+    var groupName: String
+    var adminId: String
+    var createdAt: Date = .now
+
+    static let blockedMessage = "This group is under review by the Benah team, so nobody can join it right now."
+
+    /// Throws if the group is under review (used before joining or accepting an invitation).
+    static func ensureOpen(_ groupId: String, store: DataStore) async throws {
+        if (try? await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId))) != nil {
+            throw GroupReviewError.underReview
+        }
+    }
+}
+
+enum GroupReviewError: LocalizedError, Equatable {
+    case underReview
+    var errorDescription: String? { GroupReview.blockedMessage }
 }
 
 // MARK: - Staff record

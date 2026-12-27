@@ -46,6 +46,8 @@ struct LammahDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // An administrator is looking at this group (task X2).
+        .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: lammahId) }
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()

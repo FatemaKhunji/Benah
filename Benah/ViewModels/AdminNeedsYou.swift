@@ -86,14 +86,15 @@ enum AdminNeedsYou {
         return items
     }
 
-    /// The last 30 days, newest first: new reports and appeals, reports other admins
-    /// resolved, and announcements that ended by themselves.
+    /// The last 30 days, newest first: new reports, appeals and questions (only while nobody
+    /// has taken them, so the bell never shows something already dealt with), what other
+    /// admins resolved, and announcements that ended by themselves.
     static func notices(reports: [Report], announcements: [Announcement], me: String,
                         now: Date = .now, days: Double = 30) -> [AdminNotice] {
         let since = now.addingTimeInterval(-days * 24 * 3600)
         var items: [AdminNotice] = []
         for r in reports {
-            if r.createdAt >= since {
+            if r.createdAt >= since, r.status == .open, r.handlerId == nil {
                 let place = r.groupName ?? "From \(r.reporterName)"
                 if r.isAsk {
                     items.append(AdminNotice(kind: .newQuestion, date: r.createdAt,
@@ -102,7 +103,7 @@ enum AdminNeedsYou {
                 } else {
                     items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
                                              title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
-                                             detail: r.isAppeal ? "Please review my restriction" : place,
+                                             detail: r.isAppeal ? "Asking to lift their restriction" : place,
                                              reportId: r.id))
                 }
             }

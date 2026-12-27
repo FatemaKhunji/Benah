@@ -13,6 +13,8 @@ struct AccountStatusSheet: View {
     @State private var note: String?
     /// Appeal: this member's open "Please review my restriction" request, if any.
     @State private var openAppeal: Report?
+    /// This restriction's appeal was already looked at and kept: one appeal per restriction.
+    @State private var decidedAppeal: Report?
     @State private var showAppeal = false
     private var isLimited: Bool { user?.isLimited ?? false }
 
@@ -61,6 +63,10 @@ struct AccountStatusSheet: View {
                             Label("Appeal sent \(openAppeal.createdAt.formatted(.relative(presentation: .named)))",
                                   systemImage: "clock")
                                 .foregroundStyle(Color.benah.textSecondary)
+                        } else if let decidedAppeal {
+                            Label("Your appeal was looked at \((decidedAppeal.resolvedAt ?? decidedAppeal.createdAt).formatted(.dateTime.day().month(.abbreviated)))",
+                                  systemImage: "checkmark.circle")
+                                .foregroundStyle(Color.benah.textSecondary)
                         } else {
                             Button { showAppeal = true } label: {
                                 Text("Make an appeal")
@@ -68,9 +74,13 @@ struct AccountStatusSheet: View {
                             .adminActionButton()
                         }
                     } footer: {
-                        Text(openAppeal == nil
-                             ? "Think this is a mistake? Tell a Benah administrator why, and they'll look at it again."
-                             : "A Benah administrator will look at it and tell you by a notification.")
+                        if openAppeal != nil {
+                            Text("A Benah administrator will look at it and tell you by a notification.")
+                        } else if decidedAppeal != nil {
+                            Text("An administrator looked at it again and kept the restriction. You can make one appeal for each restriction.")
+                        } else {
+                            Text("Think this is a mistake? Tell a Benah administrator why, and they'll look at it again. You can make one appeal for each restriction.")
+                        }
                     }
                 } else {
                     Section {
@@ -95,10 +105,12 @@ struct AccountStatusSheet: View {
         .task {
             await session.refreshProfile()
             if isLimited, let id = user?.id {
-                note = await AdminService.restrictionNote(for: id, store: session.store)
+                let record = await AdminService.restrictionRecord(for: id, store: session.store)
+                note = record?.note
                 let mine = (try? await session.store.list(Report.self, in: FirestorePath.reports,
                                                           whereField: "reporterId", equals: id)) ?? []
                 openAppeal = mine.filter { $0.isAppeal && $0.status == .open }.max { $0.createdAt < $1.createdAt }
+                decidedAppeal = AdminService.decidedAppeal(mine, restrictedSince: record?.createdAt)
             }
         }
     }

@@ -78,11 +78,25 @@ final class AdminService {
     }
 
     @discardableResult
-    func unrestrict(_ user: AppUser) async throws -> AppUser {
+    /// Lifts a restriction. Any appeal the member still has open is closed too ("Restriction
+    /// lifted"), so it doesn't stay in Reports. `keepingAppeal` is the appeal being decided
+    /// right now, which the caller resolves itself.
+    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, now: Date = .now) async throws -> AppUser {
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
             Self.lifting(&person)
         }
         try? await store.delete(at: FirestorePath.restriction(user.id))
+        let theirs = (try? await store.list(Report.self, in: FirestorePath.reports,
+                                            whereField: "reporterId", equals: user.id)) ?? []
+        let me = (id: admin.id, name: admin.fullName)
+        for appeal in theirs where appeal.isAppeal && appeal.status == .open && appeal.id != keepingAppeal {
+            _ = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(appeal.id)") { saved in
+                saved.handlerId = saved.handlerId ?? me.id
+                saved.handlerName = saved.handlerName ?? me.name
+                Self.resolving(&saved, outcome: .noAction, person: nil, note: "Restriction lifted", at: now,
+                               by: me.id, name: me.name)
+            }
+        }
         try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
                                       title: "Your account is active again",
                                       body: "You can create and join groups again.", from: admin.id)
@@ -106,8 +120,21 @@ final class AdminService {
 
     /// The private reason for a restriction (nil if none was given, or it can't be read).
     static func restrictionNote(for userId: String, store: DataStore) async -> String? {
-        let saved = try? await store.get(AccountRestriction.self, at: FirestorePath.restriction(userId))
-        return saved?.note
+        await restrictionRecord(for: userId, store: store)?.note
+    }
+
+    /// The private restriction record: the reason and when it started.
+    static func restrictionRecord(for userId: String, store: DataStore) async -> AccountRestriction? {
+        try? await store.get(AccountRestriction.self, at: FirestorePath.restriction(userId))
+    }
+
+    /// One appeal per restriction: the appeal already decided for this restriction (sent
+    /// after it started and kept), if any. Then "Make an appeal" isn't offered again.
+    nonisolated static func decidedAppeal(_ reports: [Report], restrictedSince: Date?) -> Report? {
+        reports
+            .filter { $0.isAppeal && $0.status == .resolved }
+            .filter { appeal in restrictedSince.map { appeal.createdAt >= $0 } ?? true }
+            .max { $0.createdAt < $1.createdAt }
     }
 
     // MARK: - Groups

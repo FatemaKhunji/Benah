@@ -428,7 +428,7 @@ struct AdminReportDetailView: View {
             let now = Date.now
             let keepNote = AdminService.clean(note).map { "Kept: \($0)" } ?? "Restriction kept"
             if lift, person.isLimited {
-                _ = try await service.unrestrict(person)
+                _ = try await service.unrestrict(person, keepingAppeal: report.id, now: now)
             }
             let decision = lift ? "Restriction lifted" : keepNote
             try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)

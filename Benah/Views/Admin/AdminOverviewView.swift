@@ -7,7 +7,7 @@
 //   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs, average time to resolve a report
 //   │   (tap one: People / Restricted open Accounts, the groups open the Groups list)
 //   ├ Last 5 weeks: reports and new members per week (Swift Charts)
-//   └ Newest open reports (up to 5)
+//   └ New reports nobody has taken yet (up to 5)
 //
 // Pull down to refresh the numbers; reports update by themselves.
 
@@ -289,12 +289,12 @@ struct AdminOverviewView: View {
     @ViewBuilder private var newestReports: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack {
-                Text("Newest reports")
+                Text("New reports")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
                 if (model?.openCount ?? 0) > 0 {
-                    Button("View all") { selectedTab = .reports }
+                    Button("View all") { reportsTab = .new; selectedTab = .reports }
                         .benahFont(.labelM)
                         .foregroundStyle(Color.benah.brandNavy)
                 }
@@ -322,7 +322,7 @@ struct AdminOverviewView: View {
                 VStack(spacing: 0) { AdminSkeletonRows(count: 3) }
                     .benahCard(padding: Space.s12)
             } else {
-                Text("No open reports. When someone uses \"Report a problem\" in a group, it shows here.")
+                Text("No new reports. When someone uses \"Report a problem\" in a group, it shows here.")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

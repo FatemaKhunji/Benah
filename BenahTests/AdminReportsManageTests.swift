@@ -205,4 +205,26 @@ final class AdminReportsManageTests: XCTestCase {
                        "Nothing was wrong, so no advice")
         XCTAssertEqual(AdminService.moneyAdvice(reason: ReportReason.behaviour, outcome: .restrict), "")
     }
+
+    // MARK: One appeal per restriction · lists without old items
+
+    func testOneAppealPerRestriction() {
+        var kept = report("k", open: false, hoursAgo: 2, resolvedHoursAgo: 1); kept.reason = ReportReason.appeal
+        var older = report("o", open: false, hoursAgo: 900, resolvedHoursAgo: 899); older.reason = ReportReason.appeal
+        let since = base.addingTimeInterval(-5 * 3600)
+        XCTAssertEqual(AdminService.decidedAppeal([kept, older], restrictedSince: since)?.id, "k")
+        XCTAssertNil(AdminService.decidedAppeal([older], restrictedSince: since),
+                     "An appeal from an earlier restriction doesn't count")
+    }
+
+    func testBellDropsReportsSomeoneTook() {
+        var taken = report("t", hoursAgo: 1); taken.handlerId = "fatima"
+        let notices = AdminNeedsYou.notices(reports: [taken, report("n")], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(notices.map(\.reportId), ["n"])
+    }
+
+    func testOverviewListMatchesReportsNew() {
+        var taken = report("t"); taken.handlerId = "sarah"
+        XCTAssertEqual(AdminOverviewViewModel.newestOpen([taken, report("n")], limit: 5).map(\.id), ["n"])
+    }
 }

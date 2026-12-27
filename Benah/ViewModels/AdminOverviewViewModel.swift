@@ -56,7 +56,7 @@ final class AdminOverviewViewModel {
     /// How many reports still need an answer.
     var openCount: Int { Self.newestOpen(reports, limit: Int.max).count }
 
-    /// The 5 newest open reports, for the "Newest reports" list.
+    /// The 5 newest reports nobody has taken, for the "New reports" list.
     var newestOpen: [Report] { Self.newestOpen(reports, limit: 5) }
 
     /// "6 h" or "3 days" for the Benah today card, or nil when nothing has been resolved yet.
@@ -145,10 +145,11 @@ final class AdminOverviewViewModel {
 
     // MARK: - Rules (pure, so the unit tests can check them)
 
-    /// Open reports only, newest first, at most `limit`.
+    /// New ones only (open, nobody took them yet), newest first, at most `limit`: the same
+    /// as Reports → New, so "View all" never opens an empty list.
     nonisolated static func newestOpen(_ reports: [Report], limit: Int) -> [Report] {
         Array(reports
-            .filter { $0.status == .open }
+            .filter { $0.status == .open && $0.handlerId == nil }
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(limit))
     }

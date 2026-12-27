@@ -195,4 +195,14 @@ final class AdminReportsManageTests: XCTestCase {
         let mineTodo = AdminNeedsYou.todos(reports: [mine], announcements: [], me: "sarah", now: base)
         XCTAssertEqual(mineTodo.first?.title, "1 question you're answering")
     }
+
+    // MARK: Money taken by someone
+
+    func testScamReportsTellTheReporterWhereToGo() {
+        XCTAssertTrue(AdminService.moneyAdvice(reason: ReportReason.fakeProof, outcome: .restrict).contains("992"))
+        XCTAssertTrue(AdminService.moneyAdvice(reason: ReportReason.notPaying, outcome: .warning).contains("bank"))
+        XCTAssertEqual(AdminService.moneyAdvice(reason: ReportReason.fakeProof, outcome: .noAction), "",
+                       "Nothing was wrong, so no advice")
+        XCTAssertEqual(AdminService.moneyAdvice(reason: ReportReason.behaviour, outcome: .restrict), "")
+    }
 }

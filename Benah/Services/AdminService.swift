@@ -268,7 +268,8 @@ final class AdminService {
             try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
                                           title: "We looked at your report",
                                           body: "Thank you for telling us about \"\(report.reason)\""
-                                            + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it.",
+                                            + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it."
+                                            + Self.moneyAdvice(reason: report.reason, outcome: outcome),
                                           groupId: report.groupId, from: admin.id)
         }
         await log(.resolveReport, target: .report, id: report.id, name: report.reason,
@@ -432,6 +433,19 @@ final class AdminService {
     static func staffRecord(for userId: String, store: DataStore) async -> StaffRecord? {
         let saved = try? await store.get(StaffRecord.self, at: FirestorePath.admin(userId))
         return saved
+    }
+
+    // MARK: - Money taken by someone
+
+    /// Benah never holds money, so it can't give it back. When an admin confirms a scam or
+    /// someone not paying (a warning or a restriction), the reporter is told where to go:
+    /// their bank, and the Anti-Economic Crimes Directorate (hotline 992). Benah's payment
+    /// history is their record of what happened.
+    nonisolated static func moneyAdvice(reason: String, outcome: Report.Outcome) -> String {
+        guard reason == ReportReason.fakeProof || reason == ReportReason.notPaying,
+              outcome != .noAction else { return "" }
+        return " If you lost money, contact your bank straight away and report it to the"
+            + " Anti-Economic Crimes Directorate on 992. The payments in Benah are your record of what happened."
     }
 
     // MARK: - Action log

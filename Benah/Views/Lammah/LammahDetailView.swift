@@ -28,6 +28,7 @@ struct LammahDetailView: View {
     @State private var isOut = false
     @State private var confirmDelete = false
     @State private var busy = false
+    @State private var showReport = false
 
     private var myId: String? { session.currentUser?.id }
 
@@ -77,9 +78,17 @@ struct LammahDetailView: View {
                             }
                             Divider()
                         }
+                        ReportProblemMenuItem(isPresented: $showReport)
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Lammah", systemImage: "trash")
                         }
+                    } label: {
+                        BenahIconView(.more, size: 18)
+                    }
+                    .accessibilityLabel("More options")
+                } else if let lammah, !lammah.invitedIds.contains(myId ?? "") {
+                    Menu {
+                        ReportProblemMenuItem(isPresented: $showReport)
                     } label: {
                         BenahIconView(.more, size: 18)
                     }
@@ -94,6 +103,12 @@ struct LammahDetailView: View {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
         .lammahDateConfirmedDialog()
+        .sheet(isPresented: $showReport) {
+            if let lammah {
+                ReportProblemView(groupId: lammah.id, groupName: lammah.title, module: .lammah,
+                                  memberIds: lammah.participantIds)
+            }
+        }
         .task { await listen() }
     }
 

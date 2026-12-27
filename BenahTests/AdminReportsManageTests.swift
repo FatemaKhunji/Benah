@@ -227,4 +227,13 @@ final class AdminReportsManageTests: XCTestCase {
         var taken = report("t"); taken.handlerId = "sarah"
         XCTAssertEqual(AdminOverviewViewModel.newestOpen([taken, report("n")], limit: 5).map(\.id), ["n"])
     }
+
+    // MARK: Report a problem asks who it's about
+
+    func testReportsAboutAPersonAskWho() {
+        XCTAssertTrue(ReportReason.isAboutPerson(ReportReason.notPaying))
+        XCTAssertTrue(ReportReason.needsPerson(ReportReason.behaviour))
+        XCTAssertFalse(ReportReason.needsPerson(ReportReason.fakeProof), "Can be sent without a name")
+        XCTAssertFalse(ReportReason.isAboutPerson(ReportReason.wrongInfo), "About the group, not one person")
+    }
 }

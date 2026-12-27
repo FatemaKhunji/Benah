@@ -29,6 +29,16 @@ enum ReportReason {
         module == .lammah ? general : payment + general
     }
 
+    /// Reports that are about one member: "Report a problem" asks who.
+    static func isAboutPerson(_ reason: String) -> Bool {
+        [paidNotConfirmed, notPaying, fakeProof, behaviour].contains(reason)
+    }
+
+    /// Reports that can't be sent without choosing the member.
+    static func needsPerson(_ reason: String) -> Bool {
+        [notPaying, behaviour].contains(reason)
+    }
+
     static func isPayment(_ reason: String) -> Bool {
         payment.contains(reason) || reason == legacyPayment
     }

@@ -150,7 +150,44 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var decision: some View {
         handling
         if report.handlerId != nil, report.handlerId == myId {
-            if report.isAppeal { appealDecision } else { outcomeSections }
+            if report.isAppeal { appealDecision } else { remindHostSection; outcomeSections }
+        }
+    }
+
+    /// A payment report: before deciding, the admin can ask the host to check the payment.
+    @ViewBuilder private var remindHostSection: some View {
+        if let group, ReportReason.isPayment(report.reason), group.hostId != report.reporterId {
+            Section {
+                if let when = report.hostRemindedAt {
+                    Label("Host reminded \(when.formatted(.relative(presentation: .named)))", systemImage: "bell.badge")
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else {
+                    Button { Task { await remindHost(group) } } label: {
+                        if isWorking { ProgressView() } else { Text("Remind the host") }
+                    }
+                    .adminActionButton(.secondary)
+                    .disabled(isWorking)
+                }
+            } header: {
+                Text("Ask the host to check")
+            } footer: {
+                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check their payments and confirm any they received. It doesn't say who reported it. Admins never touch money.")
+            }
+        }
+    }
+
+    private func remindHost(_ group: AdminGroup) async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            try await service.remindHost(about: report, host: group.hostId, groupName: group.name, now: now)
+            report.hostRemindedAt = now
+            done = "The host was asked to check the payment."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 

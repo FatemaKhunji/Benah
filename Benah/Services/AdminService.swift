@@ -469,6 +469,38 @@ final class AdminService {
     /// decision): tapping it in Notifications shows the whole message instead of the group.
     nonisolated static let adminMessageReference = "adminMessage"
 
+    // MARK: - Remind the host
+
+    /// A payment report: asks the group's host to check that payment and confirm it if they
+    /// received it. Admins never touch money, so this only sends a notification, once per report.
+    func remindHost(about report: Report, host: String, groupName: String, now: Date = .now) async throws {
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this report first.") }
+        guard current?.hostRemindedAt == nil else { throw AdminError.blocked("The host was already reminded.") }
+        try await notifications.send(to: [host], kind: .general, module: report.module,
+                                     title: "Please check a payment",
+                                     body: Self.hostReminderText(report: report, groupName: groupName),
+                                     groupId: report.groupId, from: admin.id)
+        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            saved.hostRemindedAt = now
+        }
+        await log(.remindHost, target: .report, id: report.id, name: report.reason,
+                  personId: host, personName: nil, note: groupName)
+    }
+
+    /// What the host reads. It doesn't say who reported it.
+    nonisolated static func hostReminderText(report: Report, groupName: String) -> String {
+        "A member of \(groupName) told us: \"\(report.reason)\". Please check your payments"
+            + " and confirm any you've received. If something's wrong, talk to the member or use Report a problem."
+    }
+
+    /// The payment reports where asking the host makes sense.
+    nonisolated static func canRemindHost(_ report: Report, hostId: String?) -> Bool {
+        guard let hostId, report.status == .open, report.hostRemindedAt == nil else { return false }
+        return ReportReason.isPayment(report.reason) && hostId != report.reporterId
+    }
+
     // MARK: - Money taken by someone
 
     /// Benah never holds money, so it can't give it back. When an admin confirms a scam or

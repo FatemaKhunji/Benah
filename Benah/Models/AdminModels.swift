@@ -19,6 +19,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case deactivateAdmin, reactivateAdmin
         /// A member's question was answered (only by the admin who took it).
         case answerQuestion
+        /// A payment report: the host was asked to check the payment.
+        case remindHost
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -319,6 +321,7 @@ extension AdminAction {
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
         case .answerQuestion: "Answered a question"
+        case .remindHost: "Asked a host to check a payment"
         }
     }
 }

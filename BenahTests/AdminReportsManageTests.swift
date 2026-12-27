@@ -258,4 +258,18 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(todos.first { $0.kind == .appeals }?.goal, .reports(.new, .appeals))
         XCTAssertEqual(todos.first { $0.kind == .questions }?.goal, .reports(.new, .questions))
     }
+
+    // MARK: Remind the host
+
+    func testRemindTheHostOnlyForPaymentReportsOnce() {
+        var paid = report("p"); paid.reason = ReportReason.paidNotConfirmed
+        XCTAssertTrue(AdminService.canRemindHost(paid, hostId: "host"))
+        XCTAssertFalse(AdminService.canRemindHost(paid, hostId: paid.reporterId), "The host reported it")
+        paid.hostRemindedAt = base
+        XCTAssertFalse(AdminService.canRemindHost(paid, hostId: "host"), "Only once")
+        var rude = report("b"); rude.reason = ReportReason.behaviour
+        XCTAssertFalse(AdminService.canRemindHost(rude, hostId: "host"))
+        XCTAssertFalse(AdminService.hostReminderText(report: report("x"), groupName: "Family").contains("Maryam"),
+                       "The host isn't told who reported it")
+    }
 }

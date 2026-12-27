@@ -10,6 +10,7 @@ import SwiftUI
 
 struct NameView: View {
     @State private var model: NameViewModel
+    @State private var showTerms = false
     @Environment(AppSession.self) private var session
 
     init(userId: String, phone: String, session: AppSession) {
@@ -69,6 +70,16 @@ struct NameView: View {
                 .submitLabel(.done)
                 .onSubmit(createAccount)
         }, actions: {
+            // Members know from the start how Benah keeps groups safe (tutor feedback).
+            Button { showTerms = true } label: {
+                Text("By creating an account, you agree to \(Text("Benah's terms").underline()).")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .sheet(isPresented: $showTerms) { BenahTermsView() }
             Button(action: createAccount) {
                 if model.isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Create account") }
             }

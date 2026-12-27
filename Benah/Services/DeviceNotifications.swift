@@ -43,12 +43,39 @@ enum NotificationPermission {
 /// Lock-screen safe text: a short headline per kind and the notification's title,
 /// never amounts (those stay inside the app).
 enum DeviceNotificationContent {
-    /// The kinds shown on the device (everything still appears in the in-app list).
+    /// The Jam'iya kinds shown on the device (everything still appears in the in-app list).
+    /// Qattah has its own list in `qattahHeadline`.
     static let kinds: Set<AppNotification.Kind> = [
         .invitation, .invitationReminder, .reminder, .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled,
     ]
 
+    /// Is this one shown on the device, or only in the in-app list?
+    static func isShown(_ notification: AppNotification) -> Bool {
+        notification.module == .qattah ? make(for: notification) != nil : kinds.contains(notification.kind)
+    }
+
+    /// The headline of a Qattah notification; nil = only in the in-app list.
+    private static func qattahHeadline(_ kind: AppNotification.Kind) -> String? {
+        switch kind {
+        case .paymentDue: "New Qattah"
+        case .reminder: "Qattah reminder"
+        case .paymentReceived: "Qattah payment"
+        case .general: "Qattah update" // closed, fully paid, or a note from an administrator
+        default: nil
+        }
+    }
+
     static func make(for notification: AppNotification) -> (title: String, body: String)? {
+        if notification.module == .qattah {
+            guard let headline = qattahHeadline(notification.kind) else { return nil }
+            // Moderation (warnings, answers to reports) is private: only in the in-app list.
+            if ["A warning from Benah", "We looked at your report"].contains(notification.title) { return nil }
+            // An update's body can hold an administrator's reason, so only its title shows.
+            let body = notification.kind == .general ? "" : notification.body
+            // What happened, then what to do. A part that mentions an amount is left out.
+            let parts = [notification.title, body].filter { !$0.isEmpty && safe($0) == $0 }
+            return (headline, parts.isEmpty ? hidden : parts.joined(separator: ". "))
+        }
         guard kinds.contains(notification.kind) else { return nil }
         // A Lammah invitation also says what it is about (the description opens its body).
         if notification.kind == .invitation && notification.module == .lammah {
@@ -61,7 +88,8 @@ enum DeviceNotificationContent {
         }
         let headline: String
         switch notification.kind {
-        case .invitation: headline = "New Jam'iya invitation"
+        // Named after the group's own module: Lammah sends invitations too.
+        case .invitation: headline = notification.module.map { "New \($0.displayName) invitation" } ?? "New invitation"
         case .invitationReminder: headline = "Invitation reminder"
         case .swapRequest: headline = "Turn swap request"
         case .swapAccepted: headline = "Turn swap accepted"
@@ -72,11 +100,13 @@ enum DeviceNotificationContent {
         return (headline, safe(notification.title))
     }
 
+    private static let hidden = "Open Benah to see the details."
+
     /// Replaces any text that mentions money with a neutral line.
     static func safe(_ text: String) -> String {
         let money = #"(BHD|BD)\s?[0-9]|[0-9]+\.[0-9]{3}|\bBHD\b|\bdinar"#
         if text.range(of: money, options: [.regularExpression, .caseInsensitive]) != nil {
-            return "Open Benah to see the details."
+            return hidden
         }
         return text
     }
@@ -135,7 +165,7 @@ final class LocalNotifier {
                            now: Date = .now) -> [AppNotification] {
         if isFirstSnapshot && seen.isEmpty { return [] }
         return items.filter {
-            !$0.isRead && !seen.contains($0.id) && DeviceNotificationContent.kinds.contains($0.kind)
+            !$0.isRead && !seen.contains($0.id) && DeviceNotificationContent.isShown($0)
                 && now.timeIntervalSince($0.createdAt) < freshness
         }
     }
@@ -198,6 +228,10 @@ final class NotificationRouter {
     var pendingQattahId: String?
     /// A swap notification: once that Jam'iya is open, go straight to Turns & swaps.
     var pendingTurnsJamiyaId: String?
+    /// A "Benah Team replied" notification: open Profile → Your questions.
+    var pendingQuestions = false
+    /// A debt notification: once that Jam'iya is open, go straight to Money owed.
+    var pendingMoneyOwedJamiyaId: String?
 
     static func isSwap(_ kind: AppNotification.Kind?) -> Bool {
         switch kind {
@@ -216,6 +250,7 @@ final class NotificationRouter {
                 id: userInfo["notificationId"] as? String ?? "", kind: .reminder, module: .lammah,
                 title: "", body: "", groupId: groupId, referenceId: userInfo["referenceId"] as? String)
         }
+        if userInfo["referenceId"] as? String == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
         // Older device notifications have no module: they were all Jam'iya ones.
         route(module: module ?? .jamiya, groupId: groupId)
     }
@@ -224,6 +259,7 @@ final class NotificationRouter {
         guard let module = notification.module, let groupId = notification.groupId, !groupId.isEmpty
         else { return }
         if module == .jamiya && Self.isSwap(notification.kind) { pendingTurnsJamiyaId = groupId }
+        if module == .jamiya && notification.referenceId == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
         route(module: module, groupId: groupId)
     }
 

@@ -11,8 +11,16 @@ import SwiftUI
 struct AdminAccountsView: View {
     @Binding var filter: AccountFilter
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var model: AdminAccountsViewModel?
     @State private var search = ""
+    /// Admins tab: show only the deactivated admins (the filter button).
+    @State private var onlyDeactivated = false
+
+    private var deactivatedCount: Int { model?.deactivated.count ?? 0 }
+    /// The filter button: super admin, Admins tab, and someone is deactivated.
+    private var showsDeactivatedFilter: Bool { isSuperAdmin && filter == .admins && deactivatedCount > 0 }
+    private var listFilter: AccountFilter { showsDeactivatedFilter && onlyDeactivated ? .deactivated : filter }
 
     var body: some View {
         List {
@@ -25,13 +33,29 @@ struct AdminAccountsView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
                 Picker("Show", selection: $filter) {
-                    ForEach(AccountFilter.allCases) { option in
+                    ForEach(AccountFilter.tabs) { option in
                         Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                if showsDeactivatedFilter {
+                    HStack {
+                        Spacer()
+                        Button { onlyDeactivated.toggle() } label: {
+                            Label("Deactivated · \(deactivatedCount)",
+                                  systemImage: onlyDeactivated ? "line.3.horizontal.decrease.circle.fill"
+                                                               : "line.3.horizontal.decrease.circle")
+                                .benahFont(.labelM)
+                                .foregroundStyle(onlyDeactivated ? Color.benah.brandNavy : Color.benah.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(onlyDeactivated ? .isSelected : [])
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                }
             }
 
             if let error = model?.error {
@@ -39,10 +63,10 @@ struct AdminAccountsView: View {
                     .foregroundStyle(Color.benah.danger)
             }
 
-            let people = model?.shown(filter, search: search) ?? []
+            let people = model?.shown(listFilter, search: search) ?? []
             Section {
                 if model?.isLoading ?? true {
-                    ProgressView().frame(maxWidth: .infinity)
+                    AdminSkeletonRows()
                 } else if people.isEmpty {
                     Text(search.isEmpty ? "Nobody here yet." : "No one matches \"\(search)\".")
                         .benahFont(.bodyM)
@@ -52,7 +76,8 @@ struct AdminAccountsView: View {
                         NavigationLink {
                             AdminPersonView(user: person) { saved in model?.replace(saved) }
                         } label: {
-                            AdminPersonRow(user: person)
+                            AdminPersonRow(user: person,
+                                           isDeactivated: model?.deactivated.contains(person.id) ?? false)
                         }
                     }
                 }
@@ -66,14 +91,14 @@ struct AdminAccountsView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await model?.load() }
-        .task {
+        .refreshable { await model?.load(isSuperAdmin: isSuperAdmin) }
+        .task(id: isSuperAdmin) {
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
-            if let model { await model.load(); return }
+            if let model { await model.load(isSuperAdmin: isSuperAdmin); return }
             let model = AdminAccountsViewModel(store: session.store)
             self.model = model
-            await model.load()
+            await model.load(isSuperAdmin: isSuperAdmin)
         }
     }
 }
@@ -81,10 +106,12 @@ struct AdminAccountsView: View {
 /// Initials, name, number and Active / Restricted / Admin.
 struct AdminPersonRow: View {
     let user: AppUser
+    var isDeactivated = false
 
-    private var status: String { AdminAccountsViewModel.statusText(for: user) }
+    private var status: String { isDeactivated ? "Deactivated" : AdminAccountsViewModel.statusText(for: user) }
     private var tone: BadgeTone {
         switch status {
+        case "Deactivated": .neutral
         case "Admin": .brand
         case "Restricted": .danger
         default: .success

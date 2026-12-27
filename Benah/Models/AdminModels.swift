@@ -15,6 +15,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case restrict, unrestrict, removeMember, closeGroup, deleteGroup
         /// Reports (X2) and Manage (X5)
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
+        /// The super admin turned another admin's access off or back on.
+        case deactivateAdmin, reactivateAdmin
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -266,7 +268,7 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
         switch source {
         case .jamiya(let j) where j.status != .waiting:
-            return "Running: money is moving between members every month, so nothing can be changed until the last turn."
+            return "Running: money is moving between members every month, so nothing can be changed until the last round."
         case .jamiya:
             return "Waiting to start: nobody has paid yet, so everything is allowed."
         case .lammah:
@@ -312,6 +314,8 @@ extension AdminAction {
         case .resumeFeature: "Turned a feature back on"
         case .announce: "Posted an announcement"
         case .endAnnouncement: "Ended an announcement"
+        case .deactivateAdmin: "Deactivated an admin"
+        case .reactivateAdmin: "Reactivated an admin"
         }
     }
 }
@@ -376,4 +380,65 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     var adminName: String
     var isActive: Bool = true
     var createdAt: Date = .now
+    /// It stops showing by itself at this time (nil: until an admin ends it).
+    var endsAt: Date? = nil
+
+    /// On members' Home right now: not ended, and its end time hasn't passed.
+    func isShowing(at now: Date = .now) -> Bool {
+        isActive && (endsAt.map { $0 > now } ?? true)
+    }
+}
+
+/// How long a new announcement shows.
+enum AnnouncementLength: String, CaseIterable, Identifiable, Sendable {
+    case untilEnded, day, threeDays, week
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .untilEnded: "Until I end it"
+        case .day: "1 day"
+        case .threeDays: "3 days"
+        case .week: "1 week"
+        }
+    }
+    func end(from date: Date) -> Date? {
+        switch self {
+        case .untilEnded: nil
+        case .day: date.addingTimeInterval(24 * 3600)
+        case .threeDays: date.addingTimeInterval(3 * 24 * 3600)
+        case .week: date.addingTimeInterval(7 * 24 * 3600)
+        }
+    }
+}
+
+// MARK: - Private restriction details
+
+/// restrictions/{userId}: why an account is restricted. Kept apart from users/{userId}
+/// because any signed-in member can open a profile (to show names in groups), and the
+/// reason is private. Only the member it's about and administrators can read it.
+struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
+    /// The restricted member's user id (same as the document id).
+    var id: String
+    /// The administrator's short reason, if they gave one.
+    var note: String?
+    /// The administrator who restricted the account.
+    var adminId: String
+    var createdAt: Date = .now
+}
+
+// MARK: - Staff record
+
+/// admins/{uid}: this account is staff. Made by hand in the Firebase console.
+///   name        "Benah Admin · Sarah" (a label for the console; the app shows the full name)
+///   superAdmin  true for ONE account: sees every admin's actions and can turn admins off
+///   active      false = turned off by the super admin (missing counts as on)
+struct StaffRecord: Codable, Hashable, Sendable {
+    /// The admin's user id (the document id).
+    var id: String?
+    var name: String?
+    var superAdmin: Bool?
+    var active: Bool?
+
+    var isSuperAdmin: Bool { superAdmin == true }
+    var isActive: Bool { active != false }
 }

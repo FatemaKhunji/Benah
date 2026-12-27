@@ -61,7 +61,7 @@ struct RegisteredDevice: Codable, Identifiable, Hashable, Sendable {
 /// It is still saved, so everyone in the group sees who has paid.
 struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     /// `cash`: paid outside the app, recorded by the Qattah host ("Mark paid").
-    enum Method: String, Codable, CaseIterable, Sendable { case applePay, benefitPay, card, cash }
+    enum Method: String, Codable, CaseIterable, Sendable { case applePay, benefitPay, card, cash, bankTransfer }
     enum Status: String, Codable, Sendable { case processing, succeeded, failed }
 
     var id: String
@@ -101,9 +101,20 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     var aboutName: String?
     var reason: String
     var details: String = ""
+    /// The admin who took the report (X2), so two admins don't work on the same one.
+    var handlerId: String? = nil
+    var handlerName: String? = nil
+    /// The admin who resolved it.
+    var resolvedById: String? = nil
+    var resolvedByName: String? = nil
     var status: Status = .open
     var outcome: Outcome?
     var adminNote: String?
     var createdAt: Date = .now
     var resolvedAt: Date?
+    /// For "Ask a question": the team's answer, and when it was written.
+    var reply: String?
+    var repliedAt: Date?
+    /// true when this is a question from Profile → Q&A (not a problem report).
+    var isQuestion: Bool?
 }

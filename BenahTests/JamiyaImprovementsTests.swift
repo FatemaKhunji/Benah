@@ -16,6 +16,18 @@ final class JamiyaImprovementsTests: XCTestCase {
     }
     private var nextMonth: Date { BenahTime.calendar.date(byAdding: .month, value: 1, to: BenahTime.today)! }
 
+    // Two-way calculator
+
+    func testMonthlyFromPayout() {
+        XCTAssertEqual(JamiyaRules.monthly(forPayout: Money(dinars: 1000), members: 4), Money(dinars: 250))
+        // The least payout for 3 members is BHD 30 (3 × BHD 10).
+        XCTAssertEqual(JamiyaRules.monthly(forPayout: Money(dinars: 30), members: 3), JamiyaRules.minMonthly)
+        // Doesn't divide evenly: rounded up, so the payout is never less than what was typed.
+        let monthly = JamiyaRules.monthly(forPayout: Money(dinars: 1000), members: 3)
+        XCTAssertEqual(monthly, Money(fils: 333_334))
+        XCTAssertGreaterThanOrEqual(monthly * 3, Money(dinars: 1000))
+    }
+
     // Reminders
 
     func testReminderCooldownMessage() {
@@ -45,6 +57,17 @@ final class JamiyaImprovementsTests: XCTestCase {
                                        body: "Pick the days you're free for Dinner.", groupId: "g")
         XCTAssertEqual(DeviceNotificationContent.make(for: reminder)?.body,
                        "Huda is waiting for your days\nPick the days you're free for Dinner.")
+    }
+
+    func testInvitationBannerNamesItsOwnModule() {
+        func title(_ module: Module?) -> String? {
+            DeviceNotificationContent.make(for: AppNotification(id: "i", kind: .invitation, module: module,
+                                                                title: "Huda invited you to Whatever", body: ""))?.title
+        }
+        XCTAssertEqual(title(.jamiya), "New Jam'iya invitation")
+        XCTAssertEqual(title(.lammah), "New Lammah invitation")
+        XCTAssertEqual(title(.qattah), "New Qattah invitation")
+        XCTAssertEqual(title(nil), "New invitation")
     }
 
     func testLocalNotifierAnnouncesOnlyNewUnreadRecentItemsOnce() {

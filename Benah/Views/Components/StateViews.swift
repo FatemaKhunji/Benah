@@ -140,10 +140,14 @@ private struct SkeletonPulseModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(dim ? 0.45 : 1)
+            // Only the opacity repeats. (`withAnimation` here also caught the layout change
+            // when the page arrived, and the whole page kept drifting up and down.)
+            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                $0.opacity(dim ? 0.45 : 1)
+            }
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+                dim = true
             }
     }
 }

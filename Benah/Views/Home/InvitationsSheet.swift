@@ -71,7 +71,13 @@ struct InvitationsButton: View {
 struct InvitationsSheet: View {
     var jamiyas: [Jamiya] = []
     var lammahs: [Lammah] = []
+    /// The icon and tag that say which module an invitation is from.
+    /// Off in the Jam'iya tab, where they would be the same on every card.
+    var showsModule = true
     let hostName: (String) -> String
+
+    /// Title bar plus the cards, so the sheet is only as tall as it needs to be.
+    @State private var fittedHeight: CGFloat = 320
 
     var body: some View {
         NavigationStack {
@@ -94,7 +100,8 @@ struct InvitationsSheet: View {
                         .padding(.top, Space.s32)
                     }
                     ForEach(jamiyas) { jamiya in
-                        JamiyaInvitationCard(jamiya: jamiya, hostName: hostName(jamiya.hostId))
+                        JamiyaInvitationCard(jamiya: jamiya, hostName: hostName(jamiya.hostId),
+                                             showsModule: showsModule)
                     }
                     ForEach(lammahs) { lammah in
                         LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId))
@@ -102,42 +109,59 @@ struct InvitationsSheet: View {
                 }
                 .padding(Space.s20)
             }
+            // Scrolls only when there are more invitations than fit on the screen.
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: CGFloat.self) {
+                $0.contentSize.height + $0.contentInsets.top
+            } action: { _, height in
+                if height > 0 { fittedHeight = height }
+            }
             .benahScreenBackground()
             .navigationTitle("Invitations")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(fittedHeight)])
         .presentationDragIndicator(.visible)
     }
 }
 
 // MARK: - Cards
 
-/// Icon tile, name, one detail line, a badge, then Decline · Accept.
+/// Icon tile, name and badge, the detail lines, then Decline · Accept.
 private struct InvitationCardLayout: View {
     let module: Module
     let title: String
-    let detail: String
+    let details: [String]
+    var showsModule = true
     /// What it is about, in the host's words (Lammah). Empty = not shown.
     var about = ""
     let busy: Bool
     let onDecline: () -> Void
     let onAccept: () -> Void
+    @Environment(AppSession.self) private var session
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
-                ModuleIconTile(module: module)
+                if showsModule { ModuleIconTile(module: module) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text(detail)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                    // Only the name shares its row with the badge.
+                    HStack(alignment: .top, spacing: Space.s8) {
+                        Text(title)
+                            .benahFont(.title3)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Spacer(minLength: 0)
+                        if showsModule {
+                            StatusBadge(module.displayName, tone: module.badgeTone).fixedSize()
+                        }
+                    }
+                    ForEach(details, id: \.self) { line in
+                        Text(line)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                Spacer(minLength: Space.s8)
-                StatusBadge(module.displayName, tone: module.badgeTone)
             }
             if !about.isEmpty {
                 Text(about)
@@ -151,8 +175,15 @@ private struct InvitationCardLayout: View {
                 Button("Accept", action: onAccept)
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
+                    // A restricted account can't join new groups (task X3); declining still works.
+                    .disabled(session.isLimited)
             }
             .disabled(busy)
+            if session.isLimited {
+                Text("Your account is restricted, so you can't accept invitations for now.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            }
         }
         .benahCard()
     }
@@ -161,6 +192,7 @@ private struct InvitationCardLayout: View {
 private struct JamiyaInvitationCard: View {
     let jamiya: Jamiya
     let hostName: String
+    let showsModule: Bool
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -171,12 +203,13 @@ private struct JamiyaInvitationCard: View {
 
     var body: some View {
         InvitationCardLayout(module: .jamiya, title: jamiya.name,
-                             detail: "\(jamiya.monthlyContribution.formatted()) a month · hosted by \(hostName)",
+                             details: ["\(jamiya.monthlyContribution.formatted()) a month", "Hosted by \(hostName)"],
+                             showsModule: showsModule,
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: {
-                                 // Terms are agreed once per account (create or join).
-                                 if session.hasAcceptedTerms { Task { await accept() } } else { showAgreement = true }
+                                 // The rules are accepted for each Jam'iya.
+                                 showAgreement = true
                              })
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .join) { Task { await accept() } }
@@ -228,8 +261,8 @@ private struct LammahInvitationCard: View {
 
     var body: some View {
         InvitationCardLayout(module: .lammah, title: lammah.title,
-                             detail: ([lammah.dateRangeText].compactMap { $0 } + ["hosted by \(hostName)"])
-                                 .joined(separator: " · "),
+                             details: [([lammah.dateRangeText].compactMap { $0 } + ["hosted by \(hostName)"])
+                                 .joined(separator: " · ")],
                              about: lammah.description,
                              busy: busy,
                              onDecline: { confirmDecline = true },

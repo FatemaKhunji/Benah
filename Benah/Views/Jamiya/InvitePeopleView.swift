@@ -34,6 +34,8 @@ struct PeoplePicker: View {
     /// Show the person's saved groups (Your groups, task H5) as chips: one tap ticks
     /// everyone in the group. Off inside the group editor itself.
     var showsSavedGroups: Bool = true
+    /// Jam'iya: long names wrap instead of being cut. Off for the other features.
+    var fullNames: Bool = false
     /// The tapped groups, when the screen around the picker needs to remember them
     /// (going back a step in a flow). nil = the picker remembers them itself.
     var groupPicks: Binding<GroupPicks>? = nil
@@ -51,6 +53,10 @@ struct PeoplePicker: View {
     @State private var showAccessPicker = false
     @State private var contacts: [PhoneContact] = []
     @State private var usersByPhone: [String: AppUser] = [:]
+    /// Typed numbers whose search ended without finding anyone. Not in here: still searching.
+    @State private var lookups: [String: PhoneContacts.Lookup] = [:]
+    /// Bumped by "Try again".
+    @State private var lookupAttempt = 0
     @State private var isLoading = false
     @State private var search = ""
     @State private var savedGroups: [SavedGroup] = []
@@ -152,10 +158,12 @@ struct PeoplePicker: View {
                 Text("You're sharing some contacts.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 Spacer(minLength: Space.s8)
-                Button("Add more") { showAccessPicker = true }
-                    .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
-                Button("Settings") { openSettings() }
-                    .benahFont(.labelM).foregroundStyle(Color.benah.brandNavy)
+                Button { showAccessPicker = true } label: {
+                    Text("Add more").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy).largeTapArea()
+                }
+                Button { openSettings() } label: {
+                    Text("Settings").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy).largeTapArea()
+                }
                     .accessibilityLabel("Manage shared contacts or allow all in Settings")
             }
         case .denied:
@@ -224,7 +232,7 @@ struct PeoplePicker: View {
                 .accessibilityLabel("Search contacts")
             if !search.isEmpty {
                 Button { search = "" } label: {
-                    BenahIconView(.close, size: 14).foregroundStyle(Color.benah.textTertiary)
+                    BenahIconView(.close, size: 14).foregroundStyle(Color.benah.textTertiary).largeTapArea()
                 }
                 .accessibilityLabel("Clear search")
             }
@@ -248,6 +256,14 @@ struct PeoplePicker: View {
         Group {
             if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
                 rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
+            } else if digits.count == 8, usersByPhone[digits] == nil, lookups[digits] == nil {
+                Text("Searching…")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            } else if digits.count == 8, lookups[digits] == .failed {
+                note("Couldn't search. Check your connection.", action: "Try again") {
+                    lookups[digits] = nil
+                    lookupAttempt += 1
+                }
             } else if digits.count == 8 {
                 Text("\(digits) isn't on Benah yet. Share the join code with them.")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
@@ -257,10 +273,15 @@ struct PeoplePicker: View {
             }
         }
         // A typed number that isn't in the contacts: look it up on its own.
-        .task(id: digits) {
+        .task(id: "\(digits)-\(lookupAttempt)") {
+            let digits = digits // the number may change while this one is searched
             guard digits.count == 8, usersByPhone[digits] == nil else { return }
-            let found = await PhoneContacts.benahUsers(withNumbers: [digits], in: session.store)
-            usersByPhone.merge(found) { current, _ in current }
+            lookups[digits] = nil
+            // Saved under its own number, so an older search never answers for a newer one.
+            switch await PhoneContacts.lookUp(digits, in: session.store) {
+            case .found(let user): usersByPhone[digits] = user
+            case let other: lookups[digits] = other
+            }
         }
     }
 
@@ -299,9 +320,11 @@ struct PeoplePicker: View {
                             .offset(x: 4, y: -4)
                     }
                 }
-            Text(name).benahFont(.caption).foregroundStyle(Color.benah.textSecondary).lineLimit(1)
+            Text(name).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                .lineLimit(fullNames ? nil : 1)
+                .multilineTextAlignment(.center)
         }
-        .frame(width: 52)
+        .frame(width: fullNames ? 80 : 52)
     }
 
     /// All contacts A–Z under letter headings, like the Phone app; typing filters them.
@@ -375,9 +398,10 @@ struct PeoplePicker: View {
                         .padding(.horizontal, Space.s12)
                         .padding(.vertical, 6)
                         .background(Color.benah.brandNavyTint, in: Capsule())
+                        .largeTapArea()
                     }
                     .buttonStyle(.plain)
-                    .disabled(sendingTo != nil || placesLeft - invitedHere.count <= 0)
+                    .disabled(sendingTo != nil || placesLeft <= 0)
                     .accessibilityLabel("Invite \(contact.name)")
                 }
             }
@@ -403,6 +427,7 @@ struct PeoplePicker: View {
                         Text(isIn ? "Already in this Jam'iya" : contact.phone)
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
+                    .multilineTextAlignment(fullNames ? .leading : .center)
                     Spacer()
                     if !isIn { roundTick(isChecked) }
                 }
@@ -431,6 +456,7 @@ struct PeoplePicker: View {
                         .padding(.horizontal, Space.s12)
                         .padding(.vertical, 6)
                         .background(Color.benah.brandNavyTint, in: Capsule())
+                        .largeTapArea()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(shareText == nil ? "Invite \(contact.name) to Benah"
@@ -506,8 +532,6 @@ struct InvitePeopleView: View {
 
     @State private var selected: Set<String> = []
     @State private var isSending = false
-    /// Invitations sent from this sheet (for the "x of y" count).
-    @State private var sentCount = 0
 
     private var placesLeft: Int { jamiya.openPlaces }
     private var shareText: String {
@@ -518,18 +542,20 @@ struct InvitePeopleView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
+                    // Here and not in the navigation bar, which cuts a long name.
+                    Text(jamiya.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textSecondary)
                     HStack(alignment: .firstTextBaseline) {
                         Text("Invite members")
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Text("\(jamiya.memberIds.count + sentCount) of \(jamiya.memberCount)")
+                        Text("\(jamiya.memberIds.count) of \(jamiya.memberCount)")
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     PeoplePicker(selected: $selected, alreadyIn: jamiya.memberIds, placesLeft: placesLeft,
-                                 shareText: shareText, inviteNow: { await inviteOne($0) })
+                                 shareText: shareText, fullNames: true, inviteNow: { await inviteOne($0) })
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)
@@ -537,7 +563,6 @@ struct InvitePeopleView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
-            .navigationTitle(jamiya.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -563,7 +588,6 @@ struct InvitePeopleView: View {
         guard let me = session.currentUser else { return false }
         do {
             try await JamiyaService(store: session.store, me: me).invite([userId], to: jamiya.id)
-            sentCount += 1
             toasts.show("Invitation sent",
                         tone: .success, reduceMotion: reduceMotion)
             return true

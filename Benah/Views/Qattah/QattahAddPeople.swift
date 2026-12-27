@@ -11,7 +11,6 @@ import SwiftUI
 
 struct QattahAddPeople: View {
     @Bindable var viewModel: QattahSetupViewModel
-    var focus: FocusState<QattahSetupForm.Field?>.Binding
 
     @Environment(AppSession.self) private var session
     @State private var numberText = ""
@@ -64,7 +63,6 @@ struct QattahAddPeople: View {
         HStack(spacing: Space.s8) {
             TextField("Enter Mobile Number", text: $numberText)
                 .keyboardType(.phonePad)
-                .focused(focus, equals: .search)
                 .benahFont(.bodyM)
                 .accessibilityLabel("Mobile number")
             Button { showContacts = true } label: {

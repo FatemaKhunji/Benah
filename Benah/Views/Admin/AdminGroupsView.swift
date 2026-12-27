@@ -46,7 +46,7 @@ struct AdminGroupsView: View {
             let groups = model?.shown(module, phase: phase, search: search) ?? []
             Section {
                 if model?.isLoading ?? true {
-                    ProgressView().frame(maxWidth: .infinity)
+                    AdminSkeletonRows()
                 } else if groups.isEmpty {
                     Text(search.isEmpty ? "No \(module.displayName) groups here." : "Nothing matches \"\(search)\".")
                         .benahFont(.bodyM)

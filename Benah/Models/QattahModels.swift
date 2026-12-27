@@ -5,8 +5,8 @@
 //   • custom:    organiser types each person's amount (must add up to the total)
 //   • target:    collect towards a goal amount, e.g. a gift
 //   • flexible:  people give what they want; host decides or the group votes on use
-//   • itemised:  scan a receipt, everyone ticks the items they had, the host finalises
-//                (shares worked out from the ticks) and then everyone pays like a custom split
+//   • itemised:  scan a receipt; each person chooses what they had (and how many) and
+//                pays for it straight away. The host paid the bill, so they only confirm.
 //
 // Firestore path:
 //   qattahs/{qattahId} → Qattah
@@ -40,11 +40,18 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var paid: [String: Money] = [:]
     /// Receipt lines for itemised bills.
     var items: [ReceiptItem] = []
-    /// Itemised: VAT, service charge… from the receipt, shared in proportion to each
-    /// person's items.
+    /// Itemised: what the receipt adds on top of the item prices (service, and VAT unless
+    /// it is already in the prices), shared in proportion to each person's items.
     var extras: Money = .zero
-    /// Itemised: userId → ids of the items that person ticked. Each person changes only
-    /// their own entry (the rules check it).
+    /// Itemised: what the receipt takes off, shared in proportion like `extras`.
+    var discount: Money = .zero
+    /// Itemised: VAT that is already in the item prices. Only shown, never added.
+    var includedVat: Money = .zero
+    /// Itemised: userId → (item id → how much of it they had). Counted in parts of one
+    /// piece (`ReceiptItem.partsPerPiece`), so a shared pizza can be ½ or ⅓ each.
+    /// Saved together with the payment.
+    var picks: [String: [String: Int]] = [:]
+    /// Older receipts only: userId → ids of the items that person ticked (`picks` now).
     var claims: [String: [String]] = [:]
     /// Options + votes for flexible collections.
     var voteOptions: [String] = []
@@ -86,6 +93,8 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var isSettled: Bool {
         switch kind {
         case .equal, .custom, .itemised:
+            // A receipt: every piece must be chosen too.
+            guard !isPicking || itemsLeft.isEmpty else { return false }
             let owing = shares.filter { $0.value > .zero }
             return !owing.isEmpty && owing.keys.allSatisfy(hasPaid)
         case .target:
@@ -103,17 +112,59 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var isBalanced: Bool { shares.values.reduce(.zero, +) == total }
 }
 
-/// One line of a scanned receipt. Who had it is kept in `Qattah.claims`.
+// MARK: - Progress (the Qattah home cards)
+
+extension Qattah {
+    var isCollection: Bool { kind == .target || kind == .flexible }
+
+    /// Everyone the progress is about: people who owe something, or everyone in it when
+    /// amounts aren't fixed (collections, and receipts still being chosen).
+    var peopleCounted: [String] {
+        if isCollection || isPicking { return participantIds }
+        return participantIds.filter { (shares[$0] ?? .zero) > .zero }
+    }
+
+    /// Those of them who paid (collections: gave something).
+    var peopleDone: [String] {
+        peopleCounted.filter { isCollection ? (paid[$0] ?? .zero) > .zero : hasPaid($0) }
+    }
+
+    /// "2 of 4 paid", "3 contributors".
+    var peopleText: String {
+        let done = peopleDone.count
+        if isCollection { return done == 1 ? "1 contributor" : "\(done) contributors" }
+        return "\(done) of \(peopleCounted.count) paid"
+    }
+
+    /// How much of the total (or target) is collected, 0–100. nil when there is no goal.
+    /// Rounded down, so 100 means really everything.
+    var fundedPercent: Int? {
+        guard kind != .flexible else { return nil }
+        let goal = (kind == .target ? target : total) ?? .zero
+        guard goal > .zero else { return nil }
+        return min(100, collected.fils * 100 / goal.fils)
+    }
+}
+
+/// One line of a scanned receipt. Who had it is kept in `Qattah.picks`.
 struct ReceiptItem: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var name: String
     var unitPrice: Money
     var quantity: Int = 1
+    /// The line total printed on the receipt. Kept because it isn't always unit price ×
+    /// quantity: 3 for 1.000 is 0.333 each. nil on older receipts.
+    var total: Money? = nil
 
     /// Legacy, unused (kept so older app builds can still read new receipts).
     var claimedBy: [String] = []
 
-    var lineTotal: Money { unitPrice * quantity }
+    var lineTotal: Money { total ?? unitPrice * quantity }
+
+    /// One piece can be shared: 2520 parts divide evenly between 2 to 10 people.
+    /// Saved in every `picks`, so it must never change.
+    static let partsPerPiece = 2520
+    var parts: Int { quantity * Self.partsPerPiece }
 }
 
 // MARK: - Reading older documents
@@ -137,6 +188,9 @@ extension Qattah {
         paid = try c.decodeIfPresent([String: Money].self, forKey: .paid) ?? [:]
         items = try c.decodeIfPresent([ReceiptItem].self, forKey: .items) ?? []
         extras = try c.decodeIfPresent(Money.self, forKey: .extras) ?? .zero
+        discount = try c.decodeIfPresent(Money.self, forKey: .discount) ?? .zero
+        includedVat = try c.decodeIfPresent(Money.self, forKey: .includedVat) ?? .zero
+        picks = try c.decodeIfPresent([String: [String: Int]].self, forKey: .picks) ?? [:]
         claims = try c.decodeIfPresent([String: [String]].self, forKey: .claims) ?? [:]
         voteOptions = try c.decodeIfPresent([String].self, forKey: .voteOptions) ?? []
         votes = try c.decodeIfPresent([String: Int].self, forKey: .votes) ?? [:]
@@ -155,6 +209,7 @@ extension ReceiptItem {
         name = try c.decode(String.self, forKey: .name)
         unitPrice = try c.decode(Money.self, forKey: .unitPrice)
         quantity = try c.decodeIfPresent(Int.self, forKey: .quantity) ?? 1
+        total = try c.decodeIfPresent(Money.self, forKey: .total)
         claimedBy = try c.decodeIfPresent([String].self, forKey: .claimedBy) ?? []
     }
 }
@@ -162,53 +217,96 @@ extension ReceiptItem {
 // MARK: - Receipt bills (itemised)
 
 extension Qattah {
-    /// Itemised and not finalised yet: people are still ticking their items.
-    var isPicking: Bool { kind == .itemised && shares.isEmpty }
-
-    /// The people who ticked this item (in the Qattah's order).
-    func pickers(of itemId: String) -> [String] {
-        participantIds.filter { claims[$0, default: []].contains(itemId) }
-    }
+    /// People choose and pay by themselves. False only for older receipts the host
+    /// finalised: those have shares but no `picks`.
+    var isPicking: Bool { kind == .itemised && (shares.isEmpty || !picks.isEmpty) }
 
     var itemsTotal: Money { items.reduce(.zero) { $0 + $1.lineTotal } }
 
-    /// Items nobody ticked.
-    var unpickedItems: [ReceiptItem] { items.filter { pickers(of: $0.id).isEmpty } }
+    /// The whole bill: items, plus extras, minus the discount.
+    var billTotal: Money { max(.zero, itemsTotal + extras - discount) }
 
-    /// What each person owes for the receipt:
-    ///  1. each item is split equally between the people who ticked it (nobody ticked it:
-    ///     everyone shares it, unless `includeUnpicked` is false, e.g. for an estimate);
-    ///  2. `extras` (VAT, service) is shared in proportion to each person's items.
-    /// Every participant gets an entry (0 if they had nothing), and the amounts add up
-    /// exactly to the items plus extras: leftover fils go to the largest remainders.
-    func itemisedShares(includeUnpicked: Bool = true) -> [String: Money] {
-        var fils: [String: Int] = Dictionary(uniqueKeysWithValues: participantIds.map { ($0, 0) })
+    /// How much of an item this person chose, in parts.
+    func parts(of item: ReceiptItem, by userId: String) -> Int { picks[userId]?[item.id] ?? 0 }
+
+    /// How much of an item is still free, in parts (`besides`: as if this person had none).
+    func partsLeft(of item: ReceiptItem, besides userId: String? = nil) -> Int {
+        let taken = picks.reduce(0) { $1.key == userId ? $0 : $0 + ($1.value[item.id] ?? 0) }
+        return max(0, item.parts - taken)
+    }
+
+    /// Items with something nobody has chosen yet.
+    var itemsLeft: [ReceiptItem] { items.filter { partsLeft(of: $0) > 0 } }
+
+    /// What nobody has chosen yet comes to, with its part of the extras and discount.
+    var amountLeft: Money {
+        price(of: Dictionary(uniqueKeysWithValues: itemsLeft.map { ($0.id, partsLeft(of: $0)) }))
+    }
+
+    /// The people who had this item (in the Qattah's order).
+    func pickers(of item: ReceiptItem) -> [String] {
+        participantIds.filter {
+            isPicking ? parts(of: item, by: $0) > 0 : claims[$0, default: []].contains(item.id)
+        }
+    }
+
+    /// The price of a choice: its part of each line, then its part of extras and discount.
+    private func price(of choice: [String: Int]) -> Money {
+        let whole = itemsTotal.fils
+        guard whole > 0 else { return .zero }
+        let mine = items.reduce(0) { sum, item in
+            sum + (item.lineTotal.fils * (choice[item.id] ?? 0) + item.parts / 2) / item.parts
+        }
+        return Money(fils: (billTotal.fils * mine + whole / 2) / whole)
+    }
+
+    enum ChoiceError: LocalizedError, Equatable {
+        case nothingChosen, notEnoughLeft(String), alreadyPaid
+        var errorDescription: String? {
+            switch self {
+            case .nothingChosen: "Choose what you had first."
+            case .notEnoughLeft(let name): "Someone just chose \(name). Check what's left and try again."
+            case .alreadyPaid: "You've already paid for these items, so they can't be removed."
+            }
+        }
+    }
+
+    /// Records what this person had and returns what they still have to pay for it.
+    /// (`paid` is not touched: that happens with the receipt.) Members can add more later
+    /// but not take back what they paid for; the host can change theirs.
+    mutating func choose(_ choice: [String: Int], by userId: String) throws -> Money {
+        let choice = choice.filter { $0.value > 0 }
+        let isHost = userId == hostId
         for item in items {
-            var people = pickers(of: item.id)
-            if people.isEmpty {
-                guard includeUnpicked else { continue }
-                people = participantIds
-            }
-            for (person, part) in zip(people, item.lineTotal.split(into: people.count)) {
-                fils[person, default: 0] += part.fils
-            }
+            let wanted = choice[item.id] ?? 0
+            if wanted > partsLeft(of: item, besides: userId) { throw ChoiceError.notEnoughLeft(item.name) }
+            if !isHost, wanted < parts(of: item, by: userId) { throw ChoiceError.alreadyPaid }
         }
-        let base = fils.values.reduce(0, +)
-        if extras.fils > 0, base > 0 {
-            var given = 0
-            var remainders: [(person: String, rest: Int)] = []
-            for person in participantIds {
-                let exact = extras.fils * (fils[person] ?? 0)
-                fils[person, default: 0] += exact / base
-                given += exact / base
-                remainders.append((person, exact % base))
-            }
-            var left = extras.fils - given
-            for entry in remainders.sorted(by: { $0.rest > $1.rest }) where left > 0 {
-                fils[entry.person, default: 0] += 1
-                left -= 1
-            }
+        if choice.isEmpty {
+            guard isHost, picks[userId] != nil else { throw ChoiceError.nothingChosen }
+            picks[userId] = nil
+            shares[userId] = nil
+            return .zero
         }
-        return fils.mapValues { Money(fils: $0) }
+        picks[userId] = choice
+        shares[userId] = nil
+        // Whoever takes the last piece pays what's left of the bill, so it adds up to the fils.
+        let share = itemsLeft.isEmpty ? billTotal - shares.values.reduce(.zero, +) : price(of: choice)
+        shares[userId] = max(.zero, share)
+        return max(.zero, share - (paid[userId] ?? .zero))
+    }
+}
+
+extension ReceiptItem {
+    /// A whole piece → "1", one and a half → "1½", a third → "⅓", a seventh → "1/7".
+    static func text(parts: Int) -> String {
+        let whole = parts / partsPerPiece, rest = parts % partsPerPiece
+        guard rest > 0 else { return "\(whole)" }
+        var (a, b) = (partsPerPiece, rest)
+        while b > 0 { (a, b) = (b, a % b) }
+        let plain = "\(rest / a)/\(partsPerPiece / a)"
+        let short = ["1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾", "1/5": "⅕", "1/6": "⅙", "1/8": "⅛"]
+        guard whole > 0 else { return short[plain] ?? plain }
+        return short[plain].map { "\(whole)\($0)" } ?? "\(whole) \(plain)"
     }
 }

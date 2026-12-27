@@ -35,10 +35,9 @@ final class QattahDetailViewModel {
 
     var isOpen: Bool { qattah?.status == .open }
 
-    /// Members who still owe money (equal / custom / a finalised receipt), host not included.
+    /// Members who still have to pay (receipt: who haven't chosen anything), host not included.
     var unpaidIds: [String] {
-        guard let qattah, qattah.kind == .equal || qattah.kind == .custom
-                || (qattah.kind == .itemised && !qattah.isPicking) else { return [] }
+        guard let qattah, qattah.kind == .equal || qattah.kind == .custom || qattah.kind == .itemised else { return [] }
         return qattah.participantIds.filter { $0 != qattah.hostId && !qattah.hasPaid($0) }
     }
 
@@ -114,7 +113,7 @@ final class QattahDetailViewModel {
 
     /// Host: record that a member paid outside the app (cash, transfer).
     func markPaid(_ userId: String) async {
-        guard let qattah, isHost, let share = qattah.shares[userId] else { return }
+        guard let qattah, isHost, !qattah.isPicking, let share = qattah.shares[userId] else { return }
         finishPendingCash() // a previous mark still waiting: save its receipt now
         let previous = qattah.paid[userId]
         // Only this person's entry changes, inside a transaction, so two taps at once can't overwrite each other.
@@ -158,8 +157,8 @@ final class QattahDetailViewModel {
         let host = session.currentUser?.fullName ?? "The host"
         try? await session.notifications.send(
             to: [userId], kind: .paymentReceived, module: .qattah,
-            title: "\(host) marked you as paid",
-            body: "\(qattah.title): \(amount.formatted()) in cash.", groupId: qattah.id,
+            title: "\(host) marked you as paid in \(qattah.title)",
+            body: "You gave \(amount.formatted()) in cash.", groupId: qattah.id,
             referenceId: record.id, from: uid)
     }
 
@@ -202,7 +201,9 @@ final class QattahDetailViewModel {
         for id in ids {
             let due = (qattah.shares[id] ?? .zero) - (qattah.paid[id] ?? .zero)
             let note = AppNotification(id: session.store.newId(), kind: .reminder, module: .qattah,
-                                       title: "Reminder: \(qattah.title)", body: "Your share is \(due.formatted()).",
+                                       title: qattah.isPicking ? "Choose what you had in \(qattah.title)"
+                                                               : "Your share of \(qattah.title) is still to pay",
+                                       body: qattah.isPicking ? "Then pay for your items." : "You owe \(due.formatted()).",
                                        groupId: qattah.id, fromUserId: uid)
             writes.append(BatchWrite(path: NotificationService.path(id, note.id), value: note))
         }
@@ -236,55 +237,78 @@ final class QattahDetailViewModel {
             groupId: qattah.id, from: uid)
     }
 
-    // MARK: - Receipt (R3–R4)
+    // MARK: - Receipt (R3–R4): choose what I had, then pay (host: confirm)
 
-    /// The items the signed-in person ticked.
-    var myPicks: Set<String> { Set(qattah?.claims[uid] ?? []) }
+    /// What I'm choosing now, not saved yet: item id → parts.
+    private var draft: [String: Int] = [:]
 
-    /// What the signed-in person's ticks come to so far (their part of VAT/service included,
-    /// items nobody ticked left out).
-    var myEstimate: Money { qattah?.itemisedShares(includeUnpicked: false)[uid] ?? .zero }
+    /// The least and most I can choose. A member can't take back what they paid for.
+    func range(of item: ReceiptItem) -> ClosedRange<Int> {
+        guard let qattah else { return 0...0 }
+        let most = qattah.partsLeft(of: item, besides: uid)
+        return min(isHost ? 0 : qattah.parts(of: item, by: uid), most)...most
+    }
 
-    /// Tick or untick an item I had. Only my own list changes (the rules check it).
-    func togglePick(_ itemId: String) async {
-        guard qattah?.isPicking == true else { return }
-        let me = uid
+    /// My choice for this item. Always within what's still free, even if someone else took
+    /// some while I was choosing.
+    func chosenParts(of item: ReceiptItem) -> Int {
+        let range = range(of: item)
+        return min(max(draft[item.id] ?? qattah?.parts(of: item, by: uid) ?? 0, range.lowerBound), range.upperBound)
+    }
+
+    func setParts(_ parts: Int, of item: ReceiptItem) {
+        let range = range(of: item)
+        draft[item.id] = min(max(parts, range.lowerBound), range.upperBound)
+    }
+
+    /// One more or one less piece. If less than a piece is left, it takes that.
+    func step(_ item: ReceiptItem, by pieces: Int) {
+        setParts(chosenParts(of: item) + pieces * ReceiptItem.partsPerPiece, of: item)
+    }
+
+    /// Everything I've chosen: item id → parts.
+    var myChoice: [String: Int] {
+        var choice: [String: Int] = [:]
+        for item in qattah?.items ?? [] {
+            let parts = chosenParts(of: item)
+            if parts > 0 { choice[item.id] = parts }
+        }
+        return choice
+    }
+
+    /// Something differs from what I saved.
+    var hasNewChoice: Bool { myChoice != (qattah?.picks[uid] ?? [:]) }
+
+    /// What my choice comes to, and what I still have to pay for it.
+    var myChoiceCost: (share: Money, due: Money) {
+        guard var copy = qattah, let due = try? copy.choose(myChoice, by: uid) else { return (.zero, .zero) }
+        return (copy.shares[uid] ?? .zero, due)
+    }
+
+    /// Member: pay for what I chose.
+    func payForChoice(_ amount: Money, method: PaymentRecord.Method) async throws -> PaymentRecord {
+        let record = try await QattahPaymentService(session: session)
+            .pay(amount, into: qattahId, method: method, for: myChoice)
+        draft = [:]
+        return record
+    }
+
+    /// Host: confirm what I had. The money goes to the host (they paid the bill), so their
+    /// part counts as paid. Returns true when it was saved.
+    func confirmChoice() async -> Bool {
+        guard isHost, hasNewChoice else { return false }
+        let me = uid, choice = myChoice
+        var saved = false
         await perform {
             try await self.change { qattah in
-                guard qattah.isPicking else { throw ReceiptError.finalised }
-                var mine = qattah.claims[me] ?? []
-                if let index = mine.firstIndex(of: itemId) { mine.remove(at: index) } else { mine.append(itemId) }
-                qattah.claims[me] = mine
+                guard qattah.status == .open else { throw QattahPaymentError.closed }
+                _ = try qattah.choose(choice, by: me)
+                qattah.paid[me] = qattah.shares[me]
             }
+            saved = true
         }
-    }
-
-    /// Host: everyone has ticked; work out the shares and ask for payment. Items nobody
-    /// ticked are shared by everyone. The host's own share counts as paid (they paid the
-    /// bill). After this it works like a custom split.
-    func finalise() async {
-        guard let qattah, isHost, qattah.isPicking else { return }
-        await perform {
-            let saved = try await self.session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattah.id)") { qattah in
-                guard qattah.isPicking else { throw ReceiptError.finalised }
-                let shares = qattah.itemisedShares()
-                qattah.shares = shares
-                qattah.paid[qattah.hostId] = shares[qattah.hostId] ?? .zero
-            }
-            for id in saved.participantIds where id != saved.hostId {
-                let share = saved.shares[id] ?? .zero
-                guard share > .zero else { continue }
-                try? await self.session.notifications.send(
-                    to: [id], kind: .paymentDue, module: .qattah,
-                    title: "Your share of \(saved.title) is ready",
-                    body: "\(share.formatted()) for the items you had.", groupId: saved.id, from: self.uid)
-            }
-        }
-    }
-
-    private enum ReceiptError: LocalizedError {
-        case finalised
-        var errorDescription: String? { "The host has already finalised this receipt." }
+        if saved { draft = [:] }
+        return saved
     }
 
     // MARK: - Helpers

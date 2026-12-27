@@ -42,7 +42,9 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// Set by an administrator with "Restrict account" (task X3): when the restriction ends by
     /// itself. nil while `status` is "limited" means "until an admin lifts it".
     var restrictedUntil: Date?
-    /// The administrator's short reason (also sent to the member in their notification).
+    /// Old place of the restriction reason. No longer written: the reason is private now and
+    /// lives in restrictions/{userId} (see AccountRestriction). Kept so old profiles still load,
+    /// and set to nil on every restrict / lift so any old copy is removed from the profile.
     var restrictionNote: String?
 
     var fullName: String { "\(firstName) \(surname)" }
@@ -109,4 +111,13 @@ struct SavedGroup: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var personIds: [String]
     var createdAt: Date = .now
+}
+
+/// A restricted account (task X3) can't join new groups, also by accepting an invitation.
+/// Declining and leaving still work.
+enum AccountLimitError: LocalizedError, Equatable {
+    case restricted
+    var errorDescription: String? {
+        "Your account is restricted, so you can't join new groups right now. You can still decline the invitation."
+    }
 }

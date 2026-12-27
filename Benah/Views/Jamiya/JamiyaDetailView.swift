@@ -69,6 +69,7 @@ struct JamiyaDetailView: View {
                     if let latest {
                         await MemberNames.shared.load(latest.memberIds, from: session.store)
                         if latest.isDueToStart { await service.autoStartIfDue(latest.id) }
+                        await service.moveOnIfDue(latest)
                     }
                 }
                 return

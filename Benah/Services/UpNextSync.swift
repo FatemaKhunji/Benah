@@ -26,6 +26,7 @@ enum UpNextSync {
                                                         whereArray: "memberIds", contains: uid) {
                         state.jamiyas = items
                         state.publish()
+                        JamiyaReminders.jamiyasChanged(items, store: store)
                     }
                 } catch {}
             }
@@ -58,6 +59,7 @@ enum UpNextSync {
     /// have changed since the last update.
     static func appBecameActive() {
         current?.syncLiveActivity()
+        JamiyaReminders.refresh() // notifications may have been allowed or turned off in Settings
     }
 
     /// The latest lists from Firestore, and what was saved last.
@@ -91,6 +93,7 @@ enum UpNextSync {
 
     /// Signed out: the widget goes back to "Open Benah".
     static func clear() {
+        JamiyaReminders.signedOut()
         LiveActivitySync.endAll()
         guard UpNextStore.load() != nil else { return }
         UpNextStore.clear()
@@ -141,8 +144,8 @@ enum UpNextBuilder {
         let id = "jamiya-\(jamiya.id)"
         let round = "round \(jamiya.currentRound) of \(jamiya.memberCount)"
         let joined = jamiya.memberIds.count - jamiya.invited.count
-        let paid = UpNextItem.Progress(done: jamiya.memberIds.filter(jamiya.hasPaid).count,
-                                       total: jamiya.memberCount)
+        let progress = jamiya.roundProgress
+        let paid = UpNextItem.Progress(done: progress.done, total: progress.total)
         switch jamiya.listGroup(for: uid) {
         case .invitation:
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaInvitation,
@@ -158,14 +161,14 @@ enum UpNextBuilder {
                 return UpNextItem(id: id, module: .jamiya, step: .jamiyaStarts, title: jamiya.name,
                                   detail: "\(jamiya.memberCount) members", date: jamiya.firstPayoutDate)
             }
-            if !jamiya.hasPaid(uid) {
+            if jamiya.needsToPay(uid, now: now) {
                 return UpNextItem(id: id, module: .jamiya, step: .payJamiya, title: jamiya.name,
                                   detail: round, date: jamiya.dueDayStart(ofRound: jamiya.currentRound),
                                   progress: paid)
             }
             guard jamiya.currentRound < jamiya.memberCount else { return nil }
             return UpNextItem(id: id, module: .jamiya, step: .jamiyaNextPayment, title: jamiya.name,
-                              detail: "\(round) paid", date: jamiya.date(ofRound: jamiya.currentRound + 1),
+                              detail: jamiya.isReceiving(uid) ? "\(round), your turn" : "\(round) \(jamiya.hasPaid(uid) ? "paid" : "sent")", date: jamiya.date(ofRound: jamiya.currentRound + 1),
                               progress: paid)
         }
     }
@@ -213,6 +216,12 @@ enum UpNextBuilder {
             return UpNextItem(id: id, module: .qattah, step: .qattahVote,
                               title: qattah.title, detail: "vote on the money",
                               progress: .init(done: qattah.participantIds.filter { qattah.votes[$0] != nil }.count,
+                                              total: qattah.participantIds.count))
+        // A receipt: I haven't chosen what I had (the amount isn't known until I do).
+        case .open where qattah.isPicking && !qattah.isSettled && uid != qattah.hostId && qattah.shares[uid] == nil:
+            return UpNextItem(id: id, module: .qattah, step: .qattahShare,
+                              title: qattah.title, detail: "choose your items",
+                              progress: .init(done: qattah.participantIds.filter { qattah.shares[$0] != nil }.count,
                                               total: qattah.participantIds.count))
         case .open:
             guard let share = qattah.shares[uid], !qattah.hasPaid(uid) else { return nil }

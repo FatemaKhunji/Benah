@@ -23,6 +23,9 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(qattah.items.first?.quantity, 1)
         XCTAssertEqual(qattah.shares["b"], Money(fils: 2000))
         XCTAssertNil(qattah.lastRemindedAt)
+        XCTAssertEqual(qattah.discount, .zero)
+        XCTAssertEqual(qattah.picks, [:])
+        XCTAssertEqual(qattah.items.first?.lineTotal, Money(fils: 3000))
     }
 
     func testLabelWordsMatchWholeWordsOnly() {
@@ -52,9 +55,13 @@ final class ReceiptTests: XCTestCase {
             "Cash  5.000",
             "Change  0.710",
         ])
-        XCTAssertEqual(parsed.items.map(\.name), ["2 × Chicken shawarma", "Karak", "Pepsi"])
-        XCTAssertEqual(parsed.items.map(\.price), [Money(fils: 3000), Money(fils: 400), Money(fils: 500)])
-        XCTAssertEqual(parsed.extras, Money(fils: 390))
+        XCTAssertEqual(parsed.items.map(\.name), ["Chicken shawarma", "Karak", "Pepsi"])
+        XCTAssertEqual(parsed.items.map(\.total), [Money(fils: 3000), Money(fils: 400), Money(fils: 500)])
+        XCTAssertEqual(parsed.items.map(\.quantity), [2, 2, 1])
+        XCTAssertEqual(parsed.items.map(\.unitPrice), [Money(fils: 1500), Money(fils: 200), Money(fils: 500)])
+        XCTAssertEqual(parsed.vat, Money(fils: 390))
+        XCTAssertFalse(parsed.vatIncluded)
+        XCTAssertFalse(parsed.vatUncertain)
         XCTAssertEqual(parsed.total, Money(fils: 4290))
     }
 
@@ -67,12 +74,12 @@ final class ReceiptTests: XCTestCase {
     func testServiceChargeCountsAsExtra() {
         let parsed = ReceiptParser.parse(["Burger  2.500", "Service charge 5%  0.125"])
         XCTAssertEqual(parsed.items.count, 1)
-        XCTAssertEqual(parsed.extras, Money(fils: 125))
+        XCTAssertEqual(parsed.service, Money(fils: 125))
         XCTAssertNil(parsed.total)
     }
 
     func testRowsAtTheSameHeightBecomeOneRow() {
-        let rows = ReceiptScanner.group([
+        let rows = ReceiptRows.group([
             .init(text: "3.000", box: CGRect(x: 0.8, y: 0.70, width: 0.1, height: 0.02)),
             .init(text: "Shawarma", box: CGRect(x: 0.1, y: 0.701, width: 0.3, height: 0.02)),
             .init(text: "TOTAL 3.000", box: CGRect(x: 0.1, y: 0.50, width: 0.8, height: 0.02)),
@@ -80,50 +87,416 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(rows, ["Shawarma  3.000", "TOTAL 3.000"])
     }
 
-    // MARK: Shares from ticks
+    // MARK: Discounts
 
-    private func receipt(claims: [String: [String]], extras: Int = 0) -> Qattah {
+    func testDiscountIsReadAndTheDiscountedTotalWins() {
+        // The case from the review: subtotal 12, total 10 after the discount, 20 paid in cash.
+        let parsed = ReceiptParser.parse([
+            "Mixed grill  8.000", "Hummus  4.000",
+            "Subtotal  12.000", "Discount  -2.000", "Total  10.000", "Cash  20.000", "Change  10.000",
+        ])
+        XCTAssertEqual(parsed.items.count, 2)
+        XCTAssertEqual(parsed.discount, Money(fils: 2000))
+        XCTAssertEqual(parsed.total, Money(fils: 10000))
+    }
+
+    func testDiscountPrintedInOtherWays() {
+        for row in ["Discount 10%  (1.000)", "Less discount  1.000-", "Promo  -1.000", "خصم  ١٫٠٠٠", "Coupon BD 1.000"] {
+            let parsed = ReceiptParser.parse(["Pizza  10.000", row, "Total  9.000"])
+            XCTAssertEqual(parsed.discount, Money(fils: 1000), row)
+            XCTAssertEqual(parsed.items.count, 1, row)
+            XCTAssertEqual(parsed.total, Money(fils: 9000), row)
+        }
+    }
+
+    func testDiscountAlreadyInTheItemPricesIsNotTakenTwice() {
+        let parsed = ReceiptParser.parse(["Shirt  6.000", "Socks  2.000", "Total discount  2.000", "Total  8.000"])
+        XCTAssertEqual(parsed.discount, .zero)
+        XCTAssertEqual(parsed.total, Money(fils: 8000))
+    }
+
+    func testTotalBeforeTheDiscountIsNotTheTotal() {
+        let parsed = ReceiptParser.parse(["Shirt  10.000", "Total  10.000", "Discount  2.000", "Net total  8.000"])
+        XCTAssertEqual(parsed.discount, Money(fils: 2000))
+        XCTAssertEqual(parsed.total, Money(fils: 8000))
+        let other = ReceiptParser.parse(["Shirt  10.000", "Total  10.000", "Discount  2.000", "Total after discount  8.000"])
+        XCTAssertEqual(other.discount, Money(fils: 2000))
+        XCTAssertEqual(other.total, Money(fils: 8000))
+    }
+
+    // MARK: The right total
+
+    func testCashIsNeverTheTotal() {
+        let parsed = ReceiptParser.parse(["Burger  2.500", "Total  2.500", "Total paid  20.000", "Cash  20.000"])
+        XCTAssertEqual(parsed.total, Money(fils: 2500))
+    }
+
+    func testTheTotalThatAgreesWithTheItemsWins() {
+        // "Total" twice: the sums say which one is right.
+        let parsed = ReceiptParser.parse(["Burger  2.500", "Fries  1.000", "Total  3.500", "Total  35.000"])
+        XCTAssertEqual(parsed.total, Money(fils: 3500))
+    }
+
+    func testThousands() {
+        let parsed = ReceiptParser.parse(["Catering  1,234.500", "Total  1,234.500"])
+        XCTAssertEqual(parsed.items.first?.total, Money(fils: 1_234_500))
+        XCTAssertEqual(parsed.total, Money(fils: 1_234_500))
+    }
+
+    // MARK: VAT
+
+    func testVatAlreadyInThePricesIsNotAddedAgain() {
+        // 11.000 is the sum of the items: the 1.000 of VAT is inside it.
+        let parsed = ReceiptParser.parse(["Grill  7.700", "Juice  3.300", "VAT 10%  1.000", "Total  11.000"])
+        XCTAssertEqual(parsed.vat, Money(fils: 1000))
+        XCTAssertTrue(parsed.vatIncluded)
+        XCTAssertFalse(parsed.vatUncertain)
+    }
+
+    func testVatIncludedInWordsWithoutATotal() {
+        XCTAssertTrue(ReceiptParser.parse(["Grill  11.000", "Incl. VAT 10%  1.000"]).vatIncluded)
+    }
+
+    func testVatThatCannotBeCheckedIsFlagged() {
+        XCTAssertTrue(ReceiptParser.parse(["Grill  11.000", "VAT 10%  1.000"]).vatUncertain)
+    }
+
+    func testVatPrintedTwiceCountsOnce() {
+        let parsed = ReceiptParser.parse([
+            "Grill  10.000", "Total excl. VAT  10.000", "VAT 10%  1.000", "Total incl. VAT  11.000",
+            "Tax summary", "VAT 10%  1.000", "10%  10.000",
+        ])
+        XCTAssertEqual(parsed.vat, Money(fils: 1000))
+        XCTAssertFalse(parsed.vatIncluded)
+        XCTAssertEqual(parsed.total, Money(fils: 11000))
+        XCTAssertEqual(parsed.items.count, 1)
+    }
+
+    func testVatServiceAndDiscountTogether() {
+        let parsed = ReceiptParser.parse([
+            "Grill  10.000", "Discount  1.000", "Service 10%  0.900", "VAT 10%  0.990", "Net amount  10.890",
+        ])
+        XCTAssertEqual(parsed.total, Money(fils: 10890))
+        XCTAssertFalse(parsed.vatIncluded)
+        XCTAssertEqual(parsed.service, Money(fils: 900))
+    }
+
+    // MARK: Quantities
+
+    private func line(_ row: String, header: String? = nil) -> ParsedReceipt.Line? {
+        ReceiptParser.parse([header, row].compactMap { $0 }).items.first
+    }
+
+    func testQuantityUnitPriceAndLineTotalAreSeparate() {
+        let expected = ParsedReceipt.Line(name: "Shawarma", quantity: 2, unitPrice: Money(fils: 1500), total: Money(fils: 3000))
+        for row in ["2 x Shawarma  3.000", "2 Shawarma  3.000", "Shawarma x2  3.000", "Shawarma 2 x 1.500  3.000",
+                    "Shawarma 2 1.500 3.000", "Shawarma 1.500 2 3.000", "Shawarma @ 1.500  3.000", "2x Shawarma 1.500 3.000"] {
+            XCTAssertEqual(line(row), expected, row)
+        }
+        XCTAssertEqual(line("Shawarma 2  3.000", header: "Item  Qty  Amount"), expected)
+    }
+
+    func testNumbersInNamesAreNotQuantities() {
+        XCTAssertEqual(line("7 Up  0.300")?.name, "7 Up")
+        XCTAssertEqual(line("7 Up  0.300")?.quantity, 1)
+        XCTAssertEqual(line("Combo 3  2.500"), .init(name: "Combo 3", quantity: 1, unitPrice: Money(fils: 2500), total: Money(fils: 2500)))
+        XCTAssertEqual(line("Pepsi 330 2 0.300 0.600"), .init(name: "Pepsi 330", quantity: 2, unitPrice: Money(fils: 300), total: Money(fils: 600)))
+    }
+
+    func testThreeForOneDinarKeepsThePrintedTotal() {
+        let item = line("Croissant 3 x 0.333  1.000")
+        XCTAssertEqual(item, .init(name: "Croissant", quantity: 3, unitPrice: Money(fils: 333), total: Money(fils: 1000)))
+        let saved = ReceiptItem(id: "1", name: "Croissant", unitPrice: Money(fils: 333), quantity: 3, total: Money(fils: 1000))
+        XCTAssertEqual(saved.lineTotal, Money(fils: 1000))
+    }
+
+    func testNameOnTheRowAbove() {
+        let parsed = ReceiptParser.parse(["Qty  Description  Amount", "Chicken biryani", "2 x 1.500  3.000", "Total  3.000"])
+        XCTAssertEqual(parsed.items, [.init(name: "Chicken biryani", quantity: 2, unitPrice: Money(fils: 1500), total: Money(fils: 3000))])
+    }
+
+    // MARK: Arabic and bilingual receipts
+
+    private func block(_ text: String, x: CGFloat, y: CGFloat) -> ReceiptRows.Block {
+        .init(text: text, box: CGRect(x: x, y: y, width: 0.1, height: 0.02))
+    }
+
+    func testArabicReceiptIsReadFromTheRight() {
+        let rows = ReceiptRows.group([
+            // المبلغ | السعر | الكمية | الصنف (amount on the left, name on the right)
+            block("٣٫٠٠٠", x: 0.05, y: 0.8), block("١٫٥٠٠", x: 0.3, y: 0.8), block("٢", x: 0.5, y: 0.8), block("شاورما", x: 0.8, y: 0.8),
+            block("0.500", x: 0.05, y: 0.7), block("ماء", x: 0.8, y: 0.7),
+            block("0.350", x: 0.05, y: 0.6), block("ضريبة القيمة المضافة", x: 0.7, y: 0.6),
+            block("3.850", x: 0.05, y: 0.5), block("الإجمالي", x: 0.8, y: 0.5),
+            block("5.000", x: 0.05, y: 0.4), block("نقدا", x: 0.8, y: 0.4),
+        ])
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items, [
+            .init(name: "شاورما", quantity: 2, unitPrice: Money(fils: 1500), total: Money(fils: 3000)),
+            .init(name: "ماء", quantity: 1, unitPrice: Money(fils: 500), total: Money(fils: 500)),
+        ])
+        XCTAssertEqual(parsed.vat, Money(fils: 350))
+        XCTAssertFalse(parsed.vatIncluded)
+        XCTAssertEqual(parsed.total, Money(fils: 3850))
+    }
+
+    func testArabicRowReadAsOneBlock() {
+        XCTAssertEqual(line("3.000 1.500 2 شاورما"),
+                       .init(name: "شاورما", quantity: 2, unitPrice: Money(fils: 1500), total: Money(fils: 3000)))
+    }
+
+    func testBilingualRowKeepsBothNames() {
+        let rows = ReceiptRows.group([
+            block("Chicken", x: 0.05, y: 0.8), block("دجاج", x: 0.4, y: 0.8), block("2.000", x: 0.85, y: 0.8),
+            block("Total", x: 0.05, y: 0.7), block("المجموع", x: 0.4, y: 0.7), block("2.000", x: 0.85, y: 0.7),
+        ])
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items.map(\.name), ["Chicken دجاج"])
+        XCTAssertEqual(parsed.total, Money(fils: 2000))
+    }
+
+    func testBilingualRowsWithThePriceInTheMiddle() {
+        let rows = ReceiptRows.group([
+            block("Chicken", x: 0.05, y: 0.8), block("2.000", x: 0.45, y: 0.8), block("دجاج", x: 0.8, y: 0.8),
+            block("Shawarma", x: 0.05, y: 0.75), block("2", x: 0.3, y: 0.75), block("1.500", x: 0.4, y: 0.75),
+            block("3.000", x: 0.55, y: 0.75), block("شاورما", x: 0.8, y: 0.75),
+            block("VAT 10%", x: 0.05, y: 0.7), block("0.500", x: 0.45, y: 0.7), block("ضريبة 10%", x: 0.8, y: 0.7),
+            block("Total", x: 0.05, y: 0.6), block("5.500", x: 0.45, y: 0.6), block("الإجمالي", x: 0.8, y: 0.6),
+            block("Cash", x: 0.05, y: 0.5), block("10.000", x: 0.45, y: 0.5), block("نقدا", x: 0.8, y: 0.5),
+        ])
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items, [
+            .init(name: "Chicken دجاج", quantity: 1, unitPrice: Money(fils: 2000), total: Money(fils: 2000)),
+            .init(name: "Shawarma شاورما", quantity: 2, unitPrice: Money(fils: 1500), total: Money(fils: 3000)),
+        ])
+        XCTAssertEqual(parsed.vat, Money(fils: 500))
+        XCTAssertFalse(parsed.vatIncluded)
+        XCTAssertEqual(parsed.total, Money(fils: 5500))
+    }
+
+    func testPriceInTheMiddleReadAsOneBlock() {
+        XCTAssertEqual(ReceiptParser.parse(["Tea  0.500", "Total 0.500 الإجمالي"]).total, Money(fils: 500))
+        XCTAssertNil(ReceiptParser.split("Save 1.000 today"))
+        XCTAssertNil(ReceiptParser.split("1.500 each"))
+    }
+
+    // MARK: Words and numbers that look like something else
+
+    func testQuantityColumnBeforeTheNames() {
+        let header = "Qty  Description  Amount"
+        XCTAssertEqual(line("1 Pepsi 330  0.300", header: header),
+                       .init(name: "Pepsi 330", quantity: 1, unitPrice: Money(fils: 300), total: Money(fils: 300)))
+        XCTAssertEqual(line("2 Combo 3  5.000", header: header),
+                       .init(name: "Combo 3", quantity: 2, unitPrice: Money(fils: 2500), total: Money(fils: 5000)))
+        XCTAssertEqual(line("Pepsi 330  0.300", header: "Item  Qty  Amount")?.quantity, 1)
+    }
+
+    func testLessSugarIsNotADiscount() {
+        let parsed = ReceiptParser.parse(["Karak less sugar  0.300", "Total  0.300"])
+        XCTAssertEqual(parsed.items.map(\.name), ["Karak less sugar"])
+        XCTAssertEqual(parsed.discount, .zero)
+    }
+
+    // MARK: Two real receipts
+
+    /// A block where it is on the photo: left, top and height in pixels of a 1500 × 2000 copy.
+    private func at(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 30) -> ReceiptRows.Block {
+        .init(text: text, box: CGRect(x: x / 1500, y: 1 - (y + height / 2) / 2000, width: width / 1500, height: height / 2000))
+    }
+
+    func testDeliveryReceiptWithPricesOnTwoLines() {
+        let rows = ReceiptRows.group([
+            at("talabat #7937", 660, 110, 300, 40), at("26.12.2026 03:17", 680, 220, 270), at("2 Items", 775, 662, 115),
+            at("1 x", 645, 745, 40), at("Angus", 702, 750, 110), at("BHD3.", 952, 740, 85, 25), at("900", 988, 766, 48, 25),
+            at("Pepperoni", 702, 787, 180), at("Pizza", 706, 824, 90), at("Burger", 706, 861, 120),
+            at("1 x Without", 710, 908, 170), at("Vegetable", 710, 938, 150), at("--", 1032, 925, 20),
+            at("1 x Single Patty", 715, 988, 230), at("--", 1040, 990, 20),
+            at("1 x Without Pickles", 718, 1035, 285), at("1 x Not Spicy", 728, 1165, 210),
+            at("1 x Chicken", 732, 1218, 185), at("BHD1", 1032, 1218, 65, 25), at(".000", 1052, 1246, 52, 25),
+            at("Strips (2 Pcs)", 732, 1250, 212),
+            at("1 x", 672, 1303, 40), at("Homemad", 737, 1310, 200), at("BHD0.", 1015, 1308, 90, 25), at("400", 1052, 1340, 55, 25),
+            at("e Burger", 737, 1352, 170), at("Sauce", 740, 1394, 115),
+            at("** No cutlery.", 770, 1472, 240),
+            at("Subtotal", 682, 1567, 130), at("BHD5.", 1008, 1552, 98, 28), at("300", 1048, 1592, 60, 28),
+            at("Service Fee", 684, 1636, 148), at("BHD0.", 1025, 1628, 85, 25), at("160", 1062, 1659, 50, 25),
+            at("Discount", 684, 1702, 115), at("BHD2", 1028, 1694, 75, 25), at("000", 1060, 1722, 50, 25),
+            at("Total", 685, 1797, 118, 45), at("BHD3.", 1000, 1782, 106, 30), at("460", 1045, 1825, 68, 30),
+            at("VAT (Incl.)", 686, 1878, 130), at("--", 1095, 1883, 18),
+        ])
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items.map(\.name), ["Angus Pepperoni Pizza Burger", "Chicken Strips (2 Pcs)", "Homemad e Burger Sauce"])
+        XCTAssertEqual(parsed.items.map(\.total), [Money(fils: 3900), Money(fils: 1000), Money(fils: 400)])
+        XCTAssertEqual(parsed.service, Money(fils: 160))
+        XCTAssertEqual(parsed.discount, Money(fils: 2000))
+        XCTAssertEqual(parsed.total, Money(fils: 3460))
+        XCTAssertEqual(parsed.vat, .zero)
+    }
+
+    /// The seven lines of the market receipt: (number and name, barcode, quantity, price, amount).
+    private let market: [(name: String, code: String, qty: Int, price: Int, total: Int)] = [
+        ("1  HARIBO MEGA ROULETTE 45GM", "8691216097056", 1, 300, 300),
+        ("2  FONZIES BIG RING CHEESE SNACK 60G", "9556072140058", 2, 500, 1000),
+        ("3  SKY CHIPS 22GM", "9501100015587", 1, 125, 125),
+        ("4  OKAY CHIPS SALTED 30GM", "2010100142294", 4, 200, 800),
+        ("5  TT PEACH ICE TEA 330ML", "6254000157231", 1, 300, 300),
+        ("6  AWAL STAR CHEESE CHIPS", "6084001191336", 3, 100, 300),
+        ("7  SUPER BLUEBERRY DRINK", "6251897001135", 2, 300, 600),
+    ]
+
+    private enum AmountRow { case barcode, name, own, after }
+
+    private func checkMarket(_ place: AmountRow, file: StaticString = #filePath, line: UInt = #line) {
+        var rows = ["CR No : 50532 -14", "Mob No : 33164567", "SL  Commodity  Qty  Price  Amt",
+                    "لا  اسم العنصر  الكمية  السعر  إجمالي"]
+        for item in market {
+            let amount = Money(fils: item.total).plainText
+            let numbers = "\(item.code)  \(item.qty).00  \(Money(fils: item.price).plainText)"
+            switch place {
+            case .barcode: rows += [item.name, numbers + "  " + amount]
+            case .name: rows += [item.name + "  " + amount, numbers]
+            case .own: rows += [item.name, amount, numbers]
+            case .after: rows += [item.name, numbers, amount]
+            }
+        }
+        rows += ["Total Qty :  14.00", "Total Amount / المبلغ الإجمالي :  3.425", "Net Amount / كمية الشبكة  3.425",
+                 "Pay By Card / الدفع عن طريق البطاقة  3.425", "Pay By BenefitPay /  0.000", "Balance/ توازن :  0.000"]
+        let parsed = ReceiptParser.parse(rows)
+        XCTAssertEqual(parsed.items.map(\.name), market.map { String($0.name.dropFirst(3)) }, file: file, line: line)
+        XCTAssertEqual(parsed.items.map(\.quantity), market.map(\.qty), file: file, line: line)
+        XCTAssertEqual(parsed.items.map(\.unitPrice.fils), market.map(\.price), file: file, line: line)
+        XCTAssertEqual(parsed.items.map(\.total.fils), market.map(\.total), file: file, line: line)
+        XCTAssertEqual(parsed.total, Money(fils: 3425), file: file, line: line)
+        XCTAssertEqual(parsed.discount, .zero, file: file, line: line)
+    }
+
+    func testMarketReceiptWithTheAmountOnTheBarcodeRow() { checkMarket(.barcode) }
+    /// The photo is a little tilted, so the amount can land on the name's row instead.
+    func testMarketReceiptWithTheAmountOnTheNameRow() { checkMarket(.name) }
+    func testMarketReceiptWithTheAmountOnItsOwnRow() { checkMarket(.own) }
+    func testMarketReceiptWithTheAmountUnderTheNumbers() { checkMarket(.after) }
+
+    /// Seen on a real scan: "1.00" was read as "100" and ended up in the name.
+    func testQuantityReadWithoutItsDot() {
+        let header = "SL  Commodity  Qty  Price  Amt"
+        XCTAssertEqual(ReceiptParser.parse([header, "1  HARIBO MEGA ROULETTE 45GM  100  0.300", "8691216097056  0.300"]).items,
+                       [.init(name: "HARIBO MEGA ROULETTE 45GM", quantity: 1, unitPrice: Money(fils: 300), total: Money(fils: 300))])
+        XCTAssertEqual(line("CHIPS  400  0.200  0.800", header: header),
+                       .init(name: "CHIPS", quantity: 4, unitPrice: Money(fils: 200), total: Money(fils: 800)))
+        XCTAssertEqual(line("Pepsi 300  0.300", header: header)?.name, "Pepsi 300")
+    }
+
+    func testNetAmountWinsOverTheTotalBeforeIt() {
+        let parsed = ReceiptParser.parse(["Rice  4.000", "Total Amount  4.000", "Discount  0.500",
+                                          "Net Amount / كمية الشبكة  3.500"])
+        XCTAssertEqual(parsed.total, Money(fils: 3500))
+    }
+
+    func testPricesReadSlightlyWrong() {
+        XCTAssertEqual(ReceiptParser.split("Sauce  BHDO.400")?.price, Money(fils: 400))
+        XCTAssertEqual(ReceiptParser.split("Chips  0 800")?.price, Money(fils: 800))
+        let rows = ReceiptRows.group([at("Service Fee", 684, 1636, 148), at("BHDO.", 1025, 1628, 85, 25), at("160", 1062, 1659, 50, 25)])
+        XCTAssertEqual(ReceiptParser.parse(rows).service, Money(fils: 160))
+    }
+
+    // MARK: Choosing and paying
+
+    private let one = ReceiptItem.partsPerPiece
+
+    private func receipt(extras: Int = 0, discount: Int = 0) -> Qattah {
         var qattah = Qattah(id: "q", title: "Dinner", kind: .itemised, hostId: "h", participantIds: ["h", "a", "b"])
         qattah.items = [
-            ReceiptItem(id: "1", name: "Grill", unitPrice: Money(fils: 3000)),
-            ReceiptItem(id: "2", name: "Juice", unitPrice: Money(fils: 1000)),
-            ReceiptItem(id: "3", name: "Salad", unitPrice: Money(fils: 1500)),
+            ReceiptItem(id: "chips", name: "Chips", unitPrice: Money(fils: 200), quantity: 4),
+            ReceiptItem(id: "pizza", name: "Pizza", unitPrice: Money(fils: 3200)),
         ]
         qattah.extras = Money(fils: extras)
-        qattah.total = qattah.itemsTotal + qattah.extras
-        qattah.claims = claims
+        qattah.discount = Money(fils: discount)
+        qattah.total = qattah.billTotal
         return qattah
     }
 
-    func testSharedItemIsSplitAndVatIsProportional() {
-        let qattah = receipt(claims: ["h": ["1"], "a": ["2", "3"], "b": ["3"]], extras: 550)
-        let shares = qattah.itemisedShares()
-        // Items: h 3.000, a 1.000 + 0.750, b 0.750 → VAT 0.550 in the same proportion.
-        XCTAssertEqual(shares["h"], Money(fils: 3300))
-        XCTAssertEqual(shares["a"], Money(fils: 1925))
-        XCTAssertEqual(shares["b"], Money(fils: 825))
-        XCTAssertEqual(shares.values.reduce(.zero, +), qattah.total)
+    /// Pays what the choice costs, like the pay screen does.
+    private func pay(_ choice: [String: Int], by person: String, in qattah: inout Qattah) throws {
+        var preview = qattah
+        let due = try preview.choose(choice, by: person)
+        try QattahPaymentService.apply(due, for: choice, by: person, to: &qattah)
     }
 
-    func testItemsNobodyTickedAreSharedByEveryone() {
-        let qattah = receipt(claims: ["a": ["2"]])
-        let shares = qattah.itemisedShares()
-        // Nobody ticked the grill (3.000) or salad (1.500): split three ways. The juice is a's.
-        XCTAssertEqual(shares["a"], Money(fils: 1000 + 1000 + 500))
-        XCTAssertEqual(shares["h"], Money(fils: 1000 + 500))
-        XCTAssertEqual(shares["b"], Money(fils: 1000 + 500))
-        XCTAssertEqual(shares.values.reduce(.zero, +), qattah.total)
-        XCTAssertEqual(qattah.unpickedItems.map(\.id), ["1", "3"])
+    func testEachPersonPaysForTheQuantityTheyHad() throws {
+        var qattah = receipt()
+        XCTAssertTrue(qattah.isPicking)
+        try pay(["chips": one], by: "a", in: &qattah)
+        XCTAssertEqual(qattah.paid["a"], Money(fils: 200))
+        XCTAssertEqual(qattah.partsLeft(of: qattah.items[0]), 3 * one)
+        // Paying needs nobody else: b can pay too, and it isn't settled until all is chosen.
+        try pay(["chips": 3 * one], by: "b", in: &qattah)
+        XCTAssertEqual(qattah.paid["b"], Money(fils: 600))
+        XCTAssertTrue(qattah.isPicking)
+        XCTAssertFalse(qattah.isSettled)
+        XCTAssertEqual(qattah.amountLeft, Money(fils: 3200))
     }
 
-    func testEstimateLeavesOutUntickedItems() {
-        let qattah = receipt(claims: ["a": ["2"]])
-        XCTAssertEqual(qattah.itemisedShares(includeUnpicked: false)["a"], Money(fils: 1000))
-        XCTAssertEqual(qattah.itemisedShares(includeUnpicked: false)["b"], .zero)
+    func testAPieceCanBeSharedAndTheBillAddsUpExactly() throws {
+        var qattah = receipt(extras: 401, discount: 100)
+        try pay(["pizza": one / 3, "chips": one], by: "a", in: &qattah)
+        try pay(["pizza": one / 3, "chips": 2 * one], by: "b", in: &qattah)
+        XCTAssertEqual(try qattah.choose(["pizza": one / 3, "chips": one], by: "h"), qattah.shares["h"])
+        qattah.paid["h"] = qattah.shares["h"]
+        XCTAssertTrue(qattah.isSettled)
+        XCTAssertEqual(qattah.collected, qattah.total)
     }
 
-    func testSharesAlwaysAddUpExactly() {
-        let qattah = receipt(claims: ["h": ["1", "2"], "a": ["2", "3"], "b": ["1", "3"]], extras: 777)
-        XCTAssertEqual(qattah.itemisedShares().values.reduce(.zero, +), qattah.total)
+    func testNobodyCanTakeMoreThanIsLeft() throws {
+        var qattah = receipt()
+        try pay(["chips": 3 * one], by: "a", in: &qattah)
+        XCTAssertThrowsError(try pay(["chips": 2 * one], by: "b", in: &qattah)) {
+            XCTAssertEqual($0 as? Qattah.ChoiceError, .notEnoughLeft("Chips"))
+        }
+        XCTAssertNil(qattah.paid["b"])
+    }
+
+    func testAMemberCanAddMoreButNotTakeBack() throws {
+        var qattah = receipt()
+        try pay(["chips": one], by: "a", in: &qattah)
+        try pay(["chips": 2 * one], by: "a", in: &qattah)
+        XCTAssertEqual(qattah.paid["a"], Money(fils: 400))
+        XCTAssertThrowsError(try qattah.choose(["chips": one], by: "a")) {
+            XCTAssertEqual($0 as? Qattah.ChoiceError, .alreadyPaid)
+        }
+    }
+
+    func testTheHostCanChangeTheirChoice() throws {
+        var qattah = receipt()
+        _ = try qattah.choose(["pizza": one], by: "h")
+        XCTAssertEqual(qattah.shares["h"], Money(fils: 3200))
+        _ = try qattah.choose(["chips": one], by: "h")
+        XCTAssertEqual(qattah.shares["h"], Money(fils: 200))
+        _ = try qattah.choose([:], by: "h")
+        XCTAssertNil(qattah.shares["h"])
+        XCTAssertTrue(qattah.isPicking)
+    }
+
+    func testAWrongAmountIsNotCharged() throws {
+        var qattah = receipt()
+        XCTAssertThrowsError(try QattahPaymentService.apply(Money(fils: 1), for: ["pizza": one], by: "a", to: &qattah))
+        XCTAssertThrowsError(try QattahPaymentService.apply(Money(fils: 1), for: nil, by: "a", to: &qattah))
+        qattah.status = .closed
+        XCTAssertThrowsError(try QattahPaymentService.apply(Money(fils: 3200), for: ["pizza": one], by: "a", to: &qattah))
+        XCTAssertNil(qattah.paid["a"])
+    }
+
+    func testAReceiptFinalisedByAnOlderVersionStillWorks() throws {
+        var qattah = receipt()
+        qattah.shares = ["h": .zero, "a": Money(fils: 3000), "b": Money(fils: 1000)]
+        qattah.paid = ["h": .zero]
+        XCTAssertFalse(qattah.isPicking)
+        try QattahPaymentService.apply(Money(fils: 3000), for: nil, by: "a", to: &qattah)
+        XCTAssertFalse(qattah.isSettled)
+        try QattahPaymentService.apply(Money(fils: 1000), for: nil, by: "b", to: &qattah)
+        XCTAssertTrue(qattah.isSettled)
+    }
+
+    func testPartsAreShownAsFractions() {
+        XCTAssertEqual([0, one, one / 2, one * 3 / 2, one / 3, one / 7, one * 8 / 7, 2 * one].map(ReceiptItem.text(parts:)),
+                       ["0", "1", "½", "1½", "⅓", "1/7", "1 1/7", "2"])
     }
 }

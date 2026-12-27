@@ -67,6 +67,22 @@ enum BiometricService {
             return false
         }
     }
+    
+    /// True when this iPhone has a passcode (or Face ID / Touch ID), so App lock can work.
+    static var canLock: Bool {
+        var error: NSError?
+        return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+    }
+
+    /// Face ID or Touch ID, and the iPhone's passcode if that doesn't work.
+    static func unlock(reason: String) async -> Bool {
+        let context = LAContext()
+        do {
+            return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+        } catch {
+            return false
+        }
+    }
 }
 
 /// Face ID log in: after a password log in (or sign-up), the number and password are kept

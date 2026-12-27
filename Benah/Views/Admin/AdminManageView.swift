@@ -10,6 +10,7 @@ import SwiftUI
 
 struct AdminManageView: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
     @State private var announcements: [Announcement] = []
     @State private var pauseTarget: Module?
@@ -22,7 +23,7 @@ struct AdminManageView: View {
     @State private var done: String?
 
     private var active: [Announcement] {
-        announcements.filter(\.isActive).sorted { $0.createdAt > $1.createdAt }
+        announcements.filter { $0.isShowing() }.sorted { $0.createdAt > $1.createdAt }
     }
 
     var body: some View {
@@ -43,7 +44,9 @@ struct AdminManageView: View {
             announcementsSection
             Section {
                 NavigationLink { AdminActionLogView() } label: {
-                    ProfileRow(icon: .clock, title: "Action log", subtitle: "Every admin action: who, what, when")
+                    ProfileRow(icon: .clock, title: "Action log",
+                               subtitle: isSuperAdmin ? "Every admin action: who, what, when"
+                                                      : "Your admin actions: what, when")
                 }
             }
         }
@@ -72,7 +75,7 @@ struct AdminManageView: View {
             }
         }
         .sheet(isPresented: $showCompose) {
-            AdminAnnouncementSheet { title, body in await post(title: title, body: body) }
+            AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
         }
         .alert("Pause \(pauseTarget?.displayName ?? "")?", isPresented: Binding(
             get: { pauseTarget != nil }, set: { if !$0 { pauseTarget = nil } })) {
@@ -167,7 +170,8 @@ struct AdminManageView: View {
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        Text("By \(item.adminName) · \(item.createdAt.formatted(.relative(presentation: .named)))")
+                        Text("By \(item.adminName) · \(item.createdAt.formatted(.relative(presentation: .named)))"
+                             + (item.endsAt.map { " · Ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))" } ?? ""))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textTertiary)
                     }
@@ -180,7 +184,7 @@ struct AdminManageView: View {
         } header: {
             Text("Announcements")
         } footer: {
-            Text("Shows at the top of every member's Home until you end it.")
+            Text("Shows at the top of every member's Home until its end time, or until you end it.")
         }
     }
 
@@ -203,13 +207,15 @@ struct AdminManageView: View {
         }
     }
 
-    private func post(title: String, body: String) async -> Bool {
+    private func post(title: String, body: String, length: AnnouncementLength) async -> Bool {
         guard let service = session.adminService else { return false }
         isWorking = true
         defer { isWorking = false }
         do {
-            try await service.announce(title: title, body: body)
-            done = "Posted. Members see it at the top of Home."
+            let ends = length.end(from: .now)
+            try await service.announce(title: title, body: body, endsAt: ends)
+            done = "Posted. Members see it at the top of Home"
+                + (ends.map { " until \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))." } ?? ".")
             error = nil
             return true
         } catch {
@@ -231,10 +237,11 @@ struct AdminManageView: View {
 
 /// Title + message, with a preview of how members will see it.
 struct AdminAnnouncementSheet: View {
-    let onPost: (String, String) async -> Bool
+    let onPost: (String, String, AnnouncementLength) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var message = ""
+    @State private var length: AnnouncementLength = .untilEnded
     @State private var isWorking = false
 
     var body: some View {
@@ -248,6 +255,14 @@ struct AdminAnnouncementSheet: View {
                         .lineLimit(2...5)
                 } header: {
                     Text("Message (optional)")
+                }
+                Section {
+                    Picker("Show for", selection: $length) {
+                        ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
+                    }
+                } footer: {
+                    Text(length == .untilEnded ? "It shows until you end it in Manage."
+                                               : "It disappears by itself after \(length.title). You can still end it sooner.")
                 }
                 if !title.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Members will see") {
@@ -266,7 +281,7 @@ struct AdminAnnouncementSheet: View {
                     Button(isWorking ? "Posting…" : "Post") {
                         Task {
                             isWorking = true
-                            let posted = await onPost(title, message)
+                            let posted = await onPost(title, message, length)
                             isWorking = false
                             if posted { dismiss() }
                         }
@@ -282,6 +297,14 @@ struct AdminAnnouncementSheet: View {
 
 struct AdminActionLogView: View {
     @Environment(AppSession.self) private var session
+    /// The super admin reads every line; other admins only their own (the rules check it).
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
+    /// The super admin can show one admin's lines only (nil = everyone).
+    @State private var onlyAdminId: String?
+
+    init(onlyAdminId: String? = nil) {
+        _onlyAdminId = State(initialValue: onlyAdminId)
+    }
     @State private var entries: [AdminAction] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -289,21 +312,33 @@ struct AdminActionLogView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: "Every admin action", title: "Action log")
+                AdminHeader(overline: isSuperAdmin ? "Every admin action" : "Your admin actions",
+                            title: "Action log")
                     .adminListHeaderRow()
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
             }
+            if isSuperAdmin, admins.count > 1 {
+                Section {
+                    Picker("Admin", selection: $onlyAdminId) {
+                        Text("Everyone").tag(String?.none)
+                        ForEach(admins, id: \.id) { admin in
+                            Text(admin.name).tag(Optional(admin.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
             Section {
                 if isLoading {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if entries.isEmpty {
+                    AdminSkeletonRows()
+                } else if shown.isEmpty {
                     Text("Nothing yet. Each restrict, removal, report and announcement is listed here.")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    ForEach(entries) { entry in
+                    ForEach(shown) { entry in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(entry.title)
@@ -322,7 +357,9 @@ struct AdminActionLogView: View {
                     }
                 }
             } footer: {
-                Text("Lines can't be changed or deleted, not even by an admin.")
+                Text(isSuperAdmin
+                     ? "Lines can't be changed or deleted, not even by an admin."
+                     : "Lines can't be changed or deleted. Only the super admin sees every admin's actions.")
             }
         }
         .listStyle(.insetGrouped)
@@ -331,13 +368,35 @@ struct AdminActionLogView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: isSuperAdmin) { await load() }
+    }
+
+    private var shown: [AdminAction] {
+        guard let onlyAdminId else { return entries }
+        return entries.filter { $0.adminId == onlyAdminId }
+    }
+
+    /// Each admin once, with the newest name they used (entries are newest first).
+    private var admins: [(id: String, name: String)] {
+        var seen = Set<String>()
+        var result: [(id: String, name: String)] = []
+        for entry in entries where seen.insert(entry.adminId).inserted {
+            result.append((entry.adminId, entry.adminName))
+        }
+        return result.sorted { $0.name < $1.name }
     }
 
     private func load() async {
         do {
-            entries = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog)
-                .sorted { $0.createdAt > $1.createdAt }
+            let all: [AdminAction]
+            if isSuperAdmin {
+                all = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog)
+            } else {
+                guard let me = session.currentUser?.id else { return }
+                all = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
+                                                   whereField: "adminId", equals: me)
+            }
+            entries = all.sorted { $0.createdAt > $1.createdAt }
             error = nil
         } catch {
             self.error = "Couldn't load the action log."

@@ -1,7 +1,8 @@
 // AdminService.swift
 // Task X3 (Sarah Aljannusani): every change an administrator makes goes through here.
 //
-//   restrict / unrestrict an account      → users/{uid}.status (+ restrictedUntil, note)
+//   restrict / unrestrict an account      → users/{uid}.status (+ restrictedUntil)
+//                                            + restrictions/{uid} (the private reason)
 //   remove a member from a group           → the group's member list
 //   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
 //   delete a group (fake or test groups)   → the group document and its join code
@@ -60,8 +61,11 @@ final class AdminService {
         let until = length.end(from: now)
         let cleanNote = Self.clean(note)
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
-            Self.restricting(&person, until: until, note: cleanNote)
+            Self.restricting(&person, until: until)
         }
+        // The reason goes in its own document that only this member and admins can read.
+        try await store.set(AccountRestriction(id: user.id, note: cleanNote, adminId: admin.id),
+                            at: FirestorePath.restriction(user.id))
         let ends = until.map { "until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? "until an administrator lifts it"
         let reason = cleanNote.map { " Reason: \($0)" } ?? ""
         try? await notifications.send(to: [user.id], kind: .accountLimited, module: nil,
@@ -78,6 +82,7 @@ final class AdminService {
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
             Self.lifting(&person)
         }
+        try? await store.delete(at: FirestorePath.restriction(user.id))
         try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
                                       title: "Your account is active again",
                                       body: "You can create and join groups again.", from: admin.id)
@@ -85,16 +90,24 @@ final class AdminService {
         return saved
     }
 
-    nonisolated static func restricting(_ user: inout AppUser, until: Date?, note: String?) {
+    /// The public part of a restriction. The reason is saved separately (AccountRestriction),
+    /// and any old reason left on the profile is removed.
+    nonisolated static func restricting(_ user: inout AppUser, until: Date?) {
         user.status = .limited
         user.restrictedUntil = until
-        user.restrictionNote = note
+        user.restrictionNote = nil
     }
 
     nonisolated static func lifting(_ user: inout AppUser) {
         user.status = .active
         user.restrictedUntil = nil
         user.restrictionNote = nil
+    }
+
+    /// The private reason for a restriction (nil if none was given, or it can't be read).
+    static func restrictionNote(for userId: String, store: DataStore) async -> String? {
+        let saved = try? await store.get(AccountRestriction.self, at: FirestorePath.restriction(userId))
+        return saved?.note
     }
 
     // MARK: - Groups
@@ -212,6 +225,14 @@ final class AdminService {
                  note: String, now: Date = .now) async throws {
         let cleanNote = Self.clean(note)
         if outcome.needsPerson, person == nil { throw AdminError.blocked("Choose who the report is about.") }
+        // Only the admin who took it resolves it (checked on the newest copy, before anything happens).
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard current?.handlerId == admin.id else {
+            throw AdminError.blocked(current?.handlerId == nil
+                ? "Take this report first."
+                : "\(current?.handlerName ?? "Another admin") is handling this report.")
+        }
 
         switch outcome {
         case .noAction:
@@ -229,28 +250,102 @@ final class AdminService {
             try await restrict(person, for: length, note: cleanNote ?? report.reason, now: now)
         }
 
+        let me = (id: admin.id, name: admin.fullName)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
-            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now)
+            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
+                           by: me.id, name: me.name)
         }
-        try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
-                                      title: "We looked at your report",
-                                      body: "Thank you for telling us about \"\(report.reason)\""
-                                        + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it.",
-                                      groupId: report.groupId, from: admin.id)
+        if report.isAppeal {
+            // Lifted: "Your account is active again" was already sent by unrestrict.
+            if cleanNote != "Restriction lifted" {
+                try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
+                                              title: "We looked at your appeal",
+                                              body: "A Benah administrator looked at your restriction again and kept it."
+                                                + Self.appealReason(cleanNote),
+                                              groupId: nil, from: admin.id)
+            }
+        } else {
+            try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
+                                          title: "We looked at your report",
+                                          body: "Thank you for telling us about \"\(report.reason)\""
+                                            + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it.",
+                                          groupId: report.groupId, from: admin.id)
+        }
         await log(.resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
+    
+    /// Answers a question from Profile → Q&A → Ask a question, and tells the person.
+    func reply(to report: Report, text: String, now: Date = .now) async throws {
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { throw AdminError.blocked("Write a reply first.") }
+        let reply = String(answer.prefix(500))
+        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            saved.reply = reply
+            saved.repliedAt = now
+            saved.status = .resolved
+            saved.outcome = .noAction
+            saved.resolvedAt = now
+        }
+        try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
+                                      title: "Benah Team replied", body: reply,
+                                      groupId: nil, referenceId: "question", from: admin.id)
+    }
+
+    /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
+    nonisolated static func appealReason(_ note: String?) -> String {
+        guard let note, note.hasPrefix("Kept: ") else { return "" }
+        return " Reason: " + String(note.dropFirst(6))
+    }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
-                                      note: String?, at date: Date) {
+                                      note: String?, at date: Date,
+                                      by adminId: String? = nil, name adminName: String? = nil) {
         report.status = .resolved
+        if let adminId {
+            report.resolvedById = adminId
+            report.resolvedByName = adminName
+            // Resolved without "Take this report" first: the resolver handled it.
+            if report.handlerId == nil {
+                report.handlerId = adminId
+                report.handlerName = adminName
+            }
+        }
         report.outcome = outcome
         report.adminNote = note
         report.resolvedAt = date
         if let person, outcome.needsPerson {
             report.aboutUserId = person.id
             report.aboutName = person.fullName
+        }
+    }
+
+    /// "Take this report": it moves to my Mine list and other admins see who has it.
+    /// Fails if it's already resolved or another admin took it first.
+    func take(_ report: Report) async throws -> Report {
+        let me = (id: admin.id, name: admin.fullName)
+        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            try Self.taking(&saved, by: me.id, name: me.name)
+        }
+    }
+
+    nonisolated static func taking(_ report: inout Report, by adminId: String, name: String) throws {
+        guard report.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        if let other = report.handlerId, other != adminId {
+            throw AdminError.blocked("\(report.handlerName ?? "Another admin") is already handling this report.")
+        }
+        report.handlerId = adminId
+        report.handlerName = name
+    }
+
+    /// "Give it back": back to New, for another admin to take.
+    func release(_ report: Report) async throws -> Report {
+        let myId = admin.id
+        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            guard saved.status == .open, saved.handlerId == myId else { return }
+            saved.handlerId = nil
+            saved.handlerName = nil
         }
     }
 
@@ -287,10 +382,11 @@ final class AdminService {
                   name: module.displayName, note: paused ? cleanMessage : nil)
     }
 
-    func announce(title: String, body: String) async throws {
+    func announce(title: String, body: String, endsAt: Date? = nil) async throws {
         guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
         let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),
-                                 body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName)
+                                 body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName,
+                                 endsAt: endsAt)
         try await store.create(entry, at: "\(FirestorePath.announcements)/\(entry.id)")
         await log(.announce, target: .app, id: entry.id, name: entry.title, note: nil)
     }
@@ -300,6 +396,26 @@ final class AdminService {
             $0.isActive = false
         }
         await log(.endAnnouncement, target: .app, id: announcement.id, name: announcement.title, note: nil)
+    }
+
+    // MARK: - Admins (super admin only)
+
+    /// Turns another admin's access off (they can't open the admin screens or read any
+    /// member data) or back on. Only the super admin may; the rules check it too.
+    func setAdminAccess(_ isOn: Bool, for staff: AppUser) async throws {
+        guard staff.id != admin.id else { throw AdminError.blocked("You can't deactivate your own admin account.") }
+        let path = FirestorePath.admin(staff.id)
+        let current = try await store.get(StaffRecord.self, at: path)
+        guard current?.isSuperAdmin != true else { throw AdminError.blocked("The super admin can't be deactivated.") }
+        _ = try await store.update(StaffRecord.self, at: path) { $0.active = isOn }
+        await log(isOn ? .reactivateAdmin : .deactivateAdmin, target: .user, id: staff.id,
+                  name: staff.fullName, note: nil)
+    }
+
+    /// The staff record of an admin, or nil (no document, or not allowed to read it).
+    static func staffRecord(for userId: String, store: DataStore) async -> StaffRecord? {
+        let saved = try? await store.get(StaffRecord.self, at: FirestorePath.admin(userId))
+        return saved
     }
 
     // MARK: - Action log

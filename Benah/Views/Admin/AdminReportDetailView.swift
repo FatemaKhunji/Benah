@@ -24,6 +24,7 @@ struct AdminReportDetailView: View {
     @State private var isWorking = false
     @State private var error: String?
     @State private var done: String?
+    @State private var replyText = ""
 
     private var isOpen: Bool { report.status == .open }
     private var person: AppUser? { members.first { $0.id == aboutId } }
@@ -39,7 +40,9 @@ struct AdminReportDetailView: View {
                 Label(done, systemImage: "checkmark.circle")
                     .foregroundStyle(Color.benah.success)
             }
-            if isOpen {
+            if report.isQuestion == true {
+                questionSection
+            } else if isOpen {
                 decision
             } else {
                 result
@@ -82,7 +85,7 @@ struct AdminReportDetailView: View {
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textPrimary)
                 }
-                Text("Reported by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                Text("\(report.isQuestion == true ? "Asked" : "Reported") by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -104,7 +107,82 @@ struct AdminReportDetailView: View {
 
     // MARK: Decide
 
+    /// Who is working on it: Take this report · You're handling it · Fatima is handling it.
+    @ViewBuilder private var handling: some View {
+        Section {
+            if let handler = report.handlerId {
+                if handler == myId {
+                    Label("You're handling this report", systemImage: "person.crop.circle.badge.checkmark")
+                        .foregroundStyle(Color.benah.brandNavy)
+                    Button("Give it back") { Task { await release() } }
+                        .disabled(isWorking)
+                } else {
+                    Label("\(report.handlerName ?? "Another admin") is handling this report",
+                          systemImage: "person.crop.circle")
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            } else {
+                Button { Task { await take() } } label: {
+                    HStack {
+                        Spacer()
+                        if isWorking { ProgressView() } else { Text("Take this report").benahFont(.bodyMStrong) }
+                        Spacer()
+                    }
+                }
+                .disabled(isWorking)
+            }
+        } footer: {
+            if report.handlerId == nil {
+                Text("Take it first to resolve it. It moves to your Mine list, and the other admins see that you have it.")
+            } else if report.handlerId != myId {
+                Text("Only the admin handling a report can resolve it.")
+            }
+        }
+    }
+
+    /// Only the admin who took the report can resolve it.
     @ViewBuilder private var decision: some View {
+        handling
+        if report.handlerId != nil, report.handlerId == myId {
+            if report.isAppeal { appealDecision } else { outcomeSections }
+        }
+    }
+
+    /// An appeal: lift the restriction, or keep it (both tell the member).
+    @ViewBuilder private var appealDecision: some View {
+        Section {
+            if let person, person.isLimited {
+                Text(AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted")
+                    .foregroundStyle(Color.benah.danger)
+                Button { Task { await decideAppeal(lift: true) } } label: {
+                    Label("Lift the restriction", systemImage: "checkmark.circle")
+                }
+                .disabled(isWorking)
+                Button { Task { await decideAppeal(lift: false) } } label: {
+                    Label("Keep the restriction", systemImage: "xmark.circle")
+                }
+                .disabled(isWorking)
+            } else if person != nil {
+                Text("\(report.aboutName ?? "This member") isn't restricted any more.")
+                    .foregroundStyle(Color.benah.textSecondary)
+                Button { Task { await decideAppeal(lift: false) } } label: {
+                    Label("Close the appeal", systemImage: "checkmark")
+                }
+                .disabled(isWorking)
+            } else {
+                Text("Loading the member…").foregroundStyle(Color.benah.textSecondary)
+            }
+        } header: {
+            Text("Their appeal")
+        } footer: {
+            Text("Asks for Face ID. \(report.reporterName) is told what you decided, and it's saved in the action log.")
+        }
+        Section {
+            TextField("Note (optional)", text: $note, axis: .vertical).lineLimit(2...4)
+        }
+    }
+
+    @ViewBuilder private var outcomeSections: some View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
                 Button { outcome = option } label: {
@@ -192,12 +270,48 @@ struct AdminReportDetailView: View {
             Text("Asks for Face ID and is saved in the action log.")
         }
     }
+    
+    // MARK: A question from a member (Profile → Q&A → Ask a question)
+
+    @ViewBuilder private var questionSection: some View {
+        if let reply = report.reply {
+            Section("Your reply") {
+                Text(reply).benahFont(.bodyM)
+                if let date = report.repliedAt {
+                    LabeledContent("Sent", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                }
+            }
+        } else {
+            Section {
+                TextField("Write your reply", text: $replyText, axis: .vertical)
+                    .lineLimit(3...8)
+            } header: {
+                Text("Reply")
+            } footer: {
+                Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A.")
+            }
+            Section {
+                Button { Task { await sendReply() } } label: {
+                    HStack {
+                        Spacer()
+                        if isWorking { ProgressView() } else { Text("Send reply").benahFont(.bodyMStrong) }
+                        Spacer()
+                    }
+                }
+                .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
 
     // MARK: Already resolved
 
     private var result: some View {
         Section("How it was resolved") {
             LabeledContent("Outcome", value: report.outcome?.title ?? "Resolved")
+            if let by = report.resolvedByName { LabeledContent("Resolved by", value: by) }
+            if let handler = report.handlerName, handler != report.resolvedByName {
+                LabeledContent("Handled by", value: handler)
+            }
             if let about = report.aboutName { LabeledContent("About", value: about) }
             if let note = report.adminNote, !note.isEmpty { LabeledContent("Note", value: note) }
             if let date = report.resolvedAt {
@@ -236,6 +350,78 @@ struct AdminReportDetailView: View {
         members = found.sorted { $0.fullName < $1.fullName }
         if aboutId == nil { aboutId = report.aboutUserId }
     }
+    
+    private func sendReply() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            try await service.reply(to: report, text: replyText, now: now)
+            report.reply = String(replyText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+            report.repliedAt = now
+            report.status = .resolved
+            report.outcome = .noAction
+            report.resolvedAt = now
+            done = "Reply sent. \(report.reporterName) was told."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private var myId: String? { session.currentUser?.id }
+
+    private func take() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            report = try await service.take(report)
+            error = nil
+            done = "It's yours. You'll find it under Mine."
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func release() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            report = try await service.release(report)
+            error = nil
+            done = "Given back. It's in New again for any admin."
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func decideAppeal(lift: Bool) async {
+        guard let service = session.adminService, let person else { return }
+        guard await AdminService.confirmWithFaceID(lift ? "Lift the restriction on \(person.fullName)" : "Keep the restriction") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            let keepNote = AdminService.clean(note).map { "Kept: \($0)" } ?? "Restriction kept"
+            if lift, person.isLimited {
+                _ = try await service.unrestrict(person)
+            }
+            let decision = lift ? "Restriction lifted" : keepNote
+            try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
+            AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
+                                   by: myId, name: session.currentUser?.fullName)
+            done = lift ? "Lifted. \(person.firstName) was told by a notification." : "Kept. \(person.firstName) was told."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
 
     private func resolve() async {
         guard let service = session.adminService else { return }
@@ -248,7 +434,8 @@ struct AdminReportDetailView: View {
         do {
             let now = Date.now
             try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
-            AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now)
+            AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now,
+                                   by: myId, name: session.currentUser?.fullName)
             done = "Resolved: \(outcome.title.lowercased()). \(report.reporterName) was told."
             error = nil
         } catch {

@@ -28,6 +28,10 @@ struct RootView: View {
     @AppStorage("faceIDAsked") private var faceIDAsked = false
     /// Contacts + notifications explained once after sign-up (PermissionsView).
     @AppStorage("permissionsAsked") private var permissionsAsked = false
+    /// App lock (Profile → Privacy & security): saved on this phone only.
+    @AppStorage("appLockEnabled") private var appLockEnabled = false
+    /// Starts locked when the app opens with App lock on; locks again after the background.
+    @State private var isLocked = UserDefaults.standard.bool(forKey: "appLockEnabled")
 
     /// The account the widget shows, or nil when nobody is signed in.
     private var widgetUserId: String? {
@@ -52,7 +56,10 @@ struct RootView: View {
                         faceIDAsked = true
                     }
                 case .signedIn where session.isAdmin:
+                    // A fresh admin screen for each account: nothing is kept from the last admin
+                    // (their tab, their super admin status).
                     AdminRootView()
+                        .id(session.userId)
                 case .signedIn where session.isNewSignUp && !permissionsAsked:
                     PermissionsView {
                         permissionsAsked = true
@@ -64,6 +71,14 @@ struct RootView: View {
                     AuthFlowView()
                 }
             }
+        }
+        // e.g. a deactivated admin account was signed out (task X3)
+        .alert("Account deactivated", isPresented: Binding(
+            get: { session.signOutNotice != nil },
+            set: { if !$0 { session.signOutNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(session.signOutNotice ?? "")
         }
         .animation(.easeInOut(duration: 0.3), value: session.state)
         .animation(.easeInOut(duration: 0.3), value: splashMinimumElapsed)
@@ -81,9 +96,23 @@ struct RootView: View {
                 UpNextSync.clear()
             }
         }
+        // Payment reminders follow my mute and Preferences choices.
+        .onChange(of: session.currentUser, initial: true) { _, user in JamiyaReminders.userChanged(user) }
         // Today's Dynamic Island countdown can only start while the app is on screen.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { UpNextSync.appBecameActive() }
+            if phase == .background, appLockEnabled { isLocked = true }
         }
+        // Signed out: nothing to lock (logging in is the check).
+        .onChange(of: session.state) { _, state in
+            if state != .signedIn { isLocked = false }
+        }
+        .overlay {
+            if isLocked && appLockEnabled && session.state == .signedIn {
+                AppLockView(name: session.currentUser?.firstName ?? "") { isLocked = false }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: isLocked)
     }
 }

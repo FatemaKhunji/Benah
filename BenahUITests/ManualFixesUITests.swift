@@ -272,7 +272,7 @@ final class ManualFixesUITests: XCTestCase {
 
         envelope.tap()
         XCTAssertTrue(label(containing: "Family Jam'iya").waitForExistence(timeout: 10), "the sheet lists the invitation")
-        XCTAssertTrue(label(containing: "hosted by Huda Ali").exists)
+        XCTAssertTrue(label(containing: "Hosted by Huda Ali").exists)
         shot("Invitations sheet")
         button("Accept").tap()
         // Terms: one card per point, "Got it, next" until the last one.

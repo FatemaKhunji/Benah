@@ -105,6 +105,25 @@ enum PhoneContacts {
         String(raw.filter(\.isNumber).suffix(8))
     }
 
+    /// One typed number: whose it is, nobody's, or the search didn't work (no connection).
+    enum Lookup: Equatable, Sendable { case found(AppUser), notOnBenah, failed }
+
+    static func lookUp(_ digits: String, in store: DataStore) async -> Lookup {
+        await lookUp(owner: { try await store.get(PhoneIndexEntry.self, at: FirestorePath.phoneIndex(digits))?.userId },
+                     profile: { try await store.get(AppUser.self, at: FirestorePath.user($0)) })
+    }
+
+    static func lookUp(owner: () async throws -> String?, profile: (String) async throws -> AppUser?) async -> Lookup {
+        do {
+            guard let id = try await owner(), let user = try await profile(id) else { return .notOnBenah }
+            return .found(user)
+        } catch let error as NSError where error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+            return .notOnBenah // an account I may not see: as if it weren't there
+        } catch {
+            return .failed
+        }
+    }
+
     /// Which of these numbers belong to Benah users, keyed by 8-digit number.
     /// Reads phoneIndex/{number} for each, then that user's profile.
     static func benahUsers(withNumbers numbers: [String], in store: DataStore) async -> [String: AppUser] {

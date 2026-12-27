@@ -2,7 +2,8 @@
 // Task X1 (Sarah Aljannusani): the administrator's dashboard.
 //
 //   ┌ "Administrator" + Hello, name
-//   ├ Needs attention: how many reports are open → opens the Reports tab
+//   ├ Bell (top right): Notifications, with how many are new since you last looked
+//   ├ Needs you: new reports, appeals, reports you're handling, the announcement showing
 //   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs
 //   │   (tap one: People / Restricted open Accounts, the groups open the Groups list)
 //   ├ Last 5 weeks: reports and new members per week (Swift Charts)
@@ -16,8 +17,13 @@ import Charts
 struct AdminOverviewView: View {
     @Binding var selectedTab: AdminTab
     @Binding var accountsFilter: AccountFilter
+    @Binding var reportsTab: ReportTab
     @Environment(AppSession.self) private var session
     @State private var model: AdminOverviewViewModel?
+    /// Bumped when Notifications closes, so the bell's number updates.
+    @State private var seenTick = 0
+
+    private var me: String { session.currentUser?.id ?? "" }
 
     private let columns = [GridItem(.flexible(), spacing: Space.s12),
                            GridItem(.flexible(), spacing: Space.s12)]
@@ -26,7 +32,7 @@ struct AdminOverviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s24) {
                 greeting
-                attentionCard
+                needsYouCard
                 numbers
                 trends
                 newestReports
@@ -46,49 +52,136 @@ struct AdminOverviewView: View {
             self.model = model
             async let numbers: Void = model.loadCounts()
             async let reports: Void = model.listenToReports()
-            _ = await (numbers, reports)
+            async let announcements: Void = model.listenToAnnouncements()
+            _ = await (numbers, reports, announcements)
         }
     }
 
     // MARK: Greeting
 
     private var greeting: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .top) {
             AdminHeader(overline: "Administrator", title: "Hello, \(session.currentUser?.firstName ?? "there")")
+                .accessibilityElement(children: .combine)
+            bell
         }
-        .accessibilityElement(children: .combine)
     }
 
-    // MARK: Needs attention
-
-    private var attentionCard: some View {
-        let open = model?.openCount ?? 0
-        let loading = model?.isLoadingReports ?? true
-        return Button { selectedTab = .reports } label: {
-            HStack(spacing: Space.s16) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(open > 0 ? Color.benah.dangerTint : Color.benah.successTint)
-                    .frame(width: 52, height: 52)
-                    .overlay {
-                        BenahIconView(open > 0 ? .alert : .check, size: 22)
-                            .foregroundStyle(open > 0 ? Color.benah.danger : Color.benah.success)
+    /// The bell: Notifications, with a red number for what's new since the last look.
+    private var bell: some View {
+        let notices = model?.notices(me: me) ?? []
+        let unseen = { _ = seenTick; return AdminNeedsYou.unseenCount(notices, seenAt: AdminNoticesSeen.get(me)) }()
+        return NavigationLink {
+            AdminNotificationsView(notices: notices, reports: model?.reports ?? [])
+                .onDisappear { seenTick += 1 }
+        } label: {
+            BenahIconView(.bell, size: 20)
+                .foregroundStyle(Color.benah.textPrimary)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(Color.benah.bgSurface))
+                .overlay(alignment: .topTrailing) {
+                    if unseen > 0 {
+                        Text(unseen > 9 ? "9+" : "\(unseen)")
+                            .benahFont(.labelS)
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Capsule().fill(Color.benah.danger))
+                            .offset(x: 4, y: -4)
                     }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(open == 1 ? "1 open report" : "\(open) open reports")
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .redacted(reason: loading ? .placeholder : [])
-                    Text(model?.averageText ?? (open > 0 ? "Needs your attention" : "Nothing needs you right now"))
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(unseen > 0 ? "Notifications, \(unseen) new" : "Notifications")
+    }
+
+    // MARK: Needs you
+
+    /// What to look at now. Each line opens the right place; "Nothing needs you" when empty.
+    @ViewBuilder private var needsYouCard: some View {
+        let loading = model?.isLoadingReports ?? true
+        let todos = model?.todos(me: me) ?? []
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Needs you")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                if let average = model?.averageText {
+                    Text(average)
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                Spacer()
-                BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
             }
-            .benahCard()
+            VStack(spacing: 0) {
+                if loading {
+                    AdminSkeletonRows(count: 2)
+                } else if todos.isEmpty {
+                    HStack(spacing: Space.s12) {
+                        todoIcon(.check, tint: Color.benah.successTint, color: Color.benah.success)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Nothing needs you right now")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("New reports and appeals show here.")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, Space.s8)
+                } else {
+                    ForEach(todos) { todo in
+                        Button { open(todo.goal) } label: { todoRow(todo) }
+                            .buttonStyle(.plain)
+                        if todo.id != todos.last?.id { Divider().padding(.leading, 56) }
+                    }
+                }
+            }
+            .benahCard(padding: Space.s12)
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens Reports")
+    }
+
+    private func todoRow(_ todo: AdminTodo) -> some View {
+        HStack(spacing: Space.s12) {
+            switch todo.kind {
+            case .newReports: todoIcon(.flag, tint: Color.benah.dangerTint, color: Color.benah.danger)
+            case .appeals: todoIcon(.shield, tint: Color.benah.warningTint, color: Color.benah.warning)
+            case .mine: todoIcon(.user, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
+            case .announcement: todoIcon(.message, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(todo.title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text(todo.detail)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .lineLimit(2)
+            }
+            Spacer(minLength: Space.s8)
+            BenahIconView(.chevron, size: 12).foregroundStyle(Color.benah.textTertiary)
+        }
+        .padding(.vertical, Space.s8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func todoIcon(_ icon: BenahIcon, tint: Color, color: Color) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(tint)
+            .frame(width: 40, height: 40)
+            .overlay { BenahIconView(icon, size: 18).foregroundStyle(color) }
+    }
+
+    private func open(_ goal: AdminTodo.Goal) {
+        switch goal {
+        case .reports(let tab):
+            reportsTab = tab
+            selectedTab = .reports
+        case .manage:
+            selectedTab = .manage
+        }
     }
 
     // MARK: Numbers
@@ -223,7 +316,10 @@ struct AdminOverviewView: View {
                     }
                 }
                 .benahCard(padding: Space.s12)
-            } else if !(model?.isLoadingReports ?? true) {
+            } else if model?.isLoadingReports ?? true {
+                VStack(spacing: 0) { AdminSkeletonRows(count: 3) }
+                    .benahCard(padding: Space.s12)
+            } else {
                 Text("No open reports. When someone uses \"Report a problem\" in a group, it shows here.")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)

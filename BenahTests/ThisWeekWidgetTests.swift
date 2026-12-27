@@ -13,6 +13,7 @@ final class ThisWeekWidgetTests: XCTestCase {
         var j = Jamiya(id: id, name: id, hostId: "host", memberIds: ["host", "me"], memberCount: 2,
                        monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1", startDate: bh(day))
         j.status = .active
+        j.currentRound = 1
         return j
     }
 

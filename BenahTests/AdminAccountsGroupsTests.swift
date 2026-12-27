@@ -55,13 +55,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
 
     func testRestrictThenLift() {
         var user = person("a", "Ali")
-        AdminService.restricting(&user, until: nil, note: "Fake name")
+        user.restrictionNote = "Old reason saved on the profile"
+        AdminService.restricting(&user, until: nil)
         XCTAssertTrue(user.isLimited(at: now))
-        XCTAssertEqual(user.restrictionNote, "Fake name")
+        XCTAssertNil(user.restrictionNote, "the reason is private: never on the public profile")
         AdminService.lifting(&user)
         XCTAssertFalse(user.isLimited(at: now))
         XCTAssertNil(user.restrictedUntil)
         XCTAssertNil(user.restrictionNote)
+    }
+
+    func testRestrictionReasonLivesInItsOwnDocument() {
+        XCTAssertEqual(FirestorePath.restriction("ali"), "restrictions/ali")
+        let saved = AccountRestriction(id: "ali", note: "Fake name", adminId: "sarah")
+        XCTAssertEqual(saved.note, "Fake name")
+        XCTAssertEqual(saved.adminId, "sarah")
     }
 
     func testNotesAreTrimmedAndEmptyIsNil() {
@@ -210,10 +218,32 @@ final class AdminAccountsGroupsTests: XCTestCase {
 
     func testMemberDetailLine() {
         var j = jamiya("1", .active)
-        j.turns = ["h": 1, "a": 2]
+        j.turns = ["c": 1, "h": 2, "a": 3]
+        j.currentRound = 1
         j.paidThisRound = ["h": true]
         let group = AdminGroup(source: .jamiya(j))
-        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("h", in: group), "Host · Turn 1 · Paid this round")
-        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("a", in: group), "Turn 2 · Not paid yet")
+        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("h", in: group), "Host · Round 2 · Paid this round")
+        XCTAssertEqual(AdminGroupDetailViewModel.memberDetail("a", in: group), "Round 3 · Unpaid this round")
+    }
+
+    // Super admin (task X3): who sees every admin's actions, and who is turned off.
+    func testStaffRecordSuperAdminAndTurnedOff() {
+        XCTAssertEqual(FirestorePath.admin("sarah"), "admins/sarah")
+        let normal = StaffRecord(name: "Benah Admin · Gina")
+        XCTAssertFalse(normal.isSuperAdmin)
+        XCTAssertTrue(normal.isActive, "No 'active' field means the admin is on")
+        XCTAssertTrue(StaffRecord(superAdmin: true).isSuperAdmin)
+        XCTAssertFalse(StaffRecord(active: false).isActive)
+        XCTAssertEqual(AdminAction(id: "1", kind: .deactivateAdmin, adminId: "s", adminName: "Sarah A",
+                                   target: .user, targetId: "g", targetName: "Gina").title,
+                       "Deactivated an admin")
+    }
+
+    func testDeactivatedFilterShowsOnlyDeactivatedAdmins() {
+        let users = [person("g", "Ghufran", role: .admin), person("f", "Fatima", role: .admin),
+                     person("m", "Maryam")]
+        XCTAssertEqual(AdminAccountsViewModel.filtered(users, filter: .deactivated, search: "",
+                                                       deactivated: ["g", "m"]).map(\.id), ["g"])
+        XCTAssertFalse(AccountFilter.tabs.contains(.deactivated), "A filter inside Admins, not a tab")
     }
 }

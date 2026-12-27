@@ -97,7 +97,7 @@ struct JamiyaHomeView: View {
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(jamiyas: invitations) { names.name($0) }
+            InvitationsSheet(jamiyas: invitations, showsModule: false) { names.name($0) }
         }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
@@ -134,51 +134,49 @@ struct JamiyaHomeView: View {
     private func card(_ jamiya: Jamiya) -> some View {
         let isHost = jamiya.isHost(myId)
         return VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(alignment: .top, spacing: Space.s12) {
-                JamiyaIconTile()
-                VStack(alignment: .leading, spacing: 2) {
+            // No icon: it was the same on every card in this tab.
+            VStack(alignment: .leading, spacing: 2) {
+                // Only the name shares its row with the badge.
+                HStack(alignment: .top, spacing: Space.s8) {
                     Text(jamiya.name)
                         .benahFont(.title3)
                         .foregroundStyle(Color.benah.textPrimary)
-                    Text(isHost
-                         ? "\(jamiya.monthlyContribution.formatted()) a month · \(jamiya.memberCount) turns"
-                         : "\(jamiya.monthlyContribution.formatted()) a month · hosted by \(names.name(jamiya.hostId))")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                    Spacer(minLength: 0)
+                    // No "Participant" badge: the "Hosted by" line below already says it.
+                    if isHost { StatusBadge("Host", tone: .brand).fixedSize() }
                 }
-                Spacer(minLength: Space.s8)
-                StatusBadge(isHost ? "Host" : "Participant", tone: isHost ? .brand : .neutral)
+                Group {
+                    Text("\(jamiya.monthlyContribution.formatted()) a month")
+                    if !isHost {
+                        Text("Hosted by \(names.name(jamiya.hostId))")
+                    } else if let starts = startText(jamiya) {
+                        Text(starts)
+                    }
+                }
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
             }
 
-            Text(detailText(jamiya))
-                .benahFont(.captionStrong)
-                .foregroundStyle(jamiya.status == .active && jamiya.isLate(myId ?? "") ? Color.benah.danger : Color.benah.textSecondary)
-
-            if jamiya.status == .waiting {
-                ProgressView(value: Double(jamiya.joinedIds.count), total: Double(max(jamiya.memberCount, 1)))
-                    .tint(Color.benah.jamiyaSolid)
-                    .accessibilityHidden(true)
+            HStack(spacing: Space.s8) {
+                if jamiya.status == .waiting {
+                    JoinedCircles(initials: jamiya.joinedIds.map { names.name($0).initials },
+                                  places: jamiya.memberCount)
+                }
+                Text(jamiya.cardDetail(for: myId))
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(jamiya.status == .active && jamiya.isLate(myId ?? "") ? Color.benah.danger : Color.benah.textSecondary)
             }
         }
+        .multilineTextAlignment(.leading)
         .benahCard()
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens \(jamiya.name)")
     }
 
-    private func detailText(_ jamiya: Jamiya) -> String {
-        if let myId, jamiya.invited.contains(myId) { return "" }
-        switch jamiya.status {
-        case .waiting:
-            return "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
-        case .active:
-            // The round lived in the removed status badge, so it leads this line now.
-            let round = jamiya.hasNotStartedYet ? jamiya.startsInText : "Round \(jamiya.currentRound) of \(jamiya.memberCount)"
-            if let myId, jamiya.isLate(myId) { return "\(round) · Your payment is late" }
-            if let myId, let turn = jamiya.turns[myId] { return "\(round) · Your turn #\(turn), \(jamiya.shortMonth(ofRound: turn))" }
-            return "\(round) · \(jamiya.paidCount) of \(jamiya.memberCount) paid"
-        case .completed:
-            return "All \(jamiya.memberCount) payouts made"
-        }
+    /// "Starts 1 Jan" while waiting. Nothing without a date, or once that date has passed.
+    private func startText(_ jamiya: Jamiya) -> String? {
+        guard jamiya.status == .waiting, let start = jamiya.startDate, jamiya.daysUntilStart() >= 0 else { return nil }
+        return "Starts \(start.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))"
     }
 
     /// Grey placeholder cards while the list loads (instead of a spinner).
@@ -235,6 +233,8 @@ struct JamiyaHomeView: View {
                     let service = JamiyaService(store: session.store, me: me)
                     for jamiya in items where jamiya.isDueToStart { await service.autoStartIfDue(jamiya.id) }
                 }
+                // The initials in the "Waiting to start" circles.
+                await names.load(waiting.flatMap { $0.joinedIds.prefix(JoinedCircles.maxCircles) }, from: session.store)
             }
         } catch {
             if !Task.isCancelled {
@@ -243,6 +243,48 @@ struct JamiyaHomeView: View {
             }
             hasLoaded = true
         }
+    }
+}
+
+/// Who has joined, as small overlapping initials, with one dashed circle
+/// while anyone is still missing. More than four people: the first three and "+2" for the rest.
+private struct JoinedCircles: View {
+    static let maxCircles = 4
+
+    let initials: [String]
+    let places: Int
+
+    private var shown: Int { initials.count > Self.maxCircles ? Self.maxCircles - 1 : initials.count }
+    private var hidden: Int { initials.count - shown }
+    private var hasOpenPlaces: Bool { initials.count < places }
+
+    var body: some View {
+        HStack(spacing: -4) {
+            ForEach(0..<shown, id: \.self) { index in
+                AvatarView(initials: initials[index], size: .small)
+                    .background(ring)
+            }
+            if hidden > 0 {
+                Text("+\(hidden)")
+                    .font(.custom("PlusJakartaSans-Bold", size: 10))
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .background(Color.benah.bgSunken, in: Circle())
+                    .background(ring)
+            }
+            if hasOpenPlaces {
+                Circle()
+                    .strokeBorder(Color.benah.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                    .frame(width: 24, height: 24)
+                    .background(ring)
+            }
+        }
+        .accessibilityHidden(true) // "2 of 3 joined" is read next to it
+    }
+
+    /// A card-coloured edge that separates overlapping circles.
+    private var ring: some View {
+        Circle().fill(Color.benah.bgSurface).padding(-2)
     }
 }
 

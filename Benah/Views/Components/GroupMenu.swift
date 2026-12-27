@@ -15,11 +15,14 @@ struct GroupMenu: View {
     var module: Module? = nil
     /// Jam'iya: opens Turns & swaps (payout schedule, pick a turn, swaps). nil = no item.
     var onSchedule: (() -> Void)? = nil
+    /// Jam'iya: the rules everyone accepted.
+    var showsJamiyaRules = false
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @State private var confirmLeave = false
     @State private var showReport = false
+    @State private var showRules = false
 
     private var isMuted: Bool {
         session.currentUser?.hasMuted(groupId) ?? false
@@ -46,6 +49,9 @@ struct GroupMenu: View {
                     Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                 }
             }
+            if showsJamiyaRules {
+                Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
+            }
             Button {
                 showReport = true
             } label: {
@@ -66,6 +72,7 @@ struct GroupMenu: View {
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: groupId, groupName: groupName, module: module)
         }
+        .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
         .alert("Leave \(groupName)?", isPresented: $confirmLeave) {
             Button("Leave", role: .destructive) {
                 Task { await onLeave?() }

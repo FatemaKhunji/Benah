@@ -7,22 +7,26 @@ import SwiftUI
 struct ReportProblemView: View {
     let groupId: String
     let groupName: String
-    var module: Module? = nil
+    let module: Module?
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
 
     @State private var reason = ""
-    @State private var details = ""
+    @State private var details: String
     @State private var isSending = false
 
-    private let reasons = [
-        "A payment problem",
-        "A member is behaving badly",
-        "Wrong information in the group",
-        "Something else"
-    ]
+    /// `details`: what "Tell us more" starts with (which payment it's about). It can be changed.
+    init(groupId: String, groupName: String, module: Module? = nil, details: String = "") {
+        self.groupId = groupId
+        self.groupName = groupName
+        self.module = module
+        _details = State(initialValue: details)
+    }
+
+    /// The money reasons only where money moves (Jam'iya, Qattah), see ReportReason.
+    private var reasons: [String] { ReportReason.choices(for: module) }
 
     var body: some View {
         NavigationStack {

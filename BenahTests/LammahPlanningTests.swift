@@ -25,6 +25,58 @@ final class LammahPlanningTests: XCTestCase {
         return lammah
     }
 
+    func testAttendanceReminderIsDoneOnceAnswered() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.stage = .confirmed
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .open)
+        l.attendance = ["b": true]
+        XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .alreadyDone(.attendance))
+    }
+
+    // MARK: - Choosing again after a tie
+
+    func testAnOutsiderVotingAgainBreaksTheTie() {
+        var l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3])])
+        l.participantIds = ["a", "b", "c", "d", "e"]
+        l.stage = .dateVote
+        let days = l.candidateDates.sorted()
+        l.dateVotes = ["a": days[0], "b": days[0], "c": days[1], "d": days[1], "e": days[2]]
+        l.settleDateVote()
+        XCTAssertEqual(l.dateTieOutsiders, ["e"])
+        l.revoteIds = ["e"]
+        l.dateVoteClosed = nil
+        l.settleDateVote()
+        XCTAssertFalse(l.isDateVoteClosed)
+        l.dateVotes["e"] = days[0]
+        l.revoteIds = []
+        l.settleDateVote()
+        XCTAssertEqual(l.confirmedDate, days[0])
+    }
+
+    // MARK: - Going on without someone
+
+    func testSomeoneLeftOutIsAskedWhileTheOthersVote() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": []])
+        l.stage = .dateVote
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+        l.movedOnWithoutIds = ["c"]
+        XCTAssertTrue(l.needsDateFitAnswer("c"))
+        XCTAssertFalse(l.needsDateFitAnswer("b"))
+        l.stayingIds = ["c"]
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+    }
+
+    // MARK: - Removing someone
+
+    func testRemovingTheLastPersonWaitedForLetsTheHostGoOn() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2])])
+        l.participantIds = ["a", "b"]
+        XCTAssertEqual(l.waitingForAvailabilityIncludingInvited, ["b"])
+        l.removePerson("b")
+        XCTAssertTrue(l.waitingForAvailabilityIncludingInvited.isEmpty)
+        XCTAssertEqual(l.participantIds, ["a"])
+    }
+
     // MARK: - Which days go forward
 
     func testOneDayEveryoneIsFreeIsPickedWithoutAVote() {
@@ -138,6 +190,33 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.membersMissing(on: day(2)), ["c"])
         l.confirmDay(day(2))
         XCTAssertEqual(l.confirmedDate, day(2))
+    }
+
+    // MARK: - A date that doesn't suit someone
+
+    func testOnlyAMemberTheDateDoesNotSuitIsAskedToStayOrLeave() {
+        var l = dateVote(votes: ["a": 2, "b": 2])
+        l.availability["c"] = times([1, 3])
+        l.confirmDay(day(2))
+        XCTAssertTrue(l.needsDateFitAnswer("c"))
+        XCTAssertFalse(l.needsDateFitAnswer("b"))
+        XCTAssertFalse(l.needsDateFitAnswer(l.hostId))
+        l.stayingIds = ["c"]
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+    }
+
+    // MARK: - Live groups
+
+    func testLiveGroupIsForTheHostAndGoesADayAfterTheLammahEnds() {
+        var l = dateVote(votes: [:])
+        l.confirmDay(day(2))
+        let host = l.hostId
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], hostId: host, now: day(2)).first?.personIds,
+                       l.memberIds.filter { $0 != host })
+        // Still there during the day after, gone once 24 hours have passed.
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], hostId: host, now: day(3)).count, 1)
+        XCTAssertTrue(LammahLiveGroup.groups(from: [l], hostId: host, now: day(4)).isEmpty)
+        XCTAssertTrue(LammahLiveGroup.groups(from: [l], hostId: "someone-else", now: day(2)).isEmpty)
     }
 
     // MARK: - Times that can be picked

@@ -24,6 +24,8 @@ struct LammahDetailView: View {
 
     @State private var lammah: Lammah?
     @State private var isGone = false
+    /// It still exists, but I'm not in it any more (I left, or the host removed me).
+    @State private var isOut = false
     @State private var confirmDelete = false
     @State private var busy = false
 
@@ -34,9 +36,10 @@ struct LammahDetailView: View {
             if let lammah {
                 stageView(lammah)
             } else if isGone {
-                ContentUnavailableView("This Lammah was deleted",
-                                       systemImage: "trash",
-                                       description: Text("The host cancelled it, or you're no longer in it."))
+                ContentUnavailableView(isOut ? "You're not in this Lammah" : "This Lammah was deleted",
+                                       systemImage: isOut ? "person.slash" : "trash",
+                                       description: Text(isOut ? "You left, or the host removed you."
+                                                              : "The host cancelled it."))
             } else {
                 ProgressView()
             }
@@ -115,8 +118,10 @@ struct LammahDetailView: View {
         let service = LammahService(store: session.store, me: me)
         do {
             for try await latest in service.watch(lammahId) {
-                lammah = latest
-                isGone = latest == nil
+                // Left or removed by the host: the same as gone for me.
+                isOut = latest.map { !$0.participantIds.contains(me.id) } ?? false
+                lammah = latest.flatMap { $0.participantIds.contains(me.id) ? $0 : nil }
+                isGone = lammah == nil
                 if let latest {
                     await MemberNames.shared.load(latest.participantIds, from: session.store)
                 }

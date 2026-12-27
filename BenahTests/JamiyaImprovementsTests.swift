@@ -53,6 +53,10 @@ final class JamiyaImprovementsTests: XCTestCase {
         XCTAssertEqual(DeviceNotificationContent.make(for: invite)?.title, "New Jam'iya invitation")
         XCTAssertEqual(DeviceNotificationContent.make(for: invite)?.body, "Huda invited you")
         XCTAssertEqual(DeviceNotificationContent.userInfo(for: invite)["groupId"], "g")
+        let reminder = AppNotification(id: "r", kind: .reminder, module: .lammah, title: "Huda is waiting for your days",
+                                       body: "Pick the days you're free for Dinner.", groupId: "g")
+        XCTAssertEqual(DeviceNotificationContent.make(for: reminder)?.body,
+                       "Huda is waiting for your days\nPick the days you're free for Dinner.")
     }
 
     func testInvitationBannerNamesItsOwnModule() {

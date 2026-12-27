@@ -19,7 +19,6 @@ struct LammahCostsSetupView: View {
     @State private var hasCosts: Bool
     @State private var priceText: String
     @State private var depositText: String
-    @State private var depositDeadline: Date
     @State private var insuranceText: String
     @State private var split: VenueCost.Split
     @State private var extras: [CostItem]
@@ -36,7 +35,6 @@ struct LammahCostsSetupView: View {
         _hasCosts = State(initialValue: lammah.hasCosts)
         _priceText = State(initialValue: cost?.price.plainText ?? "")
         _depositText = State(initialValue: cost?.deposit?.plainText ?? "")
-        _depositDeadline = State(initialValue: cost?.depositDeadline ?? BenahTime.today)
         _insuranceText = State(initialValue: cost?.insurance?.plainText ?? "")
         _split = State(initialValue: cost?.split ?? .equal)
         _extras = State(initialValue: lammah.optionalCosts)
@@ -112,17 +110,6 @@ struct LammahCostsSetupView: View {
             moneyField("Venue price", text: $priceText, isRequired: true, error: priceError)
             moneyField("Deposit target (optional)", text: $depositText, error: depositError,
                        helper: "Part of the venue price, collected early to book. Usually not refunded.")
-            if deposit != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Deposit deadline").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
-                    DatePicker("Deposit deadline", selection: $depositDeadline, in: BenahTime.today...,
-                               displayedComponents: .date)
-                        .labelsHidden()
-                        .tint(Color.benah.lammahSolid)
-                        .environment(\.timeZone, BenahTime.timeZone)
-                        .environment(\.calendar, BenahTime.calendar)
-                }
-            }
             moneyField("Insurance amount (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
@@ -216,7 +203,6 @@ struct LammahCostsSetupView: View {
         if hasCosts && hasVenue {
             guard let price, depositError == nil, insuranceError == nil else { return }
             venueCost = VenueCost(price: price, deposit: deposit,
-                                  depositDeadline: deposit == nil ? nil : BenahTime.startOfDay(depositDeadline),
                                   insurance: insurance, split: split)
         }
         if hasCosts && venueCost == nil && extras.isEmpty {

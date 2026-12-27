@@ -23,6 +23,15 @@ struct LammahHomeView: View {
     @State private var lammahToDelete: Lammah?
     /// The Lammah being opened (from a card, a new Lammah or a notification).
     @State private var openLammahId: String?
+    /// Why a tapped reminder has nothing left to do.
+    @State private var reminderNotice: ReminderNotice?
+
+    private struct ReminderNotice {
+        let title: String
+        let message: String
+        /// Set when the Lammah can still be opened.
+        let viewId: String?
+    }
     @State private var showInvitations = false
     @State private var showJoinWithCode = false
 
@@ -117,9 +126,36 @@ struct LammahHomeView: View {
         // Opened from a notification (device banner or the in-app list).
         .onChange(of: NotificationRouter.shared.pendingLammahId, initial: true) { _, id in
             guard let id else { return }
-            openLammahId = id
             NotificationRouter.shared.pendingLammahId = nil
+            if let reminder = NotificationRouter.shared.pendingLammahReminder, reminder.groupId == id {
+                NotificationRouter.shared.pendingLammahReminder = nil
+                Task { await open(reminder: reminder, lammahId: id) }
+            } else {
+                openLammahId = id
+            }
         }
+        .alert(reminderNotice?.title ?? "",
+               isPresented: Binding(get: { reminderNotice != nil }, set: { if !$0 { reminderNotice = nil } }),
+               presenting: reminderNotice) { notice in
+            if let id = notice.viewId {
+                Button("View Lammah") { openLammahId = id }
+            }
+            Button("OK", role: .cancel) {}
+        } message: { notice in
+            Text(notice.message)
+        }
+    }
+
+    /// Same answer as tapping the reminder in the Notifications list.
+    private func open(reminder: AppNotification, lammahId: String) async {
+        guard let me = session.currentUser,
+              let (result, title) = try? await LammahService(store: session.store, me: me).check(reminder),
+              let text = result.message(title: title) else {
+            openLammahId = lammahId
+            return
+        }
+        reminderNotice = ReminderNotice(title: text.title, message: text.message,
+                                        viewId: result.canView ? lammahId : nil)
     }
 
     // MARK: - Sections

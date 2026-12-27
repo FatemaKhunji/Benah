@@ -8,8 +8,8 @@
 //   • when and where (the Lammah's details)
 //   • the costs, only when the place costs money (above the attendance question)
 //   • "Are you coming?" with the children count
-// After answering, the host sees who has answered (LammahAttendanceCard) on this same page and
-// confirms everything from the bottom button.
+// The host gets exactly that page until they answer. Then their page opens: who has answered
+// (LammahAttendanceCard) in place of the question, and "Confirm everything" at the bottom.
 // Once everything is confirmed this is the full details page, with no button at the bottom.
 // A Lammah counts as completed only once its date and time are over (Lammah.isOver).
 
@@ -21,7 +21,6 @@ struct LammahPlanView: View {
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
 
     @State private var busy = false
     /// My answer while I'm choosing: starts as my saved answer, or "coming" before I answer.
@@ -66,15 +65,16 @@ struct LammahPlanView: View {
                 if showsForm {
                     LammahAttendanceForm(coming: $coming, children: $children, isWeighted: isWeighted)
                 }
-                if isHost && !isCompleted && !lammah.isFinalised {
-                    LammahAttendanceCard(lammah: lammah,
-                                         onChangeMine: showsForm ? nil : { isChanging = true })
+                if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
+                    LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
                 }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s24)
         }
+        // Question page and host page each open from the top.
+        .id(showsForm)
         .benahScreenBackground()
         .safeAreaInset(edge: .bottom) {
             if !isCompleted { bottomBar }
@@ -197,7 +197,7 @@ struct LammahPlanView: View {
                 if let cost = lammah.confirmedVenue?.cost {
                     costRow("Place", cost.price.formatted())
                     if let deposit = cost.deposit {
-                        costRow("Deposit", deposit.formatted() + (cost.depositDeadline.map { " · by \($0.lammahShortDay)" } ?? ""))
+                        costRow("Deposit", deposit.formatted())
                     }
                     if let insurance = cost.insurance {
                         costRow("Insurance", insurance.formatted() + " · returned after")
@@ -212,18 +212,20 @@ struct LammahPlanView: View {
                     costRow("Your share", share.formatted(), strong: true)
                 }
 
-                if isHost {
-                    LammahQattahButton(lammah: lammah)
-                } else if let qattahId = lammah.linkedQattahId, let myId, lammah.costShares()[myId] != nil {
-                    // Only the people coming are in the Qattah.
+                // Only Lammahs collected before Live groups have a linked Qattah.
+                if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
                     NavigationLink {
                         QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
                     } label: {
                         linkLabel("Open Qattah")
                     }
                     .buttonStyle(.plain)
+                } else if isHost && !showsForm {
+                    Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
                 }
-                if isHost && !isCompleted && !lammah.isFinalised {
+                if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
                     NavigationLink {
                         LammahCostsSetupView(lammah: lammah)
                     } label: {
@@ -318,9 +320,9 @@ struct LammahPlanView: View {
                 } else {
                     Button {
                         Task {
+                            // Everyone stays on the plan after answering.
                             guard await saveAttendance() else { return }
-                            // Members go back to the list; the host stays to confirm everything.
-                            if isHost { isChanging = false } else { dismiss() }
+                            isChanging = false
                         }
                     } label: {
                         if busy {

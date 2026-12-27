@@ -347,12 +347,12 @@ struct HomeActivity: Identifiable, Hashable {
             subtitle = "Date vote · \(lammah.dateVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = lammah.dateVotes[uid] == nil
+            needsAction = lammah.dateVotes[uid] == nil || lammah.needsRevote(uid)
         case .venueVote:
             subtitle = "Place vote · \(lammah.venueVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = lammah.venueVotes[uid] == nil
+            needsAction = lammah.venueVotes[uid] == nil || lammah.needsRevote(uid)
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"

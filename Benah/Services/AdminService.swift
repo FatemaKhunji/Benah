@@ -269,7 +269,8 @@ final class AdminService {
             try? await notifications.send(to: [person.id], kind: .general, module: report.module,
                                           title: "A warning from Benah",
                                           body: Self.warningText(report: report, note: cleanNote),
-                                          groupId: report.groupId, from: admin.id)
+                                          groupId: report.groupId, referenceId: Self.adminMessageReference,
+                                          from: admin.id)
             await log(.warn, target: .user, id: person.id, name: person.fullName,
                       note: [report.reason, cleanNote].compactMap { $0 }.joined(separator: " · "))
         case .restrict:
@@ -289,7 +290,8 @@ final class AdminService {
                                               title: "We looked at your appeal",
                                               body: "A Benah administrator looked at your restriction again and kept it."
                                                 + Self.appealReason(cleanNote),
-                                              groupId: nil, from: admin.id)
+                                              groupId: nil, referenceId: Self.adminMessageReference,
+                                              from: admin.id)
             }
         } else {
             try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
@@ -297,7 +299,8 @@ final class AdminService {
                                           body: "Thank you for telling us about \"\(report.reason)\""
                                             + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it."
                                             + Self.moneyAdvice(reason: report.reason, outcome: outcome),
-                                          groupId: report.groupId, from: admin.id)
+                                          groupId: report.groupId, referenceId: Self.adminMessageReference,
+                                          from: admin.id)
         }
         await log(.resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
@@ -461,6 +464,10 @@ final class AdminService {
         let saved = try? await store.get(StaffRecord.self, at: FirestorePath.admin(userId))
         return saved
     }
+
+    /// Marks a message from the Benah team (a report's outcome, a warning, an appeal's
+    /// decision): tapping it in Notifications shows the whole message instead of the group.
+    nonisolated static let adminMessageReference = "adminMessage"
 
     // MARK: - Money taken by someone
 

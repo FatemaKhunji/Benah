@@ -41,6 +41,10 @@ struct NotificationsView: View {
     }
     /// "Your account is restricted / active again" opens what it means (task X3).
     @State private var showAccountStatus = false
+    /// A message from the Benah team (a report's outcome, a warning) opens in full here,
+    /// instead of jumping to the group.
+    @State private var adminMessage: AppNotification?
+    @Environment(TabBarVisibility.self) private var tabBar: TabBarVisibility?
     /// Picking notifications to delete.
     @State private var isSelecting = false
     @State private var selectedIds: Set<String> = []
@@ -96,6 +100,10 @@ struct NotificationsView: View {
             Text(notice.message)
         }
         .sheet(isPresented: $showAccountStatus) { AccountStatusSheet() }
+        .sheet(item: $adminMessage) { AdminMessageSheet(notification: $0) }
+        // Back from a group page: nothing above this list hides the tab bar any more, so
+        // make sure it shows again (the group's count could be left behind).
+        .onAppear { if !isSelecting { tabBar?.hidingScreens = 0 } }
         .trackScreen("Notifications")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -277,6 +285,10 @@ struct NotificationsView: View {
             showAccountStatus = true
             return
         }
+        if notification.referenceId == AdminService.adminMessageReference {
+            adminMessage = notification
+            return
+        }
         let groupId = notification.groupId ?? ""
         switch notification.module {
         case .jamiya where !groupId.isEmpty:
@@ -339,5 +351,42 @@ struct NotificationsView: View {
                 .foregroundStyle(Color.benah.brandNavy)
             }
         }
+    }
+}
+
+/// A message from the Benah team, shown in full: what was decided about a report, a
+/// warning, or an appeal's decision (with the bank and 992 advice when it applies).
+private struct AdminMessageSheet: View {
+    let notification: AppNotification
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s16) {
+                    Label("From the Benah team", systemImage: "checkmark.shield")
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                    Text(notification.title)
+                        .benahFont(.title2)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(notification.body)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(notification.createdAt.formatted(.dateTime.day().month(.wide).hour().minute()))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .padding(Space.s20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .benahScreenBackground()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

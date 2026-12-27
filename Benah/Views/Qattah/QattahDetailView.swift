@@ -131,9 +131,12 @@ private struct QattahDetailContent: View {
                     ? "\(viewModel.leftToTarget.formatted()) still needed. Give any amount you like."
                     : "Give any amount you like.",
                 stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil
-            ) { amount, method in
-                if kind == .choice { return try await viewModel.payForChoice(amount, method: method) }
-                return try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: method)
+            ) { amount, method, reference, screenshot in
+                if kind == .choice {
+                    return try await viewModel.payForChoice(amount, method: method, reference: reference, screenshot: screenshot)
+                }
+                return try await QattahPaymentService(session: viewModel.session)
+                    .pay(amount, into: qattah.id, method: method, reference: reference, screenshotBase64: screenshot)
             }
         }
         .alert("Something went wrong", isPresented: errorBinding) {

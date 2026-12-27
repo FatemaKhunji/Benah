@@ -286,9 +286,11 @@ final class QattahDetailViewModel {
     }
 
     /// Member: pay for what I chose.
-    func payForChoice(_ amount: Money, method: PaymentRecord.Method) async throws -> PaymentRecord {
+    func payForChoice(_ amount: Money, method: PaymentRecord.Method,
+                      reference: String? = nil, screenshot: String? = nil) async throws -> PaymentRecord {
         let record = try await QattahPaymentService(session: session)
-            .pay(amount, into: qattahId, method: method, for: myChoice)
+            .pay(amount, into: qattahId, method: method, for: myChoice,
+                 reference: reference, screenshotBase64: screenshot)
         draft = [:]
         return record
     }

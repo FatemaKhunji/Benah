@@ -45,7 +45,8 @@ struct QattahPaymentService {
     /// nobody can take a piece without paying, or pay for one somebody else just took.
     @discardableResult
     func pay(_ amount: Money, into qattahId: String, method: PaymentRecord.Method,
-             for choice: [String: Int]? = nil) async throws -> PaymentRecord {
+             for choice: [String: Int]? = nil,
+             reference: String? = nil, screenshotBase64: String? = nil) async throws -> PaymentRecord {
         guard let me = session.currentUser else { throw DataStoreError.notFound }
         let myId = me.id
         guard amount > .zero else { throw QattahPaymentError.nothingToPay }
@@ -60,7 +61,8 @@ struct QattahPaymentService {
         // 3. Only my own entry changes, checked again on the newest copy, saved together
         //    with the receipt.
         let record = PaymentRecord(id: store.newId(), payerId: myId, amount: amount, method: method,
-                                   module: .qattah, groupId: qattahId, status: .succeeded)
+                                   module: .qattah, groupId: qattahId, status: .succeeded,
+                                   reference: reference, screenshotBase64: screenshotBase64)
         let receipt = BatchWrite(path: "\(FirestorePath.payments)/\(record.id)", value: record)
         let qattah = try await store.update(Qattah.self, at: path(qattahId), alsoCreating: receipt) { qattah in
             try Self.apply(amount, for: choice, by: myId, to: &qattah)

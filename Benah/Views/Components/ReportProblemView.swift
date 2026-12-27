@@ -62,7 +62,7 @@ struct ReportProblemView: View {
                 if asksWho {
                     Section {
                         ForEach(others, id: \.self) { id in
-                            choiceRow(names.name(id), isOn: aboutId == id) { aboutId = id }
+                            memberRow(id)
                         }
                     } header: {
                         Text("Who is it about?")
@@ -111,6 +111,24 @@ struct ReportProblemView: View {
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// A member with their initials picture, like the payments list and the admin's page.
+    private func memberRow(_ id: String) -> some View {
+        Button { aboutId = id } label: {
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: names.name(id).initials)
+                Text(names.name(id))
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                if aboutId == id {
+                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(aboutId == id ? .isSelected : [])
     }
 
     /// Saves the report to Firestore: reports/{new id}.

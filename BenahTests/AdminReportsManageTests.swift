@@ -272,4 +272,14 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertFalse(AdminService.hostReminderText(report: report("x"), groupName: "Family").contains("Maryam"),
                        "The host isn't told who reported it")
     }
+
+    // MARK: Banner while the app is open
+
+    func testBenahTeamMessagesShowAPrivateBanner() {
+        let outcome = AppNotification(id: "n", kind: .general, module: .jamiya, title: "We looked at your report",
+                                      body: "Ali was restricted", referenceId: AdminService.adminMessageReference)
+        XCTAssertTrue(DeviceNotificationContent.isShown(outcome))
+        XCTAssertFalse(DeviceNotificationContent.make(for: outcome)?.body.contains("Ali") ?? true,
+                       "The banner never shows what was decided")
+    }
 }

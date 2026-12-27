@@ -56,12 +56,12 @@ final class AdminOverviewViewModel {
     /// How many reports still need an answer.
     var openCount: Int { Self.newestOpen(reports, limit: Int.max).count }
 
-    /// The 5 newest open reports, for the "Newest reports" list.
+    /// The 5 newest reports nobody has taken, for the "New reports" list.
     var newestOpen: [Report] { Self.newestOpen(reports, limit: 5) }
 
-    /// "Answered in 6 h on average", or nil when nothing has been resolved yet.
-    var averageText: String? {
-        Self.averageResolveHours(reports).map { "Answered in \(Self.durationText(hours: $0)) on average" }
+    /// "6 h" or "3 days" for the Benah today card, or nil when nothing has been resolved yet.
+    var averageResolveText: String? {
+        Self.averageResolveHours(reports).map { Self.durationText(hours: $0) }
     }
 
     /// The chart's 5 weeks, oldest first.
@@ -145,10 +145,11 @@ final class AdminOverviewViewModel {
 
     // MARK: - Rules (pure, so the unit tests can check them)
 
-    /// Open reports only, newest first, at most `limit`.
+    /// New ones only (open, nobody took them yet), newest first, at most `limit`: the same
+    /// as Reports → New, so "View all" never opens an empty list.
     nonisolated static func newestOpen(_ reports: [Report], limit: Int) -> [Report] {
         Array(reports
-            .filter { $0.status == .open }
+            .filter { $0.status == .open && $0.handlerId == nil && ReportKind.reports.matches($0) }
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(limit))
     }
@@ -162,13 +163,30 @@ final class AdminOverviewViewModel {
     }
 
     /// Average hours from a report being sent to being resolved, or nil if none are resolved.
-    nonisolated static func averageResolveHours(_ reports: [Report]) -> Double? {
-        let hours = reports.compactMap { r -> Double? in
-            guard r.status == .resolved, let done = r.resolvedAt, done >= r.createdAt else { return nil }
-            return done.timeIntervalSince(r.createdAt) / 3600
-        }
-        guard !hours.isEmpty else { return nil }
-        return hours.reduce(0, +) / Double(hours.count)
+    /// The reports the average is made from: real reports (not questions or appeals)
+    /// resolved in the last `days` days, so old test reports stop counting. Newest first.
+    nonisolated static func reportsForAverage(_ reports: [Report], now: Date = .now, days: Double = 30) -> [Report] {
+        let since = now.addingTimeInterval(-days * 24 * 3600)
+        return reports
+            .filter { r in
+                guard r.status == .resolved, !r.isAsk, !r.isAppeal,
+                      let done = r.resolvedAt, done >= r.createdAt else { return false }
+                return done >= since
+            }
+            .sorted { ($0.resolvedAt ?? $0.createdAt) > ($1.resolvedAt ?? $1.createdAt) }
+    }
+
+    /// How long one report waited, from sent to resolved, in hours.
+    nonisolated static func waitHours(_ report: Report) -> Double {
+        guard let done = report.resolvedAt else { return 0 }
+        return max(0, done.timeIntervalSince(report.createdAt) / 3600)
+    }
+
+    /// The average wait: add every report's wait, then divide by how many there are.
+    nonisolated static func averageResolveHours(_ reports: [Report], now: Date = .now) -> Double? {
+        let counted = reportsForAverage(reports, now: now)
+        guard !counted.isEmpty else { return nil }
+        return counted.map(waitHours).reduce(0, +) / Double(counted.count)
     }
 
     /// 0.5 → "30 min", 6.2 → "6 h", 50 → "2 days".

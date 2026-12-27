@@ -29,6 +29,16 @@ enum ReportReason {
         module == .lammah ? general : payment + general
     }
 
+    /// Reports that are about one member: "Report a problem" asks who.
+    static func isAboutPerson(_ reason: String) -> Bool {
+        [paidNotConfirmed, notPaying, fakeProof, behaviour].contains(reason)
+    }
+
+    /// Reports that can't be sent without choosing the member.
+    static func needsPerson(_ reason: String) -> Bool {
+        [notPaying, behaviour].contains(reason)
+    }
+
     static func isPayment(_ reason: String) -> Bool {
         payment.contains(reason) || reason == legacyPayment
     }
@@ -42,19 +52,55 @@ enum ReportTab: String, CaseIterable, Identifiable, Sendable {
     case mine
     /// Everything, open and resolved, by anyone.
     case all
+    /// Resolved (or answered), by anyone.
+    case done
     var id: String { rawValue }
     var title: String {
         switch self {
         case .new: "New"
         case .mine: "Mine"
         case .all: "All"
+        case .done: "Done"
         }
+    }
+    /// The tabs the Reports screen shows: New · Mine · Done.
+    static let shownTabs: [ReportTab] = [.new, .mine, .done]
+}
+
+/// Reports screen, on top: what kind of thing members sent.
+enum ReportKind: String, CaseIterable, Identifiable, Sendable {
+    /// Problems from "Report a problem" in a group.
+    case reports
+    /// Restricted members asking to lift their restriction.
+    case appeals
+    /// Profile → Q&A → Ask a question.
+    case questions
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .reports: "Reports"
+        case .appeals: "Appeals"
+        case .questions: "Questions"
+        }
+    }
+
+    func matches(_ report: Report) -> Bool {
+        switch self {
+        case .reports: !report.isAppeal && !report.isAsk
+        case .appeals: report.isAppeal
+        case .questions: report.isAsk
+        }
+    }
+
+    /// The filter chips under Reports (appeals and questions don't need them).
+    var topics: [ReportTopic] {
+        self == .reports ? [.any, .jamiya, .lammah, .qattah, .payment] : []
     }
 }
 
 /// Reports tab: what they're about.
 enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
-    case any, jamiya, lammah, qattah, payment, appeal
+    case any, jamiya, lammah, qattah, payment, appeal, question
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -64,6 +110,7 @@ enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
         case .qattah: "Qattah"
         case .payment: "Payment problems"
         case .appeal: "Appeals"
+        case .question: "Questions"
         }
     }
 
@@ -75,6 +122,7 @@ enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
         case .qattah: report.module == .qattah
         case .payment: ReportReason.isPayment(report.reason)
         case .appeal: report.isAppeal
+        case .question: report.isAsk
         }
     }
 }
@@ -82,4 +130,8 @@ enum ReportTopic: String, CaseIterable, Identifiable, Sendable {
 extension Report {
     /// A restricted member asking for a review (sent from "Your account is restricted").
     var isAppeal: Bool { reason == ReportReason.appeal }
+    /// A member's question (Profile → Q&A → Ask a question, Ghufran's task).
+    var isAsk: Bool { isQuestion == true }
+    /// "question" or "report", for the wording on the admin screens.
+    var noun: String { isAsk ? "question" : "report" }
 }

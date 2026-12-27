@@ -330,6 +330,7 @@ struct JamiyaService {
 
     func acceptInvitation(_ jamiyaId: String) async throws {
         guard !me.isLimited else { throw AccountLimitError.restricted }
+        try await GroupReview.ensureOpen(jamiyaId, store: store)
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
@@ -372,6 +373,7 @@ struct JamiyaService {
     /// confirms (agrees to the terms) before this is called.
     func joinWithCode(_ jamiyaId: String) async throws {
         let myId = me.id
+        try await GroupReview.ensureOpen(jamiyaId, store: store)
         let jamiya = try await change(jamiyaId) { jamiya in
             guard !jamiya.memberIds.contains(myId) else { throw JamiyaError.alreadyMember }
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }

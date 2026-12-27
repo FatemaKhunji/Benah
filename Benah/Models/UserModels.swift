@@ -33,6 +33,9 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// Groups this person muted from the group menu : no phone alerts from them.
     /// Optional so profiles saved before this field still load.
     var mutedGroupIds: [String]?
+    /// The most this person wants to spend in a month (Profile → Payment history → Monthly limit).
+    /// nil = no limit. Optional so profiles saved before this field still load.
+    var monthlyLimit: Money?
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now

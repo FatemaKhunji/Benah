@@ -14,6 +14,7 @@ struct PaymentHistoryView: View {
     @Environment(AppSession.self) private var session
     @State private var viewModel: PaymentHistoryViewModel?
     @State private var showMonthPicker = false
+    @State private var showLimit = false
 
     var body: some View {
         Group {
@@ -57,6 +58,7 @@ struct PaymentHistoryView: View {
                             .benahFont(.amountL)
                             .foregroundStyle(Color.benah.textPrimary)
                     }
+                    limitRow(viewModel)
                     ModuleDonutChart(shares: viewModel.history.shares(inMonthOf: viewModel.selectedMonth),
                                      total: viewModel.history.total(inMonthOf: viewModel.selectedMonth))
                 }
@@ -87,6 +89,7 @@ struct PaymentHistoryView: View {
             .sheet(isPresented: $showMonthPicker) {
                 MonthPickerSheet(selectedMonth: viewModel.selectedMonth) { viewModel.selectMonth($0) }
             }
+            .sheet(isPresented: $showLimit) { SpendingLimitSheet() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
@@ -98,6 +101,34 @@ struct PaymentHistoryView: View {
                 }
             }
         }
+    }
+    
+    /// "Monthly limit  BHD 50.000" with a bar of how much of it is used in the month you're looking at.
+    private func limitRow(_ viewModel: PaymentHistoryViewModel) -> some View {
+        let limit = session.currentUser?.monthlyLimit
+        let spent = viewModel.history.total(inMonthOf: viewModel.selectedMonth)
+        return Button { showLimit = true } label: {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    Text("Monthly limit")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    Text(limit?.formatted() ?? "Set a limit")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.brandNavy)
+                }
+                if let limit, limit > .zero {
+                    ProgressView(value: min(Double(spent.fils) / Double(limit.fils), 1))
+                        .tint(spent >= limit ? Color.benah.danger : Color.benah.brandNavy)
+                    Text(spent >= limit ? "You reached your limit" : "\(spent.formatted()) of \(limit.formatted())")
+                        .benahFont(.caption)
+                        .foregroundStyle(spent >= limit ? Color.benah.danger : Color.benah.textSecondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func monthPayments(_ viewModel: PaymentHistoryViewModel) -> [PaymentRecord] {

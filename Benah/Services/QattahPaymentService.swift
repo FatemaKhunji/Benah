@@ -77,6 +77,7 @@ struct QattahPaymentService {
                 groupId: qattah.id, referenceId: record.id, from: myId)
         }
         session.analytics.log(.paymentCompleted, ["module": "qattah", "method": method.rawValue])
+        Task { await SpendingLimitAlert.check(session: session) }
         return record
     }
 

@@ -207,7 +207,30 @@ final class AdminService {
             try await store.delete(at: "\(FirestorePath.qattahs)/\(q.id)")
         }
         await log(.deleteGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
+        await closeReports(about: group)
     }
+
+    /// The group is gone, so its open reports can't be acted on any more: they're closed
+    /// ("The group was deleted") and the people who reported them are told.
+    func closeReports(about group: AdminGroup, now: Date = .now) async {
+        let theirs = (try? await store.list(Report.self, in: FirestorePath.reports,
+                                            whereField: "groupId", equals: group.id)) ?? []
+        let me = (id: admin.id, name: admin.fullName)
+        for report in theirs where report.status == .open {
+            _ = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+                saved.handlerId = saved.handlerId ?? me.id
+                saved.handlerName = saved.handlerName ?? me.name
+                Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
+                               by: me.id, name: me.name)
+            }
+            try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
+                                          title: "We looked at your report",
+                                          body: "Thank you for telling us about \"\(report.reason)\" in \(group.name). The group was removed by a Benah administrator.",
+                                          groupId: nil, referenceId: Self.adminMessageReference, from: admin.id)
+        }
+    }
+
+    nonisolated static let groupDeletedNote = "The group was deleted"
 
     // Removing someone takes them out of the member list and everything that is theirs only
     // (their turn, votes, availability). Money they already paid stays on record.
@@ -468,6 +491,12 @@ final class AdminService {
     /// Marks a message from the Benah team (a report's outcome, a warning, an appeal's
     /// decision): tapping it in Notifications shows the whole message instead of the group.
     nonisolated static let adminMessageReference = "adminMessage"
+
+    /// Also the ones sent before adminMessageReference existed (found by their title).
+    nonisolated static func isBenahTeamMessage(_ n: AppNotification) -> Bool {
+        n.referenceId == adminMessageReference
+            || ["We looked at your report", "A warning from Benah", "We looked at your appeal"].contains(n.title)
+    }
 
     // MARK: - Group under review
 

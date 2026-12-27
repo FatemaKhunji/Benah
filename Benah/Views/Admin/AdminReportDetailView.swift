@@ -15,6 +15,8 @@ struct AdminReportDetailView: View {
 
     @Environment(AppSession.self) private var session
     @State private var group: AdminGroup?
+    /// The report names a group that doesn't exist any more (the host or an admin deleted it).
+    @State private var groupGone = false
     @State private var members: [AppUser] = []
     @State private var aboutId: String?
     @State private var outcome: Report.Outcome = .noAction
@@ -149,6 +151,14 @@ struct AdminReportDetailView: View {
     /// Only the admin who took the report can resolve it.
     @ViewBuilder private var decision: some View {
         handling
+        if groupGone {
+            Section {
+                Label("This group was deleted, so there's nothing left to act on in it. Take the report and close it with No action needed; the reporter is told.",
+                      systemImage: "trash")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        }
         if report.handlerId != nil, report.handlerId == myId {
             if report.isAppeal { appealDecision } else { remindHostSection; outcomeSections }
         }
@@ -395,6 +405,8 @@ struct AdminReportDetailView: View {
     private func loadGroup() async {
         guard let service = session.adminService, group == nil else { return }
         group = await service.group(for: report)
+        groupGone = report.groupId != nil && group == nil
+        if groupGone, note.isEmpty { note = AdminService.groupDeletedNote }
         let ids = Set((group?.memberIds ?? []) + [report.aboutUserId].compactMap { $0 })
         var found: [AppUser] = []
         for id in ids {

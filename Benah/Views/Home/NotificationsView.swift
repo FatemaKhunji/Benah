@@ -285,7 +285,7 @@ struct NotificationsView: View {
             showAccountStatus = true
             return
         }
-        if notification.referenceId == AdminService.adminMessageReference {
+        if AdminService.isBenahTeamMessage(notification) {
             adminMessage = notification
             return
         }

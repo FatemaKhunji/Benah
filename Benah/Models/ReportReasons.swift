@@ -52,13 +52,49 @@ enum ReportTab: String, CaseIterable, Identifiable, Sendable {
     case mine
     /// Everything, open and resolved, by anyone.
     case all
+    /// Resolved (or answered), by anyone.
+    case done
     var id: String { rawValue }
     var title: String {
         switch self {
         case .new: "New"
         case .mine: "Mine"
         case .all: "All"
+        case .done: "Done"
         }
+    }
+    /// The tabs the Reports screen shows: New · Mine · Done.
+    static let shownTabs: [ReportTab] = [.new, .mine, .done]
+}
+
+/// Reports screen, on top: what kind of thing members sent.
+enum ReportKind: String, CaseIterable, Identifiable, Sendable {
+    /// Problems from "Report a problem" in a group.
+    case reports
+    /// Restricted members asking to lift their restriction.
+    case appeals
+    /// Profile → Q&A → Ask a question.
+    case questions
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .reports: "Reports"
+        case .appeals: "Appeals"
+        case .questions: "Questions"
+        }
+    }
+
+    func matches(_ report: Report) -> Bool {
+        switch self {
+        case .reports: !report.isAppeal && !report.isAsk
+        case .appeals: report.isAppeal
+        case .questions: report.isAsk
+        }
+    }
+
+    /// The filter chips under Reports (appeals and questions don't need them).
+    var topics: [ReportTopic] {
+        self == .reports ? [.any, .jamiya, .lammah, .qattah, .payment] : []
     }
 }
 

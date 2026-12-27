@@ -236,4 +236,26 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertFalse(ReportReason.needsPerson(ReportReason.fakeProof), "Can be sent without a name")
         XCTAssertFalse(ReportReason.isAboutPerson(ReportReason.wrongInfo), "About the group, not one person")
     }
+
+    // MARK: Reports · Appeals · Questions, then New · Mine · Done
+
+    func testKindsKeepReportsAppealsAndQuestionsApart() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        let ask = question("q")
+        let problem = report("r")
+        var done = report("d", open: false, resolvedHoursAgo: 1)
+        done.resolvedAt = base
+        let all = [appeal, ask, problem, done]
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "", kind: .reports).map(\.id), ["r"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "", kind: .appeals).map(\.id), ["a"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "", kind: .questions).map(\.id), ["q"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .done, topic: .any, me: "", kind: .reports).map(\.id), ["d"])
+    }
+
+    func testNeedsYouOpensTheRightKind() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        let todos = AdminNeedsYou.todos(reports: [appeal, question("q")], announcements: [], me: "s", now: base)
+        XCTAssertEqual(todos.first { $0.kind == .appeals }?.goal, .reports(.new, .appeals))
+        XCTAssertEqual(todos.first { $0.kind == .questions }?.goal, .reports(.new, .questions))
+    }
 }

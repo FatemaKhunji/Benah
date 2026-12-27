@@ -8,7 +8,7 @@ import Foundation
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
     enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement }
-    enum Goal: Equatable, Sendable { case reports(ReportTab), manage }
+    enum Goal: Equatable, Sendable { case reports(ReportTab, ReportKind = .reports), manage }
 
     let kind: Kind
     let title: String
@@ -53,13 +53,13 @@ enum AdminNeedsYou {
             items.append(AdminTodo(kind: .appeals,
                                    title: appeals.count == 1 ? "1 appeal waiting" : "\(appeals.count) appeals waiting",
                                    detail: "Restricted members making an appeal",
-                                   goal: .reports(.new)))
+                                   goal: .reports(.new, .appeals)))
         }
         if !questions.isEmpty {
             items.append(AdminTodo(kind: .questions,
                                    title: questions.count == 1 ? "1 new question" : "\(questions.count) new questions",
                                    detail: "Members asking the Benah team",
-                                   goal: .reports(.new)))
+                                   goal: .reports(.new, .questions)))
         }
         let mine = open.filter { $0.handlerId == me }
         if !mine.isEmpty {
@@ -72,7 +72,8 @@ enum AdminNeedsYou {
             items.append(AdminTodo(kind: .mine,
                                    title: title,
                                    detail: asks == mine.count ? "Reply when you're ready" : "Resolve them when you're done",
-                                   goal: .reports(.mine)))
+                                   goal: .reports(.mine, asks == mine.count ? .questions
+                                                  : (mine.allSatisfy(\.isAppeal) ? .appeals : .reports))))
         }
         let showing = announcements.filter { $0.isShowing(at: now) }
         if let newest = showing.max(by: { $0.createdAt < $1.createdAt }) {

@@ -1,9 +1,9 @@
 // AdminReportsView.swift
 // Task X2 (Sarah Aljannusani): the Reports tab.
 //
-//   New · Mine · All (newest first, live), and what they're about: All · Jam'iya ·
-//   Lammah · Qattah · Payment problems · Appeals · Questions. "Take this report" (or
-//   "Take this question") moves one from New to Mine.
+//   On top, what members sent: Reports · Appeals · Questions (each with how many are
+//   waiting). Then New · Mine · Done. Under Reports only, what they're about: All ·
+//   Jam'iya · Lammah · Qattah · Payment problems. "Take this…" moves one from New to Mine.
 //   → a report (AdminReportDetailView): what was reported, in which group, by whom, and
 //     the three outcomes: No action needed · Send a warning · Restrict the account.
 //
@@ -24,10 +24,18 @@ struct AdminReportsView: View {
     @State private var error: String?
     /// New · Mine · All (the Overview's "Needs you" card can open Mine).
     @Binding var tab: ReportTab
+    /// Reports · Appeals · Questions (Needs you can open Appeals or Questions).
+    @Binding var kind: ReportKind
     @State private var topic: ReportTopic = .any
 
     private var myId: String { session.currentUser?.id ?? "" }
-    private var shown: [Report] { AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId) }
+    private var shown: [Report] { AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId, kind: kind) }
+
+    /// "Appeals · 2": how many of that kind nobody has taken yet.
+    private func kindTitle(_ k: ReportKind) -> String {
+        let waiting = AdminReportsView.shown(reports, tab: .new, topic: .any, me: myId, kind: k).count
+        return waiting > 0 ? "\(k.title) · \(waiting)" : k.title
+    }
 
     var body: some View {
         List {
@@ -36,24 +44,34 @@ struct AdminReportsView: View {
                     .adminListHeaderRow()
             }
             Section {
-                Picker("Show", selection: $tab) {
-                    ForEach(ReportTab.allCases) { t in
-                        Text(t == .all ? t.title
-                             : "\(t.title) · \(AdminReportsView.shown(reports, tab: t, topic: .any, me: myId).count)").tag(t)
-                    }
+                // What members sent: problems, appeals or questions.
+                Picker("Kind", selection: $kind) {
+                    ForEach(ReportKind.allCases) { k in Text(kindTitle(k)).tag(k) }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.s8) {
-                        ForEach(ReportTopic.allCases) { option in
-                            AdminFilterChip(title: option.title, isOn: option == topic) { topic = option }
-                        }
+                // Whose and how far: New · Mine · Done.
+                Picker("Show", selection: $tab) {
+                    ForEach(ReportTab.shownTabs) { t in
+                        Text(t == .done ? t.title
+                             : "\(t.title) · \(AdminReportsView.shown(reports, tab: t, topic: .any, me: myId, kind: kind).count)").tag(t)
                     }
                 }
+                .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                if !kind.topics.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Space.s8) {
+                            ForEach(kind.topics) { option in
+                                AdminFilterChip(title: option.title, isOn: option == topic) { topic = option }
+                            }
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                }
             }
 
             if let error {
@@ -65,7 +83,7 @@ struct AdminReportsView: View {
                 if isLoading {
                     AdminSkeletonRows()
                 } else if shown.isEmpty {
-                    Text(AdminReportsView.emptyText(tab: tab, topic: topic))
+                    Text(AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind))
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
@@ -85,6 +103,10 @@ struct AdminReportsView: View {
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Reports")
+        // The chips are only for problem reports: start again from "All" on another kind.
+        .onChange(of: kind) { topic = .any }
+        // "All" isn't a tab any more (it's Done now).
+        .onAppear { if tab == .all { tab = .done } }
         .toolbar(.hidden, for: .navigationBar)
         .task {
             do {
@@ -101,25 +123,36 @@ struct AdminReportsView: View {
     }
 
     /// New: open, nobody took it. Mine: open, I took it. All: everything. Newest first.
-    nonisolated static func shown(_ reports: [Report], tab: ReportTab, topic: ReportTopic, me: String) -> [Report] {
+    /// `kind`: nil means every kind (reports, appeals and questions together).
+    nonisolated static func shown(_ reports: [Report], tab: ReportTab, topic: ReportTopic, me: String,
+                                  kind: ReportKind? = nil) -> [Report] {
         reports
             .filter { report in
                 switch tab {
                 case .new: report.status == .open && report.handlerId == nil
                 case .mine: report.status == .open && report.handlerId == me
                 case .all: true
+                case .done: report.status == .resolved
                 }
             }
             .filter(topic.matches)
-            .sorted { $0.createdAt > $1.createdAt }
+            .filter { kind?.matches($0) ?? true }
+            .sorted { tab == .done ? ($0.resolvedAt ?? $0.createdAt) > ($1.resolvedAt ?? $1.createdAt)
+                                   : $0.createdAt > $1.createdAt }
     }
 
-    nonisolated static func emptyText(tab: ReportTab, topic: ReportTopic) -> String {
+    nonisolated static func emptyText(tab: ReportTab, topic: ReportTopic, kind: ReportKind = .reports) -> String {
         if topic != .any { return "Nothing here for \(topic.title)." }
+        let noun = kind == .reports ? "reports" : kind == .appeals ? "appeals" : "questions"
         switch tab {
-        case .new: return "No new reports. When someone uses \"Report a problem\" in a group, it shows here."
-        case .mine: return "You haven't taken any reports. Open one in New and tap \"Take this report\"."
-        case .all: return "No reports yet."
+        case .new:
+            switch kind {
+            case .reports: return "No new reports. When someone uses \"Report a problem\" in a group, it shows here."
+            case .appeals: return "No new appeals. A restricted member can make one from their account page."
+            case .questions: return "No new questions. Members ask from Profile → Q&A."
+            }
+        case .mine: return "You haven't taken any \(noun). Open one in New and tap \"Take this\"."
+        case .all, .done: return "No \(noun) done yet."
         }
     }
 

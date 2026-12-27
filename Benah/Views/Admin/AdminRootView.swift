@@ -57,6 +57,7 @@ struct AdminRootView: View {
     @State private var accountsFilter: AccountFilter = .all
     /// Which reports the Reports tab shows (the Overview's "Needs you" card picks New or Mine).
     @State private var reportsTab: ReportTab = .new
+    @State private var reportsKind: ReportKind = .reports
     /// Bumped when the open tab is tapped again: that tab goes back to its first screen
     /// (same as the member tabs).
     @State private var stackIDs: [AdminTab: Int] = [:]
@@ -76,6 +77,7 @@ struct AdminRootView: View {
             selection = .overview
             accountsFilter = .all
             reportsTab = .new
+            reportsKind = .reports
             stackIDs = [:]
         }
         // Runs again for each admin who logs in (not only the first one on this phone).
@@ -122,9 +124,10 @@ struct AdminRootView: View {
     private func screen(for tab: AdminTab) -> some View {
         switch tab {
         case .overview:
-            AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter, reportsTab: $reportsTab)
+            AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter, reportsTab: $reportsTab,
+                              reportsKind: $reportsKind)
         case .reports:
-            AdminReportsView(tab: $reportsTab)
+            AdminReportsView(tab: $reportsTab, kind: $reportsKind)
         case .accounts:
             AdminAccountsView(filter: $accountsFilter)
         case .manage:

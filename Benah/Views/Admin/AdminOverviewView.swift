@@ -18,6 +18,7 @@ struct AdminOverviewView: View {
     @Binding var selectedTab: AdminTab
     @Binding var accountsFilter: AccountFilter
     @Binding var reportsTab: ReportTab
+    @Binding var reportsKind: ReportKind
     @Environment(AppSession.self) private var session
     @State private var model: AdminOverviewViewModel?
     /// Bumped when Notifications closes, so the bell's number updates.
@@ -173,8 +174,9 @@ struct AdminOverviewView: View {
 
     private func open(_ goal: AdminTodo.Goal) {
         switch goal {
-        case .reports(let tab):
+        case .reports(let tab, let kind):
             reportsTab = tab
+            reportsKind = kind
             selectedTab = .reports
         case .manage:
             selectedTab = .manage
@@ -300,7 +302,7 @@ struct AdminOverviewView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
                 if (model?.openCount ?? 0) > 0 {
-                    Button("View all") { reportsTab = .new; selectedTab = .reports }
+                    Button("View all") { reportsTab = .new; reportsKind = .reports; selectedTab = .reports }
                         .benahFont(.labelM)
                         .foregroundStyle(Color.benah.brandNavy)
                 }

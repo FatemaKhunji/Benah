@@ -149,7 +149,7 @@ final class AdminOverviewViewModel {
     /// as Reports → New, so "View all" never opens an empty list.
     nonisolated static func newestOpen(_ reports: [Report], limit: Int) -> [Report] {
         Array(reports
-            .filter { $0.status == .open && $0.handlerId == nil }
+            .filter { $0.status == .open && $0.handlerId == nil && ReportKind.reports.matches($0) }
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(limit))
     }

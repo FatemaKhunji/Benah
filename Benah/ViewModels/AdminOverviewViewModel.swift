@@ -59,9 +59,9 @@ final class AdminOverviewViewModel {
     /// The 5 newest open reports, for the "Newest reports" list.
     var newestOpen: [Report] { Self.newestOpen(reports, limit: 5) }
 
-    /// "Answered in 6 h on average", or nil when nothing has been resolved yet.
-    var averageText: String? {
-        Self.averageResolveHours(reports).map { "Answered in \(Self.durationText(hours: $0)) on average" }
+    /// "6 h" or "3 days" for the Benah today card, or nil when nothing has been resolved yet.
+    var averageResolveText: String? {
+        Self.averageResolveHours(reports).map { Self.durationText(hours: $0) }
     }
 
     /// The chart's 5 weeks, oldest first.

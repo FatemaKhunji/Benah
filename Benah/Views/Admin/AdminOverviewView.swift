@@ -4,7 +4,7 @@
 //   ┌ "Administrator" + Hello, name
 //   ├ Bell (top right): Notifications, with how many are new since you last looked
 //   ├ Needs you: new reports, appeals, reports you're handling, the announcement showing
-//   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs
+//   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs, average time to resolve a report
 //   │   (tap one: People / Restricted open Accounts, the groups open the Groups list)
 //   ├ Last 5 weeks: reports and new members per week (Swift Charts)
 //   └ Newest open reports (up to 5)
@@ -107,11 +107,6 @@ struct AdminOverviewView: View {
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if let average = model?.averageText {
-                    Text(average)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
             }
             VStack(spacing: 0) {
                 if loading {
@@ -220,6 +215,11 @@ struct AdminOverviewView: View {
                 }
             }
             .buttonStyle(.plain)
+
+            // How fast reports get resolved. Hidden until at least one report is resolved.
+            if let average = model?.averageResolveText {
+                AverageTile(value: average)
+            }
 
             NavigationLink { AdminGroupsView() } label: {
                 HStack {
@@ -363,6 +363,33 @@ private struct StatTile: View {
         .benahCard()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value.map(String.init) ?? "loading")")
+    }
+}
+
+/// "3 days · Average time to resolve a report", the full width of the grid.
+private struct AverageTile: View {
+    let value: String
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.benah.brandNavyTint)
+                .frame(width: 36, height: 36)
+                .overlay { BenahIconView(.clock, size: 18).foregroundStyle(Color.benah.brandNavy) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value)
+                    .benahFont(.amountM)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text("Average time to resolve a report")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Average time to resolve a report: \(value)")
     }
 }
 

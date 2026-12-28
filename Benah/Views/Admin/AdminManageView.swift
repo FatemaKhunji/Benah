@@ -53,6 +53,7 @@ struct AdminManageView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Manage")
         .toolbar(.hidden, for: .navigationBar)
@@ -365,6 +366,7 @@ struct AdminActionLogView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }

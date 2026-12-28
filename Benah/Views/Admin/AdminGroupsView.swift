@@ -66,6 +66,7 @@ struct AdminGroupsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("")   // the page has its own big title, like the member pages
         .navigationBarTitleDisplayMode(.inline)

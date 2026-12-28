@@ -88,6 +88,7 @@ struct AdminAccountsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")
         .toolbar(.hidden, for: .navigationBar)

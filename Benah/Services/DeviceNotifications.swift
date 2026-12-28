@@ -51,7 +51,16 @@ enum DeviceNotificationContent {
 
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
-        notification.module == .qattah ? make(for: notification) != nil : kinds.contains(notification.kind)
+        if isFromBenahTeam(notification) { return true }
+        return notification.module == .qattah ? make(for: notification) != nil : kinds.contains(notification.kind)
+    }
+
+    /// A message from the Benah team: a report's outcome, a warning, an appeal's decision,
+    /// a restriction, or an answer to a question (task X2/X3, Sarah).
+    static func isFromBenahTeam(_ notification: AppNotification) -> Bool {
+        notification.referenceId == AdminService.adminMessageReference
+            || notification.referenceId == "question"
+            || notification.kind == .accountLimited || notification.kind == .accountRestored
     }
 
     /// The headline of a Qattah notification; nil = only in the in-app list.
@@ -66,6 +75,10 @@ enum DeviceNotificationContent {
     }
 
     static func make(for notification: AppNotification) -> (title: String, body: String)? {
+        // Moderation is private: the banner only says there's a message, never what it says.
+        if isFromBenahTeam(notification) {
+            return ("Benah", "You have a message from the Benah team. Open Benah to read it.")
+        }
         if notification.module == .qattah {
             guard let headline = qattahHeadline(notification.kind) else { return nil }
             // Moderation (warnings, answers to reports) is private: only in the in-app list.

@@ -88,7 +88,8 @@ struct WaitingRoomView: View {
                               shareText: shareText,
                               onLeave: { await leave() },
                               module: .jamiya,
-                              onSchedule: { showChooseTurn = true }, showsJamiyaRules: true)
+                              onSchedule: { showChooseTurn = true }, showsJamiyaRules: true,
+                              memberIds: jamiya.memberIds)
                 }
             }
         }

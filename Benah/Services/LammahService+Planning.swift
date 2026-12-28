@@ -194,8 +194,10 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
             let offered = Set(lammah.candidateDates.map(BenahTime.startOfDay))
+            // Members can only pick from the times the host offered for that day.
             let clean = days
-                .map { DayTimes(day: BenahTime.startOfDay($0.day), parts: Array(Set($0.parts)).sorted()) }
+                .map { DayTimes(day: BenahTime.startOfDay($0.day),
+                                parts: Set($0.parts).intersection(lammah.offeredParts(on: $0.day)).sorted()) }
                 .filter { offered.contains($0.day) && !$0.parts.isEmpty }
                 .sorted { $0.day < $1.day }
             lammah.availability[myId] = clean
@@ -221,12 +223,20 @@ extension LammahService {
         case .collectingAvailability:
             if lammah.invitedIds.isEmpty && lammah.waitingForAvailability.isEmpty {
                 // A draw, or no day that works: the host decides what to do.
-                let draw = !lammah.availabilityDrawDays.isEmpty
-                await notify([lammah.hostId], kind: .general,
-                             title: draw ? "It's a draw in \(lammah.title)" : "Everyone shared their days",
-                             body: draw ? "Choose a date, open a vote or change the dates."
-                                        : "No day suits everyone yet. Check the days for \(lammah.title).",
-                             lammah: lammah)
+                let title: String
+                let body: String
+                switch lammah.datePlan {
+                case .draw:
+                    title = "It's a draw in \(lammah.title)"
+                    body = "Choose a date, open a vote or change the dates."
+                case .timeClash(let day):
+                    title = "The times don't match in \(lammah.title)"
+                    body = "Everyone is free on \(day.lammahShortDay), but not at the same time."
+                default:
+                    title = "Everyone shared their days"
+                    body = "No day suits everyone yet. Check the days for \(lammah.title)."
+                }
+                await notify([lammah.hostId], kind: .general, title: title, body: body, lammah: lammah)
             }
         case .completed:
             break
@@ -356,12 +366,14 @@ extension LammahService {
         let new = days.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
             .filter { $0.day >= BenahTime.today && !$0.parts.isEmpty }
             .sorted { $0.day < $1.day }
-        guard (2...10).contains(new.count) else { throw LammahError.invalid("Pick 2 to 10 days to vote on") }
+        guard (1...10).contains(new.count) else { throw LammahError.invalid("Pick 1 to 10 days") }
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability || lammah.stage == .dateVote else { throw LammahError.wrongStage }
             // Days asked about before stay remembered, with what people said about them.
             let collecting = lammah.stage == .collectingAvailability
+            // A vote needs something to choose between.
+            guard collecting || new.count >= 2 else { throw LammahError.invalid("Pick 2 to 10 days to vote on") }
             lammah.askedDates = collecting
                 ? Array(Set(lammah.allAskedDates.map(BenahTime.startOfDay) + new.map(\.day))).sorted()
                 : lammah.allAskedDates

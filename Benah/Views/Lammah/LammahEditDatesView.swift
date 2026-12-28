@@ -8,6 +8,8 @@ import SwiftUI
 
 struct LammahEditDatesView: View {
     let lammah: Lammah
+    /// Choosing new dates: nothing is picked to begin with.
+    var startsEmpty = false
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -35,6 +37,7 @@ struct LammahEditDatesView: View {
     @State private var dayToAddBack: Date?
 
     private var isCollecting: Bool { lammah.stage == .collectingAvailability }
+    private var minimumDays: Int { isCollecting ? 1 : 2 }
     private var nextStep: String { isCollecting ? "picks their free days again" : "votes again" }
 
     private var pickedList: [DayTimes] {
@@ -63,8 +66,9 @@ struct LammahEditDatesView: View {
                     if !picked.isEmpty {
                         DayTimesList(items: pickedList) { editing = Editing(day: $0.day) }
                     }
-                    if picked.count < 2 {
-                        hint("Keep at least two days so there is something to vote on.")
+                    if picked.count < minimumDays {
+                        hint(isCollecting ? "Pick at least one day."
+                             : "Keep at least two days so there is something to vote on.")
                     } else if picked.count > 10 {
                         hint("Pick 10 days or fewer.")
                     }
@@ -90,7 +94,7 @@ struct LammahEditDatesView: View {
                         if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(isCollecting ? "Save the new dates" : "Start the vote again") }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(picked == original || !(2...10).contains(picked.count) || isSaving)
+                    .disabled(picked == original || !(minimumDays...10).contains(picked.count) || isSaving)
                 }
             }
             .sheet(item: $editing, onDismiss: {
@@ -152,6 +156,7 @@ struct LammahEditDatesView: View {
     private func load() {
         guard !didLoad else { return }
         didLoad = true
+        if startsEmpty { return }
         // In a vote these are the days being voted on. Before the first vote, the days that
         // would go into it.
         // After a tie, only the tied days start selected.

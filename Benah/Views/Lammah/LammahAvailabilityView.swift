@@ -38,6 +38,8 @@ struct LammahAvailabilityView: View {
     @State private var showDecision = false
     /// The tied day the host tapped in the draw pop-up.
     @State private var drawPick: Date?
+    /// The host asked for new dates, so the date page opens with nothing picked.
+    @State private var chooseNewDates = false
     /// The host's "Invite more people" sheet.
     @State private var showInvite = false
     /// "None of these days work for me" is ticked.
@@ -87,10 +89,12 @@ struct LammahAvailabilityView: View {
             LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited) { await sendReminder() }
         }
         .fullScreenCover(isPresented: $showEditDates) {
-            LammahEditDatesView(lammah: lammah)
+            LammahEditDatesView(lammah: lammah, startsEmpty: chooseNewDates)
         }
         .lammahPopup(isPresented: $showDecision) {
-            if lammah.availabilityDrawDays.isEmpty { decisionPopup } else { drawPopup }
+            if !lammah.availabilityDrawDays.isEmpty { drawPopup }
+            else if case .timeClash(let day) = lammah.datePlan { timeClashPopup(day) }
+            else { decisionPopup }
         }
         .task(id: needsDecision) { showDecision = needsDecision }
         .alert("Remove \(personToRemove.map { names.firstName($0) } ?? "member")?",
@@ -255,6 +259,7 @@ struct LammahAvailabilityView: View {
         }
         Button("Change the dates") {
             showDecision = false
+            chooseNewDates = false
             showEditDates = true
         }
         .buttonStyle(.benah(days.isEmpty ? .primary : .secondary))
@@ -305,6 +310,33 @@ struct LammahAvailabilityView: View {
             .buttonStyle(.benah(.secondary))
             .disabled(isSaving)
         }
+    }
+
+    /// Everyone is free on the day, but their times don't overlap.
+    @ViewBuilder
+    private func timeClashPopup(_ day: Date) -> some View {
+        LammahPopupHeader(title: "The times don't match",
+                          message: "Everyone is free on \(day.lammahShortDay), but not at the same time.")
+        if !lammah.unavailable.isEmpty {
+            Text("\(names.list(lammah.unavailable, firstNamesOnly: true)) can't make any date.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.warning)
+        }
+        Button("Select this day") { Task { await continueWithoutMissing() } }
+            .buttonStyle(.benah(.primary))
+            .disabled(isSaving)
+        Button("Edit the date and times") { openDates(new: false) }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isSaving)
+        Button("Choose new dates") { openDates(new: true) }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isSaving)
+    }
+
+    private func openDates(new: Bool) {
+        showDecision = false
+        chooseNewDates = new
+        showEditDates = true
     }
 
     private func chooseDrawDay() async {

@@ -117,11 +117,12 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.needsHostDayDecision)
     }
 
-    func testOneDayEveryoneIsFreeAtDifferentTimesNeedsNoVote() {
+    func testOneDayEveryoneIsFreeAtDifferentTimesIsTheHostsDecision() {
         let l = lammah(candidates: [1, 2], answers: ["a": times([1], [.morning]), "b": times([1], [.isha]),
                                                      "c": times([1, 2], [.morning, .isha])])
-        // Everyone is free on day 1 and no other day ties it, so there is no vote.
-        XCTAssertEqual(l.datePlan, .confirm(day(1)))
+        // Everyone is free on day 1 but no time works for all, so the host decides.
+        XCTAssertEqual(l.datePlan, .timeClash(day(1)))
+        XCTAssertTrue(l.needsHostDayDecision)
     }
 
     func testMembersWhoCannotMakeAnyDayDoNotBlockAgreement() {

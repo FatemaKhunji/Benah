@@ -16,6 +16,9 @@ enum DatePlan: Equatable, Sendable {
     /// No day suits everyone, and this one was picked most: the host goes with it or changes
     /// the dates.
     case noCommonDay(Date)
+    /// Everyone is free on the day picked most, but no time works for all of them: the host
+    /// selects it anyway, edits it or chooses new dates.
+    case timeClash(Date)
 }
 
 /// One day on the date vote, with who chose it.
@@ -262,7 +265,8 @@ extension Lammah {
         guard let top = counted.map(\.free).max(), top > 0 else { return .noDays }
         let leaders = counted.filter { $0.free == top }.map(\.day)
         if leaders.count > 1 { return .draw(leaders) }
-        return top == members.count ? .confirm(leaders[0]) : .noCommonDay(leaders[0])
+        guard top == members.count else { return .noCommonDay(leaders[0]) }
+        return sharedParts(on: leaders[0]).isEmpty ? .timeClash(leaders[0]) : .confirm(leaders[0])
     }
 
     /// Everyone has answered, but going on would leave someone out (no day suits everyone, or
@@ -271,7 +275,7 @@ extension Lammah {
         guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return false }
         if !unavailable.isEmpty { return true }
         switch datePlan {
-        case .draw, .noCommonDay, .noDays: return true
+        case .draw, .noCommonDay, .timeClash, .noDays: return true
         case .confirm: return false
         }
     }
@@ -307,6 +311,7 @@ extension Lammah {
         case .confirm(let day): [day]
         case .draw(let days): days
         case .noCommonDay(let day): [day]
+        case .timeClash(let day): [day]
         }
     }
 
@@ -326,7 +331,7 @@ extension Lammah {
               leavingOutUnavailable || unavailable.isEmpty else { return .noDays }
         let plan = datePlan
         switch plan {
-        case .noDays, .noCommonDay, .draw:
+        case .noDays, .noCommonDay, .timeClash, .draw:
             break // a draw or no common day: the host decides (see needsHostDayDecision)
         case .confirm(let day):
             confirmedDate = day

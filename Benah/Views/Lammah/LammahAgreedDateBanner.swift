@@ -1,7 +1,7 @@
 // LammahAgreedDateBanner.swift
-// Task: L4 · One day suits everyone
+// Task: L4 · The day of the Lammah
 //
-// Tells everyone that the date was selected without a vote.
+// Tells everyone which day was selected, however it was chosen.
 
 import SwiftUI
 
@@ -9,13 +9,18 @@ struct LammahAgreedDateBanner: View {
     let lammah: Lammah
 
     var body: some View {
-        if lammah.dateAgreedWithoutVote, let day = lammah.confirmedDate {
+        if let day = lammah.confirmedDate {
             LammahPlanBanner(
-                title: "\(day.lammahShortDay) is selected",
-                message: lammah.unavailable.isEmpty
-                    ? "Everyone agreed on this date, so no vote is needed."
-                    : "Everyone who shared days is free, so no vote is needed.",
+                title: "\(lammah.confirmedWhenText ?? day.lammahShortDay) is selected",
+                message: message,
                 tone: .success)
         }
+    }
+
+    private var message: String {
+        guard lammah.dateAgreedWithoutVote else { return "This is the day of the Lammah." }
+        return lammah.unavailable.isEmpty
+            ? "Everyone agreed on this date, so no vote is needed."
+            : "Everyone who shared days is free, so no vote is needed."
     }
 }

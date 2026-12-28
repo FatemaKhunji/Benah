@@ -349,7 +349,8 @@ struct HomeActivity: Identifiable, Hashable {
             badgeTone = .lammah
             needsAction = lammah.dateVotes[uid] == nil || lammah.needsRevote(uid)
         case .venueVote:
-            subtitle = "Place vote · \(lammah.venueVotes.count) of \(total) voted"
+            let day = lammah.confirmedDate.map { "\($0.lammahShortDay) · " } ?? ""
+            subtitle = "\(day)Place vote · \(lammah.venueVotes.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
             needsAction = lammah.venueVotes[uid] == nil || lammah.needsRevote(uid)

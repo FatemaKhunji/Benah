@@ -220,7 +220,7 @@ struct LammahHomeView: View {
     private func subtitle(_ lammah: Lammah, isHost: Bool) -> String {
         let people = "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people")"
         let who = isHost ? "You organise" : "From \(names.name(lammah.hostId))"
-        if lammah.stage == .confirmed || lammah.stage == .completed, let date = lammah.confirmedDate {
+        if let date = lammah.confirmedDate {
             return "\(who) · \(date.lammahShortDay)\(lammah.confirmedVenue.map { " · \($0.name)" } ?? "")"
         }
         return "\(who) · \(people)"

@@ -202,15 +202,19 @@ private struct LammahInvitationView: View {
 
                 VStack(alignment: .leading, spacing: Space.s12) {
                     infoRow(.users, "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people") invited")
-                    if let range = lammah.dateRangeText {
+                    if let when = lammah.confirmedWhenText {
+                        infoRow(.calendar, "Happening \(when)")
+                    } else if let range = lammah.dateRangeText {
                         infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
                     }
                     if let venue = lammah.venues.first {
                         infoRow(.pin, venue.name)
                     }
-                    infoRow(.vote, lammah.stage == .dateVote
-                            ? "You'll vote on a date."
-                            : "You'll pick the days you're free, then everyone votes.")
+                    if lammah.confirmedDate == nil {
+                        infoRow(.vote, lammah.stage == .dateVote
+                                ? "You'll vote on a date."
+                                : "You'll pick the days you're free.")
+                    }
                 }
                 .benahCard()
             }

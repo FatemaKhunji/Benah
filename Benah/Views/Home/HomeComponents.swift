@@ -161,6 +161,8 @@ struct NotificationRow: View {
 
     /// Icon used when the notification is not about a person.
     private var icon: BenahIcon {
+        // A warning from the Benah team (Sarah, agreed with Fatima Alrafaei, 28 Dec).
+        if isWarning { return .alert }
         switch notification.kind {
         case .voteOpen, .voteResults: .vote
         case .paymentDue, .reminder: .clock
@@ -207,15 +209,17 @@ struct NotificationRow: View {
     }
 
     @ViewBuilder
+    private var isWarning: Bool { notification.title == "A warning from Benah" }
+
     private var leading: some View {
         if let personInitials {
             AvatarView(initials: personInitials)
         } else {
             let module = notification.module
             BenahIconView(icon, size: 20)
-                .foregroundStyle(module?.color ?? Color.benah.brandNavy)
+                .foregroundStyle(isWarning ? Color.benah.warning : module?.color ?? Color.benah.brandNavy)
                 .frame(width: 40, height: 40)
-                .background(module?.tint ?? Color.benah.brandNavyTint,
+                .background(isWarning ? Color.benah.warningTint : module?.tint ?? Color.benah.brandNavyTint,
                             in: RoundedRectangle(cornerRadius: 12.5, style: .continuous))
         }
     }

@@ -181,17 +181,21 @@ struct AdminReportDetailView: View {
         if let group, report.aboutUserId == nil, !AdminService.mattersWithoutGroup(report) || report.reason == ReportReason.fakeGroup {
             Section {
                 // Opens the review page: the button and what's happening in the group.
-                NavigationLink {
-                    AdminGroupReviewView(group: group,
-                                         names: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
-                } label: {
+                // The card draws its own arrow, so the list's arrow is hidden (an invisible
+                // link behind the card); otherwise there would be two.
+                ZStack {
+                    NavigationLink {
+                        AdminGroupReviewView(group: group,
+                                             names: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+                    } label: { EmptyView() }
+                    .opacity(0)
                     AdminControlCard(title: review == nil ? "Put the group under review" : "Under review",
                                      detail: review.map { "Since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). See what's happening, or end it." }
                                         ?? "See what's happening in the group, and stop new people joining while you look.",
                                      icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
                                      showsChevron: true)
+                        .allowsHitTesting(false)
                 }
-                .buttonStyle(.plain)
                 .adminCardRow()
             } header: {
                 Text("The group")

@@ -13,6 +13,9 @@ struct AdminGroupDetailView: View {
     let group: AdminGroup
     /// Names for the host and members (the Groups list already loaded everyone).
     var people: [String: AppUser] = [:]
+    /// Off when opened from a report: the report page has what to do, so this page only
+    /// explains the group (no repeated controls).
+    var showsControls = true
 
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
@@ -45,7 +48,7 @@ struct AdminGroupDetailView: View {
             members
             // What goes on in the group (read only), so a review means something.
             AdminGroupActivitySection(group: current, reviewStarted: review?.createdAt) { self.name($0) }
-            actions
+            if showsControls { actions }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

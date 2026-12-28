@@ -18,6 +18,8 @@ struct AdminReportDetailView: View {
     @State private var group: AdminGroup?
     /// The report names a group that doesn't exist any more (the host or an admin deleted it).
     @State private var groupGone = false
+    /// The group's review, for "Put the group under review" on a report about the group.
+    @State private var review: GroupReview?
     @State private var members: [AppUser] = []
     @State private var aboutId: String?
     /// Nothing is chosen when the report opens: the admin picks one, then Resolve works.
@@ -105,7 +107,8 @@ struct AdminReportDetailView: View {
                 // Just a way in: the group's page shows its host, dates and status.
                 NavigationLink {
                     AdminGroupDetailView(group: group,
-                                         people: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+                                         people: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }),
+                                         showsControls: false)
                 } label: {
                     HStack(spacing: Space.s12) {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -167,6 +170,52 @@ struct AdminReportDetailView: View {
         }
     }
 
+    /// A report about the group itself (not a person): the admin can stop new people joining
+    /// while they look into it, right here, without going to the group's page.
+    @ViewBuilder private var groupReviewSection: some View {
+        if let group, report.aboutUserId == nil, !AdminService.mattersWithoutGroup(report) || report.reason == ReportReason.fakeGroup {
+            Section {
+                Button { Task { await toggleReview(group) } } label: {
+                    AdminControlCard(title: review == nil ? "Put the group under review" : "End the review",
+                                     detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). People can join again after." }
+                                        ?? "Nobody new can join while you look into it. Members see a banner; payments carry on.",
+                                     icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
+                                     isWorking: isWorking)
+                }
+                .buttonStyle(.plain)
+                .adminCardRow()
+                .disabled(isWorking)
+            } header: {
+                Text("The group")
+            }
+            .task(id: group.id) {
+                do {
+                    for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
+                        review = item
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    private func toggleReview(_ group: AdminGroup) async {
+        guard let service = session.adminService else { return }
+        let starting = review == nil
+        guard await AdminService.confirmWithFaceID(starting ? "Put \(group.name) under review" : "End the review of \(group.name)") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            if starting { try await service.startReview(of: group) } else { try await service.endReview(of: group) }
+            done = starting ? "Under review. The members were told." : "The review ended. People can join again."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     /// A coloured strip with an icon, instead of a line of text.
     private func statusBanner(_ text: String, systemImage: String, color: Color, tint: Color) -> some View {
         Label {
@@ -195,7 +244,7 @@ struct AdminReportDetailView: View {
         }
         if report.handlerId != nil, report.handlerId == myId {
             ReportedPaymentSection(report: report, group: $group)
-            if report.isAppeal { appealDecision } else { remindHostSection; outcomeSections }
+            if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
         } else if report.handlerId == nil, report.paymentId != nil {
             Text("Take this report to see the payment.").foregroundStyle(Color.benah.textSecondary)
         }

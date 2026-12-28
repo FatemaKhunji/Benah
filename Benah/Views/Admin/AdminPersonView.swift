@@ -295,10 +295,13 @@ struct AdminPersonView: View {
                     .adminActionButton()
                     .disabled(isWorking)
                 } else {
+                    // The same red button as in the Restrict sheet.
                     Button(role: .destructive) { showRestrict = true } label: {
-                        Text("Restrict account")
+                        Label("Restrict account", systemImage: "nosign")
                     }
-                    .adminActionButton(.destructive)
+                    .buttonStyle(AdminColorButtonStyle(color: Color.benah.textOnBrand, tint: Color.benah.danger))
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     .disabled(isWorking)
                 }
             } footer: {

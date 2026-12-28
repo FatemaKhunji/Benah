@@ -181,6 +181,24 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.confirmedDate, day(2))
     }
 
+    func testOnePersonWithDifferentDaysIsTheHostsDecision() {
+        var l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": times([3])])
+        XCTAssertEqual(l.loneOutlier, "c")
+        l.movedOnWithoutIds = ["c"]
+        XCTAssertNil(l.loneOutlier)
+        XCTAssertEqual(l.availabilityDrawDays, [day(1), day(2)])
+        XCTAssertTrue(l.everyoneIsFree(onAll: l.availabilityDrawDays))
+    }
+
+    func testGoingOnWithoutSomeoneSelectsTheDayTheOthersAgreeOn() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([1]), "c": times([2])])
+        XCTAssertEqual(l.loneOutlier, "c")
+        l.movedOnWithoutIds = ["c"]
+        l.applyDatePlan(leavingOutUnavailable: true)
+        XCTAssertEqual(l.confirmedDate, day(1))
+        XCTAssertTrue(l.needsDateFitAnswer("c"))
+    }
+
     // MARK: - The last vote
 
     private func voting(_ candidates: [Int], _ votes: [String: Int], people: [String]) -> Lammah {

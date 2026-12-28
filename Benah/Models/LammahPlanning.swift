@@ -55,7 +55,8 @@ extension Lammah {
 
     /// Every member (the host included) is free on every one of these days.
     func everyoneIsFree(onAll days: [Date]) -> Bool {
-        days.allSatisfy { availableMembers(on: $0).count == memberIds.count }
+        let counted = memberIds.filter { !isLeftOutOfDates($0) }
+        return days.allSatisfy { Set(counted).isSubset(of: availableMembers(on: $0)) }
     }
 
     /// Members, without the host, who picked none of these days: asked to stay or leave when
@@ -251,7 +252,25 @@ extension Lammah {
     // MARK: Choosing the days to vote on
 
     /// Members whose free days count: they shared days and didn't say none work.
-    var membersWithDays: [String] { votingMemberIds.filter { hasSharedAvailability($0) } }
+    var membersWithDays: [String] {
+        votingMemberIds.filter { hasSharedAvailability($0) && !isLeftOutOfDates($0) }
+    }
+
+    /// The host is going on without them while the day is still being decided.
+    func isLeftOutOfDates(_ userId: String) -> Bool {
+        stage == .collectingAvailability && (movedOnWithoutIds ?? []).contains(userId)
+    }
+
+    /// Everyone else picked the same days and this one person picked none of them. The host
+    /// goes on without them or changes the days, before anything else is decided.
+    var loneOutlier: String? {
+        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
+              (movedOnWithoutIds ?? []).isEmpty else { return nil }
+        let counted = candidateDates.map { (day: $0, free: availableMembers(on: $0).count) }
+        guard let top = counted.map(\.free).max(), top > 0, top == memberIds.count - 1 else { return nil }
+        let without = membersWithNone(of: counted.filter { $0.free == top }.map(\.day))
+        return without.count == 1 ? without.first : nil
+    }
 
     /// What to do with everyone's free days. There is a vote only when days are tied.
     ///   • one day was picked most and everyone is free on it → that day is picked
@@ -273,7 +292,7 @@ extension Lammah {
     /// somebody can't make any of them): the host decides, never the app.
     var needsHostDayDecision: Bool {
         guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return false }
-        if !unavailable.isEmpty { return true }
+        if loneOutlier != nil || unavailable.contains(where: { !isLeftOutOfDates($0) }) { return true }
         switch datePlan {
         case .draw, .noCommonDay, .timeClash, .noDays: return true
         case .confirm: return false

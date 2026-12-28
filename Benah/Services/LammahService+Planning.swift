@@ -209,6 +209,8 @@ extension LammahService {
                 .filter { offered.contains($0.day) && !$0.parts.isEmpty }
                 .sorted { $0.day < $1.day }
             lammah.availability[myId] = clean
+            // New days from someone who was being left out count again.
+            lammah.movedOnWithoutIds?.removeAll { $0 == myId }
             lammah.staleAvailabilityIds?.removeAll { $0 == myId }
             if lammah.staleAvailabilityIds?.isEmpty == true { lammah.staleAvailabilityIds = nil }
             var unavailable = lammah.unavailableIds ?? []
@@ -362,6 +364,19 @@ extension LammahService {
             await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
                          body: "\(lammah.candidateDates.count) days to choose from.", lammah: lammah)
         }
+    }
+
+    /// Host: everyone else picked the same days, so go on without the one who didn't. The
+    /// others' days are then handled as usual: one day is selected, a tie is the host's.
+    func goOnWithout(_ lammahId: String) async throws {
+        let myId = me.id
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard let person = lammah.loneOutlier else { throw LammahError.wrongStage }
+            lammah.movedOnWithoutIds = [person]
+            lammah.applyDatePlan(leavingOutUnavailable: true)
+        }
+        if let day = lammah.confirmedDate { await notifyDateSet(day, lammah: lammah) }
     }
 
     /// Host: on a draw, goes with one of the tied days without a vote.

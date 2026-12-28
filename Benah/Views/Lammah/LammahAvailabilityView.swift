@@ -92,7 +92,8 @@ struct LammahAvailabilityView: View {
             LammahEditDatesView(lammah: lammah, startsEmpty: chooseNewDates)
         }
         .lammahPopup(isPresented: $showDecision) {
-            if !lammah.availabilityDrawDays.isEmpty { drawPopup }
+            if let person = lammah.loneOutlier { outlierPopup(person) }
+            else if !lammah.availabilityDrawDays.isEmpty { drawPopup }
             else if case .timeClash(let day) = lammah.datePlan { timeClashPopup(day) }
             else { decisionPopup }
         }
@@ -314,6 +315,35 @@ struct LammahAvailabilityView: View {
             }
             .buttonStyle(.benah(.secondary))
             .disabled(isSaving)
+        }
+    }
+
+    /// Everyone else agrees; one person picked none of their days.
+    @ViewBuilder
+    private func outlierPopup(_ person: String) -> some View {
+        let name = names.firstName(person)
+        LammahPopupHeader(title: "\(name) picked different days",
+                          message: "Everyone else is free on the same days. Go on without \(name), or change the days.")
+        Button {
+            Task { await goOnWithout() }
+        } label: {
+            if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Go on without \(name)") }
+        }
+        .buttonStyle(.benah(.primary))
+        .disabled(isSaving)
+        Button("Change the days") { openDates(new: false) }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isSaving)
+    }
+
+    private func goOnWithout() async {
+        guard let me = session.currentUser else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await LammahService(store: session.store, me: me).goOnWithout(lammah.id)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }
 

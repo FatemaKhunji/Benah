@@ -21,7 +21,7 @@ struct AdminNotificationsView: View {
             }
             Section {
                 if notices.isEmpty {
-                    Text("Nothing yet. New reports, appeals and other admins' decisions show here.")
+                    Text("Nothing yet. New reports, appeals, other admins' decisions and ended pauses show here.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
@@ -87,6 +87,7 @@ struct AdminNotificationsView: View {
         case .newQuestion: .info
         case .resolved: .check
         case .announcementEnded: .message
+        case .pauseEnded: .clock
         }
     }
 
@@ -97,6 +98,7 @@ struct AdminNotificationsView: View {
         case .newQuestion: Color.benah.brandNavyTint
         case .resolved: Color.benah.successTint
         case .announcementEnded: Color.benah.brandNavyTint
+        case .pauseEnded: Color.benah.successTint
         }
     }
 
@@ -107,6 +109,7 @@ struct AdminNotificationsView: View {
         case .newQuestion: Color.benah.brandNavy
         case .resolved: Color.benah.success
         case .announcementEnded: Color.benah.brandNavy
+        case .pauseEnded: Color.benah.success
         }
     }
 }

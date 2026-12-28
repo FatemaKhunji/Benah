@@ -332,8 +332,25 @@ final class AdminReportsManageTests: XCTestCase {
                                 byName: nil, startedAt: base.addingTimeInterval(-7200))
         ended.endedAt = base.addingTimeInterval(-3600)
         status.setPause(.jamiya, ended)
-        let todos = AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status)
-        XCTAssertEqual(todos.map(\.kind), [.watch])
+        // It's news, so it's in the bell, not in Needs you.
+        XCTAssertTrue(AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status).isEmpty)
+        let notices = AdminNeedsYou.notices(reports: [], announcements: [], me: "sarah", now: base, features: status)
+        XCTAssertEqual(notices.map(\.kind), [.pauseEnded])
+        XCTAssertEqual(notices.first?.title, "Jam'iya is working again")
+    }
+
+    func testHandlingAReportAndAQuestionOpensAll() {
+        var mine = report("m"); mine.handlerId = "sarah"
+        var ask = report("q"); ask.handlerId = "sarah"; ask.reason = "Test"; ask.isQuestion = true
+        let todos = AdminNeedsYou.todos(reports: [mine, ask], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(todos.first { $0.kind == .mine }?.goal, .reports(.mine, .all))
+    }
+
+    func testTwoSpikesAreTwoRows() {
+        var many = (0..<5).map { report("j\($0)", hoursAgo: 0.1) }
+        many += (0..<5).map { i -> Report in var r = report("q\(i)", hoursAgo: 0.1); r.module = .qattah; return r }
+        let spikes = AdminNeedsYou.todos(reports: many, announcements: [], me: "sarah", now: base).filter { $0.kind == .spike }
+        XCTAssertEqual(Set(spikes.map(\.id)).count, spikes.count)
     }
 }
 

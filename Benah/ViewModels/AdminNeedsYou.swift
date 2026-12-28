@@ -7,19 +7,20 @@ import Foundation
 
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement, spike, watch }
+    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement, spike }
     enum Goal: Equatable, Sendable { case reports(ReportTab, ReportKind = .reports), manage }
 
     let kind: Kind
     let title: String
     let detail: String
     let goal: Goal
-    var id: String { kind.rawValue }
+    /// Two spikes (Jam'iya and Qattah) are two rows, so the title is part of the id.
+    var id: String { "\(kind.rawValue)-\(title)" }
 }
 
 /// One line on the Notifications page (the bell).
 struct AdminNotice: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReport, newAppeal, newQuestion, resolved, announcementEnded }
+    enum Kind: String, Sendable { case newReport, newAppeal, newQuestion, resolved, announcementEnded, pauseEnded }
 
     let kind: Kind
     let date: Date
@@ -51,17 +52,7 @@ enum AdminNeedsYou {
                                    detail: "About \(groups == 1 ? "1 group" : "\(groups) groups") · consider looking before pausing anything",
                                    goal: .reports(.new, .reports)))
         }
-        // A pause ended in the last 24 hours: watch for new reports about it.
-        for module in Module.allCases {
-            guard let ended = features?.pause(module)?.finishedAt(now: now),
-                  now.timeIntervalSince(ended) < 24 * 3600 else { continue }
-            let since = reports.filter { $0.module == module && $0.createdAt > ended && ReportKind.reports.matches($0) }.count
-            items.append(AdminTodo(kind: .watch,
-                                   title: "\(module.displayName) pause ended \(ended.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))",
-                                   detail: since == 0 ? "No new reports since · keep an eye on it for 24 hours"
-                                                      : "\(since) new \(since == 1 ? "report" : "reports") since · check them",
-                                   goal: .reports(.new, .reports)))
-        }
+        // (A pause that ended is in the bell now, see `notices`: it's news, not a task.)
         let open = reports.filter { $0.status == .open }
         let new = open.filter { $0.handlerId == nil }
         let appeals = new.filter(\.isAppeal)
@@ -95,11 +86,15 @@ enum AdminNeedsYou {
             case (0, _): asks == 1 ? "1 question you're answering" : "\(asks) questions you're answering"
             default: "\(mine.count) you're handling"
             }
+            // Opens Mine on the kind they all are, or on All when they're mixed (a report
+            // and a question), so the count on the Reports page matches this row.
+            let kind: ReportKind = asks == mine.count ? .questions
+                : mine.allSatisfy(\.isAppeal) ? .appeals
+                : mine.allSatisfy({ !$0.isAppeal && !$0.isAsk }) ? .reports : .all
             items.append(AdminTodo(kind: .mine,
                                    title: title,
                                    detail: asks == mine.count ? "Reply when you're ready" : "Resolve them when you're done",
-                                   goal: .reports(.mine, asks == mine.count ? .questions
-                                                  : (mine.allSatisfy(\.isAppeal) ? .appeals : .reports))))
+                                   goal: .reports(.mine, kind)))
         }
         let showing = announcements.filter { $0.isShowing(at: now) }
         if let newest = showing.max(by: { $0.createdAt < $1.createdAt }) {
@@ -117,9 +112,18 @@ enum AdminNeedsYou {
     /// has taken them, so the bell never shows something already dealt with), what other
     /// admins resolved, and announcements that ended by themselves.
     static func notices(reports: [Report], announcements: [Announcement], me: String,
-                        now: Date = .now, days: Double = 30) -> [AdminNotice] {
+                        now: Date = .now, days: Double = 30, features: FeatureStatus? = nil) -> [AdminNotice] {
         let since = now.addingTimeInterval(-days * 24 * 3600)
         var items: [AdminNotice] = []
+        // A pause ended (turned on again or ran out): watch for new reports about it.
+        for module in Module.allCases {
+            guard let ended = features?.pause(module)?.finishedAt(now: now), ended >= since else { continue }
+            let reportsSince = reports.filter { $0.module == module && $0.createdAt > ended && ReportKind.reports.matches($0) }.count
+            items.append(AdminNotice(kind: .pauseEnded, date: ended,
+                                     title: "\(module.displayName) is working again",
+                                     detail: reportsSince == 0 ? "The pause ended · no new reports since"
+                                         : "The pause ended · \(reportsSince) new \(reportsSince == 1 ? "report" : "reports") since, check them"))
+        }
         for r in reports {
             if r.createdAt >= since, r.status == .open, r.handlerId == nil {
                 let place = r.groupName ?? "From \(r.reporterName)"

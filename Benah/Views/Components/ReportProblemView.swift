@@ -25,8 +25,13 @@ struct ReportProblemView: View {
     @State private var aboutId: String?
     @State private var details: String
     @State private var isSending = false
+    /// My reports about this group (last 30 days), newest first: their progress shows at the top.
+    @State private var mine: [Report] = []
 
     private var names: MemberNames { MemberNames.shared }
+    /// One open report at a time, so the same problem isn't sent again and again: per group
+    /// from the group's menu, per payment from a payment's details.
+    private var openOne: Report? { mine.first { $0.status == .open && $0.paymentId == payment?.id } }
 
     /// `reason` and `details` ("Tell us more") are only what the form starts with. Both can be changed.
     init(groupId: String, groupName: String, module: Module? = nil, memberIds: [String] = [],
@@ -52,6 +57,35 @@ struct ReportProblemView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !mine.isEmpty {
+                    Section {
+                        ForEach(mine) { ReportProgressRow(report: $0) }
+                    } header: {
+                        Text("Your reports here")
+                    } footer: {
+                        if openOne != nil {
+                            Text("You can send another report once this one is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
+                        }
+                    }
+                }
+                if openOne == nil { form }
+            }
+            .navigationTitle("Report a problem")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(openOne == nil ? "Cancel" : "Done") { dismiss() }
+                }
+            }
+            .task {
+                await names.load(memberIds, from: session.store)
+                await loadMine()
+            }
+        }
+    }
+
+    /// The reasons, who it's about, details and Send.
+    @ViewBuilder private var form: some View {
                 Section {
                     ForEach(reasons, id: \.self) { item in
                         choiceRow(item, isOn: reason == item) {
@@ -80,7 +114,7 @@ struct ReportProblemView: View {
                         .lineLimit(3...6)
                 } footer: {
                     VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("A Benah administrator will look at it and tell you when it's dealt with. \(groupName) won't see who reported it.")
+                        Text("A Benah administrator will look at it. Its progress shows here, under Report a problem. \(groupName) won't see who reported it.")
                         if let payment {
                             Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
                         }
@@ -96,16 +130,17 @@ struct ReportProblemView: View {
                     .listRowInsets(EdgeInsets())
                     .disabled(!canSend)
                 }
-            }
-            .navigationTitle("Report a problem")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .task { await names.load(memberIds, from: session.store) }
-        }
+    }
+
+    /// Reads my own reports (the rules let me read only mine) and keeps this group's.
+    private func loadMine() async {
+        guard let me = session.currentUser?.id else { return }
+        let all = (try? await session.store.list(Report.self, in: FirestorePath.reports,
+                                                 whereField: "reporterId", equals: me)) ?? []
+        let monthAgo = Date.now.addingTimeInterval(-30 * 24 * 3600)
+        mine = all.filter { $0.groupId == groupId && !$0.isAppeal && !$0.isAsk
+                            && ($0.status == .open || ($0.resolvedAt ?? $0.createdAt) > monthAgo) }
+                  .sorted { $0.createdAt > $1.createdAt }
     }
 
     private func choiceRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -170,6 +205,50 @@ struct ReportProblemView: View {
             dismiss()
         } catch {
             toasts.show("Couldn't send. Try again.", tone: .danger)
+        }
+    }
+}
+
+/// One of my reports and where it's at: Sent → An admin is looking at it → Dealt with.
+struct ReportProgressRow: View {
+    let report: Report
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            HStack {
+                Text(report.reason)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                Text(report.createdAt, format: .dateTime.day().month(.abbreviated))
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textTertiary)
+            }
+            step("Sent", done: true)
+            step("An admin is looking at it", done: report.handlerId != nil || report.status == .resolved)
+            step(report.status == .resolved ? "Dealt with" : "Dealt with (we'll update this)",
+                 done: report.status == .resolved)
+            if report.status == .resolved, let outcome = report.outcome {
+                let advice = AdminService.moneyAdvice(reason: report.reason, outcome: outcome)
+                if !advice.isEmpty {
+                    Text(advice.trimmingCharacters(in: .whitespaces))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            }
+        }
+        .padding(.vertical, Space.s4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func step(_ title: String, done: Bool) -> some View {
+        Label {
+            Text(title)
+                .benahFont(.caption)
+                .foregroundStyle(done ? Color.benah.textPrimary : Color.benah.textTertiary)
+        } icon: {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .foregroundStyle(done ? Color.benah.success : Color.benah.textTertiary)
         }
     }
 }

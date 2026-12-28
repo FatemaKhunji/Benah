@@ -133,7 +133,7 @@ struct AdminRootView: View {
         case .accounts:
             AdminAccountsView(filter: $accountsFilter)
         case .manage:
-            AdminManageView()
+            AdminManageView(goTo: { selection = $0 })
         case .profile:
             AdminProfileView()
         }

@@ -310,15 +310,10 @@ final class AdminService {
                                               groupId: nil, referenceId: Self.adminMessageReference,
                                               from: admin.id)
             }
-        } else {
-            try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
-                                          title: "We looked at your report",
-                                          body: "Thank you for telling us about \"\(report.reason)\""
-                                            + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it."
-                                            + Self.moneyAdvice(reason: report.reason, outcome: outcome),
-                                          groupId: report.groupId, referenceId: Self.adminMessageReference,
-                                          from: admin.id)
         }
+        // A report from a group sends no notification (28 Dec, Sarah): the member sees its
+        // progress, and the bank + 992 advice, when they open Report a problem in that group.
+        // Fewer repeated notifications, and no reason to send the same report again.
         await log(.resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))

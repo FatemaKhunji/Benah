@@ -1,7 +1,11 @@
 // AdminManageView.swift
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
-//   Emergency controls · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
+//   Take action    · the everyday tools first: Reports (warn, remind a host, reply), People
+//                    (restrict or lift) and Groups (Under review, delete a fake group).
+//   Announcements  · (below)
+//   Action log     · (below)
+//   Emergency controls (last, "Last resort") · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
 //                    reason (security → only accounts newer than 7 days; technical problem →
 //                    everyone), until a time (it ends by itself). Normal admins: 1 hour at
 //                    most. A confirm step shows exactly what stops and what keeps working.
@@ -12,6 +16,8 @@
 import SwiftUI
 
 struct AdminManageView: View {
+    /// Opens another admin tab (Reports, Accounts) from "Take action".
+    var goTo: (AdminTab) -> Void = { _ in }
     @Environment(AppSession.self) private var session
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
@@ -42,7 +48,7 @@ struct AdminManageView: View {
                 Label(done, systemImage: "info.circle")
                     .foregroundStyle(Color.benah.brandNavy)
             }
-            features
+            takeAction
             announcementsSection
             Section {
                 NavigationLink { AdminActionLogView() } label: {
@@ -51,6 +57,8 @@ struct AdminManageView: View {
                                                       : "Your admin actions: what, when")
                 }
             }
+            // Last on the page on purpose: it's the last thing to reach for.
+            features
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -105,6 +113,30 @@ struct AdminManageView: View {
         }
     }
 
+    // MARK: Take action
+
+    /// The everyday tools, one person or group at a time. Most problems end here.
+    private var takeAction: some View {
+        Section {
+            Button { goTo(.reports) } label: {
+                ProfileRow(icon: .flag, title: "Reports",
+                           subtitle: "Warn a member, remind a host, or answer a question")
+            }
+            Button { goTo(.accounts) } label: {
+                ProfileRow(icon: .user, title: "People",
+                           subtitle: "Restrict an account, or lift a restriction")
+            }
+            NavigationLink { AdminGroupsView() } label: {
+                ProfileRow(icon: .users, title: "Groups",
+                           subtitle: "Put a group Under review, or delete a fake group")
+            }
+        } header: {
+            Text("Take action")
+        } footer: {
+            Text("Most problems are solved here, one person or group at a time.")
+        }
+    }
+
     // MARK: Feature status
 
     private var features: some View {
@@ -137,7 +169,7 @@ struct AdminManageView: View {
                 .accessibilityElement(children: .combine)
             }
         } header: {
-            Text("Emergency controls")
+            Text("Last resort: emergency controls")
         } footer: {
             Text("The last resort. First use the lighter tools on a report: a warning, restricting an account, reminding the host, or putting a group Under review. Pause only when that isn't enough, for example many groups at once. Existing groups, payments and history are never touched, and a pause ends by itself at its time.")
         }
@@ -243,7 +275,7 @@ struct AdminManageView: View {
             } else {
                 try await service.endPause(module)
             }
-            done = "\(module.displayName) is working again. Needs you watches new reports for 24 hours."
+            done = "\(module.displayName) is working again. The bell on the Overview shows any new reports about it."
             error = nil
         } catch {
             self.error = error.localizedDescription

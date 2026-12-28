@@ -116,7 +116,8 @@ final class AdminOverviewViewModel {
 
     /// The bell's list.
     func notices(me: String) -> [AdminNotice] {
-        AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now())
+        AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now(),
+                              features: FeatureFlags.shared.status)
     }
 
     /// Keeps `announcements` up to date while the Overview is open (call from `.task`).

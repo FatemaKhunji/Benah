@@ -354,11 +354,18 @@ struct AdminPauseSheet: View {
             Text("Existing groups, payments and history always keep working.")
         }
         Section {
-            Picker("Reason", selection: $reason) {
-                ForEach(PauseReason.allCases) { Text($0.title).tag($0) }
+            ForEach(PauseReason.allCases) { option in
+                Button { reason = option } label: {
+                    HStack(spacing: Space.s12) {
+                        RadioMark(isOn: reason == option)
+                        Text(option.title).foregroundStyle(Color.benah.textPrimary)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(reason == option ? .isSelected : [])
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
             TextField("For members, e.g. \(reason.defaultNote)", text: $note, axis: .vertical)
                 .lineLimit(1...3)
         } header: {

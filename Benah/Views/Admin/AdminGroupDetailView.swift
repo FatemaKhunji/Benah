@@ -323,6 +323,7 @@ struct AdminRemoveMemberSheet: View {
                     ForEach(group.removableIds, id: \.self) { userId in
                         Button { chosen = userId } label: {
                             HStack(spacing: Space.s12) {
+                                RadioMark(isOn: chosen == userId)
                                 AvatarView(initials: (names[userId]?.fullName ?? "?").initials)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(names[userId]?.fullName ?? "Someone who left Benah")
@@ -333,11 +334,10 @@ struct AdminRemoveMemberSheet: View {
                                         .foregroundStyle(Color.benah.textSecondary)
                                 }
                                 Spacer()
-                                if chosen == userId {
-                                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                                }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(chosen == userId ? .isSelected : [])
                     }
                 } header: {

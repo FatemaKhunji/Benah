@@ -463,6 +463,45 @@ final class AdminService {
                   note: String(reply.prefix(120)))
     }
 
+    /// What a member sees in Q&A for a question closed without a reply.
+    nonisolated static let closedQuestionText = "The Benah team closed this question without a reply."
+
+    /// Spam, a test or a question asked twice: close it without answering. Nothing is
+    /// deleted (there's always a record) and no notification is sent; in Profile → Q&A the
+    /// member sees that it was closed, so it doesn't wait forever.
+    func closeQuestion(_ report: Report, now: Date = .now) async throws {
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This question was already answered.") }
+        guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this question first.") }
+        let me = (id: admin.id, name: admin.fullName)
+        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            saved.reply = Self.closedQuestionText
+            saved.repliedAt = now
+            saved.status = .resolved
+            saved.outcome = .noAction
+            saved.adminNote = "Closed without a reply"
+            saved.resolvedAt = now
+            saved.resolvedById = me.id
+            saved.resolvedByName = me.name
+        }
+        await log(.answerQuestion, target: .report, id: report.id, name: report.reason,
+                  personId: report.reporterId, personName: report.reporterName, note: "Closed without a reply")
+    }
+
+    /// Ready answers for questions members often ask. The admin picks one, then can edit it.
+    nonisolated static let savedReplies: [(title: String, text: String)] = [
+        ("Benah doesn't move money",
+         "Benah doesn't hold or send money. You pay each other outside the app (BenefitPay, bank transfer or cash) and record it in Benah, so everyone sees who paid."),
+        ("How to join with a code",
+         "Ask the host for the group's code, then open the feature's tab (Jam'iya, Lammah or Qattah) and tap Join with a code."),
+        ("Why I can't create or join",
+         "Your account may be restricted, or the feature may be paused for a short time. Your current groups and payments still work. You can see the reason in Profile."),
+        ("Change my password",
+         "Go to Profile → Privacy & security → Change password. If you forgot it, use Forgot your password? on the Log in screen."),
+        ("A problem in a group",
+         "Please use Report a problem in that group's menu (⋯). Choose the group or the person, and you can follow its progress there."),
+    ]
+
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
     nonisolated static func appealReason(_ note: String?) -> String {
         guard let note, note.hasPrefix("Kept: ") else { return "" }

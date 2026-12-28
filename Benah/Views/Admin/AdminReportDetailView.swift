@@ -22,6 +22,7 @@ struct AdminReportDetailView: View {
     @State private var aboutId: String?
     /// Nothing is chosen when the report opens: the admin picks one, then Resolve works.
     @State private var chosen: Report.Outcome?
+    @State private var confirmCloseQuestion = false
     private var outcome: Report.Outcome { chosen ?? .noAction }
     @State private var length: RestrictionLength = .week
     @State private var note = ""
@@ -253,9 +254,7 @@ struct AdminReportDetailView: View {
                 Button { chosen = option } label: {
                     HStack(alignment: .top, spacing: Space.s12) {
                         // A circle to tick, so it's clear nothing is chosen yet.
-                        Image(systemName: isOn ? "largecircle.fill.circle" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(isOn ? Color.benah.brandNavy : Color.benah.textTertiary)
+                        RadioMark(isOn: isOn)
                         BenahIconView(outcomeIcon(option), size: 18)
                             .foregroundStyle(outcomeColor(option))
                             .frame(width: 32, height: 32)
@@ -288,16 +287,16 @@ struct AdminReportDetailView: View {
                     ForEach(members.filter { $0.id != report.reporterId && $0.role != .admin }) { member in
                         Button { aboutId = member.id } label: {
                             HStack(spacing: Space.s12) {
+                                RadioMark(isOn: member.id == aboutId)
                                 AvatarView(initials: member.initials)
                                 Text(member.fullName)
                                     .benahFont(.bodyMStrong)
                                     .foregroundStyle(Color.benah.textPrimary)
                                 Spacer()
-                                if member.id == aboutId {
-                                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                                }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
                     }
                 }
@@ -379,12 +378,19 @@ struct AdminReportDetailView: View {
 
     @ViewBuilder private var replyForm: some View {
         Section {
+            Menu {
+                ForEach(AdminService.savedReplies, id: \.title) { saved in
+                    Button(saved.title) { replyText = saved.text }
+                }
+            } label: {
+                Label("Use a saved reply", systemImage: "text.bubble")
+            }
             TextField("Write your reply", text: $replyText, axis: .vertical)
                 .lineLimit(3...8)
         } header: {
             Text("Reply")
         } footer: {
-            Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A.")
+            Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A. You can change a saved reply before sending it.")
         }
         Section {
             Button { Task { await sendReply() } } label: {
@@ -392,6 +398,40 @@ struct AdminReportDetailView: View {
             }
             .adminActionButton()
             .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button { confirmCloseQuestion = true } label: {
+                Text("Close without replying")
+            }
+            .adminActionButton(.secondary)
+            .disabled(isWorking)
+        } footer: {
+            Text("For spam, a test, or a question asked twice. It isn't deleted, and no notification is sent.")
+        }
+        .alert("Close this question?", isPresented: $confirmCloseQuestion) {
+            Button("Close", role: .destructive) { Task { await closeQuestion() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(report.reporterName) sees it was closed in Profile → Q&A. Nothing is deleted.")
+        }
+    }
+
+    private func closeQuestion() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            try await service.closeQuestion(report, now: now)
+            report.reply = AdminService.closedQuestionText
+            report.repliedAt = now
+            report.status = .resolved
+            report.outcome = .noAction
+            report.resolvedAt = now
+            report.resolvedById = myId
+            report.resolvedByName = session.currentUser?.fullName
+            done = "Question closed."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 

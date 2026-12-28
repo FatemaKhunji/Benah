@@ -413,3 +413,12 @@ final class AdminGroupCheckTests: XCTestCase {
         XCTAssertEqual(events.count, 2)
     }
 }
+
+@MainActor
+final class SavedRepliesTests: XCTestCase {
+    func testSavedRepliesAreShortAndSayBenahDoesntMoveMoney() {
+        XCTAssertFalse(AdminService.savedReplies.isEmpty)
+        XCTAssertTrue(AdminService.savedReplies.allSatisfy { $0.text.count <= 500 }, "a reply is at most 500 characters")
+        XCTAssertTrue(AdminService.savedReplies.first?.text.contains("doesn't hold or send money") ?? false)
+    }
+}

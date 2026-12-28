@@ -82,9 +82,10 @@ struct ReportProblemView: View {
             Form {
                 if !mine.isEmpty {
                     Section {
-                        ForEach(mine) { ReportProgressRow(report: $0) }
+                        // The newest 3 are enough; older ones are in the past.
+                        ForEach(mine.prefix(3)) { ReportProgressRow(report: $0) }
                     } header: {
-                        Text("Your reports here")
+                        Text(mine.count == 1 ? "Your report" : "Your reports")
                     } footer: {
                         if openOne != nil {
                             Text("You can send another report once this one is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
@@ -189,15 +190,14 @@ struct ReportProblemView: View {
 
     private func choiceRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: Space.s12) {
+                RadioMark(isOn: isOn)
                 Text(title).foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if isOn {
-                    Image(systemName: "checkmark").foregroundStyle(Color.benah.brandNavy)
-                }
             }
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
@@ -205,17 +205,16 @@ struct ReportProblemView: View {
     private func memberRow(_ id: String) -> some View {
         Button { aboutId = id } label: {
             HStack(spacing: Space.s12) {
+                RadioMark(isOn: aboutId == id)
                 AvatarView(initials: names.name(id).initials)
                 Text(names.name(id))
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if aboutId == id {
-                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                }
             }
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(aboutId == id ? .isSelected : [])
     }
 
@@ -253,25 +252,43 @@ struct ReportProblemView: View {
     }
 }
 
-/// One of my reports and where it's at: Sent → An admin is looking at it → Dealt with.
+/// One of my reports, in one line: what it was, where it's at, and a 3-step bar
+/// (Sent → An admin is looking at it → Dealt with). Simple, so it's easy to scan.
 struct ReportProgressRow: View {
     let report: Report
 
+    /// 1 sent, 2 an admin took it, 3 dealt with.
+    private var step: Int {
+        report.status == .resolved ? 3 : report.handlerId != nil ? 2 : 1
+    }
+    private var stepText: String {
+        switch step {
+        case 3: "Dealt with"
+        case 2: "An admin is looking at it"
+        default: "Sent · waiting for an admin"
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text(report.reason)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                Text(report.createdAt, format: .dateTime.day().month(.abbreviated))
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textTertiary)
+                Spacer(minLength: Space.s8)
+                StatusBadge(step == 3 ? "Done" : "Open", tone: step == 3 ? .success : .warning)
             }
-            step("Sent", done: true)
-            step("An admin is looking at it", done: report.handlerId != nil || report.status == .resolved)
-            step(report.status == .resolved ? "Dealt with" : "Dealt with (we'll update this)",
-                 done: report.status == .resolved)
+            HStack(spacing: 4) {
+                ForEach(1...3, id: \.self) { i in
+                    Capsule()
+                        .fill(i <= step ? (step == 3 ? Color.benah.success : Color.benah.brandNavy)
+                                        : Color.benah.textTertiary.opacity(0.3))
+                        .frame(height: 4)
+                }
+            }
+            Text("\(stepText) · sent \(report.createdAt.formatted(.dateTime.day().month(.abbreviated)))")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
             if report.status == .resolved, let outcome = report.outcome {
                 let advice = AdminService.moneyAdvice(reason: report.reason, outcome: outcome)
                 if !advice.isEmpty {
@@ -283,17 +300,7 @@ struct ReportProgressRow: View {
         }
         .padding(.vertical, Space.s4)
         .accessibilityElement(children: .combine)
-    }
-
-    private func step(_ title: String, done: Bool) -> some View {
-        Label {
-            Text(title)
-                .benahFont(.caption)
-                .foregroundStyle(done ? Color.benah.textPrimary : Color.benah.textTertiary)
-        } icon: {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? Color.benah.success : Color.benah.textTertiary)
-        }
+        .accessibilityLabel("\(report.reason). \(stepText).")
     }
 }
 

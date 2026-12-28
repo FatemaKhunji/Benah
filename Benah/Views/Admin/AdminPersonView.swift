@@ -401,7 +401,8 @@ struct AdminRestrictSheet: View {
                 Section("How long") {
                     ForEach(RestrictionLength.allCases) { option in
                         Button { length = option } label: {
-                            HStack {
+                            HStack(spacing: Space.s12) {
+                                RadioMark(isOn: option == length)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(option.title)
                                         .benahFont(.bodyMStrong)
@@ -411,11 +412,10 @@ struct AdminRestrictSheet: View {
                                         .foregroundStyle(Color.benah.textSecondary)
                                 }
                                 Spacer()
-                                if option == length {
-                                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                                }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(option == length ? .isSelected : [])
                     }
                 }

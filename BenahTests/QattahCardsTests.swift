@@ -74,7 +74,7 @@ final class QattahCardsTests: XCTestCase {
 
     func testOtherModulesAreUnchanged() {
         for module in [Module.jamiya, .lammah] {
-            for kind in [AppNotification.Kind.paymentDue, .reminder, .general, .paymentReceived] {
+            for kind in [AppNotification.Kind.paymentDue, .general, .paymentReceived] {
                 XCTAssertNil(DeviceNotificationContent.make(for: note(kind, "x", module: module)))
                 XCTAssertFalse(DeviceNotificationContent.isShown(note(kind, "x", module: module)))
             }

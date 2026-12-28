@@ -398,6 +398,79 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(ReceiptParser.parse(rows).service, Money(fils: 160))
     }
 
+    // MARK: Other currencies and right-to-left tables (from a set of Egyptian receipts)
+
+    /// Rows as they are on the paper, pieces from left to right.
+    private func scanned(_ rows: [[String]], slope: Double = 0) -> ParsedReceipt {
+        var blocks: [ReceiptRows.Block] = []
+        for (row, pieces) in rows.enumerated() {
+            for (column, text) in pieces.enumerated() {
+                let x = Double(column) / Double(pieces.count), width = 0.8 / Double(pieces.count)
+                let y = 0.9 - Double(row) * 0.03 + slope * (x + width / 2)
+                blocks.append(.init(text: text, box: CGRect(x: x, y: y, width: width, height: 0.02), slope: slope))
+            }
+        }
+        return ReceiptParser.parse(ReceiptRows.group(blocks))
+    }
+
+    func testCurrencyNextToThePrice() {
+        let receipt = scanned([["Deli Latte", "1", "LE. 45.00"], ["Parking ticket", "20,00 LE"], ["Total", "EGP 65.00 EGP"]])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [45_000, 20_000])
+        XCTAssertEqual(receipt.total, Money(fils: 65_000))
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testWholeAmountsOnlyWhenTheyAddUp() {
+        let receipt = scanned([["Bill Number :18047"], ["Table :112", "Payment :Cash"], ["Description", "Qty", "Price", "Total"],
+                               ["Nestle Small", "1", "11", "11"], ["Single Turkish", "2", "24", "48"],
+                               ["Service (%)", "12", "7.08"], ["Net Total", "66.08"]])
+        XCTAssertEqual(receipt.items.map(\.name), ["Nestle Small", "Single Turkish"])
+        XCTAssertEqual(receipt.items.map(\.quantity), [1, 2])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [11_000, 48_000])
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testRightToLeftTableInEgyptianSpelling() {
+        let receipt = scanned([["26754", "فاتورة مبيعات رقم"], ["إجمالى", "السعر", "الكمية", "الصنف"],
+                               ["248", "62", "4", "حمالة قطن"], ["165", "55", "3", "بوكسر"],
+                               ["7", "عدد القطع المباعة"], ["413", "إجمالى المبلغ المطلوب"]])
+        XCTAssertEqual(receipt.items.map(\.name), ["حمالة قطن", "بوكسر"])
+        XCTAssertEqual(receipt.items.map(\.quantity), [4, 3])
+        XCTAssertEqual(receipt.total, Money(fils: 413_000))
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testSoldByWeightIsOnePiece() {
+        let receipt = scanned([["قيمة", "كمية", "سعر", "إسم"], ["٣١,٠٣", "٠,٥٣٥", "٥٨,٠٠", "مش لبنانى"],
+                               ["١٠,٠٠", "٢,٠٠٠", "٥,٠٠", "شيبسى"], ["٤١,٠٣", "المطلوب"]])
+        XCTAssertEqual(receipt.items.map(\.quantity), [1, 2])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [31_030, 10_000])
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testTwoFactsOnOneRow() {
+        let receipt = scanned([["الاجمالى", "العدد", "الصنف"], ["21.00", "6", "فانون لايت"], ["6.00", "2", "شيبسي جبنه"],
+                               ["27.00", "الاجمالى", "2", "عدد الاصناف"], ["23.00", "المتبقى", "50.00", "المدفوع"]])
+        XCTAssertEqual(receipt.items.count, 2)
+        XCTAssertEqual(receipt.total, Money(fils: 27_000))
+    }
+
+    func testTotalOnTheRowUnderItsWord() {
+        let receipt = scanned([["1.000", "Mineral Water", "12.950", "12.950"], ["2.000", "Coffee", "10.000", "20.000"],
+                               ["Sub Total", "32.950"], ["FINAL TOTAL"], ["32.950"]])
+        XCTAssertEqual(receipt.items.map(\.quantity), [1, 2])
+        XCTAssertEqual(receipt.items.map(\.name), ["Mineral Water", "Coffee"])
+        XCTAssertEqual(receipt.total, Money(fils: 32_950))
+    }
+
+    func testTiltedPhotoKeepsNamesWithTheirPrices() {
+        let rows = [["Tea", "0.500"], ["Coffee", "1.200"], ["Cake", "2.000"], ["Total", "3.700"]]
+        let receipt = scanned(rows, slope: 0.08)
+        XCTAssertEqual(receipt.items.map(\.name), ["Tea", "Coffee", "Cake"])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [500, 1200, 2000])
+        XCTAssertTrue(receipt.addsUp)
+    }
+
     // MARK: Choosing and paying
 
     private let one = ReceiptItem.partsPerPiece

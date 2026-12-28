@@ -9,8 +9,8 @@
 //           work for me" and send that). After saving I stay on the page,
 //           which shows my days and "Change my days".
 //   Host:   the same, and the host also sees who has shared, "Send a reminder",
-//           "My free days", and "Start the vote". The days to vote on are picked by the app
-//           (Lammah.datePlan), not by the host.
+//           "My free days". A vote only follows a tie, and the host opens it
+//           (see Lammah.datePlan).
 
 import SwiftUI
 
@@ -174,7 +174,8 @@ struct LammahAvailabilityView: View {
     }
 
     private var sortedDays: [DayTimes] {
-        days.map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
+        days.filter { offered.contains($0.key) }
+            .map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
     }
 
     /// A day offered at a single time has nothing to choose, so it gets no edit button.
@@ -241,8 +242,7 @@ struct LammahAvailabilityView: View {
         LammahPopupHeader(
             title: out.isEmpty ? "No date suits everyone" : "\(outNames) can't make any date",
             message: days.isEmpty ? "Nobody is free on these dates. Change them to start a vote."
-                : days.count == 1 ? "Continue with \(dayNames), or change the dates."
-                : "Continue to a vote on \(dayNames), or change the dates.")
+                : "Continue with \(dayNames), or change the dates.")
         if !days.isEmpty {
             Button {
                 Task { await continueWithoutMissing() }
@@ -297,12 +297,14 @@ struct LammahAvailabilityView: View {
         Button("Open a vote with these days") { Task { await continueWithoutMissing() } }
             .buttonStyle(.benah(.secondary))
             .disabled(isSaving)
-        Button("Add or edit dates") {
-            showDecision = false
-            showEditDates = true
+        if !lammah.everyoneIsFree(onAll: tied) {
+            Button("Edit free dates") {
+                showDecision = false
+                showEditDates = true
+            }
+            .buttonStyle(.benah(.secondary))
+            .disabled(isSaving)
         }
-        .buttonStyle(.benah(.secondary))
-        .disabled(isSaving)
     }
 
     private func chooseDrawDay() async {
@@ -410,14 +412,14 @@ struct LammahAvailabilityView: View {
                 let waitingCount = lammah.waitingForAvailabilityIncludingInvited.count
                 Button {
                     Task {
-                        if lammah.canSelectAgreedDate { await selectAgreedDate() } else { await startVote() }
+                        await selectAgreedDate()
                     }
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
-                    else { Text(lammah.canSelectAgreedDate ? "Select the agreed date" : "Start the vote") }
+                    else { Text(lammah.canSelectAgreedDate ? "Select the agreed date" : "Waiting for everyone") }
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled(waitingCount > 0 || lammah.suggestedVoteDays.isEmpty || isSaving)
+                .disabled(waitingCount > 0 || !lammah.canSelectAgreedDate || isSaving)
             }
         }
     }
@@ -470,22 +472,6 @@ struct LammahAvailabilityView: View {
         do {
             try await LammahService(store: session.store, me: me).removeMember(userId, from: lammah.id)
             toasts.show("\(names.firstName(userId)) was removed.", tone: .info, reduceMotion: reduceMotion)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func startVote() async {
-        guard let me = session.currentUser else { return }
-        let picked = Array(lammah.suggestedVoteDays.prefix(10))
-        guard !picked.isEmpty else { return }
-        // The vote shows the times everyone shares, or the offered times when there are none.
-        let times: [DayTimes] = picked.map { lammah.voteTimes(on: $0) }
-        isSaving = true
-        defer { isSaving = false }
-        do {
-            try await LammahService(store: session.store, me: me).startDateVote(lammah.id, options: picked, times: times)
-            toasts.show("The vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

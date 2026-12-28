@@ -213,9 +213,7 @@ extension LammahService {
         }
         switch lammah.stage {
         case .dateVote:
-            await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
-                         body: "\(lammah.candidateDates.count) \(lammah.candidateDates.count == 1 ? "day" : "days") to choose from.",
-                         lammah: lammah)
+            break // saving free days never opens a vote
         case .venueVote, .confirmed:
             if let day = lammah.confirmedDate {
                 await notifyAgreedDate(day, lammah: lammah)
@@ -314,7 +312,7 @@ extension LammahService {
             guard lammah.needsHostDayDecision else { throw LammahError.wrongStage }
             let days = lammah.suggestedVoteDays
             guard let first = days.first else { throw LammahError.invalid("Nobody is free on these dates. Change the dates.") }
-            let leftOut = lammah.unavailable.filter { $0 != myId }
+            let leftOut = lammah.membersWithNone(of: days)
             lammah.movedOnWithoutIds = leftOut.isEmpty ? nil : leftOut
             if days.count == 1 {
                 lammah.confirmDay(first)
@@ -344,15 +342,15 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.availabilityDrawDays.contains(day) else { throw LammahError.wrongStage }
-            let leftOut = lammah.unavailable.filter { $0 != myId }
+            let leftOut = lammah.membersWithNone(of: lammah.availabilityDrawDays)
             lammah.movedOnWithoutIds = leftOut.isEmpty ? nil : leftOut
             lammah.confirmDay(day)
         }
         await notifyDateSet(day, lammah: lammah)
     }
 
-    /// Host: adds or removes days and the vote starts again with them. Old votes are cleared,
-    /// and everyone can vote, including people who couldn't make any of the earlier days.
+    /// Host: adds or removes days. While free days are being collected, everyone picks again
+    /// (a vote only follows a tie). During a vote, the vote starts again with the new days.
     func editDates(_ lammahId: String, days: [DayTimes]) async throws {
         let myId = me.id
         let new = days.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
@@ -363,20 +361,28 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability || lammah.stage == .dateVote else { throw LammahError.wrongStage }
             // Days asked about before stay remembered, with what people said about them.
-            lammah.askedDates = lammah.allAskedDates
+            let collecting = lammah.stage == .collectingAvailability
+            lammah.askedDates = collecting
+                ? Array(Set(lammah.allAskedDates.map(BenahTime.startOfDay) + new.map(\.day))).sorted()
+                : lammah.allAskedDates
             lammah.candidateDates = new.map(\.day)
             lammah.placeTimes = new
             lammah.unavailableIds = nil
-            lammah.staleAvailabilityIds = nil
+            lammah.staleAvailabilityIds = collecting ? lammah.memberIds : nil
             lammah.stayingIds = nil
             lammah.movedOnWithoutIds = nil
             lammah.clearRevote()
             lammah.dateVotes = [:]
             lammah.dateVoteClosed = nil
-            lammah.stage = .dateVote
+            if !collecting { lammah.stage = .dateVote }
         }
-        await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",
-                     body: "Vote again: \(new.count) days to choose from.", lammah: lammah)
+        if lammah.stage == .collectingAvailability {
+            await notify(lammah.memberIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
+                         body: "Pick the days you're free again.", lammah: lammah, reminder: .availability)
+        } else {
+            await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",
+                         body: "Vote again: \(new.count) days to choose from.", lammah: lammah)
+        }
     }
 
     // MARK: - L4 · Open (or reopen) the date vote

@@ -34,6 +34,9 @@ struct LammahEditDatesView: View {
     @State private var dropped: [Date: [DayPart]] = [:]
     @State private var dayToAddBack: Date?
 
+    private var isCollecting: Bool { lammah.stage == .collectingAvailability }
+    private var nextStep: String { isCollecting ? "picks their free days again" : "votes again" }
+
     private var pickedList: [DayTimes] {
         picked.map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
     }
@@ -48,8 +51,8 @@ struct LammahEditDatesView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Text(lammah.approach == .placeFirst
-                             ? "Add or remove days the place is free, then everyone votes again."
-                             : "Add or remove days, then everyone votes again.")
+                             ? "Add or remove days the place is free, then everyone \(nextStep)."
+                             : "Add or remove days, then everyone \(nextStep).")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -84,7 +87,7 @@ struct LammahEditDatesView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Start the vote again") }
+                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(isCollecting ? "Save the new dates" : "Start the vote again") }
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(picked == original || !(2...10).contains(picked.count) || isSaving)
@@ -176,7 +179,8 @@ struct LammahEditDatesView: View {
         defer { isSaving = false }
         do {
             try await LammahService(store: session.store, me: me).editDates(lammah.id, days: pickedList)
-            toasts.show("The new vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+            toasts.show(isCollecting ? "Dates saved. Everyone has been asked to pick again."
+                        : "The new vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
             dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

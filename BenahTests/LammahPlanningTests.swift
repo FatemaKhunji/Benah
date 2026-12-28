@@ -99,7 +99,7 @@ final class LammahPlanningTests: XCTestCase {
     func testFewestDaysPrefersTheDaysMostPeopleAreFree() {
         // Day 1 alone is picked most, but C needs day 3.
         let l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2]), "b": times([1]), "c": times([3])])
-        XCTAssertEqual(l.datePlan, .noCommonDay([day(1), day(3)]))
+        XCTAssertEqual(l.datePlan, .noCommonDay(day(1)))
     }
 
     func testNothingIsDecidedUntilTheHostChoosesWhenThereIsNoCommonDay() {
@@ -117,11 +117,11 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.needsHostDayDecision)
     }
 
-    func testEveryoneFreeOnADayButAtDifferentTimesIsNotAgreement() {
+    func testOneDayEveryoneIsFreeAtDifferentTimesNeedsNoVote() {
         let l = lammah(candidates: [1, 2], answers: ["a": times([1], [.morning]), "b": times([1], [.isha]),
                                                      "c": times([1, 2], [.morning, .isha])])
-        // Everyone is free on day 1 but no time works for all, so it is voted on, not picked.
-        XCTAssertEqual(l.datePlan, .vote([day(1)]))
+        // Everyone is free on day 1 and no other day ties it, so there is no vote.
+        XCTAssertEqual(l.datePlan, .confirm(day(1)))
     }
 
     func testMembersWhoCannotMakeAnyDayDoNotBlockAgreement() {
@@ -143,6 +143,24 @@ final class LammahPlanningTests: XCTestCase {
         l.applyDatePlan()
         XCTAssertEqual(l.stage, .collectingAvailability)
         XCTAssertEqual(l.availabilityDrawDays, [day(2), day(3)])
+    }
+
+    func testATieEveryoneIsFreeOn() {
+        let l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2])])
+        XCTAssertTrue(l.everyoneIsFree(onAll: l.availabilityDrawDays))
+        XCTAssertTrue(l.membersWithNone(of: l.availabilityDrawDays).isEmpty)
+    }
+
+    func testATieWhereEveryonePickedOneOfTheDays() {
+        let l = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        XCTAssertFalse(l.everyoneIsFree(onAll: l.availabilityDrawDays))
+        XCTAssertTrue(l.membersWithNone(of: l.availabilityDrawDays).isEmpty)
+    }
+
+    func testATieSomeonePickedNoneOf() {
+        let l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": times([3])])
+        XCTAssertEqual(l.availabilityDrawDays, [day(1), day(2)])
+        XCTAssertEqual(l.membersWithNone(of: l.availabilityDrawDays), ["c"])
     }
 
     // MARK: - The last vote

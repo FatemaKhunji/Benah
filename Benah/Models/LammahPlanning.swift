@@ -13,11 +13,9 @@ enum DatePlan: Equatable, Sendable {
     case confirm(Date)
     /// Two or more days were picked by the same, highest number of people: the host decides.
     case draw([Date])
-    /// Members vote on these days.
-    case vote([Date])
-    /// No day suits everyone. These are the fewest days that include every member; the host
-    /// chooses between adding more days and voting on these.
-    case noCommonDay([Date])
+    /// No day suits everyone, and this one was picked most: the host goes with it or changes
+    /// the dates.
+    case noCommonDay(Date)
 }
 
 /// One day on the date vote, with who chose it.
@@ -50,6 +48,18 @@ extension Lammah {
         case .dateVote: dateVoteTieDays
         default: []
         }
+    }
+
+    /// Every member (the host included) is free on every one of these days.
+    func everyoneIsFree(onAll days: [Date]) -> Bool {
+        days.allSatisfy { availableMembers(on: $0).count == memberIds.count }
+    }
+
+    /// Members, without the host, who picked none of these days: asked to stay or leave when
+    /// the host goes ahead with them.
+    func membersWithNone(of days: [Date]) -> [String] {
+        let free = Set(days.flatMap { availableMembers(on: $0) })
+        return memberIds.filter { $0 != hostId && !free.contains($0) }
     }
 
     var allAskedDates: [Date] { askedDates ?? candidateDates }
@@ -240,81 +250,19 @@ extension Lammah {
     /// Members whose free days count: they shared days and didn't say none work.
     var membersWithDays: [String] { votingMemberIds.filter { hasSharedAvailability($0) } }
 
-    /// What to do with everyone's free days (people first):
-    ///   • exactly one day suits everyone (and they share a time) → that day is picked, no vote
+    /// What to do with everyone's free days. There is a vote only when days are tied.
+    ///   • one day was picked most and everyone is free on it → that day is picked
+    ///   • one day was picked most but someone isn't free → the host goes with it or changes the dates
     ///   • several days share the highest count → a draw, the host decides
-    ///   • no day suits everyone → the host decides: add more days, or vote on the fewest days
-    ///     that include every member (`fewestDaysIncludingEveryone`)
-    /// e.g. A free 1,2 · B free 2,4 · C free 1,3 → days 1 and 2 include all three.
     var datePlan: DatePlan {
         let members = Set(membersWithDays)
         guard !members.isEmpty else { return .noDays }
-        let days = Array(Set(candidateDates.map(BenahTime.startOfDay))).sorted()
-        let counted = days.map { day -> (day: Date, free: Int, everyone: Bool) in
-            let free = availableMembers(on: day).filter(members.contains).count
-            // Everyone free on the day, and at least one time that works for all of them.
-            return (day, free, free == members.count && !sharedParts(on: day).isEmpty)
-        }
-        let unanimous = counted.filter(\.everyone).map(\.day)
-        if unanimous.count == 1, let only = unanimous.first { return .confirm(only) }
-        if unanimous.count > 1 { return .draw(unanimous) }
-        let top = counted.map(\.free).max() ?? 0
+        let counted = Set(candidateDates.map(BenahTime.startOfDay)).sorted()
+            .map { (day: $0, free: availableMembers(on: $0).filter(members.contains).count) }
+        guard let top = counted.map(\.free).max(), top > 0 else { return .noDays }
         let leaders = counted.filter { $0.free == top }.map(\.day)
-        if top > 0 && leaders.count > 1 { return .draw(leaders) }
-        // Everyone is free on a day but at different times: that day still goes to a vote.
-        let everyoneFree = counted.filter { $0.free == members.count }.map(\.day)
-        if !everyoneFree.isEmpty { return .vote(everyoneFree) }
-        let fewest = fewestDaysIncludingEveryone
-        return fewest.isEmpty ? .noDays : .noCommonDay(fewest)
-    }
-
-    /// The smallest set of days where every member (with days) is free on at least one of them.
-    /// Among sets of the same size the one with the most free members in total wins, then the
-    /// earliest days. e.g. A 1,2 · B 2,4 · C 1,3 → 1 and 2.
-    var fewestDaysIncludingEveryone: [Date] {
-        let members = Set(membersWithDays)
-        guard !members.isEmpty else { return [] }
-        let free: [(day: Date, ids: Set<String>)] = Set(candidateDates.map(BenahTime.startOfDay)).sorted()
-            .map { ($0, Set(availableMembers(on: $0)).intersection(members)) }
-            .filter { !$0.ids.isEmpty }
-        let covered = free.reduce(into: Set<String>()) { $0.formUnion($1.ids) }
-        guard covered == members else { return [] }
-
-        // Greedy answer first: always a valid cover, and the size to beat.
-        var greedy: [Int] = []
-        var left = members
-        while !left.isEmpty {
-            guard let best = free.indices.filter({ !greedy.contains($0) })
-                .max(by: { (free[$0].ids.intersection(left).count, free[$0].ids.count, -$0)
-                         < (free[$1].ids.intersection(left).count, free[$1].ids.count, -$1) }) else { break }
-            greedy.append(best)
-            left.subtract(free[best].ids)
-        }
-
-        // Then look for something smaller, trying every set of 1, 2, … days (with a safety limit).
-        var budget = 200_000
-        var found: (total: Int, picked: [Int])?
-        func search(from start: Int, picked: [Int], seen: Set<String>, size: Int) {
-            if budget <= 0 { return }
-            budget -= 1
-            if picked.count == size {
-                guard seen == members else { return }
-                let total = picked.reduce(0) { $0 + free[$1].ids.count }
-                if found == nil || total > found!.total { found = (total, picked) }
-                return
-            }
-            guard start < free.count else { return }
-            for index in start..<free.count {
-                search(from: index + 1, picked: picked + [index], seen: seen.union(free[index].ids), size: size)
-            }
-        }
-        for size in 1...max(greedy.count, 1) {
-            found = nil
-            search(from: 0, picked: [], seen: [], size: size)
-            if budget <= 0 { break }
-            if let found { return found.picked.map { free[$0].day } }
-        }
-        return greedy.sorted().map { free[$0].day }
+        if leaders.count > 1 { return .draw(leaders) }
+        return top == members.count ? .confirm(leaders[0]) : .noCommonDay(leaders[0])
     }
 
     /// Everyone has answered, but going on would leave someone out (no day suits everyone, or
@@ -324,7 +272,7 @@ extension Lammah {
         if !unavailable.isEmpty { return true }
         switch datePlan {
         case .draw, .noCommonDay, .noDays: return true
-        case .confirm, .vote: return false
+        case .confirm: return false
         }
     }
 
@@ -358,8 +306,7 @@ extension Lammah {
         case .noDays: []
         case .confirm(let day): [day]
         case .draw(let days): days
-        case .vote(let days): days
-        case .noCommonDay(let days): days
+        case .noCommonDay(let day): [day]
         }
     }
 
@@ -370,7 +317,7 @@ extension Lammah {
     }
 
     /// Acts on `datePlan` once everyone has answered: confirms the one day everyone agrees on,
-    /// or opens the vote on the best days. It waits while anyone is still invited (hasn't
+    /// otherwise the host decides. It waits while anyone is still invited (hasn't
     /// accepted yet), so nobody is left out; the host can always start the vote by hand.
     /// Returns what it did.
     @discardableResult
@@ -383,16 +330,10 @@ extension Lammah {
             break // a draw or no common day: the host decides (see needsHostDayDecision)
         case .confirm(let day):
             confirmedDate = day
-            confirmedParts = sharedParts(on: day).sorted()
+            let shared = sharedParts(on: day)
+            confirmedParts = (shared.isEmpty ? offeredParts(on: day) : shared).sorted()
             dateVoteClosed = true
             stage = confirmedVenueId == nil ? .venueVote : .confirmed
-        case .vote(let days):
-            placeTimes = days.map { voteTimes(on: $0) }
-            rememberAskedDays()
-            candidateDates = days
-            dateVotes = [:]
-            dateVoteClosed = nil
-            stage = .dateVote
         }
         return plan
     }

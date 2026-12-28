@@ -38,6 +38,9 @@ struct SimulatedPaySheet: View {
     @State private var reference = ""
     @State private var screenshot: Data?
     @State private var picked: PhotosPickerItem?
+    @Environment(AppSession.self) private var session
+    @State private var showTip = false
+    @State private var tipAlert = false
     @State private var amountText = ""
     @FocusState private var amountFocused: Bool
     /// The receipt of the payment that went through.
@@ -106,6 +109,11 @@ struct SimulatedPaySheet: View {
             }
         }
         .presentationDetents([.large])
+        .alert("Follow your payments", isPresented: $tipAlert) {
+            Button("Got it") { dismiss() }
+        } message: {
+            Text("You can see all your payments in Profile → Payment history.")
+        }
     }
 
     // MARK: Review
@@ -312,8 +320,10 @@ struct SimulatedPaySheet: View {
             case .paying:
                 EmptyView()
             case .done:
-                Button("Done") { dismiss() }
-                    .buttonStyle(.benah(.primary))
+                Button("Done") {
+                    if showTip { tipAlert = true } else { dismiss() }
+                }
+                .buttonStyle(.benah(.primary))
             case .failed:
                 Button("Back") { step = .review }
                     .buttonStyle(.benah(.secondary))
@@ -336,6 +346,11 @@ struct SimulatedPaySheet: View {
                 }
                 let ref = reference.trimmingCharacters(in: .whitespaces)
                 receipt = try await onPay(pay, method, ref.isEmpty ? nil : ref, screenshot?.base64EncodedString())
+                if session.currentUser?.seenPaymentTip != true, var user = session.currentUser {
+                    showTip = true
+                    user.seenPaymentTip = true
+                    try? await session.saveProfile(user)
+                }
                 step = .done
             } catch {
                 step = .failed(error.localizedDescription)

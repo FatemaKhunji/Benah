@@ -37,6 +37,10 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// nil = no limit. Optional so profiles saved before this field still load.
     var monthlyLimit: Money?
     var appLockEnabled: Bool?
+    /// Shown once per account: the Monthly limit offer in Payment history, and the tip after the first payment.
+    /// Optional so profiles saved before these fields still load.
+    var seenLimitPrompt: Bool?
+    var seenPaymentTip: Bool?
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now

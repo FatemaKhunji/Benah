@@ -27,11 +27,13 @@ struct PaymentHistoryView: View {
         .benahScreenBackground()
         .navigationTitle("Payment history")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showLimit) { SpendingLimitSheet() }
         .trackScreen("Payment history")
         .task(id: session.userId) {
             let model = viewModel ?? PaymentHistoryViewModel(session: session)
             viewModel = model
             await model.load()
+            await offerLimitOnce(model)
         }
     }
 
@@ -89,7 +91,6 @@ struct PaymentHistoryView: View {
             .sheet(isPresented: $showMonthPicker) {
                 MonthPickerSheet(selectedMonth: viewModel.selectedMonth) { viewModel.selectMonth($0) }
             }
-            .sheet(isPresented: $showLimit) { SpendingLimitSheet() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
@@ -101,6 +102,16 @@ struct PaymentHistoryView: View {
                 }
             }
         }
+    }
+    
+    /// The first time someone opens Payment history with payments in it, offer the monthly limit once.
+    private func offerLimitOnce(_ model: PaymentHistoryViewModel) async {
+        guard var user = session.currentUser, user.seenLimitPrompt != true,
+              !model.history.records.isEmpty else { return }
+        user.seenLimitPrompt = true
+        try? await session.saveProfile(user)
+        try? await Task.sleep(for: .milliseconds(400))
+        if user.monthlyLimit == nil { showLimit = true }
     }
     
     /// "Monthly limit  BHD 50.000" with a bar of how much of it is used in the month you're looking at.

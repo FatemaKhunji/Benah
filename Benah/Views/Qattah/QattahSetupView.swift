@@ -88,25 +88,18 @@ struct QattahSetupForm: View {
 
     private var amountCard: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            if viewModel.needsAmount {
-                BenahTextField(label: viewModel.amountLabel, text: $viewModel.amountText,
-                               placeholder: "0.000", prefix: "BHD", keyboard: .decimalPad)
-                if let items = viewModel.amountMismatch {
-                    Text("The scanned items add up to \(items.formatted()). Check the total.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.danger)
-                }
-            } else {
-                HStack {
-                    Text("Bill total")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    Text(viewModel.receiptTotal.formatted())
-                        .benahFont(.title2)
-                        .foregroundStyle(Color.benah.qattah)
-                }
-                .accessibilityElement(children: .combine)
+            // The same field before and after a scan. When everyone picks items it shows what
+            // the items below add up to, so it can't be typed in.
+            BenahTextField(label: viewModel.amountLabel,
+                           text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText,
+                           placeholder: "0.000", prefix: "BHD",
+                           helper: viewModel.byItems ? "Adds up from the items below." : nil,
+                           keyboard: .decimalPad)
+                .allowsHitTesting(!viewModel.byItems)
+            if let items = viewModel.amountMismatch {
+                Text("The scanned items add up to \(items.formatted()). Check the total.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
             }
             if viewModel.isSplit {
                 HStack {
@@ -119,14 +112,6 @@ struct QattahSetupForm: View {
                             .frame(minHeight: 44)
                             .accessibilityLabel("Remove the receipt")
                     }
-                }
-                // Scanned: split the total, or let everyone choose what they had.
-                if !viewModel.items.isEmpty || viewModel.byItems {
-                    Picker("How to split", selection: $viewModel.byItems) {
-                        Text(viewModel.kind == .equal ? "Same share" : "Type amounts").tag(false)
-                        Text("Everyone picks items").tag(true)
-                    }
-                    .pickerStyle(.segmented)
                 }
             }
         }
@@ -189,7 +174,7 @@ struct QattahSetupForm: View {
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             } else if !viewModel.isSplit {
-                Text("You can end it at any time.")
+                Text("You can end it. Once someone gives, they need to agree first.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }

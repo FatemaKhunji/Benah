@@ -46,12 +46,20 @@ enum DeviceNotificationContent {
     /// The Jam'iya kinds shown on the device (everything still appears in the in-app list).
     /// Qattah has its own list in `qattahHeadline`.
     static let kinds: Set<AppNotification.Kind> = [
-        .invitation, .invitationReminder, .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled,
+        .invitation, .invitationReminder, .reminder, .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled,
     ]
 
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
         make(for: notification) != nil
+    }
+
+    /// A message from the Benah team: a report's outcome, a warning, an appeal's decision,
+    /// a restriction, or an answer to a question (task X2/X3, Sarah).
+    static func isFromBenahTeam(_ notification: AppNotification) -> Bool {
+        notification.referenceId == AdminService.adminMessageReference
+            || notification.referenceId == "question"
+            || notification.kind == .accountLimited || notification.kind == .accountRestored
     }
 
     /// The headline of a Qattah notification; nil = only in the in-app list.
@@ -66,6 +74,10 @@ enum DeviceNotificationContent {
     }
 
     static func make(for notification: AppNotification) -> (title: String, body: String)? {
+        // Moderation is private: the banner only says there's a message, never what it says.
+        if isFromBenahTeam(notification) {
+            return ("Benah", "You have a message from the Benah team. Open Benah to read it.")
+        }
         if notification.module == .qattah {
             guard let headline = qattahHeadline(notification.kind) else { return nil }
             // Moderation (warnings, answers to reports) is private: only in the in-app list.
@@ -83,6 +95,15 @@ enum DeviceNotificationContent {
             return ("Payment update", safe(notification.title))
         }
         guard kinds.contains(notification.kind) else { return nil }
+        // A Lammah invitation also says what it is about (the description opens its body).
+        if notification.kind == .invitation && notification.module == .lammah {
+            return ("New Lammah invitation", safe(notification.title) + "\n" + safe(notification.body))
+        }
+        // A reminder also says what it's asking for, and never shows amounts.
+        if notification.kind == .reminder {
+            let lines = [safe(notification.title), safe(notification.body)].filter { !$0.isEmpty }
+            return ("Reminder", lines.count == 2 && lines[0] == lines[1] ? lines[0] : lines.joined(separator: "\n"))
+        }
         let headline: String
         switch notification.kind {
         // Named after the group's own module: Lammah sends invitations too.
@@ -310,6 +331,9 @@ final class NotificationRouter {
     var pendingJamiyaId: String?
     /// The Lammah to open; cleared once opened.
     var pendingLammahId: String?
+    /// A tapped Lammah reminder, so it's checked first ("You've already done this", deleted…)
+    /// exactly as when it's tapped in the Notifications list.
+    var pendingLammahReminder: AppNotification?
     /// The Qattah to open; cleared once opened.
     var pendingQattahId: String?
     /// A swap notification: once that Jam'iya is open, go straight to Turns & swaps.
@@ -344,6 +368,11 @@ final class NotificationRouter {
         let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
         let kind = (userInfo["kind"] as? String).flatMap(AppNotification.Kind.init(rawValue:))
         if Self.isSwap(kind) { pendingTurnsJamiyaId = groupId }
+        if module == .lammah && kind == .reminder {
+            pendingLammahReminder = AppNotification(
+                id: userInfo["notificationId"] as? String ?? "", kind: .reminder, module: .lammah,
+                title: "", body: "", groupId: groupId, referenceId: userInfo["referenceId"] as? String)
+        }
         if userInfo["referenceId"] as? String == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
         if module == .jamiya { rememberPayment(userInfo["referenceId"] as? String, in: groupId) }
         // Older device notifications have no module: they were all Jam'iya ones.

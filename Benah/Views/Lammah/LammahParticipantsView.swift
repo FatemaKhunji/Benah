@@ -90,10 +90,10 @@ struct LammahParticipantsView: View {
         case .collectingAvailability:
             return lammah.hasSharedAvailability(id) ? ("Shared days", .success) : ("Waiting", .neutral)
         case .dateVote:
-            return lammah.dateVotes[id] != nil ? ("Voted", .success) : ("Waiting", .neutral)
+            return lammah.dateVotes[id] != nil && !lammah.needsRevote(id) ? ("Voted", .success) : ("Waiting", .neutral)
         case .venueVote:
             if lammah.isVenueVoteOpen {
-                return lammah.venueVotes[id] != nil ? ("Voted", .success) : ("Waiting", .neutral)
+                return lammah.venueVotes[id] != nil && !lammah.needsRevote(id) ? ("Voted", .success) : ("Waiting", .neutral)
             }
             return id == lammah.hostId ? ("Host", .brand) : ("Joined", .success)
         case .confirmed, .completed:

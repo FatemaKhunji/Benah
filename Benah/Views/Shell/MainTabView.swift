@@ -33,6 +33,8 @@ struct MainTabView: View {
                 tabLayout
             }
         }
+        // A Lammah going ahead without me: stay in or leave, whichever screen I'm on.
+        .lammahDateFitPrompt()
         // "You're offline" at the top of every screen while there's no connection.
         .overlay(alignment: .top) {
             if !Connectivity.shared.isOnline {
@@ -48,6 +50,7 @@ struct MainTabView: View {
             guard let uid = session.userId else { return }
             // Paused features and announcements from the admin's Manage tab (task X5).
             FeatureFlags.shared.start(store: session.store)
+            FeatureFlags.shared.accountCreatedAt = session.currentUser?.createdAt
             LocalNotifier.shared.isMuted = { [session] groupId in
                 session.currentUser?.hasMuted(groupId) ?? false
             }

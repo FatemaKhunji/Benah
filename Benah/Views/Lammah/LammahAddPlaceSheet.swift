@@ -27,7 +27,6 @@ struct LammahAddPlaceSheet: View {
     @State private var costsMoney = false
     @State private var priceText = ""
     @State private var depositText = ""
-    @State private var depositDeadline: Date = BenahTime.today
     @State private var insuranceText = ""
     @State private var split: VenueCost.Split = .equal
     @State private var showErrors = false
@@ -135,17 +134,6 @@ struct LammahAddPlaceSheet: View {
             moneyField("Venue price", text: $priceText, isRequired: true, error: priceError)
             moneyField("Booking deposit (optional)", text: $depositText, error: depositError,
                        helper: "Part of the venue price, collected early to book. Usually not refunded.")
-            if deposit != nil {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Deposit deadline").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
-                    DatePicker("Deposit deadline", selection: $depositDeadline, in: BenahTime.today...,
-                               displayedComponents: .date)
-                        .labelsHidden()
-                        .tint(Color.benah.lammahSolid)
-                        .environment(\.timeZone, BenahTime.timeZone)
-                        .environment(\.calendar, BenahTime.calendar)
-                }
-            }
             moneyField("Insurance (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
@@ -171,7 +159,6 @@ struct LammahAddPlaceSheet: View {
         if costsMoney {
             guard let price, depositError == nil, insuranceError == nil else { return }
             cost = VenueCost(price: price, deposit: deposit,
-                             depositDeadline: deposit == nil ? nil : BenahTime.startOfDay(depositDeadline),
                              insurance: insurance, split: split)
         }
         guard let me = session.currentUser else { return }

@@ -8,8 +8,8 @@
 import SwiftUI
 
 extension Venue {
-    /// "Free" or "BHD 180.000".
-    var lammahCostText: String { cost.map { $0.price.formatted() } ?? "Free" }
+    /// "No shared cost" or "BHD 180.000".
+    var lammahCostText: String { cost.map { $0.price.formatted() } ?? "No shared cost" }
 
     /// A link that opens in Maps or the browser, or nil when the text isn't a usable link.
     var lammahMapURL: URL? {
@@ -66,11 +66,6 @@ struct LammahPlaceDetailsView: View {
                     Text("Suggested by \(names.name(venue.suggestedBy))")
                         .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
-                HStack(spacing: Space.s8) {
-                    if lammah.confirmedVenueId == venue.id { StatusBadge("Chosen", tone: .success) }
-                    StatusBadge(venue.lammahCostText, tone: venue.cost == nil ? .neutral : .lammah)
-                }
-                .padding(.top, 2)
             }
             Spacer(minLength: 0)
         }
@@ -126,9 +121,6 @@ struct LammahPlaceDetailsView: View {
                 InfoRow(label: "Price", value: cost.price.formatted())
                 if let deposit = cost.deposit {
                     InfoRow(label: "Booking deposit", value: deposit.formatted())
-                    if let deadline = cost.depositDeadline {
-                        InfoRow(label: "Deposit due", value: deadline.lammahShortDay)
-                    }
                 }
                 if let insurance = cost.insurance {
                     InfoRow(label: "Insurance (returned)", value: insurance.formatted())

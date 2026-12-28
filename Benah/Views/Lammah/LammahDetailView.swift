@@ -24,8 +24,11 @@ struct LammahDetailView: View {
 
     @State private var lammah: Lammah?
     @State private var isGone = false
+    /// It still exists, but I'm not in it any more (I left, or the host removed me).
+    @State private var isOut = false
     @State private var confirmDelete = false
     @State private var busy = false
+    @State private var showReport = false
 
     private var myId: String? { session.currentUser?.id }
 
@@ -34,14 +37,17 @@ struct LammahDetailView: View {
             if let lammah {
                 stageView(lammah)
             } else if isGone {
-                ContentUnavailableView("This Lammah was deleted",
-                                       systemImage: "trash",
-                                       description: Text("The host cancelled it, or you're no longer in it."))
+                ContentUnavailableView(isOut ? "You're not in this Lammah" : "This Lammah was deleted",
+                                       systemImage: isOut ? "person.slash" : "trash",
+                                       description: Text(isOut ? "You left, or the host removed you."
+                                                              : "The host cancelled it."))
             } else {
                 ProgressView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // An administrator is looking at this group (task X2).
+        .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: lammahId) }
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .hidesBenahTabBar()
@@ -74,9 +80,17 @@ struct LammahDetailView: View {
                             }
                             Divider()
                         }
+                        ReportProblemMenuItem(isPresented: $showReport)
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Lammah", systemImage: "trash")
                         }
+                    } label: {
+                        BenahIconView(.more, size: 18)
+                    }
+                    .accessibilityLabel("More options")
+                } else if let lammah, !lammah.invitedIds.contains(myId ?? "") {
+                    Menu {
+                        ReportProblemMenuItem(isPresented: $showReport)
                     } label: {
                         BenahIconView(.more, size: 18)
                     }
@@ -91,6 +105,12 @@ struct LammahDetailView: View {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
         .lammahDateConfirmedDialog()
+        .sheet(isPresented: $showReport) {
+            if let lammah {
+                ReportProblemView(groupId: lammah.id, groupName: lammah.title, module: .lammah,
+                                  memberIds: lammah.participantIds)
+            }
+        }
         .task { await listen() }
     }
 
@@ -115,8 +135,10 @@ struct LammahDetailView: View {
         let service = LammahService(store: session.store, me: me)
         do {
             for try await latest in service.watch(lammahId) {
-                lammah = latest
-                isGone = latest == nil
+                // Left or removed by the host: the same as gone for me.
+                isOut = latest.map { !$0.participantIds.contains(me.id) } ?? false
+                lammah = latest.flatMap { $0.participantIds.contains(me.id) ? $0 : nil }
+                isGone = lammah == nil
                 if let latest {
                     await MemberNames.shared.load(latest.participantIds, from: session.store)
                 }

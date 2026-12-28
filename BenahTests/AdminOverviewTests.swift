@@ -51,7 +51,18 @@ final class AdminOverviewTests: XCTestCase {
         let reports = [report("a", open: false, resolvedAfter: 4),
                        report("b", open: false, resolvedAfter: 8),
                        report("c")]
-        XCTAssertEqual(AdminOverviewViewModel.averageResolveHours(reports) ?? -1, 6, accuracy: 0.001)
+        XCTAssertEqual(AdminOverviewViewModel.averageResolveHours(reports, now: base) ?? -1, 6, accuracy: 0.001)
+    }
+
+    func testAverageLeavesOutQuestionsAppealsAndOldReports() {
+        var question = report("q", open: false, resolvedAfter: 100); question.isQuestion = true
+        var appeal = report("p", open: false, resolvedAfter: 100); appeal.reason = ReportReason.appeal
+        let old = report("o", open: false, at: -24 * 60, resolvedAfter: 100)   // 60 days ago
+        let fresh = report("f", open: false, resolvedAfter: 2)
+        let counted = AdminOverviewViewModel.reportsForAverage([question, appeal, old, fresh], now: base)
+        XCTAssertEqual(counted.map(\.id), ["f"])
+        XCTAssertEqual(AdminOverviewViewModel.averageResolveHours([question, appeal, old, fresh], now: base) ?? -1, 2,
+                       accuracy: 0.001)
     }
 
     func testNoAverageWhenNothingResolved() {

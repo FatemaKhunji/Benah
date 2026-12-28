@@ -1,8 +1,11 @@
 // AdminManageView.swift
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
-//   Feature status · pause creating and joining in Jam'iya, Lammah or Qattah while it has a
-//                    problem (emergency mode). Existing groups keep working; members see why.
+//   Emergency controls · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
+//                    reason (security → only accounts newer than 7 days; technical problem →
+//                    everyone), until a time (it ends by itself). Normal admins: 1 hour at
+//                    most. A confirm step shows exactly what stops and what keeps working.
+//                    Existing groups and payments always work; members see why.
 //   Announcements  · one short message at the top of every member's Home, until you end it.
 //   Action log     · every admin action: who did what, to whom, when (append-only).
 
@@ -15,7 +18,6 @@ struct AdminManageView: View {
     @State private var announcements: [Announcement] = []
     @State private var pauseTarget: Module?
     @State private var resumeTarget: Module?
-    @State private var pauseMessage = ""
     @State private var showCompose = false
     @State private var ending: Announcement?
     @State private var isWorking = false
@@ -53,6 +55,7 @@ struct AdminManageView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Manage")
         .toolbar(.hidden, for: .navigationBar)
@@ -77,20 +80,15 @@ struct AdminManageView: View {
         .sheet(isPresented: $showCompose) {
             AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
         }
-        .alert("Pause \(pauseTarget?.displayName ?? "")?", isPresented: Binding(
-            get: { pauseTarget != nil }, set: { if !$0 { pauseTarget = nil } })) {
-            TextField("Message for members (optional)", text: $pauseMessage)
-            Button("Pause", role: .destructive) {
-                if let module = pauseTarget { Task { await setPaused(module, true) } }
+        .sheet(item: Binding(get: { pauseTarget.map(PauseTarget.init) }, set: { pauseTarget = $0?.module })) { target in
+            AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length in
+                await pause(target.module, create: create, join: join, reason: reason, note: note, length: length)
             }
-            Button("Cancel", role: .cancel) { pauseMessage = "" }
-        } message: {
-            Text("Nobody can create or join a \(pauseTarget?.displayName ?? "") until you turn it back on. Groups that already exist keep working, and members see a note.")
         }
         .alert("Turn \(resumeTarget?.displayName ?? "") back on?", isPresented: Binding(
             get: { resumeTarget != nil }, set: { if !$0 { resumeTarget = nil } })) {
             Button("Turn on") {
-                if let module = resumeTarget { Task { await setPaused(module, false) } }
+                if let module = resumeTarget { Task { await resume(module) } }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -112,7 +110,7 @@ struct AdminManageView: View {
     private var features: some View {
         Section {
             ForEach(Module.allCases, id: \.self) { module in
-                let paused = status.isPaused(module)
+                let paused = isOn(module)
                 HStack(spacing: Space.s12) {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(module.tint)
@@ -122,14 +120,14 @@ struct AdminManageView: View {
                         Text(module.displayName)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(paused ? "Paused: no new groups or joining" : "Working normally")
+                        Text(statusText(module))
                             .benahFont(.caption)
                             .foregroundStyle(paused ? Color.benah.danger : Color.benah.textSecondary)
                     }
                     Spacer()
                     Button(paused ? "Turn on" : "Pause") {
                         error = nil
-                        if paused { resumeTarget = module } else { pauseMessage = ""; pauseTarget = module }
+                        if paused { resumeTarget = module } else { pauseTarget = module }
                     }
                     .benahFont(.labelM)
                     .buttonStyle(.bordered)
@@ -139,10 +137,30 @@ struct AdminManageView: View {
                 .accessibilityElement(children: .combine)
             }
         } header: {
-            Text("Feature status")
+            Text("Emergency controls")
         } footer: {
-            Text("Use Pause only when a feature has a problem. Existing groups, payments and history are never touched.")
+            Text("The last step, when reports, restrictions and Under review aren't enough. Existing groups, payments and history are never touched. A pause ends by itself at its time.")
         }
+    }
+
+    /// Paused right now (an old full pause, or a newer one that hasn't run out).
+    private func isOn(_ module: Module) -> Bool {
+        status.isPaused(module) || status.pause(module)?.isActive() == true
+    }
+
+    /// "Paused: new Jam'iyas · new accounts · until 6:00 PM · by Sarah".
+    private func statusText(_ module: Module) -> String {
+        if status.isPaused(module) { return "Paused: no new groups or joining" }
+        guard let p = status.pause(module), p.isActive() else {
+            if let ended = status.pause(module)?.finishedAt(), Date.now.timeIntervalSince(ended) < 24 * 3600 {
+                return "Working normally · a pause ended \(ended.formatted(.relative(presentation: .named)))"
+            }
+            return "Working normally"
+        }
+        var parts = ["Paused: \(p.whatText(module))", p.onlyNewAccounts ? "new accounts" : "everyone"]
+        parts.append(p.until.map { "until \($0.formatted(date: .omitted, time: .shortened))" } ?? "until ended")
+        if let by = p.byName { parts.append("by \(by)") }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Announcements
@@ -190,18 +208,43 @@ struct AdminManageView: View {
 
     // MARK: Actions
 
-    private func setPaused(_ module: Module, _ paused: Bool) async {
+    private func pause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
+                       length: PauseLength) async -> Bool {
+        guard let service = session.adminService else { return false }
+        guard await AdminService.confirmWithFaceID("Pause \(module.displayName)") else {
+            error = AdminError.notConfirmed.errorDescription
+            return false
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.setPause(module, create: create, join: join, reason: reason, note: note,
+                                       length: length, isSuperAdmin: isSuperAdmin)
+            done = "\(module.displayName) is paused. Members see why on that tab."
+            error = nil
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    private func resume(_ module: Module) async {
         guard let service = session.adminService else { return }
-        guard await AdminService.confirmWithFaceID(paused ? "Pause \(module.displayName)" : "Turn \(module.displayName) back on") else {
+        guard await AdminService.confirmWithFaceID("Turn \(module.displayName) back on") else {
             error = AdminError.notConfirmed.errorDescription
             return
         }
         isWorking = true
-        defer { isWorking = false; pauseMessage = "" }
+        defer { isWorking = false }
         do {
-            try await service.setPaused(module, paused, message: pauseMessage)
-            done = paused ? "\(module.displayName) is paused. Members see a note on that tab."
-                          : "\(module.displayName) is working again."
+            if status.isPaused(module) {
+                try await service.setPaused(module, false, message: "")   // an old full pause
+            } else {
+                try await service.endPause(module)
+            }
+            done = "\(module.displayName) is working again. Needs you watches new reports for 24 hours."
+            error = nil
         } catch {
             self.error = error.localizedDescription
         }
@@ -232,6 +275,131 @@ struct AdminManageView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+private struct PauseTarget: Identifiable {
+    let module: Module
+    var id: String { module.rawValue }
+}
+
+/// Emergency controls: choose what, why, how long; then a confirm step that says exactly
+/// what stops and what keeps working, before Face ID.
+struct AdminPauseSheet: View {
+    let module: Module
+    let isSuperAdmin: Bool
+    let onPause: (Bool, Bool, PauseReason, String, PauseLength) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var create = true
+    @State private var join = true
+    @State private var reason: PauseReason = .security
+    @State private var note = ""
+    @State private var length: PauseLength = .hour
+    @State private var confirming = false
+    @State private var isWorking = false
+
+    /// Lammah has no money: its pauses are mostly for bugs or spam invitations.
+    private var joinTitle: String { module == .lammah ? "Joining and invitations" : "Joining (codes and invitations)" }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if confirming { confirmStep } else { chooseStep }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(confirming ? "Check before pausing" : "Pause \(module.displayName)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(confirming ? "Back" : "Cancel") { if confirming { confirming = false } else { dismiss() } }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var chooseStep: some View {
+        Section {
+            Toggle("New \(module.pluralName)", isOn: $create)
+            Toggle(joinTitle, isOn: $join)
+        } header: {
+            Text("What to stop")
+        } footer: {
+            Text("Existing groups, payments and history always keep working.")
+        }
+        Section {
+            Picker("Reason", selection: $reason) {
+                ForEach(PauseReason.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            TextField("For members, e.g. \(reason.defaultNote)", text: $note, axis: .vertical)
+                .lineLimit(1...3)
+        } header: {
+            Text("Why")
+        } footer: {
+            Text("Who is stopped: \(reason.whoIsStopped). Scams and spam usually come from new accounts; a bug affects everyone.")
+        }
+        Section {
+            Picker("For", selection: $length) {
+                ForEach(PauseLength.choices(superAdmin: isSuperAdmin)) { Text($0.title).tag($0) }
+            }
+        } header: {
+            Text("How long")
+        } footer: {
+            Text(isSuperAdmin ? "It ends by itself at its time. You can end it sooner."
+                              : "You can pause for 1 hour. For longer, ask the super admin.")
+        }
+        Section {
+            Button("Next") { confirming = true }
+                .adminActionButton()
+                .disabled(!create && !join)
+        }
+    }
+
+    @ViewBuilder private var confirmStep: some View {
+        Section("What will happen") {
+            let end = length.end(from: .now)
+            Label("Stops: \(stopsText)", systemImage: "pause.circle")
+            Label("Who: \(reason.whoIsStopped)", systemImage: "person.2")
+            Label("Until: \(end.map { $0.formatted(date: .omitted, time: .shortened) } ?? "you end it")", systemImage: "clock")
+            Label("Keeps working: existing groups, payments and history", systemImage: "checkmark.circle")
+                .foregroundStyle(Color.benah.success)
+        }
+        Section("Members will see") {
+            Text(PauseCheck.message(preview, module: module, action: create ? .create : .join))
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+        Section {
+            Button { Task { await go() } } label: {
+                if isWorking { ProgressView() } else { Text("Pause \(module.displayName)") }
+            }
+            .adminActionButton(.destructive)
+            .disabled(isWorking)
+        } footer: {
+            Text("It's saved in the action log with your name.")
+        }
+    }
+
+    private var stopsText: String {
+        switch (create, join) {
+        case (true, true): "new \(module.pluralName) and joining"
+        case (true, false): "new \(module.pluralName)"
+        default: "joining \(module.pluralName)"
+        }
+    }
+
+    private var preview: ModulePause {
+        ModulePause(create: create, join: join, until: length.end(from: .now), reason: reason,
+                    note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note,
+                    byName: nil, startedAt: .now)
+    }
+
+    private func go() async {
+        isWorking = true
+        let ok = await onPause(create, join, reason, note, length)
+        isWorking = false
+        if ok { dismiss() }
     }
 }
 
@@ -365,6 +533,7 @@ struct AdminActionLogView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }

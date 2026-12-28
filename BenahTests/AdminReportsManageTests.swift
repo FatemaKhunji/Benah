@@ -164,4 +164,175 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Reason: Didn't pay twice")
         XCTAssertEqual(AdminService.appealReason("Restriction kept"), "")
     }
+
+    // MARK: Questions (Ghufran's Ask a question, taken like a report)
+
+    private func question(_ id: String) -> Report {
+        var q = report(id); q.module = nil; q.groupId = nil; q.groupName = nil
+        q.reason = "How do turns work?"; q.isQuestion = true
+        return q
+    }
+
+    func testQuestionsHaveTheirOwnFilter() {
+        let all = [question("q"), report("r")]
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .all, topic: .question, me: "").map(\.id), ["q"])
+        XCTAssertEqual(question("q").noun, "question")
+        XCTAssertEqual(report("r").noun, "report")
+    }
+
+    func testQuestionsAreTakenLikeReports() throws {
+        var q = question("q")
+        try AdminService.taking(&q, by: "fatima", name: "Fatima Ahmed")
+        XCTAssertThrowsError(try AdminService.taking(&q, by: "sarah", name: "Sarah"), "Someone else has it")
+        XCTAssertEqual(AdminReportsView.shown([q], tab: .mine, topic: .any, me: "fatima").map(\.id), ["q"])
+    }
+
+    func testNeedsYouCountsQuestionsSeparately() {
+        let todos = AdminNeedsYou.todos(reports: [question("q"), report("r")], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(todos.map(\.kind), [.newReports, .questions])
+        XCTAssertEqual(todos.first?.title, "1 new report", "The question isn't counted as a report")
+        var mine = question("m"); mine.handlerId = "sarah"
+        let mineTodo = AdminNeedsYou.todos(reports: [mine], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(mineTodo.first?.title, "1 question you're answering")
+    }
+
+    // MARK: Money taken by someone
+
+    func testScamReportsTellTheReporterWhereToGo() {
+        XCTAssertTrue(AdminService.moneyAdvice(reason: ReportReason.fakeProof, outcome: .restrict).contains("992"))
+        XCTAssertTrue(AdminService.moneyAdvice(reason: ReportReason.notPaying, outcome: .warning).contains("bank"))
+        XCTAssertEqual(AdminService.moneyAdvice(reason: ReportReason.fakeProof, outcome: .noAction), "",
+                       "Nothing was wrong, so no advice")
+        XCTAssertEqual(AdminService.moneyAdvice(reason: ReportReason.behaviour, outcome: .restrict), "")
+    }
+
+    // MARK: One appeal per restriction · lists without old items
+
+    func testOneAppealPerRestriction() {
+        var kept = report("k", open: false, hoursAgo: 2, resolvedHoursAgo: 1); kept.reason = ReportReason.appeal
+        var older = report("o", open: false, hoursAgo: 900, resolvedHoursAgo: 899); older.reason = ReportReason.appeal
+        let since = base.addingTimeInterval(-5 * 3600)
+        XCTAssertEqual(AdminService.decidedAppeal([kept, older], restrictedSince: since)?.id, "k")
+        XCTAssertNil(AdminService.decidedAppeal([older], restrictedSince: since),
+                     "An appeal from an earlier restriction doesn't count")
+    }
+
+    func testBellDropsReportsSomeoneTook() {
+        var taken = report("t", hoursAgo: 1); taken.handlerId = "fatima"
+        let notices = AdminNeedsYou.notices(reports: [taken, report("n")], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(notices.map(\.reportId), ["n"])
+    }
+
+    func testOverviewListMatchesReportsNew() {
+        var taken = report("t"); taken.handlerId = "sarah"
+        XCTAssertEqual(AdminOverviewViewModel.newestOpen([taken, report("n")], limit: 5).map(\.id), ["n"])
+    }
+
+    // MARK: Report a problem asks who it's about
+
+    func testReportsAboutAPersonAskWho() {
+        XCTAssertTrue(ReportReason.isAboutPerson(ReportReason.notPaying))
+        XCTAssertTrue(ReportReason.needsPerson(ReportReason.behaviour))
+        XCTAssertFalse(ReportReason.needsPerson(ReportReason.fakeProof), "Can be sent without a name")
+        XCTAssertFalse(ReportReason.isAboutPerson(ReportReason.wrongInfo), "About the group, not one person")
+    }
+
+    // MARK: Reports · Appeals · Questions, then New · Mine · Done
+
+    func testKindsKeepReportsAppealsAndQuestionsApart() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        let ask = question("q")
+        let problem = report("r")
+        var done = report("d", open: false, resolvedHoursAgo: 1)
+        done.resolvedAt = base
+        let all = [appeal, ask, problem, done]
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "", kind: .reports).map(\.id), ["r"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "", kind: .appeals).map(\.id), ["a"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .new, topic: .any, me: "", kind: .questions).map(\.id), ["q"])
+        XCTAssertEqual(AdminReportsView.shown(all, tab: .done, topic: .any, me: "", kind: .reports).map(\.id), ["d"])
+    }
+
+    func testNeedsYouOpensTheRightKind() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        let todos = AdminNeedsYou.todos(reports: [appeal, question("q")], announcements: [], me: "s", now: base)
+        XCTAssertEqual(todos.first { $0.kind == .appeals }?.goal, .reports(.new, .appeals))
+        XCTAssertEqual(todos.first { $0.kind == .questions }?.goal, .reports(.new, .questions))
+    }
+
+    // MARK: Remind the host
+
+    func testRemindTheHostOnlyForPaymentReportsOnce() {
+        var paid = report("p"); paid.reason = ReportReason.paidNotConfirmed
+        XCTAssertTrue(AdminService.canRemindHost(paid, hostId: "host"))
+        XCTAssertFalse(AdminService.canRemindHost(paid, hostId: paid.reporterId), "The host reported it")
+        paid.hostRemindedAt = base
+        XCTAssertFalse(AdminService.canRemindHost(paid, hostId: "host"), "Only once")
+        var rude = report("b"); rude.reason = ReportReason.behaviour
+        XCTAssertFalse(AdminService.canRemindHost(rude, hostId: "host"))
+        XCTAssertFalse(AdminService.hostReminderText(report: report("x"), groupName: "Family").contains("Maryam"),
+                       "The host isn't told who reported it")
+    }
+
+    // MARK: Banner while the app is open
+
+    func testBenahTeamMessagesShowAPrivateBanner() {
+        let outcome = AppNotification(id: "n", kind: .general, module: .jamiya, title: "We looked at your report",
+                                      body: "Ali was restricted", referenceId: AdminService.adminMessageReference)
+        XCTAssertTrue(DeviceNotificationContent.isShown(outcome))
+        XCTAssertFalse(DeviceNotificationContent.make(for: outcome)?.body.contains("Ali") ?? true,
+                       "The banner never shows what was decided")
+    }
+
+    // MARK: Group under review
+
+    func testReviewMessageSaysWhyYouCantJoin() {
+        XCTAssertEqual(GroupReviewError.underReview.errorDescription, GroupReview.blockedMessage)
+        XCTAssertTrue(GroupReview.blockedMessage.contains("under review"))
+    }
+
+    // MARK: Emergency controls (28 Dec)
+
+    func testSecurityPauseStopsOnlyNewAccountsAndEndsByItself() {
+        var status = FeatureStatus()
+        status.setPause(.jamiya, ModulePause(create: true, join: false, until: base.addingTimeInterval(3600),
+                                             reason: .security, note: nil, byName: "Sarah", startedAt: base))
+        let newAccount = base.addingTimeInterval(-2 * 24 * 3600)
+        let oldAccount = base.addingTimeInterval(-60 * 24 * 3600)
+        XCTAssertTrue(status.blocks(.jamiya, .create, accountCreatedAt: newAccount, now: base))
+        XCTAssertFalse(status.blocks(.jamiya, .create, accountCreatedAt: oldAccount, now: base), "Real members carry on")
+        XCTAssertFalse(status.blocks(.jamiya, .join, accountCreatedAt: newAccount, now: base), "Only creating was paused")
+        XCTAssertFalse(status.blocks(.jamiya, .create, accountCreatedAt: newAccount, now: base.addingTimeInterval(3601)),
+                       "It ends by itself")
+        XCTAssertFalse(status.blocks(.lammah, .create, accountCreatedAt: newAccount, now: base))
+    }
+
+    func testTechnicalPauseStopsEveryone() {
+        var status = FeatureStatus()
+        status.setPause(.qattah, ModulePause(create: true, join: true, until: nil, reason: .technical,
+                                             note: "Wrong totals", byName: nil, startedAt: base))
+        XCTAssertTrue(status.blocks(.qattah, .join, accountCreatedAt: base.addingTimeInterval(-400 * 24 * 3600), now: base))
+        XCTAssertTrue(PauseCheck.message(status.pause(.qattah), module: .qattah, action: .create).contains("Wrong totals"))
+    }
+
+    func testOnlyTheSuperAdminChoosesLongPauses() {
+        XCTAssertEqual(PauseLength.choices(superAdmin: false), [.hour])
+        XCTAssertEqual(PauseLength.choices(superAdmin: true), [.hour, .day, .untilEnded])
+    }
+
+    func testManyReportsInAnHourAskToLookNeverPause() {
+        let five = (0..<5).map { report("s\($0)", hoursAgo: 0.1) }
+        let todos = AdminNeedsYou.todos(reports: five, announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(todos.first?.kind, .spike)
+        XCTAssertTrue(todos.first?.detail.contains("consider looking") ?? false)
+    }
+
+    func testNeedsYouWatchesAfterAPauseEnds() {
+        var status = FeatureStatus()
+        var ended = ModulePause(create: false, join: false, until: nil, reason: .technical, note: nil,
+                                byName: nil, startedAt: base.addingTimeInterval(-7200))
+        ended.endedAt = base.addingTimeInterval(-3600)
+        status.setPause(.jamiya, ended)
+        let todos = AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status)
+        XCTAssertEqual(todos.map(\.kind), [.watch])
+    }
 }

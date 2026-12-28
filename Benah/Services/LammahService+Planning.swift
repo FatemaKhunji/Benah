@@ -112,10 +112,12 @@ extension LammahService {
                          title: invited ? "\(me.fullName) can't join \(before.title)" : "\(me.fullName) left \(before.title)",
                          body: invited ? "They declined the invitation." : "They left the Lammah.", lammah: before)
         }
+        await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             guard lammah.hostId != myId else { throw LammahError.invalid("Choose who hosts before you leave") }
             lammah.removePerson(myId)
-            // A vote may only have been waiting for me.
+            // The dates or a vote may only have been waiting for me.
+            lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
         }
@@ -146,8 +148,10 @@ extension LammahService {
         // Sent while I'm still in it (the rules only allow notifications in a group).
         await notify([newHost], kind: .general, title: "You're now the host of \(lammah.title)",
                      body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah)
+        await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             lammah.removePerson(myId)
+            lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
         }
@@ -163,12 +167,16 @@ extension LammahService {
         // Told first, while they're still in it (the rules only allow notifications in a group).
         await notify([userId], kind: .general, title: "You were removed from \(before.title)",
                      body: "\(me.firstName) removed you from this Lammah.", lammah: before)
-        _ = try await change(lammahId) { lammah in
+        let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             lammah.removePerson(userId)
-            // A vote may only have been waiting for them.
+            // The dates or a vote may only have been waiting for them.
+            lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
+        }
+        if before.stage == .collectingAvailability, let day = lammah.confirmedDate {
+            await notifyAgreedDate(day, lammah: lammah)
         }
     }
 
@@ -253,6 +261,17 @@ extension LammahService {
             lammah.applyDatePlan()
         }
         if let day = lammah.confirmedDate { await notifyAgreedDate(day, lammah: lammah) }
+    }
+
+    /// Someone leaving can be what settles the date. Told before they go, because only people
+    /// still in the Lammah can send its notifications.
+    private func notifyIfLeavingAgreesADate(_ userId: String, _ path: String) async {
+        guard let before = try? await store.get(Lammah.self, at: path),
+              before.stage == .collectingAvailability else { return }
+        var after = before
+        after.removePerson(userId)
+        after.applyDatePlan()
+        if let day = after.confirmedDate { await notifyAgreedDate(day, lammah: after) }
     }
 
     private func notifyAgreedDate(_ day: Date, lammah: Lammah) async {

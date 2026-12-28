@@ -173,6 +173,14 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.needsDateFitAnswer("b"))
     }
 
+    func testRemovingTheOnlyPersonWaitedForSelectsTheAgreedDay() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([2])])
+        l.participantIds.append("c")
+        l.removePerson("c")
+        l.applyDatePlan()
+        XCTAssertEqual(l.confirmedDate, day(2))
+    }
+
     // MARK: - The last vote
 
     private func voting(_ candidates: [Int], _ votes: [String: Int], people: [String]) -> Lammah {

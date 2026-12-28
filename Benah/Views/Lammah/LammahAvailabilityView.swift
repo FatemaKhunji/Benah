@@ -97,6 +97,10 @@ struct LammahAvailabilityView: View {
             else { decisionPopup }
         }
         .task(id: needsDecision) { showDecision = needsDecision }
+        // Everyone agrees on one day: it is selected without asking the host.
+        .task(id: lammah.canSelectAgreedDate) {
+            if isHost && lammah.canSelectAgreedDate { await selectAgreedDate() }
+        }
         .alert("Remove \(personToRemove.map { names.firstName($0) } ?? "member")?",
                isPresented: Binding(get: { personToRemove != nil }, set: { if !$0 { personToRemove = nil } }),
                presenting: personToRemove) { id in

@@ -33,6 +33,8 @@ struct LammahHomeView: View {
         let viewId: String?
     }
     @State private var showInvitations = false
+    /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
+    @State private var tappedLammahId: String?
     @State private var showJoinWithCode = false
 
     private var myId: String? { session.currentUser?.id }
@@ -106,8 +108,14 @@ struct LammahHomeView: View {
         .navigationDestination(item: $openLammahId) { id in
             LammahDetailView(lammahId: id)
         }
-        .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(lammahs: invitations) { names.name($0) }
+        .sheet(isPresented: $showInvitations, onDismiss: {
+            if let id = tappedLammahId { openLammahId = id }
+            tappedLammahId = nil
+        }) {
+            InvitationsSheet(lammahs: invitations, onOpenLammah: { id in
+                tappedLammahId = id
+                showInvitations = false
+            }) { names.name($0) }
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .fullScreenCover(isPresented: $showCreate) {

@@ -41,6 +41,9 @@ struct HomeView: View {
     @State private var openGroupId: String?
     @State private var showAllGroups = false
     @State private var showInvitations = false
+    /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
+    @State private var tappedLammahId: String?
+    @State private var openLammahId: String?
     /// "See all" under In progress / Completed: that list on its own screen.
     @State private var showAllActivities = false
     @State private var showAllCompleted = false
@@ -82,12 +85,13 @@ struct HomeView: View {
         .scrollPosition($scrollPosition)
         .onChange(of: popToRoot) {
             let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
-                || showAllActivities || showAllCompleted || showAllNeedsYou
+                || showAllActivities || showAllCompleted || showAllNeedsYou || openLammahId != nil
             if somethingOpen {
                 // Clearing what's open pops it with the normal slide to the right.
                 showNotifications = false
                 openJamiyaId = nil
                 openGroupId = nil
+                openLammahId = nil
                 showAllGroups = false
                 showAllActivities = false
                 showAllCompleted = false
@@ -105,6 +109,7 @@ struct HomeView: View {
         }
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+        .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
         .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
         .navigationDestination(isPresented: $showAllActivities) {
             if let viewModel {
@@ -131,9 +136,16 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
-        .sheet(isPresented: $showInvitations) {
+        .sheet(isPresented: $showInvitations, onDismiss: {
+            openLammahId = tappedLammahId
+            tappedLammahId = nil
+        }) {
             if let viewModel {
-                InvitationsSheet(jamiyas: viewModel.jamiyaInvitations, lammahs: viewModel.lammahInvitations) {
+                InvitationsSheet(jamiyas: viewModel.jamiyaInvitations, lammahs: viewModel.lammahInvitations,
+                                 onOpenLammah: { id in
+                                     tappedLammahId = id
+                                     showInvitations = false
+                                 }) {
                     MemberNames.shared.name($0)
                 }
             }

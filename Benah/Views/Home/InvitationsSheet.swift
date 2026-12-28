@@ -74,13 +74,13 @@ struct InvitationsSheet: View {
     /// The icon and tag that say which module an invitation is from.
     /// Off in the Jam'iya tab, where they would be the same on every card.
     var showsModule = true
+    /// A Lammah card was tapped. The screen behind closes this sheet and opens the details
+    /// as a full page, so joining never leaves the Lammah inside a pop-up.
+    var onOpenLammah: (String) -> Void = { _ in }
     let hostName: (String) -> String
 
     /// Title bar plus the cards, so the sheet is only as tall as it needs to be.
     @State private var fittedHeight: CGFloat = 320
-    /// The Lammah whose details are open inside the sheet.
-    @State private var openLammahId: String?
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -107,7 +107,7 @@ struct InvitationsSheet: View {
                     }
                     ForEach(lammahs) { lammah in
                         LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId)) {
-                            openLammahId = lammah.id
+                            onOpenLammah(lammah.id)
                         }
                     }
                 }
@@ -123,11 +123,8 @@ struct InvitationsSheet: View {
             .benahScreenBackground()
             .navigationTitle("Invitations")
             .navigationBarTitleDisplayMode(.inline)
-            // The same page a tapped invitation notification opens.
-            .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
         }
-        // The details need the whole screen.
-        .presentationDetents([openLammahId == nil ? .height(fittedHeight) : .large])
+        .presentationDetents([.height(fittedHeight)])
         .presentationDragIndicator(.visible)
     }
 }

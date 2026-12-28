@@ -358,6 +358,19 @@ await t('Alice (host) marks Carol paid in cash', 'allow', () => updateDoc(doc(A,
 await t('Alice (host) undoes the cash mark', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { 'paid.carol': deleteField() }));
 await t('Alice (host) changes the total after creating it', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { total: 1 }));
 await t('Alice (host) deletes it after Bob paid', 'deny', () => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'qattahs/q1'))));
+// Bob paid, Carol didn't: closing needs Bob's yes
+const yesQ = (ctx, who, qid) => updateDoc(doc(ctx, `qattahs/${qid}`), { closeApprovals: arrayUnion(who) });
+await t('Alice (host) closes it without Bob, who paid', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { status: 'closed' }));
+await t('Alice says yes for Bob', 'deny', () => yesQ(A, 'bob', 'q1'));
+await t('Bob says yes before being asked', 'deny', () => yesQ(B, 'bob', 'q1'));
+await t('Alice (host) asks to close', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { closeRequestedAt: serverTimestamp() }));
+await t('Carol, who didn\'t pay, answers', 'deny', () => yesQ(C, 'carol', 'q1'));
+await t('Bob says yes for Carol', 'deny', () => yesQ(B, 'carol', 'q1'));
+await t('Bob says no', 'allow', () => updateDoc(doc(B, 'qattahs/q1'), { closeRequestedAt: deleteField(), closeApprovals: [] }));
+await t('Alice closes it after Bob\'s no', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { status: 'closed' }));
+await t('Alice asks again', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { closeRequestedAt: serverTimestamp() }));
+await t('Bob says yes and closes it himself', 'deny', () => updateDoc(doc(B, 'qattahs/q1'), { closeApprovals: ['bob'], status: 'closed' }));
+await t('Bob says yes', 'allow', () => yesQ(B, 'bob', 'q1'));
 await t('Alice (host) closes the Qattah', 'allow', () => updateDoc(doc(A, 'qattahs/q1'), { status: 'closed' }));
 await t('Alice (host) reopens it', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { status: 'open' }));
 await t('Alice (host) changes who paid after closing', 'deny', () => updateDoc(doc(A, 'qattahs/q1'), { 'paid.carol': 10000 }));
@@ -383,6 +396,17 @@ await t('Alice reminds Carol without the hourly stamp', 'deny', () => remindQ(A,
 await t('Alice reminds Carol with the stamp', 'allow', () => remindQ(A, 'c1', 'carol', true));
 await t('Alice reminds Carol again within the hour', 'deny', () => remindQ(A, 'c1', 'carol', true));
 await t('Bob sets the reminder stamp', 'deny', () => setDoc(doc(B, 'qattahs/c1'), { lastRemindedAt: serverTimestamp() }, { merge: true }));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'qattahs/cl1'), { ...qat, paid: { alice: 10000, bob: 10000, carol: 10000 } });
+  await setDoc(doc(ctx.firestore(), 'qattahs/cl2'), { ...qat, kind: 'custom', shares: { alice: 10000, bob: 20000, carol: 0 }, paid: { alice: 10000, bob: 20000 } });
+  await setDoc(doc(ctx.firestore(), 'qattahs/cl3'), { ...qat, kind: 'flexible', shares: {}, paid: { bob: 500 } });
+  await setDoc(doc(ctx.firestore(), 'qattahs/cl4'), { ...qat });
+  await updateDoc(doc(ctx.firestore(), 'qattahs/c1'), { closeRequestedAt: serverTimestamp(), closeApprovals: ['bob'] });
+});
+await t('A fully paid split closes without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl1'), { status: 'closed' }));
+await t('Fully paid, where Carol owes nothing, closes too', 'allow', () => updateDoc(doc(A, 'qattahs/cl2'), { status: 'closed' }));
+await t('Alice ends a collection Bob gave to', 'deny', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
+await t('Alice closes a split nobody else paid', 'allow', () => updateDoc(doc(A, 'qattahs/cl4'), { status: 'closed' }));
 await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
 
 // Limits: BHD 10,000 at most

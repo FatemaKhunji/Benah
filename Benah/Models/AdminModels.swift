@@ -17,6 +17,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
         /// The super admin turned another admin's access off or back on.
         case deactivateAdmin, reactivateAdmin
+        /// Answered a Jam'iya payment its receiver didn't (from a report).
+        case decidePayment
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -316,6 +318,7 @@ extension AdminAction {
         case .endAnnouncement: "Ended an announcement"
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
+        case .decidePayment: "Decided on a payment"
         }
     }
 }

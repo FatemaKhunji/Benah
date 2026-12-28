@@ -3,6 +3,7 @@
 //
 //   What was reported · in which group (opens the group page) · by whom · when
 //   Who it's about: picked from the group's members (the reporter doesn't name anyone)
+//   The payment, if it was reported from one (ReportedPaymentSection)
 //   Outcome: No action needed · Send a warning · Restrict the account (7 / 30 days / until lifted)
 //   Note (optional) → Resolve: Face ID, then the people involved are told and it's logged.
 //
@@ -144,7 +145,10 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var decision: some View {
         handling
         if report.handlerId != nil, report.handlerId == myId {
+            ReportedPaymentSection(report: report, group: $group)
             if report.isAppeal { appealDecision } else { outcomeSections }
+        } else if report.handlerId == nil, report.paymentId != nil {
+            Text("Take this report to see the payment.").foregroundStyle(Color.benah.textSecondary)
         }
     }
 
@@ -265,9 +269,9 @@ struct AdminReportDetailView: View {
                     Spacer()
                 }
             }
-            .disabled(isWorking || (outcome.needsPerson && person == nil))
+            .disabled(isWorking || (outcome.needsPerson && person == nil) || waitsForDecision)
         } footer: {
-            Text("Asks for Face ID and is saved in the action log.")
+            Text(waitsForDecision ? "Decide on the payment first." : "Asks for Face ID and is saved in the action log.")
         }
     }
     
@@ -371,6 +375,8 @@ struct AdminReportDetailView: View {
     }
 
     private var myId: String? { session.currentUser?.id }
+    /// The reported payment has no answer yet, and it's mine to decide.
+    private var waitsForDecision: Bool { ReportedPaymentSection.canDecide(report, in: group, admin: myId) }
 
     private func take() async {
         guard let service = session.adminService else { return }
@@ -378,6 +384,8 @@ struct AdminReportDetailView: View {
         defer { isWorking = false }
         do {
             report = try await service.take(report)
+            // The payment may have been answered since this page opened.
+            if report.paymentId != nil, let latest = await service.group(for: report) { group = latest }
             error = nil
             done = "It's yours. You'll find it under Mine."
         } catch {

@@ -55,7 +55,7 @@ struct CoverDebtsRow: View {
 }
 
 /// One line in a card: what it is, how it stands, and an arrow.
-private struct QuietRow: View {
+struct QuietRow: View {
     let title: String
     let status: String
     let color: Color

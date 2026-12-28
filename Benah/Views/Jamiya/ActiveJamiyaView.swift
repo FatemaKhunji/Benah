@@ -93,6 +93,7 @@ struct ActiveJamiyaView: View {
             showMoneyOwed = true
         }
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
+        .opensNotifiedPayment(in: jamiya, myId: myId, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya], myId: myId)
         .toolbar {
             let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: !iNeedToPay)
@@ -102,11 +103,6 @@ struct ActiveJamiyaView: View {
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
-            #if DEBUG
-            if isHost {
-                ToolbarItem(placement: .topBarTrailing) { testMenu }
-            }
-            #endif
             ToolbarItem(placement: .topBarTrailing) {
                 GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
                           onSchedule: { showSchedule = true }, showsJamiyaRules: true)
@@ -191,20 +187,28 @@ struct ActiveJamiyaView: View {
     /// What this round means for me, only when it needs saying: not received, late, or cancelled out.
     @ViewBuilder private var myNotice: some View {
         if let share = myShare {
-            if share.rejected != nil, share.coveredBy == nil {
-                NoticeCard(icon: .alert, title: "\(names.firstName(share.rejected?.receiverId ?? share.receiverId)) didn't receive your payment",
-                           message: "Check it with them, then record it again.", tone: .danger)
-            }
+            let refusedBy = share.coveredBy == nil ? share.rejected.map { names.firstName($0.receiverId) } : nil
             switch share.state {
             case .late(let daysLeft):
-                NoticeCard(icon: .clock, title: "Your payment is late, \(daysText(daysLeft)) left",
-                           message: "Pay by \(shortDay(jamiya.graceEnd(ofRound: round))). After that, you'll owe \(recipientName) \(amount).",
-                           tone: .danger)
+                let payBy = shortDay(jamiya.graceEnd(ofRound: round))
+                if let refusedBy {
+                    NoticeCard(icon: .alert, title: "\(refusedBy) didn't receive your payment",
+                               message: "Check it with them, then record it again by \(payBy) (\(daysText(daysLeft)) left). After that, you'll owe \(recipientName) \(amount).",
+                               tone: .danger)
+                } else {
+                    NoticeCard(icon: .clock, title: "Your payment is late, \(daysText(daysLeft)) left",
+                               message: "Pay by \(payBy). After that, you'll owe \(recipientName) \(amount).",
+                               tone: .danger)
+                }
             case .cancelled(let other):
                 NoticeCard(icon: .check, title: "You don't need to pay this round",
                            message: "\(names.firstName(share.creditorId)) owed you \(amount) from round \(other). The two payments cancel, so you're both settled.",
                            tone: .success)
-            default: EmptyView()
+            default:
+                if let refusedBy {
+                    NoticeCard(icon: .alert, title: "\(refusedBy) didn't receive your payment",
+                               message: "Check it with them, then record it again.", tone: .danger)
+                }
             }
         }
     }
@@ -272,31 +276,6 @@ struct ActiveJamiyaView: View {
         case nil: break
         }
     }
-
-    #if DEBUG
-    /// Test builds only: move the start date back to see late payments, debts and the next round.
-    private var testMenu: some View {
-        Menu {
-            Button("Move 1 day ahead") { moveDates(.day, 1) }
-            Button("Move 4 days ahead (late becomes a debt)") { moveDates(.day, 4) }
-            Button("Move 1 month ahead (next round)") { moveDates(.month, 1) }
-        } label: {
-            Image(systemName: "clock.arrow.circlepath")
-        }
-        .accessibilityLabel("Test dates")
-    }
-
-    private func moveDates(_ component: Calendar.Component, _ value: Int) {
-        Task {
-            do {
-                try await service?.moveDatesEarlier(jamiya.id, by: component, value)
-                await service?.sendAutomaticNotices(jamiya.id)
-            } catch {
-                toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-            }
-        }
-    }
-    #endif
 
     // MARK: - Actions
 

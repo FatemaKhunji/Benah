@@ -23,20 +23,17 @@ struct CompletedJamiyaView: View {
         let isSettled = state == .everyonePaid || state == .allSettled
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                JamiyaTitle(title: jamiya.name, badge: isSettled ? "Completed" : "Money still owed",
+                JamiyaTitle(title: jamiya.name, badge: isSettled ? "Completed" : state == .unanswered ? "Payment not confirmed yet" : "Money still owed",
                             badgeTone: isSettled ? .success : .warning)
                 if isSettled {
                     trophy(state == .everyonePaid ? "Everyone is paid" : "All settled")
                     summary
+                } else if state == .unanswered {
+                    summary // its round below says "To check" or "Sent", and opens it
                 } else {
                     let owed = [jamiya].moneyOwed(for: myId)
                     debts("You owe \(owed.totalIOwe.formatted())", owed.iOwe)
                     debts("You're owed \(owed.totalOwedToMe.formatted())", owed.owedToMe)
-                }
-                // The host answers for someone else; my own are in the debts above.
-                let checks = CoverDebts(toCheck: jamiya.coverDebts(for: myId).toCheck.filter { $0.creditorId != myId })
-                CoverDebtsRow(debts: checks, myId: myId) {
-                    if let payment = checks.toCheck.first?.waitingPayment { sheet = .payment(payment) }
                 }
                 rounds
                 if state != .myMoneyOwed {
@@ -58,6 +55,7 @@ struct CompletedJamiyaView: View {
             if id == jamiya.id { NotificationRouter.shared.pendingMoneyOwedJamiyaId = nil }
         }
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
+        .opensNotifiedPayment(in: jamiya, myId: myId, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya])
         // Weekly reminders go on until every debt is settled.
         .task(id: jamiya.id) {

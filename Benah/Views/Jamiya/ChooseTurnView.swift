@@ -24,6 +24,8 @@ struct ChooseTurnView: View {
     @State private var swaps: [SwapRequest] = []
     /// The occupied turn the member is asking to swap into (confirmation sheet).
     @State private var swapTarget: Int?
+    /// The optional note in that sheet.
+    @State private var swapNote = ""
     @State private var showAnyone = false
     /// A member who accepted my request to anyone: confirm swapping with them.
     @State private var chooseOwner: String?
@@ -148,6 +150,7 @@ struct ChooseTurnView: View {
                                 if swapState(turn, in: jamiya) == .accepted {
                                     chooseOwner = jamiya.recipient(ofRound: turn)
                                 } else {
+                                    swapNote = ""
                                     swapTarget = turn
                                 }
                             },
@@ -211,7 +214,8 @@ struct ChooseTurnView: View {
         guard jamiya.status != .waiting else { return nil }
         if jamiya.isOver(round: turn) {
             let unpaid = jamiya.unpaidCount(inRound: turn)
-            return unpaid == 0 ? "Paid out" : "\(unpaid) unpaid"
+            let unanswered = jamiya.unansweredCount(inRound: turn)
+            return unpaid > 0 ? "\(unpaid) unpaid" : unanswered > 0 ? "\(unanswered) not confirmed" : "Paid out"
         }
         return turn == jamiya.currentRound ? "Current" : nil
     }
@@ -229,30 +233,35 @@ struct ChooseTurnView: View {
         let owner = jamiya.recipient(ofRound: turn) ?? ""
         let mine = myId.flatMap { jamiya.turns[$0] } ?? 0
         let ownerName = names.firstName(owner)
-        return VStack(alignment: .leading, spacing: Space.s16) {
-            Text("Ask \(ownerName) to swap?")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("You'd get \(jamiya.roundInText(turn)) and \(ownerName) gets \(jamiya.roundInText(mine)). Nothing changes until \(ownerName) accepts.")
-                .fixedSize(horizontal: false, vertical: true)
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-            Button {
-                guard !isSaving else { return } // one request, however fast the taps
-                isSaving = true
-                Task { await requestSwap(turn) }
-            } label: {
-                if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send swap request") }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                Text("Ask \(ownerName) to swap?")
+                    .benahFont(.title2)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("You'd get \(jamiya.roundInText(turn)) and \(ownerName) gets \(jamiya.roundInText(mine)). Nothing changes until \(ownerName) accepts.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                BenahTextArea(label: "Note (optional)", text: $swapNote,
+                              placeholder: "e.g. I'd prefer a later month", maxLength: 140, showsCounter: false)
+                Button {
+                    guard !isSaving else { return } // one request, however fast the taps
+                    isSaving = true
+                    Task { await requestSwap(turn) }
+                } label: {
+                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send swap request") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(isSaving)
+                Button("Cancel") { swapTarget = nil }
+                    .buttonStyle(.benah(.tertiary))
             }
-            .buttonStyle(.benah(.primary))
-            .disabled(isSaving)
-            Button("Cancel") { swapTarget = nil }
-                .buttonStyle(.benah(.tertiary))
+            .padding(Space.s20)
         }
-        .padding(Space.s20)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(300)])
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .presentationDetents([.height(460), .large])
         .presentationDragIndicator(.visible)
         .benahScreenBackground()
     }
@@ -262,7 +271,8 @@ struct ChooseTurnView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            let request = try await service.requestTurnSwap(turn, in: jamiyaId)
+            let request = try await service.requestTurnSwap(turn, in: jamiyaId,
+                                                            message: swapNote.trimmingCharacters(in: .whitespacesAndNewlines))
             Task { await askForNotificationsAtMeaningfulMoment(session) }
             swapTarget = nil
             let owner = request.toUserIds.first.map { names.firstName($0) } ?? "They"

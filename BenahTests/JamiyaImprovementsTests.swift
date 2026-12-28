@@ -48,7 +48,9 @@ final class JamiyaImprovementsTests: XCTestCase {
         XCTAssertEqual(DeviceNotificationContent.safe("Pay 50.000 by Thursday"), "Open Benah to see the details.")
         XCTAssertEqual(DeviceNotificationContent.safe("Huda invited you to Family"), "Huda invited you to Family")
         let pay = AppNotification(id: "p", kind: .paymentReceived, module: .jamiya, title: "Paid", body: "")
-        XCTAssertNil(DeviceNotificationContent.make(for: pay), "payments stay in the app")
+        XCTAssertEqual(DeviceNotificationContent.make(for: pay)?.title, "Payment update", "from an app without `event`")
+        let due = AppNotification(id: "d", kind: .paymentDue, module: .jamiya, title: "Pay BHD 50.000", body: "")
+        XCTAssertNil(DeviceNotificationContent.make(for: due), "may repeat the phone's own reminder")
         let invite = AppNotification(id: "i", kind: .invitation, module: .jamiya, title: "Huda invited you", body: "BHD 50", groupId: "g")
         XCTAssertEqual(DeviceNotificationContent.make(for: invite)?.title, "New Jam'iya invitation")
         XCTAssertEqual(DeviceNotificationContent.make(for: invite)?.body, "Huda invited you")
@@ -62,7 +64,10 @@ final class JamiyaImprovementsTests: XCTestCase {
         }
         XCTAssertEqual(title(.jamiya), "New Jam'iya invitation")
         XCTAssertEqual(title(.lammah), "New Lammah invitation")
-        XCTAssertEqual(title(.qattah), "New Qattah invitation")
+        // A Qattah needs no accepting: it never sends an invitation. Being added says "New Qattah".
+        XCTAssertNil(title(.qattah))
+        let added = AppNotification(id: "q", kind: .paymentDue, module: .qattah, title: "Huda added you to Whatever", body: "")
+        XCTAssertEqual(DeviceNotificationContent.make(for: added)?.title, "New Qattah")
         XCTAssertEqual(title(nil), "New invitation")
     }
 
@@ -74,10 +79,79 @@ final class JamiyaImprovementsTests: XCTestCase {
             n.isRead = read
             return n
         }
-        let items = [note("new"), note("seen"), note("read", read: true), note("old", age: 3600), note("pay", .paymentReceived)]
+        let items = [note("new"), note("seen"), note("read", read: true), note("old", age: 3600), note("general", .general)]
         XCTAssertTrue(LocalNotifier.toAnnounce(items, seen: [], isFirstSnapshot: true, now: now).isEmpty,
                       "first launch: no flood of old banners")
         XCTAssertEqual(LocalNotifier.toAnnounce(items, seen: ["seen"], isFirstSnapshot: false, now: now).map(\.id), ["new"])
+    }
+
+    // Payments, debts and rounds on the device
+
+    private func event(_ event: JamiyaEvent?, _ id: String = "n", in jamiya: String = "g", module: Module? = .jamiya,
+                       kind: AppNotification.Kind = .general, title: String = "Sara recorded a payment", reference: String? = nil) -> AppNotification {
+        AppNotification(id: id, kind: kind, module: module, title: title, body: "BHD 50.000", groupId: jamiya,
+                        referenceId: reference, event: event?.rawValue)
+    }
+
+    func testJamiyaEventsAreAnnouncedWithoutAmounts() {
+        for item in JamiyaEvent.allCases {
+            let text = DeviceNotificationContent.make(for: event(item))
+            XCTAssertEqual(text?.title, item.headline)
+            XCTAssertEqual(text?.body, "Sara recorded a payment")
+            XCTAssertEqual(DeviceNotificationContent.make(for: event(item, title: "Pay BHD 50.000"))?.body, "Open Benah to see the details.")
+        }
+        // Only Jam'iya: the others keep what they had.
+        XCTAssertNil(DeviceNotificationContent.make(for: event(.debt, module: .lammah)))
+        XCTAssertNil(DeviceNotificationContent.make(for: event(nil)), "other general ones stay in the list")
+        XCTAssertEqual(DeviceNotificationContent.make(for: event(.turnsChanged, kind: .swapAccepted))?.title, "Turns changed")
+    }
+
+    func testAnUnknownEventStillReads() throws {
+        var note = event(nil, kind: .paymentReceived)
+        note.event = "somethingNew"
+        let read = try JSONDecoder().decode(AppNotification.self, from: JSONEncoder().encode(note))
+        XCTAssertNil(read.jamiyaEvent)
+        XCTAssertEqual(DeviceNotificationContent.make(for: read)?.title, "Payment update")
+    }
+
+    func testSeveralEventsAtOnceDontFlood() {
+        let reference = JamiyaService.paymentReference("p1")
+        let items = [event(.roundStarted, "round"), event(.completed, "done"), event(.debt, "debt"),
+                     event(.paymentToCheck, "a", reference: reference), event(.paymentToCheck, "b", reference: "payment:p2"),
+                     event(.roundStarted, "other", in: "g2")]
+        let alerts = LocalNotifier.alerts(for: items)
+        XCTAssertEqual(alerts.map(\.notification.id), ["a", "debt", "other"], "two at most for one Jam'iya")
+        XCTAssertEqual(alerts[0].text?.body, "Sara recorded a payment, and 1 more")
+        XCTAssertEqual(alerts[0].userInfo["referenceId"], "", "two payments: opens the Jam'iya")
+        XCTAssertEqual(LocalNotifier.alerts(for: [items[3]])[0].userInfo["referenceId"], reference)
+    }
+
+    func testThePhonesOwnReminderIsNotRepeated() {
+        func says(_ item: JamiyaEvent, shown: [String] = [], coming: [String] = []) -> Bool {
+            LocalNotifier.phoneAlreadySays(event(item), shown: shown, coming: coming)
+        }
+        XCTAssertTrue(says(.paymentLate, shown: ["jamiya-g-round-2-late"]))
+        XCTAssertTrue(says(.paymentLate, coming: ["jamiya-g-round-2-late"]))
+        XCTAssertFalse(says(.paymentLate, coming: ["jamiya-g2-round-2-late", "jamiya-g-round-2-today"]))
+        XCTAssertTrue(says(.weeklyDebtReminder, coming: ["jamiya-g-round-1-debt-2972"]))
+        XCTAssertTrue(says(.roundStarted, shown: ["jamiya-g-round-2-today"]))
+        XCTAssertFalse(says(.roundStarted, coming: ["jamiya-g-round-2-today"]))
+        XCTAssertFalse(says(.paymentReminder, shown: ["jamiya-g-round-2-late"]), "a person tapped Remind")
+    }
+
+    @MainActor
+    func testTappingAPaymentToCheckOpensThatPayment() {
+        let router = NotificationRouter.shared
+        router.open(userInfo: ["groupId": "g1", "module": "jamiya", "referenceId": JamiyaService.paymentReference("p1")])
+        XCTAssertEqual(router.pendingJamiyaId, "g1")
+        XCTAssertEqual(router.pendingPayment?.paymentId, "p1")
+        XCTAssertEqual(router.pendingPayment?.jamiyaId, "g1")
+        router.pendingMoneyOwedJamiyaId = nil
+        router.open(userInfo: ["groupId": "g1", "module": "jamiya", "referenceId": JamiyaService.moneyOwedReference])
+        XCTAssertEqual(router.pendingMoneyOwedJamiyaId, "g1")
+        XCTAssertNil(router.pendingPayment)
+        router.pendingMoneyOwedJamiyaId = nil
+        router.pendingJamiyaId = nil
     }
 
     @MainActor

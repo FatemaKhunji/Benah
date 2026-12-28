@@ -54,6 +54,10 @@ struct PeoplePicker: View {
     @State private var showAccessPicker = false
     @State private var contacts: [PhoneContact] = []
     @State private var usersByPhone: [String: AppUser] = [:]
+    /// Typed numbers whose search ended without finding anyone. Not in here: still searching.
+    @State private var lookups: [String: PhoneContacts.Lookup] = [:]
+    /// Bumped by "Try again".
+    @State private var lookupAttempt = 0
     @State private var isLoading = false
     @State private var search = ""
     @State private var savedGroups: [SavedGroup] = []
@@ -244,6 +248,14 @@ struct PeoplePicker: View {
         Group {
             if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
                 rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
+            } else if digits.count == 8, usersByPhone[digits] == nil, lookups[digits] == nil {
+                Text("Searching…")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            } else if digits.count == 8, lookups[digits] == .failed {
+                note("Couldn't search. Check your connection.", action: "Try again") {
+                    lookups[digits] = nil
+                    lookupAttempt += 1
+                }
             } else if digits.count == 8 {
                 Text("\(digits) isn't on Benah yet. Share the join code with them.")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
@@ -253,10 +265,15 @@ struct PeoplePicker: View {
             }
         }
         // A typed number that isn't in the contacts: look it up on its own.
-        .task(id: digits) {
+        .task(id: "\(digits)-\(lookupAttempt)") {
+            let digits = digits // the number may change while this one is searched
             guard digits.count == 8, usersByPhone[digits] == nil else { return }
-            let found = await PhoneContacts.benahUsers(withNumbers: [digits], in: session.store)
-            usersByPhone.merge(found) { current, _ in current }
+            lookups[digits] = nil
+            // Saved under its own number, so an older search never answers for a newer one.
+            switch await PhoneContacts.lookUp(digits, in: session.store) {
+            case .found(let user): usersByPhone[digits] = user
+            case let other: lookups[digits] = other
+            }
         }
     }
 
@@ -376,7 +393,7 @@ struct PeoplePicker: View {
                         .largeTapArea()
                     }
                     .buttonStyle(.plain)
-                    .disabled(sendingTo != nil || placesLeft - invitedHere.count <= 0)
+                    .disabled(sendingTo != nil || placesLeft <= 0)
                     .accessibilityLabel("Invite \(contact.name)")
                 }
             }
@@ -582,8 +599,6 @@ struct InvitePeopleView: View {
 
     @State private var selected: Set<String> = []
     @State private var isSending = false
-    /// Invitations sent from this sheet (for the "x of y" count).
-    @State private var sentCount = 0
 
     private var placesLeft: Int { jamiya.openPlaces }
     private var shareText: String {
@@ -602,7 +617,7 @@ struct InvitePeopleView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Text("\(jamiya.memberIds.count + sentCount) of \(jamiya.memberCount)")
+                        Text("\(jamiya.memberIds.count) of \(jamiya.memberCount)")
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -640,7 +655,6 @@ struct InvitePeopleView: View {
         guard let me = session.currentUser else { return false }
         do {
             try await JamiyaService(store: session.store, me: me).invite([userId], to: jamiya.id)
-            sentCount += 1
             toasts.show("Invitation sent",
                         tone: .success, reduceMotion: reduceMotion)
             return true

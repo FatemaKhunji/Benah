@@ -287,6 +287,7 @@ struct NotificationsView: View {
             if notification.referenceId == JamiyaService.moneyOwedReference {
                 NotificationRouter.shared.pendingMoneyOwedJamiyaId = groupId
             }
+            NotificationRouter.shared.rememberPayment(notification.referenceId, in: groupId)
             openJamiyaId = groupId
         case .qattah where !groupId.isEmpty: openQattahId = groupId
         case .lammah where !groupId.isEmpty: Task { await openLammah(notification) }

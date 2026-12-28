@@ -1,7 +1,10 @@
 // AdminManageView.swift
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
-//   Emergency controls · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
+//   Groups         · every group: Under review, delete a fake group.
+//   Announcements  · (below)
+//   Action log     · (below)
+//   Emergency controls (last, "Last resort") · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
 //                    reason (security → only accounts newer than 7 days; technical problem →
 //                    everyone), until a time (it ends by itself). Normal admins: 1 hour at
 //                    most. A confirm step shows exactly what stops and what keeps working.
@@ -42,7 +45,7 @@ struct AdminManageView: View {
                 Label(done, systemImage: "info.circle")
                     .foregroundStyle(Color.benah.brandNavy)
             }
-            features
+            groupsSection
             announcementsSection
             Section {
                 NavigationLink { AdminActionLogView() } label: {
@@ -51,6 +54,8 @@ struct AdminManageView: View {
                                                       : "Your admin actions: what, when")
                 }
             }
+            // Last on the page on purpose: it's the last thing to reach for.
+            features
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -105,6 +110,19 @@ struct AdminManageView: View {
         }
     }
 
+    // MARK: Groups
+
+    /// Every group, to put one Under review or delete a fake one (people are in Accounts,
+    /// reports in Reports, so they aren't repeated here).
+    private var groupsSection: some View {
+        Section {
+            NavigationLink { AdminGroupsView() } label: {
+                ProfileRow(icon: .users, title: "Groups",
+                           subtitle: "Put a group Under review, or delete a fake group")
+            }
+        }
+    }
+
     // MARK: Feature status
 
     private var features: some View {
@@ -137,9 +155,9 @@ struct AdminManageView: View {
                 .accessibilityElement(children: .combine)
             }
         } header: {
-            Text("Emergency controls")
+            Text("Last resort: emergency controls")
         } footer: {
-            Text("The last step, when reports, restrictions and Under review aren't enough. Existing groups, payments and history are never touched. A pause ends by itself at its time.")
+            Text("Last resort. Existing groups, payments and history keep working, and a pause ends by itself.")
         }
     }
 
@@ -179,9 +197,7 @@ struct AdminManageView: View {
                                 .foregroundStyle(Color.benah.textPrimary)
                             Spacer()
                             Button("End") { ending = item }
-                                .benahFont(.labelM)
-                                .foregroundStyle(Color.benah.danger)
-                                .buttonStyle(.plain)
+                                .buttonStyle(.benah(.destructive, size: .small))
                         }
                         if !item.body.isEmpty {
                             Text(item.body)
@@ -198,6 +214,7 @@ struct AdminManageView: View {
             Button { showCompose = true } label: {
                 Label("New announcement", systemImage: "plus")
             }
+            .adminActionButton()
             .disabled(isWorking)
         } header: {
             Text("Announcements")
@@ -243,7 +260,7 @@ struct AdminManageView: View {
             } else {
                 try await service.endPause(module)
             }
-            done = "\(module.displayName) is working again. Needs you watches new reports for 24 hours."
+            done = "\(module.displayName) is working again. The bell on the Overview shows any new reports about it."
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -297,6 +314,13 @@ struct AdminPauseSheet: View {
     @State private var length: PauseLength = .hour
     @State private var confirming = false
     @State private var isWorking = false
+    /// The admin types the feature's name to unlock the red Pause button.
+    @State private var typedName = ""
+
+    /// "JAM'IYA": what the admin types (any capitals; the apostrophe is optional).
+    private var confirmWord: String { module.displayName.uppercased() }
+    private var typedNameMatches: Bool { Self.lettersOnly(typedName) == Self.lettersOnly(confirmWord) }
+    static func lettersOnly(_ text: String) -> String { String(text.uppercased().filter(\.isLetter)) }
 
     /// Lammah has no money: its pauses are mostly for bugs or spam invitations.
     private var joinTitle: String { module == .lammah ? "Joining and invitations" : "Joining (codes and invitations)" }
@@ -311,7 +335,9 @@ struct AdminPauseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(confirming ? "Back" : "Cancel") { if confirming { confirming = false } else { dismiss() } }
+                    Button(confirming ? "Back" : "Cancel") {
+                        if confirming { confirming = false; typedName = "" } else { dismiss() }
+                    }
                 }
             }
         }
@@ -327,11 +353,18 @@ struct AdminPauseSheet: View {
             Text("Existing groups, payments and history always keep working.")
         }
         Section {
-            Picker("Reason", selection: $reason) {
-                ForEach(PauseReason.allCases) { Text($0.title).tag($0) }
+            ForEach(PauseReason.allCases) { option in
+                Button { reason = option } label: {
+                    HStack(spacing: Space.s12) {
+                        RadioMark(isOn: reason == option)
+                        Text(option.title).foregroundStyle(Color.benah.textPrimary)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(reason == option ? .isSelected : [])
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
             TextField("For members, e.g. \(reason.defaultNote)", text: $note, axis: .vertical)
                 .lineLimit(1...3)
         } header: {
@@ -371,13 +404,29 @@ struct AdminPauseSheet: View {
                 .foregroundStyle(Color.benah.textSecondary)
         }
         Section {
+            Label("Warn the member", systemImage: "exclamationmark.bubble")
+            Label("Restrict the account", systemImage: "person.crop.circle.badge.xmark")
+            Label("Remind the host", systemImage: "bell")
+            Label("Put the group Under review", systemImage: "eye")
+        } header: {
+            Text("Did you try these first?")
+        } footer: {
+            Text("They're on each report. A pause stops \(module.displayName) for many people, so it's the last step.")
+        }
+        Section {
+            TextField(confirmWord, text: $typedName)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Type \(confirmWord) to confirm")
             Button { Task { await go() } } label: {
                 if isWorking { ProgressView() } else { Text("Pause \(module.displayName)") }
             }
             .adminActionButton(.destructive)
-            .disabled(isWorking)
+            .disabled(isWorking || !typedNameMatches)
+        } header: {
+            Text("Type \(confirmWord) to confirm")
         } footer: {
-            Text("It's saved in the action log with your name.")
+            Text("Then Face ID. It's saved in the action log with your name.")
         }
     }
 

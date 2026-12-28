@@ -161,13 +161,16 @@ struct NotificationRow: View {
 
     /// Icon used when the notification is not about a person.
     private var icon: BenahIcon {
+        // A warning from the Benah team (Sarah, agreed with Fatima Alrafaei, 28 Dec).
+        if isWarning { return .alert }
         switch notification.kind {
-        case .voteOpen, .voteResults: .vote
-        case .paymentDue, .reminder: .clock
-        case .planConfirmed: .calendar
-        case .accountLimited, .accountRestored: .shield
-        case .general: notification.module?.icon ?? .bell
-        default: notification.module?.icon ?? .bell
+        case .voteOpen, .voteResults: return .vote
+        case .paymentDue, .reminder: return .clock
+        case .planConfirmed: return .calendar
+        case .accountLimited: return .ban          // restricted: red, like the admin's choice
+        case .accountRestored: return .shield
+        case .general: return notification.module?.icon ?? .bell
+        default: return notification.module?.icon ?? .bell
         }
     }
 
@@ -206,6 +209,9 @@ struct NotificationRow: View {
         .accessibilityValue(notification.isRead ? "" : "Unread")
     }
 
+    private var isWarning: Bool { notification.title == "A warning from Benah" }
+    private var isRestricted: Bool { notification.kind == .accountLimited }
+
     @ViewBuilder
     private var leading: some View {
         if let personInitials {
@@ -213,9 +219,11 @@ struct NotificationRow: View {
         } else {
             let module = notification.module
             BenahIconView(icon, size: 20)
-                .foregroundStyle(module?.color ?? Color.benah.brandNavy)
+                .foregroundStyle(isWarning ? Color.benah.warning : isRestricted ? Color.benah.danger
+                                 : module?.color ?? Color.benah.brandNavy)
                 .frame(width: 40, height: 40)
-                .background(module?.tint ?? Color.benah.brandNavyTint,
+                .background(isWarning ? Color.benah.warningTint : isRestricted ? Color.benah.dangerTint
+                            : module?.tint ?? Color.benah.brandNavyTint,
                             in: RoundedRectangle(cornerRadius: 12.5, style: .continuous))
         }
     }

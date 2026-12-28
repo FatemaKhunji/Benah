@@ -19,6 +19,8 @@ enum ReportFilter: String, CaseIterable, Identifiable {
 
 struct AdminReportsView: View {
     @Environment(AppSession.self) private var session
+    /// Reports already checked for a deleted group (once each while the tab is open).
+    @State private var checkedForDeletedGroup: Set<String> = []
     @State private var reports: [Report] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -114,11 +116,23 @@ struct AdminReportsView: View {
                     reports = items
                     isLoading = false
                     error = nil
+                    await closeReportsOfDeletedGroups(items)
                 }
             } catch {
                 self.error = "Couldn't load reports. Check the connection and open the tab again."
                 isLoading = false
             }
+        }
+    }
+
+    /// Reports whose group was deleted (by its host) and that aren't about a person close by
+    /// themselves, so admins never see something they can't act on. Each is checked once.
+    private func closeReportsOfDeletedGroups(_ items: [Report]) async {
+        guard let service = session.adminService else { return }
+        for report in items where report.status == .open && report.groupId != nil
+                                  && !checkedForDeletedGroup.contains(report.id) {
+            checkedForDeletedGroup.insert(report.id)
+            _ = await service.closeIfGroupGone(report)
         }
     }
 

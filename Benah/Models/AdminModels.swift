@@ -298,6 +298,14 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     }
 
     var canRemoveMembers: Bool { !removableIds.isEmpty }
+    /// Payments come up: a Jam'iya that started, or a Qattah (it collects from the start).
+    var hasMoney: Bool {
+        switch source {
+        case .jamiya(let j): j.status != .waiting
+        case .qattah: true
+        case .lammah: false
+        }
+    }
     var canClose: Bool { closeBlockedReason == nil }
     var canDelete: Bool { deleteBlockedReason == nil }
 
@@ -342,11 +350,16 @@ extension Report.Outcome {
         }
     }
 
-    var detail: String {
+    var detail: String { detail(hasMoney: false) }
+
+    /// `hasMoney`: the group is a running Jam'iya or a Qattah, so payments come up.
+    func detail(hasMoney: Bool) -> String {
         switch self {
-        case .noAction: "Nothing was wrong, or it's already sorted. The reporter is told."
+        case .noAction: "Nothing was wrong, or it's already sorted. The reporter sees it in Report a problem."
         case .warning: "The member gets a warning notification. Nothing else changes."
-        case .restrict: "The member can't create or join groups for a while."
+        case .restrict: hasMoney
+            ? "The member can't create, join or accept new groups for a while. Their current groups keep running and they still pay what they owe."
+            : "The member can't create, join or accept new groups for a while. Their current groups keep working."
         }
     }
 

@@ -148,7 +148,6 @@ struct AdminOverviewView: View {
             case .mine: todoIcon(.user, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .announcement: todoIcon(.message, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .spike: todoIcon(.alert, tint: Color.benah.warningTint, color: Color.benah.warning)
-            case .watch: todoIcon(.clock, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(todo.title)

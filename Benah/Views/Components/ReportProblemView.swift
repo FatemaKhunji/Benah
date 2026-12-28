@@ -25,8 +25,13 @@ struct ReportProblemView: View {
     @State private var aboutId: String?
     @State private var details: String
     @State private var isSending = false
+    /// My reports about this group (last 30 days), newest first: their progress shows at the top.
+    @State private var mine: [Report] = []
 
     private var names: MemberNames { MemberNames.shared }
+    /// One open report at a time, so the same problem isn't sent again and again: per group
+    /// from the group's menu, per payment from a payment's details.
+    private var openOne: Report? { mine.first { $0.status == .open && $0.paymentId == payment?.id } }
 
     /// `reason` and `details` ("Tell us more") are only what the form starts with. Both can be changed.
     init(groupId: String, groupName: String, module: Module? = nil, memberIds: [String] = [],
@@ -40,27 +45,88 @@ struct ReportProblemView: View {
         _details = State(initialValue: details)
     }
 
-    /// The money reasons only where money moves (Jam'iya, Qattah), see ReportReason.
-    private var reasons: [String] { ReportReason.choices(for: module) }
+    /// The group itself, or a person in it: the first question.
+    enum Target: Hashable { case group, person }
+    @State private var target: Target?
+    @State private var isWaiting = false
+
+    /// Payments only come up where money moves now: a running Jam'iya, or a Qattah.
+    private var hasMoney: Bool {
+        switch module {
+        case .jamiya: !isWaiting
+        case .qattah: true
+        case .lammah, nil: false
+        }
+    }
+    /// From a payment's details (Fatima's screen) the reasons are the payment ones, as before.
+    private var reasons: [String] {
+        if payment != nil { return ReportReason.choices(for: module) }
+        switch target {
+        case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
+        case .person: return ReportReason.personReasons(hasMoney: hasMoney)
+        case nil: return []
+        }
+    }
     private var others: [String] { memberIds.filter { $0 != session.currentUser?.id } }
-    private var asksWho: Bool { ReportReason.isAboutPerson(reason) && !others.isEmpty }
-    /// "Someone isn't paying" and "behaving badly" need a name; the others can leave it empty.
+    /// A person report names who; from a payment, only the reasons about a person ask.
+    private var asksWho: Bool {
+        !others.isEmpty && (payment == nil ? target == .person : ReportReason.isAboutPerson(reason))
+    }
     private var canSend: Bool {
-        !reason.isEmpty && !isSending && (!asksWho || !ReportReason.needsPerson(reason) || aboutId != nil)
+        !reason.isEmpty && !isSending
+            && (!asksWho || aboutId != nil || (payment != nil && !ReportReason.needsPerson(reason)))
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    ForEach(reasons, id: \.self) { item in
-                        choiceRow(item, isOn: reason == item) {
-                            reason = item
-                            if !ReportReason.isAboutPerson(item) { aboutId = nil }
+                if !mine.isEmpty {
+                    Section {
+                        // The newest 3 are enough; older ones are in the past.
+                        ForEach(mine.prefix(3)) { ReportProgressRow(report: $0) }
+                    } header: {
+                        Text(mine.count == 1 ? "Your report" : "Your reports")
+                    } footer: {
+                        if openOne != nil {
+                            Text("You can send another report once this one is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
                         }
                     }
-                } header: {
-                    Text("What's wrong?")
+                }
+                if openOne == nil { form }
+            }
+            .navigationTitle("Report a problem")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(openOne == nil ? "Cancel" : "Done") { dismiss() }
+                }
+            }
+            .task {
+                await names.load(memberIds, from: session.store)
+                await loadMine()
+                if module == .jamiya, payment == nil,
+                   let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
+                    isWaiting = j.status == .waiting
+                }
+            }
+        }
+    }
+
+    /// The reasons, who it's about, details and Send.
+    @ViewBuilder private var form: some View {
+                if payment == nil {
+                    Section {
+                        choiceRow("The group", isOn: target == .group) {
+                            if target != .group { target = .group; reason = ""; aboutId = nil }
+                        }
+                        if !others.isEmpty {
+                            choiceRow("A person in it", isOn: target == .person) {
+                                if target != .person { target = .person; reason = "" }
+                            }
+                        }
+                    } header: {
+                        Text("What's it about?")
+                    }
                 }
 
                 if asksWho {
@@ -75,12 +141,25 @@ struct ReportProblemView: View {
                     }
                 }
 
+                if !reasons.isEmpty {
+                    Section {
+                        ForEach(reasons, id: \.self) { item in
+                            choiceRow(item, isOn: reason == item) {
+                                reason = item
+                                if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+                            }
+                        }
+                    } header: {
+                        Text("What's wrong?")
+                    }
+                }
+
                 Section {
                     TextField("Tell us more (optional)", text: $details, axis: .vertical)
                         .lineLimit(3...6)
                 } footer: {
                     VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("A Benah administrator will look at it and tell you when it's dealt with. \(groupName) won't see who reported it.")
+                        Text("A Benah administrator will look at it. Its progress shows here, under Report a problem. \(groupName) won't see who reported it.")
                         if let payment {
                             Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
                         }
@@ -96,29 +175,29 @@ struct ReportProblemView: View {
                     .listRowInsets(EdgeInsets())
                     .disabled(!canSend)
                 }
-            }
-            .navigationTitle("Report a problem")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .task { await names.load(memberIds, from: session.store) }
-        }
+    }
+
+    /// Reads my own reports (the rules let me read only mine) and keeps this group's.
+    private func loadMine() async {
+        guard let me = session.currentUser?.id else { return }
+        let all = (try? await session.store.list(Report.self, in: FirestorePath.reports,
+                                                 whereField: "reporterId", equals: me)) ?? []
+        let monthAgo = Date.now.addingTimeInterval(-30 * 24 * 3600)
+        mine = all.filter { $0.groupId == groupId && !$0.isAppeal && !$0.isAsk
+                            && ($0.status == .open || ($0.resolvedAt ?? $0.createdAt) > monthAgo) }
+                  .sorted { $0.createdAt > $1.createdAt }
     }
 
     private func choiceRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: Space.s12) {
+                RadioMark(isOn: isOn)
                 Text(title).foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if isOn {
-                    Image(systemName: "checkmark").foregroundStyle(Color.benah.brandNavy)
-                }
             }
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
@@ -126,17 +205,16 @@ struct ReportProblemView: View {
     private func memberRow(_ id: String) -> some View {
         Button { aboutId = id } label: {
             HStack(spacing: Space.s12) {
+                RadioMark(isOn: aboutId == id)
                 AvatarView(initials: names.name(id).initials)
                 Text(names.name(id))
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if aboutId == id {
-                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                }
             }
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityAddTraits(aboutId == id ? .isSelected : [])
     }
 
@@ -171,6 +249,64 @@ struct ReportProblemView: View {
         } catch {
             toasts.show("Couldn't send. Try again.", tone: .danger)
         }
+    }
+}
+
+/// One of my reports as a small timeline (Sarah's sketch, 28 Dec): the reason on top, then
+/// ● Sent [date] → ● An admin is looking at it → ● Done. Steps not reached yet are grey.
+struct ReportProgressRow: View {
+    let report: Report
+
+    private var isTaken: Bool { report.handlerId != nil || report.status == .resolved }
+    private var isDone: Bool { report.status == .resolved }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(report.reason)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer(minLength: Space.s8)
+                StatusBadge(isDone ? "Done" : "Open", tone: isDone ? .success : .warning)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                TimelineRow(isDone: true, color: Color.benah.brandNavy) {
+                    HStack(spacing: Space.s8) {
+                        Text("Sent").benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
+                        TimelineChip(text: report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                    }
+                }
+                TimelineRow(isDone: isTaken, color: Color.benah.brandNavy) {
+                    TimelineChip(text: isTaken ? "An admin is looking at it" : "Waiting for an admin",
+                                 color: isTaken ? Color.benah.brandNavy : Color.benah.textSecondary,
+                                 tint: isTaken ? Color.benah.brandNavyTint : Color.benah.bgSunken)
+                }
+                TimelineRow(isDone: isDone, isLast: true, color: Color.benah.success) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        HStack(spacing: Space.s8) {
+                            Text("Done")
+                                .benahFont(.bodyM)
+                                .foregroundStyle(isDone ? Color.benah.textPrimary : Color.benah.textTertiary)
+                            if let at = report.resolvedAt, isDone {
+                                TimelineChip(text: at.formatted(.dateTime.day().month(.abbreviated)),
+                                             color: Color.benah.success, tint: Color.benah.successTint)
+                            }
+                        }
+                        if isDone, let outcome = report.outcome {
+                            let advice = AdminService.moneyAdvice(reason: report.reason, outcome: outcome)
+                            if !advice.isEmpty {
+                                Text(advice.trimmingCharacters(in: .whitespaces))
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, Space.s4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(report.reason). \(isDone ? "Done" : isTaken ? "An admin is looking at it" : "Sent, waiting for an admin").")
     }
 }
 

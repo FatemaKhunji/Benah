@@ -28,13 +28,22 @@ enum ReceiptScanner {
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
         // Vision is slow on big photos: run it away from the main thread.
         return try await Task.detached(priority: .userInitiated) {
-            // A photo may show the table and other receipts too: keep only the receipt.
-            if cropToPaper, let paper = cropped(original, orientation) {
-                let rows = try read(paper, .up)
-                // A wrong crop must not lose the receipt: then the whole photo is read.
-                if !ReceiptParser.parse(rows).items.isEmpty { return log(rows, "cropped to the paper") }
+            // A photo may show the table and other receipts too: the receipt is cut out first.
+            // One way of reading rarely suits every receipt, so a few are tried until the
+            // lines add up to the printed total. If none does, the best one is kept.
+            let paper = cropToPaper ? cropped(original, orientation) : nil
+            let whole = Photo(image: original, orientation: orientation)
+            let photos = [paper.map { Photo(image: $0, orientation: .up) }, whole].compactMap { $0 }
+            var best: (rows: [String], score: Int)?
+            for (name, languages, photo) in attempts(photos) {
+                let rows = try read(photo.image, photo.orientation, languages: languages)
+                let receipt = ReceiptParser.parse(rows)
+                log(rows, name, addsUp: receipt.addsUp)
+                let score = ReceiptParser.score(receipt)
+                if best == nil || score > best!.score { best = (rows, score) }
+                if receipt.addsUp { break }
             }
-            return log(try read(original, orientation), "whole image")
+            return best?.rows ?? []
         }.value
     }
 
@@ -42,31 +51,59 @@ enum ReceiptScanner {
     static func privateRows(in image: UIImage) async throws -> [String] {
         guard let picture = image.cgImage else { throw Failure() }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        return try await Task.detached(priority: .utility) { try read(picture, orientation) }.value
+        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]) }.value
     }
 
-    private nonisolated static func read(_ image: CGImage, _ orientation: CGImagePropertyOrientation) throws -> [String] {
+    private struct Photo { let image: CGImage; let orientation: CGImagePropertyOrientation }
+
+    /// The ways to read a photo, the most likely one first. Vision reads best the language
+    /// it is given first. The last one helps with dark photos and faded print.
+    private nonisolated static func attempts(_ photos: [Photo]) -> [(String, [String], Photo)] {
+        let english = ["en-US", "ar-SA"], arabic = ["ar-SA", "en-US"]
+        var list = photos.map { ("English first", english, $0) } + photos.map { ("Arabic first", arabic, $0) }
+        if let photo = photos.first, let clear = clearer(photo) {
+            list += [("clearer, English first", english, clear), ("clearer, Arabic first", arabic, clear)]
+        }
+        return list
+    }
+
+    /// Grey, brighter and with more contrast.
+    private nonisolated static func clearer(_ photo: Photo) -> Photo? {
+        let filter = CIFilter.documentEnhancer()
+        filter.inputImage = CIImage(cgImage: photo.image)
+        filter.amount = 1
+        return filter.outputImage.flatMap { CIContext().createCGImage($0, from: $0.extent) }
+            .map { Photo(image: $0, orientation: photo.orientation) }
+    }
+
+    private nonisolated static func read(_ image: CGImage, _ orientation: CGImagePropertyOrientation,
+                                         languages: [String]) throws -> [String] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         // Prices and dish names aren't dictionary words: don't "correct" them.
         request.usesLanguageCorrection = false
-        let wanted = ["en-US", "ar-SA"]
         let supported = (try? request.supportedRecognitionLanguages()) ?? ["en-US"]
-        request.recognitionLanguages = wanted.filter(supported.contains)
+        request.recognitionLanguages = languages.filter(supported.contains)
         try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
-        let blocks = (request.results ?? []).compactMap { observation -> ReceiptRows.Block? in
-            guard let text = observation.topCandidates(1).first?.string else { return nil }
-            return ReceiptRows.Block(text: text, box: observation.boundingBox)
+        let blocks = (request.results ?? []).compactMap { found -> ReceiptRows.Block? in
+            guard let text = found.topCandidates(1).first?.string else { return nil }
+            // The four corners follow tilted text; the box around them would be too high.
+            let left = (found.topLeft.y + found.bottomLeft.y) / 2, right = (found.topRight.y + found.bottomRight.y) / 2
+            let width = found.topRight.x - found.topLeft.x
+            guard width > 0 else { return ReceiptRows.Block(text: text, box: found.boundingBox) }
+            let height = max(found.topLeft.y - found.bottomLeft.y, 0.001)
+            let box = CGRect(x: found.boundingBox.minX, y: (left + right - height) / 2,
+                             width: found.boundingBox.width, height: height)
+            return ReceiptRows.Block(text: text, box: box, slope: (right - left) / width)
         }
         return ReceiptRows.group(blocks)
     }
 
-    private nonisolated static func log(_ rows: [String], _ source: String) -> [String] {
+    private nonisolated static func log(_ rows: [String], _ source: String, addsUp: Bool) {
         #if DEBUG
         // Shown in Xcode's console, to see why a receipt was read wrongly.
-        print("Receipt rows (\(source)):\n" + rows.joined(separator: "\n"))
+        print("Receipt rows (\(source), \(addsUp ? "adds up" : "doesn't add up")):\n" + rows.joined(separator: "\n"))
         #endif
-        return rows
     }
 
     /// The receipt cut out of the photo and straightened. nil when no paper is clearly found.

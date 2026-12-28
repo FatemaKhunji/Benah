@@ -25,11 +25,6 @@ struct QattahParticipantsCard: View {
             Text("You're always included.")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
-
-            if viewModel.savedKind == .equal {
-                Divider()
-                QattahValueRow(label: "Share per person", value: viewModel.shareText, isMain: true)
-            }
         }
         .benahCard()
         .sheet(isPresented: $addingPeople) { AddPeopleSheet(viewModel: viewModel) }

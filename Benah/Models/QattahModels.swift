@@ -62,6 +62,11 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var lastPaymentId: String?
     /// When the host last reminded unpaid members (once an hour at most; the rules check it).
     var lastRemindedAt: Date?
+    /// When the host last asked the people who paid if it can be closed; nil = not asked,
+    /// or somebody said no.
+    var closeRequestedAt: Date?
+    /// Those who agreed to close it. The rules let each person add only themselves.
+    var closeApprovals: [String] = []
     /// People who removed this (finished) Qattah from their own list. It stays for
     /// everyone else, and its payments stay in their history.
     var hiddenFor: [String] = []
@@ -110,6 +115,64 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
 
     /// For custom splits: do the shares add up to the total?
     var isBalanced: Bool { shares.values.reduce(.zero, +) == total }
+}
+
+// MARK: - Closing (people who paid must agree first)
+
+extension Qattah {
+    /// Who paid and hasn't agreed to close it yet. Empty = the host can close it.
+    /// Nobody is asked once everything is paid: it then closes by itself.
+    var stillToAgree: [String] {
+        guard !isSettled else { return [] }
+        return participantIds.filter {
+            $0 != hostId && (paid[$0] ?? .zero) > .zero && !closeApprovals.contains($0)
+        }
+    }
+
+    /// The host asked, and this person's answer is missing.
+    func mustAnswerClose(_ userId: String) -> Bool {
+        status == .open && closeRequestedAt != nil && stillToAgree.contains(userId)
+    }
+
+    /// When the host may ask again (once an hour, like reminders); nil = now.
+    func nextCloseRequest(now: Date = .now) -> Date? {
+        guard let asked = closeRequestedAt else { return nil }
+        let next = asked.addingTimeInterval(Self.reminderGap)
+        return next > now ? next : nil
+    }
+
+    enum CloseError: LocalizedError, Equatable {
+        case needsAgreement, alreadyClosed, notAsked
+        var errorDescription: String? {
+            switch self {
+            case .needsAgreement: "Someone has paid, so they need to agree before you close it."
+            case .alreadyClosed: "This Qattah is already closed."
+            case .notAsked: "There's nothing to answer any more."
+            }
+        }
+    }
+
+    mutating func close() throws {
+        guard status == .open else { throw CloseError.alreadyClosed }
+        guard stillToAgree.isEmpty else { throw CloseError.needsAgreement }
+        status = .closed
+    }
+
+    mutating func askToClose(now: Date = .now) throws {
+        guard status == .open else { throw CloseError.alreadyClosed }
+        closeRequestedAt = now
+    }
+
+    /// Yes is remembered. One no ends the request: the host has to ask everyone again.
+    mutating func answerClose(_ agrees: Bool, by userId: String) throws {
+        guard mustAnswerClose(userId) else { throw CloseError.notAsked }
+        if agrees {
+            closeApprovals.append(userId)
+        } else {
+            closeRequestedAt = nil
+            closeApprovals = []
+        }
+    }
 }
 
 // MARK: - Progress (the Qattah home cards)
@@ -197,6 +260,8 @@ extension Qattah {
         linkedLammahId = try c.decodeIfPresent(String.self, forKey: .linkedLammahId)
         lastPaymentId = try c.decodeIfPresent(String.self, forKey: .lastPaymentId)
         lastRemindedAt = try c.decodeIfPresent(Date.self, forKey: .lastRemindedAt)
+        closeRequestedAt = try c.decodeIfPresent(Date.self, forKey: .closeRequestedAt)
+        closeApprovals = try c.decodeIfPresent([String].self, forKey: .closeApprovals) ?? []
         hiddenFor = try c.decodeIfPresent([String].self, forKey: .hiddenFor) ?? []
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
     }

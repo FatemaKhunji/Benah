@@ -87,4 +87,47 @@ final class QattahCardsTests: XCTestCase {
         XCTAssertTrue(DeviceNotificationContent.isShown(note(.paymentReceived, "x", module: .jamiya)))
         XCTAssertEqual(DeviceNotificationContent.make(for: note(.invitation, "x", module: .jamiya))?.title, "New Jam'iya invitation")
     }
+
+    // MARK: Closing once someone has paid
+
+    private func dinner(paid: [String: Money]) -> Qattah {
+        Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "host", participantIds: ["host", "sara", "ali"],
+               total: Money(fils: 3000),
+               shares: ["host": Money(fils: 1000), "sara": Money(fils: 1000), "ali": Money(fils: 1000)], paid: paid)
+    }
+
+    func testHostClosesFreelyUntilSomeonePays() throws {
+        var qattah = dinner(paid: ["host": Money(fils: 1000)])
+        XCTAssertEqual(qattah.stillToAgree, [])
+        try qattah.close()
+        XCTAssertEqual(qattah.status, .closed)
+    }
+
+    func testWhoPaidMustAgreeBeforeClosing() throws {
+        var qattah = dinner(paid: ["host": Money(fils: 1000), "sara": Money(fils: 1000)])
+        XCTAssertEqual(qattah.stillToAgree, ["sara"])
+        XCTAssertThrowsError(try qattah.close())
+        XCTAssertThrowsError(try qattah.answerClose(true, by: "sara")) // not asked yet
+        try qattah.askToClose()
+        XCTAssertThrowsError(try qattah.answerClose(true, by: "ali")) // hasn't paid
+        XCTAssertNotNil(qattah.nextCloseRequest())
+        try qattah.answerClose(true, by: "sara")
+        try qattah.close()
+        XCTAssertEqual(qattah.status, .closed)
+    }
+
+    func testOneNoKeepsItOpen() throws {
+        var qattah = dinner(paid: ["sara": Money(fils: 1000), "ali": Money(fils: 500)])
+        try qattah.askToClose()
+        try qattah.answerClose(true, by: "sara")
+        try qattah.answerClose(false, by: "ali")
+        XCTAssertNil(qattah.closeRequestedAt)
+        XCTAssertEqual(qattah.stillToAgree, ["sara", "ali"])
+        XCTAssertThrowsError(try qattah.close())
+    }
+
+    func testFullyPaidClosesWithoutAsking() {
+        let all = Money(fils: 1000)
+        XCTAssertEqual(dinner(paid: ["host": all, "sara": all, "ali": all]).stillToAgree, [])
+    }
 }

@@ -33,13 +33,20 @@ enum SpendingLimitAlert {
 
         // No amounts: they would show on the lock screen.
         if level == 100 {
-            await send(title: "You reached your monthly limit", body: "Open Payment history to see this month.")
+            await send(title: "You reached your monthly limit", body: "Open Payment history to see this month.",
+                       session: session, uid: uid)
         } else {
-            await send(title: "You are close to your monthly limit", body: "You have used 80% of it this month.")
+            await send(title: "You are close to your monthly limit", body: "You have used 80% of it this month.",
+                       session: session, uid: uid)
         }
     }
 
-    private static func send(title: String, body: String) async {
+    private static func send(title: String, body: String, session: AppSession, uid: String) async {
+        // In the Notifications list inside Benah. Needs the rule for notifications to yourself;
+        // until the team adds it, this is refused and only the iPhone notification shows.
+        try? await session.notifications.send(to: [uid], kind: .general, module: nil,
+                                              title: title, body: body, from: uid)
+        // On the iPhone itself (banner and lock screen).
         guard await NotificationPermission.requestIfNeeded() else { return }
         let content = UNMutableNotificationContent()
         content.title = title

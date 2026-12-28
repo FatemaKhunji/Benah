@@ -106,7 +106,8 @@ service cloud.firestore {
         // saved together with its reminder stamp (30-minute limit, see inviteReminders).
         allow create: if signedIn() && request.resource.data.isRead == false
           && request.resource.data.get('fromUserId', uid()) == uid()
-          && (sharesGroupWith(userId) || isAdmin())
+          && (sharesGroupWith(userId) || isAdmin()
+              || (userId == uid() && request.resource.data.get('kind', '') == 'general'))
           && (request.resource.data.get('kind', '') != 'invitationReminder'
               || reminderStampedNow(request.resource.data.groupId, userId))
           // A Qattah payment reminder is saved together with the Qattah's hourly stamp.

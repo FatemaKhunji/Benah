@@ -237,7 +237,8 @@ final class AdminService {
     /// still on Benah (a scammer could delete the group to get away).
     nonisolated static func mattersWithoutGroup(_ report: Report) -> Bool {
         report.aboutUserId != nil
-            || [ReportReason.notPaying, ReportReason.fakeProof, ReportReason.behaviour].contains(report.reason)
+            || [ReportReason.notPaying, ReportReason.fakeProof, ReportReason.behaviour,
+                ReportReason.fakeGroup].contains(report.reason)   // a fake group's host is still on Benah
     }
 
     /// The host deleted the group (or it ended and was removed): an open report that isn't

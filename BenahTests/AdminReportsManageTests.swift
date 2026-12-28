@@ -389,8 +389,12 @@ final class AdminGroupCheckTests: XCTestCase {
     }
 
     func testAWaitingJamiyaOffersNoMoneyReasons() {
-        XCTAssertEqual(ReportReason.choices(for: .jamiya, waiting: true), ReportReason.general)
-        XCTAssertTrue(ReportReason.choices(for: .jamiya, waiting: false).contains(ReportReason.notPaying))
+        // No money yet (a waiting Jam'iya, or a Lammah): nothing mentions payments.
+        XCTAssertEqual(ReportReason.groupReasons(hasMoney: false),
+                       [ReportReason.fakeGroup, ReportReason.wrongInfo, ReportReason.other])
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false), [ReportReason.behaviour, ReportReason.other])
+        XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.notPaying))
+        XCTAssertTrue(ReportReason.groupReasons(hasMoney: true).contains(ReportReason.wrongAmount))
     }
 
     func testWhatsHappeningListsJamiyaPaymentsNewestFirst() {

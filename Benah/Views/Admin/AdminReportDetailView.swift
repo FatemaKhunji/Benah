@@ -20,7 +20,9 @@ struct AdminReportDetailView: View {
     @State private var groupGone = false
     @State private var members: [AppUser] = []
     @State private var aboutId: String?
-    @State private var outcome: Report.Outcome = .noAction
+    /// Nothing is chosen when the report opens: the admin picks one, then Resolve works.
+    @State private var chosen: Report.Outcome?
+    private var outcome: Report.Outcome { chosen ?? .noAction }
     @State private var length: RestrictionLength = .week
     @State private var note = ""
     @State private var confirm = false
@@ -247,29 +249,37 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var outcomeSections: some View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
-                Button { outcome = option } label: {
-                    HStack {
+                let isOn = option == chosen
+                Button { chosen = option } label: {
+                    HStack(alignment: .top, spacing: Space.s12) {
+                        // A circle to tick, so it's clear nothing is chosen yet.
+                        Image(systemName: isOn ? "largecircle.fill.circle" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(isOn ? Color.benah.brandNavy : Color.benah.textTertiary)
+                        BenahIconView(outcomeIcon(option), size: 18)
+                            .foregroundStyle(outcomeColor(option))
+                            .frame(width: 32, height: 32)
+                            .background(outcomeTint(option), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(option.title)
                                 .benahFont(.bodyMStrong)
                                 .foregroundStyle(Color.benah.textPrimary)
-                            Text(option.detail)
+                            Text(option.detail(hasMoney: group?.hasMoney ?? false))
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        Spacer()
-                        if option == outcome {
-                            BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                        }
+                        Spacer(minLength: 0)
                     }
+                    .contentShape(Rectangle())
                 }
-                .accessibilityAddTraits(option == outcome ? .isSelected : [])
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         } header: {
             Text("What should happen?")
         }
 
-        if outcome.needsPerson {
+        if chosen?.needsPerson == true {
             Section {
                 if members.isEmpty {
                     Text(report.groupId == nil ? "This report isn't about a group." : "Loading the members…")
@@ -298,7 +308,7 @@ struct AdminReportDetailView: View {
             }
         }
 
-        if outcome == .restrict {
+        if chosen == .restrict {
             Section("How long") {
                 Picker("How long", selection: $length) {
                     ForEach(RestrictionLength.allCases) { Text($0.title).tag($0) }
@@ -315,8 +325,8 @@ struct AdminReportDetailView: View {
             Text("Note (optional)")
         } footer: {
             Text(outcome == .noAction
-                 ? "Only admins see the note. The reporter is told it was dealt with."
-                 : "The member sees the note in their notification. The reporter is only told it was dealt with.")
+                 ? "Only admins see the note. The reporter sees it was dealt with in Report a problem."
+                 : "The member sees the note in their notification. The reporter only sees it was dealt with.")
         }
 
         Section {
@@ -324,10 +334,23 @@ struct AdminReportDetailView: View {
                 if isWorking { ProgressView() } else { Text("Resolve report") }
             }
             .adminActionButton()
-            .disabled(isWorking || (outcome.needsPerson && person == nil) || waitsForDecision)
+            .disabled(isWorking || chosen == nil || (outcome.needsPerson && person == nil) || waitsForDecision)
         } footer: {
-            Text(waitsForDecision ? "Decide on the payment first." : "Asks for Face ID and is saved in the action log.")
+            Text(waitsForDecision ? "Decide on the payment first."
+                 : chosen == nil ? "Choose what should happen first."
+                 : "Asks for Face ID and is saved in the action log.")
         }
+    }
+
+    // Yellow warning, red restriction (like the Restricted card on the Overview).
+    private func outcomeIcon(_ o: Report.Outcome) -> BenahIcon {
+        switch o { case .noAction: .check; case .warning: .alert; case .restrict: .ban }
+    }
+    private func outcomeColor(_ o: Report.Outcome) -> Color {
+        switch o { case .noAction: Color.benah.brandNavy; case .warning: Color.benah.warning; case .restrict: Color.benah.danger }
+    }
+    private func outcomeTint(_ o: Report.Outcome) -> Color {
+        switch o { case .noAction: Color.benah.brandNavyTint; case .warning: Color.benah.warningTint; case .restrict: Color.benah.dangerTint }
     }
     
     // MARK: A question from a member (Profile → Q&A → Ask a question)
@@ -402,9 +425,9 @@ struct AdminReportDetailView: View {
 
     private var confirmMessage: String {
         switch outcome {
-        case .noAction: "\(report.reporterName) is told the report was dealt with."
-        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) is told it was dealt with."
-        case .restrict: "\(person?.firstName ?? "They") can't create or join groups and are told by a notification. \(report.reporterName) is told it was dealt with."
+        case .noAction: "\(report.reporterName) sees it was dealt with in Report a problem."
+        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) sees it was dealt with."
+        case .restrict: "\(person?.firstName ?? "They") can't create, join or accept new groups and get a notification. \(report.reporterName) sees it was dealt with."
         }
     }
 
@@ -513,7 +536,7 @@ struct AdminReportDetailView: View {
             try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
             AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now,
                                    by: myId, name: session.currentUser?.fullName)
-            done = "Resolved: \(outcome.title.lowercased()). \(report.reporterName) was told."
+            done = "Resolved: \(outcome.title.lowercased())."
             error = nil
         } catch {
             self.error = error.localizedDescription

@@ -45,15 +45,36 @@ struct ReportProblemView: View {
         _details = State(initialValue: details)
     }
 
-    /// The money reasons only where money moves (Jam'iya, Qattah), see ReportReason, and
-    /// not in a Jam'iya still waiting for members (nobody has paid anything yet).
-    private var reasons: [String] { ReportReason.choices(for: module, waiting: isWaiting) }
+    /// The group itself, or a person in it: the first question.
+    enum Target: Hashable { case group, person }
+    @State private var target: Target?
     @State private var isWaiting = false
+
+    /// Payments only come up where money moves now: a running Jam'iya, or a Qattah.
+    private var hasMoney: Bool {
+        switch module {
+        case .jamiya: !isWaiting
+        case .qattah: true
+        case .lammah, nil: false
+        }
+    }
+    /// From a payment's details (Fatima's screen) the reasons are the payment ones, as before.
+    private var reasons: [String] {
+        if payment != nil { return ReportReason.choices(for: module) }
+        switch target {
+        case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
+        case .person: return ReportReason.personReasons(hasMoney: hasMoney)
+        case nil: return []
+        }
+    }
     private var others: [String] { memberIds.filter { $0 != session.currentUser?.id } }
-    private var asksWho: Bool { ReportReason.isAboutPerson(reason) && !others.isEmpty }
-    /// "Someone isn't paying" and "behaving badly" need a name; the others can leave it empty.
+    /// A person report names who; from a payment, only the reasons about a person ask.
+    private var asksWho: Bool {
+        !others.isEmpty && (payment == nil ? target == .person : ReportReason.isAboutPerson(reason))
+    }
     private var canSend: Bool {
-        !reason.isEmpty && !isSending && (!asksWho || !ReportReason.needsPerson(reason) || aboutId != nil)
+        !reason.isEmpty && !isSending
+            && (!asksWho || aboutId != nil || (payment != nil && !ReportReason.needsPerson(reason)))
     }
 
     var body: some View {
@@ -92,15 +113,19 @@ struct ReportProblemView: View {
 
     /// The reasons, who it's about, details and Send.
     @ViewBuilder private var form: some View {
-                Section {
-                    ForEach(reasons, id: \.self) { item in
-                        choiceRow(item, isOn: reason == item) {
-                            reason = item
-                            if !ReportReason.isAboutPerson(item) { aboutId = nil }
+                if payment == nil {
+                    Section {
+                        choiceRow("The group", isOn: target == .group) {
+                            if target != .group { target = .group; reason = ""; aboutId = nil }
                         }
+                        if !others.isEmpty {
+                            choiceRow("A person in it", isOn: target == .person) {
+                                if target != .person { target = .person; reason = "" }
+                            }
+                        }
+                    } header: {
+                        Text("What's it about?")
                     }
-                } header: {
-                    Text("What's wrong?")
                 }
 
                 if asksWho {
@@ -112,6 +137,19 @@ struct ReportProblemView: View {
                         Text("Who is it about?")
                     } footer: {
                         Text("They aren't told who reported them.")
+                    }
+                }
+
+                if !reasons.isEmpty {
+                    Section {
+                        ForEach(reasons, id: \.self) { item in
+                            choiceRow(item, isOn: reason == item) {
+                                reason = item
+                                if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+                            }
+                        }
+                    } header: {
+                        Text("What's wrong?")
                     }
                 }
 

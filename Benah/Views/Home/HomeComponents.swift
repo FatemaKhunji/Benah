@@ -167,7 +167,8 @@ struct NotificationRow: View {
         case .voteOpen, .voteResults: return .vote
         case .paymentDue, .reminder: return .clock
         case .planConfirmed: return .calendar
-        case .accountLimited, .accountRestored: return .shield
+        case .accountLimited: return .ban          // restricted: red, like the admin's choice
+        case .accountRestored: return .shield
         case .general: return notification.module?.icon ?? .bell
         default: return notification.module?.icon ?? .bell
         }
@@ -209,6 +210,7 @@ struct NotificationRow: View {
     }
 
     private var isWarning: Bool { notification.title == "A warning from Benah" }
+    private var isRestricted: Bool { notification.kind == .accountLimited }
 
     @ViewBuilder
     private var leading: some View {
@@ -217,9 +219,11 @@ struct NotificationRow: View {
         } else {
             let module = notification.module
             BenahIconView(icon, size: 20)
-                .foregroundStyle(isWarning ? Color.benah.warning : module?.color ?? Color.benah.brandNavy)
+                .foregroundStyle(isWarning ? Color.benah.warning : isRestricted ? Color.benah.danger
+                                 : module?.color ?? Color.benah.brandNavy)
                 .frame(width: 40, height: 40)
-                .background(isWarning ? Color.benah.warningTint : module?.tint ?? Color.benah.brandNavyTint,
+                .background(isWarning ? Color.benah.warningTint : isRestricted ? Color.benah.dangerTint
+                            : module?.tint ?? Color.benah.brandNavyTint,
                             in: RoundedRectangle(cornerRadius: 12.5, style: .continuous))
         }
     }

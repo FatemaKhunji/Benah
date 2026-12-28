@@ -613,7 +613,7 @@ extension FirebaseSyncTests {
         live = try await alice.service.latest(j.id)
         XCTAssertEqual(live.turns[carol.id], 3)
 
-        // Accept: exchanged in one transaction; both told; payout dates follow the turns.
+        // Accept: exchanged in one transaction; only Bob is told (Alice accepted it herself); payout dates follow the turns.
         let again = try await bob.service.requestTurnSwap(1, in: j.id)
         try await alice.service.respond(to: again, accept: true, in: j.id)
         live = try await alice.service.latest(j.id)
@@ -621,7 +621,7 @@ extension FirebaseSyncTests {
         XCTAssertEqual(live.date(ofRound: live.turns[bob.id]!), j.date(ofRound: 1), "schedule unchanged")
         let bobNotes = try await notifications(of: bob), aliceNotes = try await notifications(of: alice)
         XCTAssertTrue(bobNotes.contains { $0.kind == .swapAccepted })
-        XCTAssertTrue(aliceNotes.contains { $0.kind == .swapAccepted })
+        XCTAssertFalse(aliceNotes.contains { $0.kind == .swapAccepted })
     }
 
     func testSimultaneousSwapRequestsOnlyOneSwapHappensAndStaleOnesAreInvalidated() async throws {

@@ -1,7 +1,5 @@
 // NewPasswordView.swift
 // Task A3, owner: Sarah. Forgot password → code → "Choose a new password" → Home.
-// Also after logging in with a weak password (e.g. one set on Firebase's reset-link page,
-// which only asks for 6 characters): "Choose a stronger password" before going in.
 // The code has already proved it's the owner of the number, so the app is allowed to
 // change the password (Firebase requires that recent check too).
 
@@ -48,19 +46,15 @@ struct NewPasswordView: View {
     @State private var model: NewPasswordViewModel
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private let isStrongerPassword: Bool
 
-    init(userId: String, session: AppSession, isStrongerPassword: Bool = false) {
-        self.isStrongerPassword = isStrongerPassword
+    init(userId: String, session: AppSession) {
         _model = State(initialValue: NewPasswordViewModel(userId: userId, session: session))
     }
 
     var body: some View {
         AuthScaffold(showsBack: false, content: {
-            AuthTitle(title: isStrongerPassword ? "Choose a stronger password" : "Choose a new password",
-                      subtitle: isStrongerPassword
-                        ? "Your password is too easy to guess. Benah passwords need at least 8 characters, a capital letter and a number."
-                        : "Your number is verified. Pick a password you haven't used before.")
+            AuthTitle(title: "Choose a new password",
+                      subtitle: "Your number is verified. Pick a password you haven't used before.")
                 .padding(.top, Space.s8)
 
             PasswordField(label: "New password", text: $model.password, error: model.error,

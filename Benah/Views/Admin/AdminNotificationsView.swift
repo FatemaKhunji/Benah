@@ -21,7 +21,7 @@ struct AdminNotificationsView: View {
             }
             Section {
                 if notices.isEmpty {
-                    Text("Nothing yet. New reports, appeals, other admins' decisions and ended pauses show here.")
+                    Text("Nothing yet. What other admins decided, and pauses or announcements that ended, show here. New reports are in Needs you.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {

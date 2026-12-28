@@ -1,8 +1,7 @@
 // AdminManageView.swift
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
-//   Take action    · the everyday tools first: Reports (warn, remind a host, reply), People
-//                    (restrict or lift) and Groups (Under review, delete a fake group).
+//   Groups         · every group: Under review, delete a fake group.
 //   Announcements  · (below)
 //   Action log     · (below)
 //   Emergency controls (last, "Last resort") · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
@@ -16,8 +15,6 @@
 import SwiftUI
 
 struct AdminManageView: View {
-    /// Opens another admin tab (Reports, Accounts) from "Take action".
-    var goTo: (AdminTab) -> Void = { _ in }
     @Environment(AppSession.self) private var session
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
@@ -48,7 +45,7 @@ struct AdminManageView: View {
                 Label(done, systemImage: "info.circle")
                     .foregroundStyle(Color.benah.brandNavy)
             }
-            takeAction
+            groupsSection
             announcementsSection
             Section {
                 NavigationLink { AdminActionLogView() } label: {
@@ -113,27 +110,16 @@ struct AdminManageView: View {
         }
     }
 
-    // MARK: Take action
+    // MARK: Groups
 
-    /// The everyday tools, one person or group at a time. Most problems end here.
-    private var takeAction: some View {
+    /// Every group, to put one Under review or delete a fake one (people are in Accounts,
+    /// reports in Reports, so they aren't repeated here).
+    private var groupsSection: some View {
         Section {
-            Button { goTo(.reports) } label: {
-                ProfileRow(icon: .flag, title: "Reports",
-                           subtitle: "Warn a member, remind a host, or answer a question")
-            }
-            Button { goTo(.accounts) } label: {
-                ProfileRow(icon: .user, title: "People",
-                           subtitle: "Restrict an account, or lift a restriction")
-            }
             NavigationLink { AdminGroupsView() } label: {
                 ProfileRow(icon: .users, title: "Groups",
                            subtitle: "Put a group Under review, or delete a fake group")
             }
-        } header: {
-            Text("Take action")
-        } footer: {
-            Text("Most problems are solved here, one person or group at a time.")
         }
     }
 
@@ -171,7 +157,7 @@ struct AdminManageView: View {
         } header: {
             Text("Last resort: emergency controls")
         } footer: {
-            Text("The last resort. First use the lighter tools on a report: a warning, restricting an account, reminding the host, or putting a group Under review. Pause only when that isn't enough, for example many groups at once. Existing groups, payments and history are never touched, and a pause ends by itself at its time.")
+            Text("Last resort. Existing groups, payments and history keep working, and a pause ends by itself.")
         }
     }
 

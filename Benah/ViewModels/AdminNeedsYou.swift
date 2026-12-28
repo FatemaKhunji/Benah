@@ -96,15 +96,7 @@ enum AdminNeedsYou {
                                    detail: asks == mine.count ? "Reply when you're ready" : "Resolve them when you're done",
                                    goal: .reports(.mine, kind)))
         }
-        let showing = announcements.filter { $0.isShowing(at: now) }
-        if let newest = showing.max(by: { $0.createdAt < $1.createdAt }) {
-            let ends = newest.endsAt.map { "ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" }
-                ?? "until someone ends it"
-            items.append(AdminTodo(kind: .announcement,
-                                   title: "Announcement showing",
-                                   detail: "\"\(newest.title)\" · \(ends)",
-                                   goal: .manage))
-        }
+        // (A showing announcement isn't a task: Manage shows it, with End.)
         return items
     }
 
@@ -125,19 +117,7 @@ enum AdminNeedsYou {
                                          : "The pause ended · \(reportsSince) new \(reportsSince == 1 ? "report" : "reports") since, check them"))
         }
         for r in reports {
-            if r.createdAt >= since, r.status == .open, r.handlerId == nil {
-                let place = r.groupName ?? "From \(r.reporterName)"
-                if r.isAsk {
-                    items.append(AdminNotice(kind: .newQuestion, date: r.createdAt,
-                                             title: "New question from \(r.reporterName)",
-                                             detail: r.reason, reportId: r.id))
-                } else {
-                    items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
-                                             title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
-                                             detail: r.isAppeal ? "Asking to lift their restriction" : place,
-                                             reportId: r.id))
-                }
-            }
+            // New reports, appeals and questions are in Needs you (things to do), not here.
             if r.status == .resolved, let done = r.resolvedAt, done >= since,
                let by = r.resolvedById, by != me {
                 items.append(AdminNotice(kind: .resolved, date: done,

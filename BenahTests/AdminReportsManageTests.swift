@@ -127,7 +127,7 @@ final class AdminReportsManageTests: XCTestCase {
         let showing = Announcement(id: "x", title: "Payments are slow", body: "", adminId: "s", adminName: "S",
                                    endsAt: base.addingTimeInterval(3600))
         let todos = AdminNeedsYou.todos(reports: [mine, appeal, money], announcements: [showing], me: "sarah", now: base)
-        XCTAssertEqual(todos.map(\.kind), [.newReports, .appeals, .mine, .announcement])
+        XCTAssertEqual(todos.map(\.kind), [.newReports, .appeals, .mine], "An announcement isn't a task")
         XCTAssertEqual(todos.first?.detail, "Nobody has taken them yet · 1 about money")
         XCTAssertEqual(todos.first(where: { $0.kind == .mine })?.goal, .reports(.mine))
         XCTAssertTrue(AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base).isEmpty)
@@ -151,10 +151,10 @@ final class AdminReportsManageTests: XCTestCase {
         mineDone.resolvedById = "sarah"
         let fresh = report("n", hoursAgo: 0.5)
         let notices = AdminNeedsYou.notices(reports: [done, mineDone, fresh], announcements: [], me: "sarah", now: base)
-        XCTAssertEqual(notices.first?.reportId, "n", "Newest first")
+        XCTAssertFalse(notices.contains { $0.reportId == "n" }, "New reports are in Needs you, not the bell")
         XCTAssertTrue(notices.contains { $0.kind == .resolved && $0.title == "Fatima Ahmed resolved a report" })
         XCTAssertFalse(notices.contains { $0.kind == .resolved && $0.reportId == "me" }, "Not my own decisions")
-        XCTAssertEqual(AdminNeedsYou.unseenCount(notices, seenAt: base.addingTimeInterval(-3600)), 1)
+        XCTAssertEqual(AdminNeedsYou.unseenCount(notices, seenAt: base.addingTimeInterval(-7200)), 1)
     }
 
     func testAppealsHaveTheirOwnFilterAndReason() {
@@ -220,7 +220,7 @@ final class AdminReportsManageTests: XCTestCase {
     func testBellDropsReportsSomeoneTook() {
         var taken = report("t", hoursAgo: 1); taken.handlerId = "fatima"
         let notices = AdminNeedsYou.notices(reports: [taken, report("n")], announcements: [], me: "sarah", now: base)
-        XCTAssertEqual(notices.map(\.reportId), ["n"])
+        XCTAssertTrue(notices.isEmpty, "New and taken reports are both in Needs you / Reports")
     }
 
     func testOverviewListMatchesReportsNew() {

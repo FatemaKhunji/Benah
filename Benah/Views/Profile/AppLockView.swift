@@ -1,6 +1,7 @@
 // AppLockView.swift
-// The lock screen shown over the whole app when App lock is on. It asks for Face ID,
-// Touch ID or the passcode by itself, so there is nothing to tap.
+// The lock screen shown over the whole app when App lock is on. With a Benah PIN it asks
+// for Face ID first and then the PIN, and never the iPhone passcode. Without a PIN it
+// asks for Face ID, Touch ID or the iPhone passcode by itself.
 //
 // 📘 Learning note: scenePhase
 // `scenePhase` says if the app is active, inactive or in the background. We lock when
@@ -10,11 +11,16 @@ import SwiftUI
 
 struct AppLockView: View {
     let name: String
+    let userId: String
     let onUnlocked: () -> Void
 
+    @Environment(AppSession.self) private var session
     @Environment(\.scenePhase) private var scenePhase
     @State private var isChecking = false
     @State private var failed = false
+    @State private var pinMessage: String?
+
+    private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
 
     private var status: String {
         if failed { return "Couldn't unlock. Try again." }
@@ -40,24 +46,65 @@ struct AppLockView: View {
                 Text(name.isEmpty ? "Welcome back" : "Welcome back, \(name)")
                     .benahFont(.title2)
                     .foregroundStyle(Color.benah.textOnBrand)
-                Text(status)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textOnBrand.opacity(0.8))
-                if failed {
-                    Button("Unlock") { Task { await unlock() } }
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .padding(.horizontal, Space.s24)
-                        .padding(.vertical, Space.s12)
-                        .background(.white, in: Capsule())
+                if hasPIN {
+                    pinSection
+                } else {
+                    passcodeSection
                 }
             }
             .padding(Space.s20)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .background { failed = false }
+            if phase == .background { failed = false; pinMessage = nil }
             // Ask by itself, but not again right after a failed try (the person taps Unlock).
-            if phase == .active, !failed { Task { await unlock() } }
+            if phase == .active, !failed, !hasPIN || BiometricService.isAvailable { Task { await unlock() } }
+        }
+    }
+
+    // MARK: With a Benah PIN
+
+    private var pinSection: some View {
+        VStack(spacing: Space.s20) {
+            PINPadView(length: BenahPIN.length(for: userId), title: "Enter your PIN",
+                       message: pinMessage, isError: pinMessage != nil, onNavy: true) { checkPIN($0) }
+            if BiometricService.isAvailable {
+                Button("Use \(BiometricService.available.name)") { Task { await unlock() } }
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textOnBrand)
+            }
+        }
+    }
+
+    private func checkPIN(_ pin: String) {
+        if BenahPIN.check(pin, for: userId) {
+            onUnlocked()
+            return
+        }
+        let left = BenahPIN.triesLeft(for: userId)
+        if left == 0 {
+            // Too many wrong tries: the PIN is deleted and the person logs in again.
+            BenahPIN.remove(for: userId)
+            Task { await session.signOut() }
+        } else {
+            pinMessage = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left."
+        }
+    }
+
+    // MARK: Without a PIN (the iPhone passcode)
+
+    private var passcodeSection: some View {
+        VStack(spacing: Space.s16) {
+            Text(status)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textOnBrand.opacity(0.8))
+            if failed {
+                Button("Unlock") { Task { await unlock() } }
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .padding(.horizontal, Space.s24)
+                    .padding(.vertical, Space.s12)
+                    .background(.white, in: Capsule())
+            }
         }
     }
 
@@ -65,7 +112,9 @@ struct AppLockView: View {
         guard !isChecking else { return }
         isChecking = true
         failed = false
-        let ok = await BiometricService.unlock(reason: "Unlock Benah.")
+        let ok = hasPIN
+            ? await BiometricService.authenticate(reason: "Unlock Benah.", cancelTitle: "Use PIN")
+            : await BiometricService.unlock(reason: "Unlock Benah.")
         isChecking = false
         if ok { onUnlocked() } else { failed = true }
     }

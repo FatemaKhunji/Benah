@@ -109,7 +109,7 @@ struct RootView: View {
         }
         .overlay {
             if isLocked && appLockEnabled && session.state == .signedIn {
-                AppLockView(name: session.currentUser?.firstName ?? "") { isLocked = false }
+                AppLockView(name: session.currentUser?.firstName ?? "", userId: session.userId ?? "") { isLocked = false }
                     .transition(.opacity)
             }
         }

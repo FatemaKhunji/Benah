@@ -1,6 +1,6 @@
 // PrivacySecurityView.swift
-// Profile → Privacy & security: change password, a link to the iPhone's own settings
-// for permissions, and what Benah keeps about you.
+// Profile → Privacy & security: App lock with a Benah PIN, change password, a link to the
+// iPhone's own settings for permissions, and what Benah keeps about you.
 //
 // 📘 Learning note: opening the iPhone's Settings
 // An app can't change its permissions itself. `UIApplication.openSettingsURLString`
@@ -10,6 +10,13 @@ import SwiftUI
 
 struct PrivacySecurityView: View {
     @AppStorage("appLockEnabled") private var appLockEnabled = false
+    @Environment(AppSession.self) private var session
+    @State private var hasPIN = false
+    @State private var confirmRemove = false
+    @State private var showSetPIN = false
+
+    private var uid: String { session.userId ?? "" }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s24) {
@@ -26,10 +33,22 @@ struct PrivacySecurityView: View {
         .navigationTitle("Privacy & security")
         .navigationBarTitleDisplayMode(.inline)
         .trackScreen("Privacy & security")
+        .onAppear { hasPIN = BenahPIN.hasPIN(for: uid) }
+        .navigationDestination(isPresented: $showSetPIN) { SetPINView(turnsOnLock: true) }
+        .alert("Remove your PIN?", isPresented: $confirmRemove) {
+            Button("Remove", role: .destructive) {
+                BenahPIN.remove(for: uid)
+                hasPIN = false
+                appLockEnabled = false
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("App lock will turn off too.")
+        }
     }
 
     // MARK: Sections
-    
+
     private var lockSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("App lock")
@@ -57,6 +76,24 @@ struct PrivacySecurityView: View {
                 .padding(.vertical, Space.s12)
                 .disabled(!BiometricService.canLock)
             }
+            card {
+                NavigationLink { SetPINView() } label: {
+                    row(icon: "number.circle",
+                        title: hasPIN ? "Change Benah PIN" : "Set a Benah PIN",
+                        subtitle: hasPIN ? "\(BenahPIN.length(for: uid)) digits. Used when App lock is on."
+                                         : "Open Benah with your own code")
+                }
+                .buttonStyle(.plain)
+                if hasPIN {
+                    Divider()
+                    Button(role: .destructive) { confirmRemove = true } label: {
+                        Text("Remove PIN")
+                            .benahFont(.bodyMStrong)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, Space.s12)
+                    }
+                }
+            }
             Text(BiometricService.canLock
                  ? "When it's on, Benah asks every time you open it or come back to it."
                  : "Set a passcode on your iPhone to use App lock.")
@@ -66,11 +103,17 @@ struct PrivacySecurityView: View {
     }
 
     private var unlockName: String {
-        BiometricService.isAvailable ? "\(BiometricService.available.name) or your passcode" : "your passcode"
+        if hasPIN { return BiometricService.isAvailable ? "\(BiometricService.available.name) or your PIN" : "your PIN" }
+        return BiometricService.isAvailable ? "\(BiometricService.available.name) or your passcode" : "your passcode"
     }
 
-    /// Turning it on or off asks for Face ID / passcode first, so only the owner can change it.
+    /// App lock needs a Benah PIN first: turning it on opens the PIN screen, and the lock
+    /// turns on when the PIN is saved. Turning it off asks for Face ID / passcode first.
     private func setLock(_ on: Bool) async {
+        if on && !hasPIN {
+            showSetPIN = true
+            return
+        }
         let ok = await BiometricService.unlock(reason: on ? "Turn on App lock." : "Turn off App lock.")
         if ok { appLockEnabled = on }
     }

@@ -140,6 +140,11 @@ struct ProfileView: View {
             Text(phoneText)
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
+            if let since = session.currentUser?.createdAt {
+                Text("Member since \(since.formatted(.dateTime.month(.wide).year()))")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.brandNavy)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

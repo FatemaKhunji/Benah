@@ -114,9 +114,12 @@ struct PaymentHistoryView: View {
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textPrimary)
                     Spacer()
-                    Text(limit?.formatted() ?? "Set a limit")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.brandNavy)
+                    HStack(spacing: Space.s4) {
+                        Text(limit?.formatted() ?? "Set a limit")
+                        Image(systemName: "pencil")
+                    }
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.brandNavy)
                 }
                 if let limit, limit > .zero {
                     ProgressView(value: min(Double(spent.fils) / Double(limit.fils), 1))

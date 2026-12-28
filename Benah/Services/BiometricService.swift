@@ -57,9 +57,9 @@ enum BiometricService {
 
     /// Shows the system Face ID prompt. Returns true when it's the right person.
     /// Cancelling or failing returns false (the screen then offers the password).
-    static func authenticate(reason: String) async -> Bool {
+    static func authenticate(reason: String, cancelTitle: String = "Use password") async -> Bool {
         let context = LAContext()
-        context.localizedCancelTitle = "Use password"
+        context.localizedCancelTitle = cancelTitle
         do {
             return try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                                     localizedReason: reason)

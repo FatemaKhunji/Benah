@@ -1,0 +1,107 @@
+// SetPINView.swift
+// Profile → Privacy & security → Benah PIN: the person picks 4 or 6 digits, types the PIN,
+// then types it again to be sure. Changing a PIN asks for the current one first. Saved on
+// this phone only.
+//
+// 📘 Learning note: a screen with steps
+// One `step` value decides what the screen shows: the current PIN (when changing), the
+// length, the new PIN, the new PIN again. When the second typing matches the first, we save.
+
+import SwiftUI
+
+struct SetPINView: View {
+    /// True when opened from "turn on App lock" with no PIN yet: the lock turns on once the PIN is saved.
+    var turnsOnLock = false
+
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("appLockEnabled") private var appLockEnabled = false
+
+    private enum Step { case current, length, enter, confirm }
+    @State private var step: Step = .length
+    @State private var started = false
+    @State private var length = 4
+    @State private var first = ""
+    @State private var problem: String?
+
+    private var uid: String { session.userId ?? "" }
+
+    var body: some View {
+        VStack(spacing: Space.s24) {
+            switch step {
+            case .current:
+                PINPadView(length: BenahPIN.length(for: uid), title: "Enter your current PIN",
+                           message: problem, isError: problem != nil) { checkCurrent($0) }
+            case .length:
+                lengthPicker
+            case .enter:
+                PINPadView(length: length, title: "Choose a PIN",
+                           message: problem ?? "You will use it to open Benah.",
+                           isError: problem != nil) { entered in
+                    first = entered
+                    problem = nil
+                    step = .confirm
+                }
+            case .confirm:
+                PINPadView(length: length, title: "Type it again") { entered in
+                    if entered == first {
+                        BenahPIN.set(entered, for: uid)
+                        if turnsOnLock { appLockEnabled = true }
+                        dismiss()
+                    } else {
+                        problem = "The PINs didn't match. Try again."
+                        first = ""
+                        step = .enter
+                    }
+                }
+            }
+            Spacer()
+        }
+        .padding(Space.s20)
+        .padding(.top, Space.s24)
+        .frame(maxWidth: .infinity)
+        .benahScreenBackground()
+        .navigationTitle("Benah PIN")
+        .navigationBarTitleDisplayMode(.inline)
+        .animation(.easeInOut(duration: 0.2), value: step)
+        .onAppear {
+            guard !started else { return }
+            started = true
+            if BenahPIN.hasPIN(for: uid) { step = .current }
+        }
+    }
+
+    private func checkCurrent(_ entered: String) {
+        if BenahPIN.check(entered, for: uid) {
+            problem = nil
+            step = .length
+            return
+        }
+        let left = BenahPIN.triesLeft(for: uid)
+        if left == 0 {
+            // Too many wrong tries: the PIN is deleted and the person logs in again.
+            BenahPIN.remove(for: uid)
+            Task { await session.signOut() }
+        } else {
+            problem = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left."
+        }
+    }
+
+    private var lengthPicker: some View {
+        VStack(spacing: Space.s20) {
+            Text("How long should your PIN be?")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+            Picker("PIN length", selection: $length) {
+                Text("4 digits").tag(4)
+                Text("6 digits").tag(6)
+            }
+            .pickerStyle(.segmented)
+            Text("A 6-digit PIN is harder to guess.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+            Button("Continue") { step = .enter }
+                .buttonStyle(.benah(.primary))
+        }
+    }
+}

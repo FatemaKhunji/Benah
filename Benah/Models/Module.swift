@@ -15,6 +15,9 @@ enum Module: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// "Jam'iyas", "Lammahs", "Qattahs".
+    var pluralName: String { displayName + "s" }
+
     /// One-line explanation used on onboarding and empty states.
     var tagline: String {
         switch self {

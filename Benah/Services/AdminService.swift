@@ -452,6 +452,41 @@ final class AdminService {
                   name: module.displayName, note: paused ? cleanMessage : nil)
     }
 
+    /// Emergency controls (28 Dec): pause creating and/or joining in one feature, for a
+    /// reason (security → only new accounts; technical → everyone), until a time.
+    /// Normal admins: 1 hour at most (the rules check it too).
+    func setPause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
+                  length: PauseLength, isSuperAdmin: Bool, now: Date = .now) async throws {
+        guard create || join else { throw AdminError.blocked("Choose what to pause.") }
+        guard isSuperAdmin || length == .hour else {
+            throw AdminError.blocked("Only the super admin can pause for longer than 1 hour.")
+        }
+        let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
+        var status = current ?? FeatureStatus()
+        let cleanNote = Self.clean(note).map { String($0.prefix(140)) }
+        status.setPause(module, ModulePause(create: create, join: join, until: length.end(from: now),
+                                            reason: reason, note: cleanNote, byName: admin.fullName,
+                                            startedAt: now))
+        try await store.set(status, at: FirestorePath.featureStatus)
+        let paused = status.pause(module)?.whatText(module) ?? module.displayName
+        await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
+                  note: "\(paused) · \(reason == .security ? "new accounts" : "everyone") · \(length.title)"
+                    + (cleanNote.map { " · \($0)" } ?? ""))
+    }
+
+    /// Ends a pause early (it also ends by itself at its time).
+    func endPause(_ module: Module, now: Date = .now) async throws {
+        let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
+        var status = current ?? FeatureStatus()
+        var pause = status.pause(module)
+        pause?.create = false
+        pause?.join = false
+        pause?.endedAt = now
+        status.setPause(module, pause)
+        try await store.set(status, at: FirestorePath.featureStatus)
+        await log(.resumeFeature, target: .app, id: module.rawValue, name: module.displayName, note: nil)
+    }
+
     func announce(title: String, body: String, endsAt: Date? = nil) async throws {
         guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
         let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),

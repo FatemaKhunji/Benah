@@ -289,4 +289,50 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(GroupReviewError.underReview.errorDescription, GroupReview.blockedMessage)
         XCTAssertTrue(GroupReview.blockedMessage.contains("under review"))
     }
+
+    // MARK: Emergency controls (28 Dec)
+
+    func testSecurityPauseStopsOnlyNewAccountsAndEndsByItself() {
+        var status = FeatureStatus()
+        status.setPause(.jamiya, ModulePause(create: true, join: false, until: base.addingTimeInterval(3600),
+                                             reason: .security, note: nil, byName: "Sarah", startedAt: base))
+        let newAccount = base.addingTimeInterval(-2 * 24 * 3600)
+        let oldAccount = base.addingTimeInterval(-60 * 24 * 3600)
+        XCTAssertTrue(status.blocks(.jamiya, .create, accountCreatedAt: newAccount, now: base))
+        XCTAssertFalse(status.blocks(.jamiya, .create, accountCreatedAt: oldAccount, now: base), "Real members carry on")
+        XCTAssertFalse(status.blocks(.jamiya, .join, accountCreatedAt: newAccount, now: base), "Only creating was paused")
+        XCTAssertFalse(status.blocks(.jamiya, .create, accountCreatedAt: newAccount, now: base.addingTimeInterval(3601)),
+                       "It ends by itself")
+        XCTAssertFalse(status.blocks(.lammah, .create, accountCreatedAt: newAccount, now: base))
+    }
+
+    func testTechnicalPauseStopsEveryone() {
+        var status = FeatureStatus()
+        status.setPause(.qattah, ModulePause(create: true, join: true, until: nil, reason: .technical,
+                                             note: "Wrong totals", byName: nil, startedAt: base))
+        XCTAssertTrue(status.blocks(.qattah, .join, accountCreatedAt: base.addingTimeInterval(-400 * 24 * 3600), now: base))
+        XCTAssertTrue(PauseCheck.message(status.pause(.qattah), module: .qattah, action: .create).contains("Wrong totals"))
+    }
+
+    func testOnlyTheSuperAdminChoosesLongPauses() {
+        XCTAssertEqual(PauseLength.choices(superAdmin: false), [.hour])
+        XCTAssertEqual(PauseLength.choices(superAdmin: true), [.hour, .day, .untilEnded])
+    }
+
+    func testManyReportsInAnHourAskToLookNeverPause() {
+        let five = (0..<5).map { report("s\($0)", hoursAgo: 0.1) }
+        let todos = AdminNeedsYou.todos(reports: five, announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(todos.first?.kind, .spike)
+        XCTAssertTrue(todos.first?.detail.contains("consider looking") ?? false)
+    }
+
+    func testNeedsYouWatchesAfterAPauseEnds() {
+        var status = FeatureStatus()
+        var ended = ModulePause(create: false, join: false, until: nil, reason: .technical, note: nil,
+                                byName: nil, startedAt: base.addingTimeInterval(-7200))
+        ended.endedAt = base.addingTimeInterval(-3600)
+        status.setPause(.jamiya, ended)
+        let todos = AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status)
+        XCTAssertEqual(todos.map(\.kind), [.watch])
+    }
 }

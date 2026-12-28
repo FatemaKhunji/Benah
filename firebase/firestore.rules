@@ -44,10 +44,23 @@ service cloud.firestore {
         || (get(path).data.get('restrictedUntil', null) != null
             && get(path).data.restrictedUntil <= request.time);
     }
-    // Manage → Feature status (X5): an admin paused creating and joining in this feature.
+    // Manage → Emergency controls (X5): is creating (a new document) or joining (an
+    // update) stopped in this feature for me right now? The old all-or-nothing switch
+    // (module + 'Paused'), or the newer one (module + 'Pause'): create and/or join, until a
+    // time (it ends by itself), and a security pause only stops accounts newer than 7 days.
     function paused(module) {
       let p = /databases/$(database)/documents/appConfig/features;
-      return exists(p) && get(p).data.get(module + 'Paused', false) == true;
+      return exists(p) && (get(p).data.get(module + 'Paused', false) == true
+        || pauseStops(get(p).data.get(module + 'Pause', {}), request.method == 'create' ? 'create' : 'join'));
+    }
+    function pauseStops(pz, action) {
+      return pz.get(action, false) == true
+        && (pz.get('until', null) == null || request.time < pz.until)
+        && (pz.get('scope', 'everyone') != 'newAccounts' || isNewAccount());
+    }
+    function isNewAccount() {
+      let u = /databases/$(database)/documents/users/$(uid());
+      return !exists(u) || get(u).data.get('createdAt', request.time) > request.time - duration.value(7, 'd');
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // The reminder stamp for this member is written in the same batch, at this moment.
@@ -686,9 +699,21 @@ service cloud.firestore {
     // did it, read by admins in Manage. Nobody can change or delete a line afterwards.
     // Manage (X5): which features are paused, and announcements. Everyone signed in reads
     // them (members see the notes); only admins write.
+    // Emergency controls: a normal admin can pause for 1 hour at most (longer needs the
+    // super admin), and can't use the old switch that never ends.
     match /appConfig/{docId} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow write: if isAdmin() && (docId != 'features' || isSuperAdmin() || shortPauses());
+    }
+    function shortPauses() {
+      return shortPause('jamiya') && shortPause('lammah') && shortPause('qattah');
+    }
+    function shortPause(m) {
+      let pz = request.resource.data.get(m + 'Pause', {});
+      return request.resource.data.get(m + 'Paused', false) != true
+        && (!(pz.get('create', false) == true || pz.get('join', false) == true)
+            || (resource != null && resource.data.get(m + 'Pause', {}) == pz)
+            || (pz.get('until', null) != null && pz.until <= request.time + duration.value(65, 'm')));
     }
     match /announcements/{announcementId} {
       allow read: if signedIn();

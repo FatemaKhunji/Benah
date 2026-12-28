@@ -140,6 +140,7 @@ struct JamiyaService {
 
     func create(name: String, description: String, memberCount: Int, monthly: Money,
                 startDate: Date) async throws -> Jamiya {
+        try await PauseCheck.ensureAllowed(.jamiya, .create, me: me, store: store)
         let jamiya = Jamiya(id: store.newId(), name: name, description: description, hostId: me.id,
                             memberIds: [me.id], memberCount: memberCount, monthlyContribution: monthly,
                             joinCode: Self.makeJoinCode(), startDate: startDate,
@@ -373,6 +374,7 @@ struct JamiyaService {
     /// confirms (agrees to the terms) before this is called.
     func joinWithCode(_ jamiyaId: String) async throws {
         let myId = me.id
+        try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         try await GroupReview.ensureOpen(jamiyaId, store: store)
         let jamiya = try await change(jamiyaId) { jamiya in
             guard !jamiya.memberIds.contains(myId) else { throw JamiyaError.alreadyMember }

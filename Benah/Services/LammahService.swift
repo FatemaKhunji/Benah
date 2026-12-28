@@ -65,6 +65,7 @@ struct LammahService {
     /// Both ways start by collecting everyone's free days (the host's are already in).
     /// Place first offers the days the place is free, and the place is already chosen.
     func create(_ new: NewLammah) async throws -> Lammah {
+        try await PauseCheck.ensureAllowed(.lammah, .create, me: me, store: store)
         var seen: Set<String> = [me.id] // never the host, never the same person twice
         let invitees = new.invitees.filter { seen.insert($0).inserted }
         guard invitees.count >= LammahRules.minInvites else {

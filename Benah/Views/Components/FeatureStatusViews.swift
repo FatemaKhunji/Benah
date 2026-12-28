@@ -20,7 +20,21 @@ final class FeatureFlags {
     private var listening: Task<Void, Never>?
     private var listeningAnnouncements: Task<Void, Never>?
 
-    func isPaused(_ module: Module) -> Bool { status.isPaused(module) }
+    /// When this member's account was made (a security pause only stops new accounts).
+    var accountCreatedAt: Date?
+
+    /// Both creating and joining are stopped for me (the + button and empty-state buttons).
+    func isPaused(_ module: Module) -> Bool {
+        blocks(module, .create) && blocks(module, .join)
+    }
+
+    /// One action stopped for me right now (it ends by itself at its time).
+    func blocks(_ module: Module, _ action: PauseAction) -> Bool {
+        status.blocks(module, action, accountCreatedAt: accountCreatedAt)
+    }
+
+    /// Something in this feature is stopped for me.
+    func anyBlocked(_ module: Module) -> Bool { blocks(module, .create) || blocks(module, .join) }
 
     /// Starts listening (once), from MainTabView when a member signs in.
     ///
@@ -56,18 +70,33 @@ struct PausedBanner: View {
     let module: Module
     @Environment(AppSession.self) private var session
     private var flags: FeatureFlags { FeatureFlags.shared }
+    private var pause: ModulePause? { flags.status.pause(module) }
+
+    /// "Creating new Jam'iyas is paused until 6:00 PM".
+    private var title: String {
+        let create = flags.blocks(module, .create), join = flags.blocks(module, .join)
+        let what = create && join ? "\(module.displayName) is paused"
+            : create ? "Creating \(module.pluralName) is paused" : "Joining \(module.pluralName) is paused"
+        return what + (pause?.until.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? " for now")
+    }
+
+    private var detail: String {
+        let why = pause?.note ?? pause?.reason.defaultNote ?? flags.status.message ?? PauseReason.technical.defaultNote
+        let newOnly = pause?.onlyNewAccounts == true ? " This is only for accounts newer than 7 days." : ""
+        return "\(why)\(newOnly) Your groups and payments work as usual."
+    }
 
     var body: some View {
         Group {
-            if flags.isPaused(module) {
+            if flags.anyBlocked(module) {
                 HStack(alignment: .top, spacing: Space.s12) {
                     BenahIconView(.alert, size: 18)
                         .foregroundStyle(Color.benah.warning)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(module.displayName) is paused for now")
+                        Text(title)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(flags.status.message ?? "We're fixing a problem. Your groups and payments are safe; creating and joining are off for a short while.")
+                        Text(detail)
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                     }

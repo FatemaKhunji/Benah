@@ -84,6 +84,8 @@ struct AdminRootView: View {
         .task(id: session.currentUser?.id) {
             staff = nil
             guard let me = session.currentUser?.id else { return }
+            // Emergency controls, for Needs you ("a pause ended…") and the Manage tab.
+            FeatureFlags.shared.start(store: session.store)
             do {
                 for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {
                     staff = saved

@@ -388,6 +388,7 @@ struct PaymentDetailsView: View {
         }
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                              memberIds: jamiya.memberIds,
                               details: jamiya.reportLine(for: payment) { names.name($0) })
         }
         .alert("Not received?", isPresented: $confirmRejection) {

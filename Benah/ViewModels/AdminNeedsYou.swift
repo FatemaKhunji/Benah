@@ -7,8 +7,8 @@ import Foundation
 
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReports, mine, appeals, announcement }
-    enum Goal: Equatable, Sendable { case reports(ReportTab), manage }
+    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement }
+    enum Goal: Equatable, Sendable { case reports(ReportTab, ReportKind = .reports), manage }
 
     let kind: Kind
     let title: String
@@ -19,7 +19,7 @@ struct AdminTodo: Identifiable, Equatable, Sendable {
 
 /// One line on the Notifications page (the bell).
 struct AdminNotice: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReport, newAppeal, resolved, announcementEnded }
+    enum Kind: String, Sendable { case newReport, newAppeal, newQuestion, resolved, announcementEnded }
 
     let kind: Kind
     let date: Date
@@ -39,7 +39,8 @@ enum AdminNeedsYou {
         let open = reports.filter { $0.status == .open }
         let new = open.filter { $0.handlerId == nil }
         let appeals = new.filter(\.isAppeal)
-        let newReports = new.filter { !$0.isAppeal }
+        let questions = new.filter(\.isAsk)
+        let newReports = new.filter { !$0.isAppeal && !$0.isAsk }
         if !newReports.isEmpty {
             let money = newReports.filter { ReportReason.isPayment($0.reason) }.count
             items.append(AdminTodo(kind: .newReports,
@@ -51,15 +52,28 @@ enum AdminNeedsYou {
         if !appeals.isEmpty {
             items.append(AdminTodo(kind: .appeals,
                                    title: appeals.count == 1 ? "1 appeal waiting" : "\(appeals.count) appeals waiting",
-                                   detail: "Restricted members asking for a review",
-                                   goal: .reports(.new)))
+                                   detail: "Restricted members making an appeal",
+                                   goal: .reports(.new, .appeals)))
         }
-        let mine = open.filter { $0.handlerId == me }.count
-        if mine > 0 {
+        if !questions.isEmpty {
+            items.append(AdminTodo(kind: .questions,
+                                   title: questions.count == 1 ? "1 new question" : "\(questions.count) new questions",
+                                   detail: "Members asking the Benah team",
+                                   goal: .reports(.new, .questions)))
+        }
+        let mine = open.filter { $0.handlerId == me }
+        if !mine.isEmpty {
+            let asks = mine.filter(\.isAsk).count
+            let title: String = switch (mine.count - asks, asks) {
+            case (_, 0): mine.count == 1 ? "1 report you're handling" : "\(mine.count) reports you're handling"
+            case (0, _): asks == 1 ? "1 question you're answering" : "\(asks) questions you're answering"
+            default: "\(mine.count) you're handling"
+            }
             items.append(AdminTodo(kind: .mine,
-                                   title: mine == 1 ? "1 report you're handling" : "\(mine) reports you're handling",
-                                   detail: "Resolve them when you're done",
-                                   goal: .reports(.mine)))
+                                   title: title,
+                                   detail: asks == mine.count ? "Reply when you're ready" : "Resolve them when you're done",
+                                   goal: .reports(.mine, asks == mine.count ? .questions
+                                                  : (mine.allSatisfy(\.isAppeal) ? .appeals : .reports))))
         }
         let showing = announcements.filter { $0.isShowing(at: now) }
         if let newest = showing.max(by: { $0.createdAt < $1.createdAt }) {
@@ -73,24 +87,31 @@ enum AdminNeedsYou {
         return items
     }
 
-    /// The last 30 days, newest first: new reports and appeals, reports other admins
-    /// resolved, and announcements that ended by themselves.
+    /// The last 30 days, newest first: new reports, appeals and questions (only while nobody
+    /// has taken them, so the bell never shows something already dealt with), what other
+    /// admins resolved, and announcements that ended by themselves.
     static func notices(reports: [Report], announcements: [Announcement], me: String,
                         now: Date = .now, days: Double = 30) -> [AdminNotice] {
         let since = now.addingTimeInterval(-days * 24 * 3600)
         var items: [AdminNotice] = []
         for r in reports {
-            if r.createdAt >= since {
+            if r.createdAt >= since, r.status == .open, r.handlerId == nil {
                 let place = r.groupName ?? "From \(r.reporterName)"
-                items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
-                                         title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
-                                         detail: r.isAppeal ? "Please review my restriction" : place,
-                                         reportId: r.id))
+                if r.isAsk {
+                    items.append(AdminNotice(kind: .newQuestion, date: r.createdAt,
+                                             title: "New question from \(r.reporterName)",
+                                             detail: r.reason, reportId: r.id))
+                } else {
+                    items.append(AdminNotice(kind: r.isAppeal ? .newAppeal : .newReport, date: r.createdAt,
+                                             title: r.isAppeal ? "New appeal from \(r.reporterName)" : "New report: \(r.reason)",
+                                             detail: r.isAppeal ? "Asking to lift their restriction" : place,
+                                             reportId: r.id))
+                }
             }
             if r.status == .resolved, let done = r.resolvedAt, done >= since,
                let by = r.resolvedById, by != me {
                 items.append(AdminNotice(kind: .resolved, date: done,
-                                         title: "\(r.resolvedByName ?? "An admin") resolved a report",
+                                         title: "\(r.resolvedByName ?? "An admin") \(r.isAsk ? "answered a question" : "resolved a report")",
                                          detail: r.reason, reportId: r.id))
             }
         }

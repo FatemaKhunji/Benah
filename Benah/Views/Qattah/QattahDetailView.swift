@@ -17,6 +17,7 @@ struct QattahDetailView: View {
 
     @Environment(AppSession.self) private var session
     @State private var viewModel: QattahDetailViewModel?
+    @State private var showReport = false
 
     var body: some View {
         Group {
@@ -33,6 +34,8 @@ struct QattahDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // An administrator is looking at this group (task X2).
+        .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: qattahId) }
         .benahScreenBackground()
         // Its own name is the big title on the page, once loaded.
         .navigationTitle(viewModel?.qattah == nil ? title : "Qattah")
@@ -42,6 +45,24 @@ struct QattahDetailView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         // The buttons are pinned to the bottom, where the tab bar would be.
         .hidesBenahTabBar()
+        .toolbar {
+            if viewModel?.qattah != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ReportProblemMenuItem(isPresented: $showReport)
+                    } label: {
+                        BenahIconView(.more, size: 18)
+                    }
+                    .accessibilityLabel("More options")
+                }
+            }
+        }
+        .sheet(isPresented: $showReport) {
+            if let qattah = viewModel?.qattah {
+                ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
+                                  memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId })
+            }
+        }
         .trackScreen("Qattah detail")
         .task(id: qattahId) {
             let model = QattahDetailViewModel(qattahId: qattahId, session: session)

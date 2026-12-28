@@ -1,6 +1,6 @@
 // GroupMenu.swift
 // Task G1 (Ghufran Shehab): the "⋯" menu on any group (Jam'iya, Lammah, Qattah).
-// Mute / Unmute, Share invite, Leave.
+// Mute / Unmute, Share invite, Report a problem (red), Leave.
 
 import SwiftUI
 
@@ -17,6 +17,8 @@ struct GroupMenu: View {
     var onSchedule: (() -> Void)? = nil
     /// Jam'iya: the rules everyone accepted.
     var showsJamiyaRules = false
+    /// The members, so Report a problem can ask who it's about.
+    var memberIds: [String] = []
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -52,13 +54,14 @@ struct GroupMenu: View {
             if showsJamiyaRules {
                 Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
             }
-            Button {
+            // In red at the bottom, like WhatsApp.
+            Divider()
+            Button(role: .destructive) {
                 showReport = true
             } label: {
-                Label("Report a problem", systemImage: "exclamationmark.bubble")
+                Label("Report a problem", systemImage: "exclamationmark.triangle")
             }
             if onLeave != nil {
-                Divider()
                 Button(role: .destructive) {
                     confirmLeave = true
                 } label: {
@@ -70,7 +73,7 @@ struct GroupMenu: View {
         }
         .accessibilityLabel("Group options")
         .sheet(isPresented: $showReport) {
-            ReportProblemView(groupId: groupId, groupName: groupName, module: module)
+            ReportProblemView(groupId: groupId, groupName: groupName, module: module, memberIds: memberIds)
         }
         .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
         .alert("Leave \(groupName)?", isPresented: $confirmLeave) {

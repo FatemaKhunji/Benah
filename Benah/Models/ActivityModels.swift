@@ -121,4 +121,6 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     var repliedAt: Date?
     /// true when this is a question from Profile → Q&A (not a problem report).
     var isQuestion: Bool?
+    /// A payment report: when an admin asked the host to check the payment (once per report).
+    var hostRemindedAt: Date? = nil
 }

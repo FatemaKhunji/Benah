@@ -126,6 +126,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // A group under review (task X2): nobody new can join while an administrator looks at
+    // it. Everyone signed in reads it (members see the banner, joining checks it); only
+    // administrators write it, under their own id.
+    match /groupReviews/{groupId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin() && request.resource.data.adminId == uid();
+      allow delete: if isAdmin();
+    }
+
     // Phone number (8 local digits, e.g. 39123456) → user id. Used to match contacts.
     match /phoneIndex/{phone} {
       // One number at a time, also before sign-in, so "Create account" can say the

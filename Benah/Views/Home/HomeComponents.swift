@@ -164,12 +164,12 @@ struct NotificationRow: View {
         // A warning from the Benah team (Sarah, agreed with Fatima Alrafaei, 28 Dec).
         if isWarning { return .alert }
         switch notification.kind {
-        case .voteOpen, .voteResults: .vote
-        case .paymentDue, .reminder: .clock
-        case .planConfirmed: .calendar
-        case .accountLimited, .accountRestored: .shield
-        case .general: notification.module?.icon ?? .bell
-        default: notification.module?.icon ?? .bell
+        case .voteOpen, .voteResults: return .vote
+        case .paymentDue, .reminder: return .clock
+        case .planConfirmed: return .calendar
+        case .accountLimited, .accountRestored: return .shield
+        case .general: return notification.module?.icon ?? .bell
+        default: return notification.module?.icon ?? .bell
         }
     }
 
@@ -208,9 +208,9 @@ struct NotificationRow: View {
         .accessibilityValue(notification.isRead ? "" : "Unread")
     }
 
-    @ViewBuilder
     private var isWarning: Bool { notification.title == "A warning from Benah" }
 
+    @ViewBuilder
     private var leading: some View {
         if let personInitials {
             AvatarView(initials: personInitials)

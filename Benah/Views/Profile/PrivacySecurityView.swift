@@ -9,13 +9,14 @@
 import SwiftUI
 
 struct PrivacySecurityView: View {
-    @AppStorage("appLockEnabled") private var appLockEnabled = false
     @Environment(AppSession.self) private var session
     @State private var hasPIN = false
     @State private var confirmRemove = false
     @State private var showSetPIN = false
 
     private var uid: String { session.userId ?? "" }
+    
+    private var appLockEnabled: Bool { session.appLockOn }
 
     var body: some View {
         ScrollView {
@@ -39,7 +40,7 @@ struct PrivacySecurityView: View {
             Button("Remove", role: .destructive) {
                 BenahPIN.remove(for: uid)
                 hasPIN = false
-                appLockEnabled = false
+                Task { await session.setAppLock(false) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -115,7 +116,7 @@ struct PrivacySecurityView: View {
             return
         }
         let ok = await BiometricService.unlock(reason: on ? "Turn on App lock." : "Turn off App lock.")
-        if ok { appLockEnabled = on }
+        if ok { await session.setAppLock(on) }
     }
 
     private var signInSection: some View {
@@ -182,5 +183,22 @@ struct PrivacySecurityView: View {
         }
         .padding(.vertical, Space.s12)
         .contentShape(Rectangle())
+    }
+}
+
+extension AppSession {
+    /// App lock is saved with the account. The PIN stays on this phone.
+    /// Only counted when the loaded profile is the signed-in account's (right after a
+    /// sign-in the previous account's profile can still be in memory for a moment).
+    var appLockOn: Bool {
+        currentUser?.id == userId && currentUser?.appLockEnabled == true
+    }
+
+    func setAppLock(_ on: Bool) async {
+        guard var user = currentUser, user.id == userId else { return }
+        user.appLockEnabled = on
+        try? await saveProfile(user)
+        // A copy for this phone, so the app can lock as soon as it opens.
+        UserDefaults.standard.set(on, forKey: "appLockEnabled")
     }
 }

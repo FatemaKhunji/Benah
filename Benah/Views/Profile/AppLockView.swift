@@ -19,6 +19,7 @@ struct AppLockView: View {
     @State private var isChecking = false
     @State private var failed = false
     @State private var pinMessage: String?
+    @State private var showPad = false
 
     private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
 
@@ -55,7 +56,7 @@ struct AppLockView: View {
             .padding(Space.s20)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .background { failed = false; pinMessage = nil }
+            if phase == .background { failed = false; pinMessage = nil; showPad = false }
             // Ask by itself, but not again right after a failed try (the person taps Unlock).
             if phase == .active, !failed, !hasPIN || BiometricService.isAvailable { Task { await unlock() } }
         }
@@ -65,10 +66,22 @@ struct AppLockView: View {
 
     private var pinSection: some View {
         VStack(spacing: Space.s20) {
-            PINPadView(length: BenahPIN.length(for: userId), title: "Enter your PIN",
-                       message: pinMessage, isError: pinMessage != nil, onNavy: true) { checkPIN($0) }
-            if BiometricService.isAvailable {
-                Button("Use \(BiometricService.available.name)") { Task { await unlock() } }
+            if showPad || !BiometricService.isAvailable {
+                PINPadView(length: BenahPIN.length(for: userId), title: "Enter your PIN",
+                           message: pinMessage, isError: pinMessage != nil, onNavy: true) { checkPIN($0) }
+                if BiometricService.isAvailable {
+                    Button("Use \(BiometricService.available.name)") {
+                        showPad = false
+                        Task { await unlock() }
+                    }
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textOnBrand)
+                }
+            } else {
+                Text(status)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textOnBrand.opacity(0.8))
+                Button("Use PIN") { showPad = true }
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textOnBrand)
             }
@@ -116,6 +129,6 @@ struct AppLockView: View {
             ? await BiometricService.authenticate(reason: "Unlock Benah.", cancelTitle: "Use PIN")
             : await BiometricService.unlock(reason: "Unlock Benah.")
         isChecking = false
-        if ok { onUnlocked() } else { failed = true }
+        if ok { onUnlocked() } else { failed = true; showPad = true }
     }
 }

@@ -36,6 +36,7 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// The most this person wants to spend in a month (Profile → Payment history → Monthly limit).
     /// nil = no limit. Optional so profiles saved before this field still load.
     var monthlyLimit: Money?
+    var appLockEnabled: Bool?
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now

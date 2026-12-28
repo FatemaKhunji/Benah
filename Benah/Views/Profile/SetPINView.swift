@@ -12,10 +12,13 @@ import SwiftUI
 struct SetPINView: View {
     /// True when opened from "turn on App lock" with no PIN yet: the lock turns on once the PIN is saved.
     var turnsOnLock = false
+    /// A line shown above the length choice (used on a new phone).
+    var intro: String? = nil
+    /// Called after the PIN is saved.
+    var onSaved: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("appLockEnabled") private var appLockEnabled = false
 
     private enum Step { case current, length, enter, confirm }
     @State private var step: Step = .length
@@ -46,7 +49,8 @@ struct SetPINView: View {
                 PINPadView(length: length, title: "Type it again") { entered in
                     if entered == first {
                         BenahPIN.set(entered, for: uid)
-                        if turnsOnLock { appLockEnabled = true }
+                        onSaved?()
+                        if turnsOnLock { Task { await session.setAppLock(true) } }
                         dismiss()
                     } else {
                         problem = "The PINs didn't match. Try again."
@@ -92,6 +96,12 @@ struct SetPINView: View {
             Text("How long should your PIN be?")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
+            if let intro {
+                Text(intro)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
             Picker("PIN length", selection: $length) {
                 Text("4 digits").tag(4)
                 Text("6 digits").tag(6)

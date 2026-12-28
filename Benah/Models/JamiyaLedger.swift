@@ -80,8 +80,9 @@ struct JamiyaPaymentProof: Codable, Identifiable, Hashable, Sendable {
 
 /// One member's contribution in one round.
 struct JamiyaShare: Identifiable, Hashable, Sendable {
-    /// What tapping it opens: a payment (to check, or to look at), a debt of mine, or covering it.
-    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt, cover }
+    /// What tapping it opens: a payment (to check, or to look at), a debt of mine, covering it,
+    /// or one I'm still waiting for this round (to say I got it in cash).
+    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt, cover, receive }
 
     enum State: Hashable, Sendable {
         case unpaid
@@ -163,6 +164,15 @@ struct JamiyaShare: Identifiable, Hashable, Sendable {
         case .paid, .cancelled: return true
         default: return false
         }
+    }
+}
+
+extension [JamiyaShare] {
+    /// Who still has to pay first, then payments waiting for an answer, then the settled ones.
+    /// Inside each group the order stays the same.
+    var unpaidFirst: [JamiyaShare] {
+        func isUnpaid(_ share: JamiyaShare) -> Bool { !share.isSettledForReceiver && share.needsPayment }
+        return filter(isUnpaid) + filter { !isUnpaid($0) && !$0.isSettledForReceiver } + filter(\.isSettledForReceiver)
     }
 }
 
@@ -337,11 +347,17 @@ extension Jamiya {
         }
         if let payment = share.waitingPayment, seesProof(payment) { return .payment(payment) }
         if share.isOpenDebt, share.memberId == userId || share.creditorId == userId { return .debt }
+        if canReceiveCash(share, by: userId) { return .receive }
         // No covering after the last round.
         if status == .active, share.canBeCovered(by: userId) { return .cover }
         if opensPaid, let payment = share.paidBy, seesProof(payment) { return .payment(payment) }
         // Nothing else to open: the payment that wasn't received.
         return refusedPayment(of: share, for: userId).map { .payment($0) }
+    }
+
+    /// Only whoever is owed can say they got it in cash, while nothing else was sent for it.
+    func canReceiveCash(_ share: JamiyaShare, by userId: String?) -> Bool {
+        status != .waiting && userId != nil && share.creditorId == userId && share.memberId != userId && share.needsPayment
     }
 
     /// What a report about a payment starts with:

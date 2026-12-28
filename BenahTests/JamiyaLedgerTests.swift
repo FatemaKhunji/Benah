@@ -57,6 +57,29 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertNotNil(rejected.ledger(now: bh(1, 1)).share(round: 1, member: "sara")?.rejected)
     }
 
+    func testOnlyWhoeverIsOwedCanSayTheyGotCash() {
+        func can(_ j: Jamiya, _ user: String, _ now: Date) -> Bool {
+            j.canReceiveCash(j.ledger(now: now).share(round: 1, member: "sara")!, by: user)
+        }
+        for day in [1, 3, 9] { // unpaid, late, a debt
+            XCTAssertTrue(can(jamiya(), "ali", bh(1, day)))
+            for person in ["sara", "omar", "huda"] { XCTAssertFalse(can(jamiya(), person, bh(1, day)), person) }
+        }
+        XCTAssertFalse(can(jamiya(payments: [payment(.share, "sara", to: "ali", .sent)]), "ali", bh(1, 1)), "answer that one instead")
+        XCTAssertFalse(can(jamiya(payments: [payment(.share, "sara", to: "ali")]), "ali", bh(1, 9)), "already paid")
+        let covered = jamiya(payments: [payment(.cover, "sara", by: "omar", to: "ali")])
+        XCTAssertTrue(can(covered, "omar", bh(1, 9)), "Sara owes Omar now")
+        XCTAssertFalse(can(covered, "ali", bh(1, 9)))
+    }
+
+    func testUnpaidMembersComeFirst() {
+        let j = jamiya(payments: [payment(.share, "sara", to: "ali"), payment(.share, "omar", to: "ali", .sent)])
+        XCTAssertEqual(j.ledger(now: bh(1, 1)).shares(inRound: 1).unpaidFirst.map(\.memberId), ["huda", "omar", "sara"])
+        XCTAssertEqual(jamiya().ledger(now: bh(1, 1)).shares(inRound: 1).unpaidFirst.map(\.memberId), ["sara", "omar", "huda"], "the same order")
+        let covered = jamiya(payments: [payment(.cover, "sara", by: "omar", to: "ali")])
+        XCTAssertEqual(covered.ledger(now: bh(1, 9)).shares(inRound: 1).unpaidFirst.last?.memberId, "sara", "Ali has that money")
+    }
+
     func testCoveringMovesTheDebtToWhoeverCovered() {
         let covered = jamiya(payments: [payment(.cover, "sara", by: "omar", to: "ali", sent: bh(1, 3))])
         let share = covered.ledger(now: bh(1, 3)).share(round: 1, member: "sara")
@@ -802,13 +825,15 @@ final class JamiyaLedgerTests: XCTestCase {
             j.refusedPayment(of: j.ledger(now: now).share(round: 1, member: "sara")!, for: user)
         }
         // Before it's late: the row opens the payment itself.
-        for person in ["huda", "sara", "ali"] { XCTAssertEqual(open(j, person, bh(1, 1)), .payment(refused), person) }
+        for person in ["huda", "sara"] { XCTAssertEqual(open(j, person, bh(1, 1)), .payment(refused), person) }
+        XCTAssertEqual(open(j, "ali", bh(1, 1)), .receive, "Ali can say it came in cash; the payment is in that sheet")
+        XCTAssertEqual(proof(j, "ali", bh(1, 1)), refused)
         XCTAssertNil(open(j, "omar", bh(1, 1)))
         XCTAssertNil(proof(j, "omar", bh(1, 1)))
         // Late, then a debt: the same sheets as before, with the payment in them for the host, Sara and Ali.
         XCTAssertEqual(open(j, "huda", bh(1, 3)), .cover)
         XCTAssertEqual(open(j, "sara", bh(1, 3)), .payment(refused))
-        XCTAssertEqual(open(j, "ali", bh(1, 3)), .payment(refused))
+        XCTAssertEqual(open(j, "ali", bh(1, 3)), .receive)
         XCTAssertEqual(open(j, "huda", bh(1, 9)), .cover)
         XCTAssertEqual(open(j, "sara", bh(1, 9)), .debt)
         XCTAssertEqual(open(j, "ali", bh(1, 9)), .debt)

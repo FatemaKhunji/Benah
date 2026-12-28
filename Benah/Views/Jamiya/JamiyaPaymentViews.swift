@@ -715,6 +715,8 @@ extension View {
             if let jamiya = jamiyas.first(where: { $0.id == item.jamiyaId }) {
                 if item.share.canBeCovered(by: myId) {
                     CoverSheet(jamiya: jamiya, debt: item)
+                } else if !item.share.isDebt {
+                    ReceiveSheet(jamiya: jamiya, debt: item)
                 } else {
                     DebtSheet(jamiya: jamiya, debt: item)
                 }
@@ -843,6 +845,85 @@ private struct RemindedNote: View {
     }
 }
 
+/// "I received cash", with its question and its error. For whoever is owed.
+private struct ReceivedCashButton: View {
+    let jamiya: Jamiya
+    let share: JamiyaShare
+    var isPrimary = false
+    @Binding var busy: Bool
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var confirm = false
+    @State private var problem: String?
+
+    private var first: String { MemberNames.shared.firstName(share.memberId) }
+
+    var body: some View {
+        SheetProblem(text: problem)
+        Button("I received cash") { confirm = true }
+            .buttonStyle(.benah(isPrimary ? .primary : .secondary))
+            .needsConnection()
+            .alert("Did you get the cash?", isPresented: $confirm) {
+                Button("Yes, I received it") { Task { await save() } }
+                Button("Not yet", role: .cancel) {}
+            } message: {
+                Text("\(first)'s \(jamiya.monthlyContribution.formatted()) for round \(share.round) will be marked as paid. You can't undo this.")
+            }
+    }
+
+    private func save() async {
+        guard !busy, let me = session.currentUser else { return }
+        problem = nil
+        busy = true
+        defer { busy = false }
+        do {
+            try await JamiyaService(store: session.store, me: me).receiveCash(share, in: jamiya.id)
+            toasts.show("\(first)'s payment is marked as paid", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            problem = JamiyaPaymentProblem.text(for: error, couldNot: "save this")
+        }
+    }
+}
+
+/// A payment to me this round that hasn't come yet: I can say I got it in cash.
+/// Closes once it's sent, paid or covered.
+private struct ReceiveSheet: View {
+    let jamiya: Jamiya
+    let debt: JamiyaDebt
+
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var form: JamiyaPaymentSheet?
+    @State private var busy = false
+
+    private var myId: String? { session.currentUser?.id }
+    /// The share as it is now. Nil once there is nothing left to receive.
+    private var current: JamiyaShare? {
+        jamiya.ledger().share(round: debt.share.round, member: debt.share.memberId)
+            .flatMap { jamiya.canReceiveCash($0, by: myId) ? $0 : nil }
+    }
+
+    var body: some View {
+        let share = current ?? debt.share
+        let name = MemberNames.shared.name(share.memberId)
+        let first = MemberNames.shared.firstName(share.memberId)
+        SmallSheet {
+            DebtHeader(person: name, title: share.isDebt ? "\(first) owes you" : "\(first) hasn't paid you yet", debt: debt)
+            if let refused = jamiya.refusedPayment(of: share, for: myId) {
+                RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
+            }
+            VStack(spacing: Space.s8) {
+                ReceivedCashButton(jamiya: jamiya, share: share, isPrimary: true, busy: $busy)
+            }
+            .disabled(busy)
+        }
+        .jamiyaPaymentSheets(jamiya, sheet: $form)
+        .onChange(of: current == nil && form == nil, initial: true) { _, done in if done { dismiss() } }
+    }
+}
+
 /// One debt between me and one person: remind, forgive, check or repay. Closes once it's settled.
 private struct DebtSheet: View {
     let jamiya: Jamiya
@@ -907,6 +988,7 @@ private struct DebtSheet: View {
                 .disabled(next != nil)
                 .needsConnection()
             if let next { RemindedNote(next: next) }
+            ReceivedCashButton(jamiya: jamiya, share: share, busy: $busy)
             Button("Forgive this debt") { confirmForgive = true }
                 .buttonStyle(.benah(.tertiary))
                 .needsConnection()

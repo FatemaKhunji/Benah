@@ -86,6 +86,30 @@ extension JamiyaService {
                      referenceId: Self.paymentReference(paymentId), event: .paymentToCheck)
     }
 
+    /// The person owed says they got the money in cash, so whoever paid doesn't have to record it.
+    /// It counts straight away: the receiver is the one who would confirm it.
+    func receiveCash(_ share: JamiyaShare, in jamiyaId: String) async throws {
+        let myId = me.id
+        let id = store.newId()
+        let jamiya = try await change(jamiyaId) { jamiya in
+            // Checked again on the newest copy: they may have recorded it, or someone covered it.
+            guard let now = jamiya.ledger().share(round: share.round, member: share.memberId) else { throw JamiyaError.notFound }
+            guard now.waitingPayment == nil else { throw JamiyaError.paymentWaiting }
+            guard jamiya.canReceiveCash(now, by: myId) else { throw JamiyaError.alreadyPaid }
+            var payments = jamiya.payments ?? [:]
+            payments[id] = JamiyaPayment(id: id, kind: now.isDebt ? .repayment : .share, round: now.round, memberId: now.memberId,
+                                         payerId: now.memberId, receiverId: myId, method: .cash, status: .confirmed,
+                                         sentAt: .now, answeredAt: .now, answeredBy: myId)
+            jamiya.payments = payments
+            jamiya.paymentEdited = id
+        }
+        await notify([share.memberId], kind: .paymentReceived,
+                     title: "\(me.firstName) received your cash \(jamiya.payments?[id]?.kind == .repayment ? "repayment" : "payment")",
+                     body: "\(jamiya.name), round \(share.round)", jamiya: jamiya, event: .paymentConfirmed)
+        // It can be the last payment.
+        await moveOnIfDue(jamiya)
+    }
+
     /// Who the money goes to, or an error if this share can't be paid by `payer` now.
     nonisolated static func receiver(of memberId: String, round: Int, payer: String, in jamiya: Jamiya) throws -> String {
         guard let share = jamiya.ledger().share(round: round, member: memberId) else { throw JamiyaError.notReady }

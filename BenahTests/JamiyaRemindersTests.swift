@@ -126,7 +126,7 @@ final class JamiyaRemindersTests: XCTestCase {
         var j = jamiya()
         j.startDate = BenahTime.today
         XCTAssertEqual(j.cardDetail(for: "ali"), "Round 1 of 4 · Your turn", "the round is named once")
-        XCTAssertEqual(j.cardDetail(for: "sara"), "Round 1 of 4 · Your turn: round 2, \(j.shortMonth(ofRound: 2))")
+        XCTAssertEqual(j.cardDetail(for: "sara"), "Round 1 of 4 · You still need to pay")
         XCTAssertEqual(HomeActivity(jamiya: j, me: "sara").badge, "Unpaid")
     }
 }

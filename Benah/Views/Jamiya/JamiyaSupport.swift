@@ -72,6 +72,7 @@ extension Jamiya {
             if let myId, !paymentsToAnswer(by: myId).isEmpty { return "\(now) · A payment to check" }
             if let myId, hasDebt(myId) { return "\(now) · You owe money" }
             if let myId, isLate(myId) { return "\(now) · Your payment is late" }
+            if let myId, needsToPay(myId) { return "\(now) · You still need to pay" }
             if let myId, let mine = turns[myId] {
                 // Already over. "You received" only when all of it really reached me.
                 if mine < currentRound {

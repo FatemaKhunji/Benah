@@ -81,7 +81,7 @@ struct JamiyaRoundView: View {
     private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
         switch action {
         case .payment(let payment): sheet = .payment(payment)
-        case .debt, .cover: openDebt = JamiyaDebt(share, in: jamiya)
+        case .debt, .cover, .receive: openDebt = JamiyaDebt(share, in: jamiya)
         case nil: break
         }
     }
@@ -190,6 +190,7 @@ struct ShareRow: View {
         case .payment: "Opens the payment"
         case .debt: "Opens this debt"
         case .cover: "Opens covering this payment"
+        case .receive: "Opens this payment, to say you got it in cash"
         case nil: ""
         }
     }

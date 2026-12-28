@@ -64,8 +64,10 @@ final class JamiyaFollowUpTests: XCTestCase {
 
     func testATurnThatIsOverIsNotShownAsComing() {
         let all = ["sara", "omar", "huda"].map { paid($0, to: "ali") }
-        XCTAssertTrue(jamiya(round: 2, payments: all).cardDetail(for: "ali").hasSuffix("You received round 1"))
-        XCTAssertTrue(jamiya(round: 2, payments: Array(all.dropLast())).cardDetail(for: "ali").hasSuffix("Your turn was round 1"),
+        XCTAssertTrue(jamiya(round: 2, payments: all).cardDetail(for: "ali").hasSuffix("You still need to pay"), "round 2 comes first")
+        let mine = paid("ali", to: "sara", round: 2)
+        XCTAssertTrue(jamiya(round: 2, payments: all + [mine]).cardDetail(for: "ali").hasSuffix("You received round 1"))
+        XCTAssertTrue(jamiya(round: 2, payments: Array(all.dropLast()) + [mine]).cardDetail(for: "ali").hasSuffix("Your turn was round 1"),
                       "someone's payment hasn't arrived")
     }
 

@@ -32,7 +32,7 @@ struct ActiveJamiyaView: View {
     private var isHost: Bool { jamiya.isHost(myId) }
     private var round: Int { jamiya.currentRound }
     private var recipient: String? { jamiya.recipient(ofRound: round) }
-    private var shares: [JamiyaShare] { jamiya.ledger().shares(inRound: round) }
+    private var shares: [JamiyaShare] { jamiya.ledger().shares(inRound: round).unpaidFirst }
     private var myShare: JamiyaShare? { myId.flatMap { jamiya.currentShare(of: $0) } }
     private var iNeedToPay: Bool { myId.map { jamiya.needsToPay($0) } ?? false }
     private var amount: String { jamiya.monthlyContribution.formatted() }
@@ -282,7 +282,7 @@ struct ActiveJamiyaView: View {
     private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
         switch action {
         case .payment(let payment): sheet = .payment(payment)
-        case .debt, .cover: openDebt = JamiyaDebt(share, in: jamiya)
+        case .debt, .cover, .receive: openDebt = JamiyaDebt(share, in: jamiya)
         case nil: break
         }
     }

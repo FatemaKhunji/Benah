@@ -166,4 +166,42 @@ final class InviteListDedupeTests: XCTestCase {
         let hidden = await PhoneContacts.lookUp(owner: { "sara" }, profile: { _ in throw denied })
         XCTAssertEqual(hidden, .notOnBenah)
     }
+
+    // MARK: - Home and the bell (28 Dec 2026)
+
+    func testAPlaceVoteThatIsNotOpenNeedsOnlyTheHost() {
+        var lammah = Lammah(id: "l", title: "Picnic", hostId: "host", participantIds: ["host", "sara"],
+                            approach: .dateFirst, joinCode: "L-TEST1")
+        lammah.stage = .venueVote
+        let host = HomeActivity(lammah: lammah, me: "host"), sara = HomeActivity(lammah: lammah, me: "sara")
+        XCTAssertEqual([host.badge, host.subtitle], ["Add places", "Add places to vote on"])
+        XCTAssertEqual([sara.badge, sara.subtitle], ["Planning", "Waiting for places to vote on"])
+        XCTAssertEqual([host.needsAction, sara.needsAction], [true, false])
+
+        lammah.venueVoteOpen = true
+        XCTAssertEqual(HomeActivity(lammah: lammah, me: "sara").badge, "Voting")
+        XCTAssertTrue(HomeActivity(lammah: lammah, me: "sara").needsAction)
+        lammah.venueVotes = ["sara": "v1"]
+        XCTAssertFalse(HomeActivity(lammah: lammah, me: "sara").needsAction)
+        lammah.revoteIds = ["sara"]
+        XCTAssertTrue(HomeActivity(lammah: lammah, me: "sara").needsAction, "asked to vote again")
+    }
+
+    func testTheBellShowsTheSendersInitialsNeverAnAdmins() {
+        let names = ["f": "Fatima Ahmed", "admin": "Sarah Admin"]
+        func initials(_ kind: AppNotification.Kind, _ title: String, from: String?, reference: String? = nil,
+                      names: [String: String]) -> String? {
+            AppNotification(id: "n", kind: kind, module: .jamiya, title: title, body: "", referenceId: reference, fromUserId: from)
+                .personName(in: names)?.initials
+        }
+        XCTAssertEqual(initials(.paymentReceived, "Fatima recorded a payment", from: "f", names: names), "FA")
+        XCTAssertNil(initials(.paymentReceived, "Fatima recorded a payment", from: "f", names: [:]), "loading: the icon")
+        XCTAssertNil(initials(.paymentReceived, "Fatima recorded a payment", from: nil, names: names), "old: the icon")
+        XCTAssertNil(initials(.paymentReceived, "Benah's team decided you received Ali's payment", from: "admin", names: names))
+        XCTAssertNil(initials(.paymentReceived, "Hello", from: "admin", reference: AdminService.adminMessageReference, names: names))
+        XCTAssertEqual(initials(.joinRequest, "Huda Kamal wants to join Familia", from: nil, names: [:]), "HK")
+        XCTAssertEqual(initials(.paymentReceived, "Huda Kamal paid for Dinner", from: nil, names: [:]), "HK")
+        XCTAssertEqual(initials(.paymentReceived, "Huda Kamal marked you as paid in Dinner", from: "x", names: [:]), "HK")
+        XCTAssertNil(initials(.reminder, "Fatima covered your payment", from: "f", names: names), "not about a person before either")
+    }
 }

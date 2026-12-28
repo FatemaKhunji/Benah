@@ -198,11 +198,11 @@ final class HomeViewModel {
         return (jamiyaRows + lammahRows).sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// "Needs you": money I owe first, so it's never past the 3 rows Home shows, then invitations,
+    /// "Needs you": Jam'iya money first, so it's never past the 3 rows Home shows, then invitations,
     /// then groups waiting for me to do something (pay, vote, share my days).
     var needsYou: [HomeActivity] {
         let finished = Self.finishedNeedingMe(jamiyas ?? [], me: session.userId)
-        return Self.debtsFirst(invitationRows + (allActivities.filter(\.needsAction) + finished).sorted { $0.createdAt > $1.createdAt })
+        return Self.moneyFirst(invitationRows + (allActivities.filter(\.needsAction) + finished).sorted { $0.createdAt > $1.createdAt })
     }
 
     /// Finished Jam'iyas where I still owe money, or have a repayment to check.
@@ -212,8 +212,9 @@ final class HomeViewModel {
             .map { HomeActivity(jamiya: $0, me: uid) }.filter(\.needsAction)
     }
 
-    nonisolated static func debtsFirst(_ rows: [HomeActivity]) -> [HomeActivity] {
-        rows.filter(\.owesMoney) + rows.filter { !$0.owesMoney }
+    /// What I owe, payments waiting for my check, payments I still have to make, then the rest as it was.
+    nonisolated static func moneyFirst(_ rows: [HomeActivity]) -> [HomeActivity] {
+        HomeActivity.MoneyStep.allCases.flatMap { money in rows.filter { $0.money == money } } + rows.filter { $0.money == nil }
     }
 
     /// "In progress": everything else that's running.
@@ -260,8 +261,9 @@ struct HomeActivity: Identifiable, Hashable {
     var jamiyaId: String? = nil
     /// Something here waits for me (shown under "Needs you").
     var needsAction = false
-    /// I owe a Jam'iya debt here.
-    var owesMoney = false
+    /// Jam'iya money waiting for me, most urgent first (the order on Home).
+    enum MoneyStep: CaseIterable { case owe, toCheck, toPay }
+    var money: MoneyStep?
     /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
     var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
@@ -326,7 +328,7 @@ struct HomeActivity: Identifiable, Hashable {
                 (badge, badgeTone) = ("Paid", .success)
             }
             needsAction = toCheck || owes || mustPay
-            owesMoney = owes
+            money = owes ? .owe : toCheck ? .toCheck : mustPay ? .toPay : nil
         }
     }
 
@@ -348,6 +350,13 @@ struct HomeActivity: Identifiable, Hashable {
             badge = "Voting"
             badgeTone = .lammah
             needsAction = lammah.dateVotes[uid] == nil || lammah.needsRevote(uid)
+        case .venueVote where !lammah.isVenueVoteOpen:
+            // No places to vote on yet: only the host can do something.
+            let isHost = lammah.isHost(uid)
+            subtitle = isHost ? "Add places to vote on" : "Waiting for places to vote on"
+            badge = isHost ? "Add places" : "Planning"
+            badgeTone = .lammah
+            needsAction = isHost
         case .venueVote:
             subtitle = "Place vote · \(lammah.venueVotes.count) of \(total) voted"
             badge = "Voting"

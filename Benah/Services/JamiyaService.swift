@@ -126,15 +126,21 @@ struct JamiyaService {
     // MARK: - Notifications
 
     /// Sends through the team's shared NotificationService (task F7). A failed
-    /// notification never undoes the change itself, so errors are ignored here.
+    /// notification never undoes the change itself, so errors are only reported back (false).
+    @discardableResult
     func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String,
                         jamiya: Jamiya, referenceId: String? = nil, includingMe: Bool = false,
-                        event: JamiyaEvent? = nil) async {
+                        event: JamiyaEvent? = nil) async -> Bool {
         let others = includingMe ? userIds : userIds.filter { $0 != me.id }
-        guard !others.isEmpty else { return }
-        try? await NotificationService(store: store)
-            .send(to: others, kind: kind, module: .jamiya, title: title, body: body,
-                  groupId: jamiya.id, referenceId: referenceId, from: me.id, event: event)
+        guard !others.isEmpty else { return true }
+        do {
+            try await NotificationService(store: store)
+                .send(to: others, kind: kind, module: .jamiya, title: title, body: body,
+                      groupId: jamiya.id, referenceId: referenceId, from: me.id, event: event)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - J2 · Create
@@ -477,10 +483,32 @@ struct JamiyaService {
 
     // MARK: - J7 · Active round
 
-    func remind(_ userIds: [String], in jamiya: Jamiya) async {
-        await notify(userIds, kind: .reminder, title: "Reminder: your \(jamiya.name) payment is unpaid",
-                     body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) is due \(jamiya.dueDate(ofRound: jamiya.currentRound).benahDay).",
-                     jamiya: jamiya, event: .paymentReminder)
+    /// "Remind" for payments and debts, from any button: each member once an hour at most
+    /// (JamiyaRemindLimit). A share that became a debt gets the debt reminder.
+    /// Returns who was really reminded.
+    @discardableResult
+    func remindToPay(_ shares: [JamiyaShare], in jamiya: Jamiya) async -> [String] {
+        guard Connectivity.shared.isOnline else { return [] }
+        let limit = JamiyaRemindLimit.shared
+        let allowed = Set(limit.claim(shares.map(\.memberId), in: jamiya.id, by: me.id))
+        var reminded: [String] = []
+        for share in shares where allowed.contains(share.memberId) && !reminded.contains(share.memberId) {
+            if share.isDebt ? await remindDebt(share, in: jamiya) : await remind([share.memberId], in: jamiya) {
+                reminded.append(share.memberId)
+            } else {
+                limit.release(share.memberId, in: jamiya.id, by: me.id)
+            }
+        }
+        return reminded
+    }
+
+    /// False if it couldn't be sent.
+    @discardableResult
+    func remind(_ userIds: [String], in jamiya: Jamiya) async -> Bool {
+        let due = jamiya.dueDate(ofRound: jamiya.currentRound)
+        return await notify(userIds, kind: .reminder, title: "Reminder: your \(jamiya.name) payment is unpaid",
+                            body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) \(due < .now ? "was" : "is") due \(due.benahDay).",
+                            jamiya: jamiya, event: .paymentReminder)
     }
 
     /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:

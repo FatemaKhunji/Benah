@@ -73,6 +73,12 @@ extension Jamiya {
             if let myId, hasDebt(myId) { return "\(now) · You owe money" }
             if let myId, isLate(myId) { return "\(now) · Your payment is late" }
             if let myId, let mine = turns[myId] {
+                // Already over. "You received" only when all of it really reached me.
+                if mine < currentRound {
+                    let shares = ledger().shares(inRound: mine)
+                    let gotAll = !shares.isEmpty && shares.allSatisfy(\.reachedReceiver)
+                    return "\(now) · \(gotAll ? "You received" : "Your turn was") round \(mine)"
+                }
                 // My round is this one: the line already names it.
                 return mine == currentRound && !hasNotStartedYet ? "\(now) · Your turn"
                     : "\(now) · Your turn: round \(mine), \(shortMonth(ofRound: mine))"

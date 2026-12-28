@@ -225,7 +225,7 @@ struct ActiveJamiyaView: View {
     private func paymentActions(for share: JamiyaShare) -> [SwipeAction] {
         guard isHost, share.memberId != myId, share.needsPayment, share.coveredBy == nil else { return [] }
         return [SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
-            Task { await remind([share.memberId]) }
+            Task { await remind([share]) }
         }]
     }
 
@@ -246,13 +246,22 @@ struct ActiveJamiyaView: View {
             ForEach(otherChecks) { payment in
                 PaymentToCheckRow(jamiya: jamiya, payment: payment, myId: myId) { sheet = .payment(payment) }
             }
-            let others = shares.filter { !paymentActions(for: $0).isEmpty }.map(\.memberId)
+            let others = shares.filter { !paymentActions(for: $0).isEmpty }
             if !others.isEmpty {
-                Button("Remind \(others.count) unpaid member\(others.count == 1 ? "" : "s")") {
-                    Task { await remind(others) }
+                // Each member once an hour at most, so nobody is flooded.
+                let ready = others.filter { nextReminder($0) == nil }
+                let count = ready.isEmpty ? others.count : ready.count
+                if ready.isEmpty, let next = others.compactMap(nextReminder).min() {
+                    Text(JamiyaRemindLimit.note(next))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Button("Remind \(count) unpaid member\(count == 1 ? "" : "s")") {
+                    Task { await remind(ready) }
                 }
                 .buttonStyle(.benah(.secondary))
-                .disabled(busy)
+                .disabled(busy || ready.isEmpty)
+                .needsConnection()
             }
         }
         .benahCard()
@@ -293,11 +302,23 @@ struct ActiveJamiyaView: View {
         await service.sendAutomaticNotices(jamiya.id)
     }
 
-    private func remind(_ ids: [String]) async {
-        guard let service else { return }
+    private func nextReminder(_ share: JamiyaShare) -> Date? {
+        JamiyaRemindLimit.shared.next(share.memberId, in: jamiya.id, by: myId)
+    }
+
+    private func remind(_ shares: [JamiyaShare]) async {
+        guard let service, !busy else { return }
+        if let next = shares.compactMap(nextReminder).min(), shares.allSatisfy({ nextReminder($0) != nil }) {
+            toasts.show(JamiyaRemindLimit.note(next), tone: .info, reduceMotion: reduceMotion)
+            return
+        }
         busy = true
         defer { busy = false }
-        await service.remind(ids, in: jamiya)
-        toasts.show("Reminder sent to \(names.list(ids))", tone: .success, reduceMotion: reduceMotion)
+        let reminded = await service.remindToPay(shares, in: jamiya)
+        if reminded.isEmpty {
+            toasts.show("Couldn't send the reminder. Check your connection and try again.", tone: .danger, reduceMotion: reduceMotion)
+        } else {
+            toasts.show("Reminder sent to \(names.list(reminded))", tone: .success, reduceMotion: reduceMotion)
+        }
     }
 }

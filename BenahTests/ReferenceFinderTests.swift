@@ -91,6 +91,74 @@ final class ReferenceFinderTests: XCTestCase {
         XCTAssertEqual(ReferenceFinder.reference(in: rows), "FT26015ABC1D", rows.joined(separator: " | "))
     }
 
+    /// Laid out like a BenefitPay receipt: the value on the right of its label.
+    private static func benefitRows(_ value: String, label: String = "Ref#") -> [String] {
+        ["Sent Amount", "1.000 BHD", "Date  15 Jan 2026 - 10:20", "Transaction Type  Fawri+", "Status  Success", "From  Test Sara",
+         "To Alias  Test Noor", "To IBAN  BH00TEST**********1234", "\(label)  \(value)", "Favorite Transaction"]
+    }
+
+    private static let benefitValues = [
+        "1234567890-BP1234567890ABCD", "9731234567-BP2026011512WXYZ", "3912345678-BP3912345678AKPT", "2026011512-BP0000000001MTHA",
+        "4111111111-BP1111111111KIMX", "1000000000-BP5000000000BHDD", "6362123456-BP7890123456EPCX", "5550001112-BP2223334445HMTA",
+        "8080808080-BP9090909090QRSV", "7777777777-BP1212121212FGJL", "2468013579-BP1357924680CEAB", "1122334455-BP5544332211NRUD",
+    ]
+
+    func testBenefitPayReferences() {
+        for value in Self.benefitValues {
+            XCTAssertEqual(ReferenceFinder.reference(in: Self.benefitRows(value)), value)
+            for label in ["Ref #", "Ref", "Reft", "Ret#", "Rof#", ""] {
+                XCTAssertEqual(ReferenceFinder.reference(in: Self.benefitRows(value, label: label)), value, label)
+            }
+        }
+    }
+
+    /// Vision returned the letters at the end in Cyrillic, which looks the same.
+    func testLookAlikeLettersBecomeLatin() {
+        let cyrillic = "\u{410}\u{41A}\u{420}\u{422}" // АКРТ
+        XCTAssertEqual(ReferenceFinder.reference(in: Self.benefitRows("1234567890-BP1234567890\(cyrillic)")), "1234567890-BP1234567890AKPT")
+        XCTAssertEqual(ReferenceFinder.reference(in: Self.benefitRows("1234567890-\u{412}\u{420}1234567890ABCD")), "1234567890-BP1234567890ABCD")
+        XCTAssertEqual(find("FT Reference", "FT26015\u{410}\u{412}1\u{421}"), "FT26015AB1C")
+        XCTAssertNil(find("Reference", "FT26015\u{416}\u{42F}1D"), "letters without a Latin twin")
+    }
+
+    func testABenefitPayReferenceInPieces() {
+        for value in ["1234567890 - BP1234567890ABCD", "1234567890–BP1234567890ABCD", "1234567890-BP 1234567890ABCD", "1234567890-BP1234567890 ABCD"] {
+            XCTAssertEqual(ReferenceFinder.reference(in: Self.benefitRows(value)), "1234567890-BP1234567890ABCD", value)
+        }
+        XCTAssertEqual(find("Ref#  1234567890-", "BP1234567890ABCD"), "1234567890-BP1234567890ABCD")
+        XCTAssertEqual(find("Ref#  1234567890-BP12345", "67890ABCD"), "1234567890-BP1234567890ABCD")
+    }
+
+    func testABenefitPayReferenceWithoutItsLabelMustBeTheOnlyOne() {
+        XCTAssertNil(find("1234567890-BP1234567890ABCD", "1234567891-BP1234567890ABCD"))
+        XCTAssertNil(find("Remarks", "1234567890-BP1234567890ABCD"), "typed by the sender")
+        XCTAssertNil(find("Notes  1234567890-BP1234567890ABCD"))
+    }
+
+    /// The whole path on drawn receipts, light and dark.
+    @MainActor func testReadsBenefitPayScreenshots() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 1125, height: 2133)
+        for (index, value) in Self.benefitValues.prefix(6).enumerated() {
+            let isDark = index % 2 == 1
+            let grey = UIColor(white: isDark ? 0.6 : 0.5, alpha: 1)
+            let picture = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                UIColor(white: isDark ? 0.09 : 0.98, alpha: 1).setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                for (line, row) in Self.benefitRows(value).enumerated() {
+                    let parts = row.components(separatedBy: "  "), y = 480 + Double(line) * 136
+                    (parts[0] as NSString).draw(at: CGPoint(x: 48, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: 46), .foregroundColor: grey])
+                    guard parts.count == 2 else { continue }
+                    let text = NSAttributedString(string: parts[1], attributes: [.font: UIFont.systemFont(ofSize: 44, weight: .semibold), .foregroundColor: grey])
+                    text.draw(at: CGPoint(x: 1077 - text.size().width, y: y))
+                }
+            }
+            let rows = try await ReceiptScanner.privateRows(in: picture)
+            XCTAssertEqual(ReferenceFinder.reference(in: rows), value, rows.joined(separator: " | "))
+        }
+    }
+
     /// Draws the three icons, to look at them: light, dark, and the small size.
     @MainActor func testDrawsTheMethodIcons() throws {
         let row = HStack(spacing: 12) {

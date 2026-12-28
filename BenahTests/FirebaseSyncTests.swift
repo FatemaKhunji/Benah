@@ -331,6 +331,53 @@ final class FirebaseSyncTests: XCTestCase {
         do { _ = try await gina.user.store.get(JamiyaPaymentProof.self, at: proofPath); XCTFail("still reads it") } catch {}
     }
 
+    /// Remind: two fast taps send one, and after the 3 days it's the debt reminder.
+    func testRemindOnceAnHourAndTheDebtReminderAfterThreeDays() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await runningGroup([alice, bob, carol])
+        let bobs = try XCTUnwrap(j.ledger().share(round: 1, member: bob.id))
+        async let first = alice.service.remindToPay([bobs], in: j)
+        async let second = alice.service.remindToPay([bobs], in: j)
+        let sent = await first + second
+        XCTAssertEqual(sent, [bob.id])
+        var reminders = try await notifications(of: bob).filter { $0.kind == .reminder }
+        XCTAssertEqual(reminders.count, 1)
+
+        // Bob was reminded less than an hour ago, Carol wasn't: only she gets one, about her debt.
+        try await moveDatesEarlier(alice, j.id, by: .day, 4)
+        let now = try await alice.service.latest(j.id)
+        let shares = now.ledger().shares(inRound: 1)
+        XCTAssertEqual(shares.filter(\.isDebt).count, 2)
+        let reminded = await alice.service.remindToPay(shares, in: now)
+        XCTAssertEqual(reminded, [carol.id])
+        reminders = try await notifications(of: carol).filter { $0.kind == .reminder }
+        XCTAssertEqual(reminders.map(\.title), ["Reminder: you still owe Alice"])
+    }
+
+    /// Nobody opens the Jam'iya: my list loading is enough to start the due round, once.
+    func testARoundStartsWithoutOpeningTheJamiya() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await runningGroup([alice, bob, carol])
+        let due = try await alice.service.change(j.id) { jamiya in
+            jamiya.startDate = jamiya.startDate.flatMap { BenahTime.calendar.date(byAdding: .month, value: -1, to: $0) }
+        }
+        XCTAssertEqual(due.currentRound, 1)
+        JamiyaReminders.userChanged(bob.profile)
+        JamiyaReminders.jamiyasChanged([due], store: bob.user.store)
+        JamiyaReminders.refresh()
+        defer { JamiyaReminders.signedOut() }
+        var now = due
+        for _ in 0..<50 where now.currentRound == 1 || now.debtNoticeWeek == nil {
+            try await Task.sleep(for: .milliseconds(200))
+            now = try await alice.service.latest(j.id)
+        }
+        XCTAssertEqual(now.currentRound, 2)
+        XCTAssertTrue(JamiyaReminders.due([now], me: bob.id).isEmpty, "nothing left to save")
+        try await Task.sleep(for: .seconds(1))
+        let started = try await notifications(of: carol).filter { $0.title.hasSuffix("round 2 has started") }
+        XCTAssertEqual(started.count, 1)
+    }
+
     /// Bob misses round 1, Carol covers him, then their debts cancel out in round 3,
     /// and the Jam'iya finishes by date with what is still owed.
     func testMissedPaymentCoverCancelOutAndFinish() async throws {

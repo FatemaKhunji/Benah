@@ -138,7 +138,12 @@ final class JamiyaLedgerTests: XCTestCase {
         }
         XCTAssertFalse(j.canReport(payment(.share, "sara", to: "ali"), by: "sara", now: bh(1, 9)), "confirmed")
         XCTAssertTrue(j.canReport(payment(.share, "sara", to: "ali", .rejected), by: "ali", now: bh(1, 1)), "not received: as before")
-        XCTAssertTrue(j.reportLine(for: saras) { $0.capitalized }.hasSuffix("not answered for 3 days."))
+        // The rule stays at 3 days, the text says how long it really was.
+        for (now, days) in [(bh(1, 4, 13), 3), (bh(1, 5, 11), 3), (bh(1, 5, 13), 4), (bh(1, 31, 13), 30)] {
+            XCTAssertTrue(j.reportLine(for: saras, now: now) { $0.capitalized }.hasSuffix("not answered for \(days) days."), "\(days)")
+            XCTAssertEqual(j.waitingText(for: saras, me: "sara", receiver: "Ali", now: now), "Ali hasn't answered for \(days) days")
+        }
+        XCTAssertEqual(j.waitingText(for: saras, me: "sara", receiver: "Ali", now: bh(1, 4, 11)), "Ali hasn't confirmed it yet")
         XCTAssertTrue(ReportReason.choices(for: .jamiya).contains(ReportReason.paidNotConfirmed))
     }
 
@@ -376,8 +381,36 @@ final class JamiyaLedgerTests: XCTestCase {
             row.needsAction = true
             return row
         }
-        XCTAssertEqual(HomeViewModel.debtsFirst(invitations + rows).first?.id, rows.first?.id)
-        XCTAssertEqual(HomeViewModel.debtsFirst(invitations + rows).count, 4)
+        XCTAssertEqual(HomeViewModel.moneyFirst(invitations + rows).first?.id, rows.first?.id)
+        XCTAssertEqual(HomeViewModel.moneyFirst(invitations + rows).count, 4)
+    }
+
+    func testHomeShowsPaymentsToCheckThenPaymentsToMakeBeforeTheRest() {
+        func started(_ name: String, _ payments: [JamiyaPayment]) -> Jamiya {
+            var j = jamiya(payments: payments)
+            j.id = name
+            j.startDate = BenahTime.today
+            return j
+        }
+        let toCheck = HomeActivity(jamiya: started("check", [payment(.share, "sara", to: "ali", .sent, sent: .now)]), me: "ali")
+        let toPay = HomeActivity(jamiya: started("pay", []), me: "sara")
+        XCTAssertEqual([toCheck.badge, toPay.badge], ["To check", "Unpaid"])
+        var owe = toPay
+        owe.money = .owe
+        let others = (1...3).map { HomeActivity(invitation: other("i\($0)", dinars: 10), hostName: "Ali") }
+        XCTAssertEqual(HomeViewModel.moneyFirst(others + [toPay, toCheck, owe]).map(\.money), [.owe, .toCheck, .toPay, nil, nil, nil])
+        XCTAssertEqual(HomeViewModel.moneyFirst(others + [toPay]).dropFirst().map(\.id), others.map(\.id), "the rest keeps its order")
+    }
+
+    func testAnOpenPaymentPageShowsThePaymentAsItIsNow() {
+        let sent = payment(.share, "sara", to: "ali", .sent)
+        var j = jamiya(payments: [sent])
+        XCTAssertEqual(j.latest(sent).status, .sent)
+        j.payments?[sent.id]?.status = .rejected
+        XCTAssertEqual(j.latest(sent).status, .rejected)
+        XCTAssertTrue(j.canReport(j.latest(sent), by: "sara", now: bh(1, 1)))
+        j.payments = [:]
+        XCTAssertEqual(j.latest(sent), sent, "still shown if it's gone")
     }
 
     func testHomeDoesNotSayStartsTodayAfterTheStartDate() {

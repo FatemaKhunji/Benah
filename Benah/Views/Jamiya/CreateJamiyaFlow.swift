@@ -160,7 +160,7 @@ struct CreateJamiyaFlow: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     if !isEditing {
-                        StepProgressHeader(step: step, total: 4, label: stepLabel)
+                        StepProgressHeader(step: step, total: 4)
                     }
                     switch step {
                     case 1: basics
@@ -216,12 +216,6 @@ struct CreateJamiyaFlow: View {
             }
         }
         .toastHost()
-    }
-
-    /// The step's name. Safe even if a fast double tap pushes `step` past either end.
-    private var stepLabel: String {
-        let labels = ["Basics", "Amount", "Start date", "Invite"]
-        return labels[min(max(step, 1), labels.count) - 1]
     }
 
     private var nextTitle: String {

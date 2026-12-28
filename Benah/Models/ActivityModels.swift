@@ -35,6 +35,57 @@ struct AppNotification: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
     /// Who sent it (the rules check it's the signed-in sender).
     var fromUserId: String? = nil
+    /// What happened in a Jam'iya (JamiyaEvent), so the phone knows how to announce it without
+    /// reading the title. Text, not the enum: an app that doesn't know a value still shows the notification.
+    var event: String? = nil
+}
+
+/// What a Jam'iya notification is about. Most important first: when many arrive at once, the
+/// first ones are announced. The names are saved in Firestore: add new ones, never rename.
+enum JamiyaEvent: String, CaseIterable, Sendable {
+    /// Someone recorded a payment to me, or I haven't answered it yet.
+    case paymentToCheck
+    case paymentNotReceived
+    /// My payment is late (the phone also has its own reminder for this).
+    case paymentLate
+    /// Someone covered me, a new debt, one forgiven or cancelled out.
+    case debt
+    case paymentConfirmed
+    case roundStarted, started, completed
+    /// The host: two members swapped turns.
+    case turnsChanged
+    /// The host, or the person I owe, tapped Remind.
+    case paymentReminder, debtReminder
+    /// The automatic one, once a week (the phone also has its own).
+    case weeklyDebtReminder
+
+    /// Covered by the "Payment reminders" switch in Preferences.
+    var isReminder: Bool {
+        switch self {
+        case .paymentLate, .paymentReminder, .debtReminder, .weeklyDebtReminder: true
+        default: false
+        }
+    }
+
+    /// The banner's first line. The notification's own title goes under it.
+    var headline: String {
+        switch self {
+        case .paymentToCheck: "Payment to check"
+        case .paymentNotReceived: "Payment not received"
+        case .paymentLate, .paymentReminder: "Payment reminder"
+        case .debt: "Debt update"
+        case .paymentConfirmed: "Payment confirmed"
+        case .roundStarted: "Round started"
+        case .started: "Jam'iya started"
+        case .completed: "Jam'iya complete"
+        case .turnsChanged: "Turns changed"
+        case .debtReminder, .weeklyDebtReminder: "Debt reminder"
+        }
+    }
+}
+
+extension AppNotification {
+    var jamiyaEvent: JamiyaEvent? { module == .jamiya ? event.flatMap(JamiyaEvent.init(rawValue:)) : nil }
 }
 
 /// When the host last reminded an invited member: jamiyas/{id}/inviteReminders/{memberId}.
@@ -99,6 +150,8 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     /// The member the report is about (if any).
     var aboutUserId: String?
     var aboutName: String?
+    /// The Jam'iya payment it's about, when it was opened from one (see `id(forPayment:)`).
+    var paymentId: String? = nil
     var reason: String
     var details: String = ""
     /// The admin who took the report (X2), so two admins don't work on the same one.
@@ -117,4 +170,9 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     var repliedAt: Date?
     /// true when this is a question from Profile → Q&A (not a problem report).
     var isQuestion: Bool?
+
+    /// A payment's first report by each person has this fixed id: the security rules look it up
+    /// to let the admin who took it see the payment's proof and answer it.
+    static func id(forPayment paymentId: String, by reporterId: String) -> String { "\(paymentId)_\(reporterId)" }
+    var isLinkedToPayment: Bool { paymentId.map { id == Self.id(forPayment: $0, by: reporterId) } ?? false }
 }

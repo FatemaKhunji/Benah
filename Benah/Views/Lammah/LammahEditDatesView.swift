@@ -30,6 +30,9 @@ struct LammahEditDatesView: View {
     @State private var removeAfterSheet: Date?
     @State private var isSaving = false
     @State private var didLoad = false
+    /// Days offered before that weren't part of the tie: picking one again is confirmed first.
+    @State private var dropped: [Date: [DayPart]] = [:]
+    @State private var dayToAddBack: Date?
 
     private var pickedList: [DayTimes] {
         picked.map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
@@ -106,6 +109,16 @@ struct LammahEditDatesView: View {
             } message: {
                 Text("Nobody will be able to vote for it.")
             }
+            .alert("Select \(dayToAddBack?.lammahShortDay ?? "this day") again?",
+                   isPresented: Binding(get: { dayToAddBack != nil }, set: { if !$0 { dayToAddBack = nil } })) {
+                Button("Select it") {
+                    if let day = dayToAddBack { picked[day] = dropped[day] }
+                    dayToAddBack = nil
+                }
+                Button("Cancel", role: .cancel) { dayToAddBack = nil }
+            } message: {
+                Text("It wasn't one of the tied dates. Are you sure you want to select it again?")
+            }
         }
         .toastHost()
         .onAppear { load() }
@@ -120,6 +133,8 @@ struct LammahEditDatesView: View {
     private func toggle(_ day: Date) {
         if picked[day] != nil {
             remove(day)
+        } else if original[day] == nil, dropped[day] != nil {
+            dayToAddBack = day
         } else {
             // A day that was in the vote comes back with its time.
             picked[day] = original[day] ?? DayPart.allCases
@@ -136,13 +151,22 @@ struct LammahEditDatesView: View {
         didLoad = true
         // In a vote these are the days being voted on. Before the first vote, the days that
         // would go into it.
-        let inVote = lammah.stage == .dateVote || lammah.suggestedVoteDays.isEmpty
+        // After a tie, only the tied days start selected.
+        let tied = lammah.tiedDates
+        let inVote = !tied.isEmpty ? tied
+            : lammah.stage == .dateVote || lammah.suggestedVoteDays.isEmpty
             ? lammah.candidateDates : lammah.suggestedVoteDays
         for date in inVote {
             let day = BenahTime.startOfDay(date)
             if day >= BenahTime.today { picked[day] = lammah.offeredParts(on: day) }
         }
         original = picked
+        if !tied.isEmpty {
+            for date in lammah.allAskedDates {
+                let day = BenahTime.startOfDay(date)
+                if day >= BenahTime.today && picked[day] == nil { dropped[day] = lammah.offeredParts(on: day) }
+            }
+        }
         month = picked.keys.min() ?? BenahTime.today
     }
 

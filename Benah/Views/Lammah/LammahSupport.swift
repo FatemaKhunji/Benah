@@ -219,6 +219,8 @@ struct LammahCalendar: View {
     var onToggleWeek: ([Date], Bool) -> Void = { _, _ in }
     var selectedLegend: String = "Selected"
     var availableLegend: String = "Available"
+    /// How many people picked a day, shown under its number. nil = no counts on this calendar.
+    var pickCount: ((Date) -> Int)? = nil
 
     private var calendar: Calendar { BenahTime.calendar }
 
@@ -326,8 +328,14 @@ struct LammahCalendar: View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
         return Button { onTap(day) } label: {
-            Text("\(calendar.component(.day, from: day))")
-                .benahFont(.bodyMStrong)
+            VStack(spacing: 0) {
+                Text("\(calendar.component(.day, from: day))")
+                    .benahFont(.bodyMStrong)
+                if enabled, let count = pickCount?(day), count > 0 {
+                    Text("\(count)")
+                        .benahFont(.labelS)
+                }
+            }
             .foregroundStyle(selected ? Color.benah.textOnBrand
                              : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -343,6 +351,7 @@ struct LammahCalendar: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityLabel(day.lammahLongDay)
+        .accessibilityValue(enabled ? pickCount.map { "picked by \($0(day))" } ?? "" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

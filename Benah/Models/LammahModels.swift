@@ -81,6 +81,8 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var revoteVenueIds: [String]?
     /// Members who must look at their days again because the host added more days.
     var staleAvailabilityIds: [String]?
+    /// Every day members were asked about, kept once the list of days is narrowed or changed.
+    var askedDates: [Date]?
     /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).

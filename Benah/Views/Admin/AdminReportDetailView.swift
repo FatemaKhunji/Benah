@@ -123,17 +123,17 @@ struct AdminReportDetailView: View {
         Section {
             if let handler = report.handlerId {
                 if handler == myId {
-                    Label("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark")
-                        .foregroundStyle(Color.benah.brandNavy)
+                    statusBanner("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark",
+                                 color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
                     Button { Task { await release() } } label: {
                         Label("Give it back", systemImage: "arrow.uturn.backward")
                     }
                         .adminActionButton(.secondary)
                         .disabled(isWorking)
                 } else {
-                    Label("\(report.handlerName ?? "Another admin") is handling this \(report.noun)",
-                          systemImage: "person.crop.circle")
-                        .foregroundStyle(Color.benah.textSecondary)
+                    statusBanner("\(report.handlerName ?? "Another admin") is handling this \(report.noun)",
+                                 systemImage: "person.crop.circle",
+                                 color: Color.benah.textSecondary, tint: Color.benah.bgSunken)
                 }
             } else {
                 Button { Task { await take() } } label: {
@@ -152,6 +152,19 @@ struct AdminReportDetailView: View {
                                   : "Only the admin handling a report can resolve it.")
             }
         }
+    }
+
+    /// A coloured strip with an icon, instead of a line of text.
+    private func statusBanner(_ text: String, systemImage: String, color: Color, tint: Color) -> some View {
+        Label {
+            Text(text).benahFont(.bodyMStrong).foregroundStyle(color)
+        } icon: {
+            Image(systemName: systemImage).foregroundStyle(color)
+        }
+        .padding(Space.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .adminCardRow()
     }
 
     /// Only the admin who took the report can resolve it.
@@ -180,8 +193,12 @@ struct AdminReportDetailView: View {
         if let group, ReportReason.hostCanCheck(report.reason), group.hostId != report.reporterId {
             Section {
                 if let when = report.hostRemindedAt {
-                    Label("Host reminded \(when.formatted(.relative(presentation: .named)))", systemImage: "bell.badge")
+                    statusBanner("Host reminded \(when.formatted(.relative(presentation: .named)))",
+                                 systemImage: "bell.badge", color: Color.benah.warning, tint: Color.benah.brandSaffronTint)
+                    Text("When they've had time to check, choose what should happen below: No action needed if they fixed it, a warning or a restriction if not.")
+                        .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
+                        .adminCardRow()
                 } else {
                     Button { Task { await remindHost(group) } } label: {
                         if isWorking { ProgressView() } else { Label("Remind the host", systemImage: "bell") }
@@ -256,12 +273,11 @@ struct AdminReportDetailView: View {
                 let isOn = option == chosen
                 Button { chosen = option } label: {
                     HStack(alignment: .top, spacing: Space.s12) {
-                        // A circle to tick, so it's clear nothing is chosen yet.
                         RadioMark(isOn: isOn)
-                        BenahIconView(outcomeIcon(option), size: 18)
-                            .foregroundStyle(outcomeColor(option))
-                            .frame(width: 32, height: 32)
-                            .background(outcomeTint(option), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(outcomeTint(option))
+                            .frame(width: 40, height: 40)
+                            .overlay { BenahIconView(outcomeIcon(option), size: 18).foregroundStyle(outcomeColor(option)) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(option.title)
                                 .benahFont(.bodyMStrong)
@@ -269,12 +285,23 @@ struct AdminReportDetailView: View {
                             Text(option.detail(hasMoney: group?.hasMoney ?? false))
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
+                                .multilineTextAlignment(.leading)
                         }
                         Spacer(minLength: 0)
+                    }
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The chosen card takes its colour: yellow warning, red restriction.
+                    .background(isOn ? outcomeTint(option) : Color.benah.bgSurface,
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(isOn ? outcomeColor(option) : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .adminCardRow()
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         } header: {

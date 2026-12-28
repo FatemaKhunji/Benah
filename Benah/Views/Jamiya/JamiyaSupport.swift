@@ -203,6 +203,8 @@ struct InfoRow: View {
     let label: String
     let value: String
     var valueColor: Color = Color.benah.textPrimary
+    /// A payment method's icon before the value.
+    var method: JamiyaPayment.Method? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -210,10 +212,13 @@ struct InfoRow: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             Spacer(minLength: Space.s12)
-            Text(value)
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(valueColor)
-                .multilineTextAlignment(.trailing)
+            HStack(spacing: 6) {
+                if let method { PaymentMethodIcon(method: method.record, style: .inline) }
+                Text(value)
+                    .benahFont(.bodyMStrong)
+                    .multilineTextAlignment(.trailing)
+            }
+            .foregroundStyle(valueColor)
         }
         .accessibilityElement(children: .combine)
     }
@@ -515,8 +520,24 @@ struct MemberRow: View {
     var avatarName: String? = nil
     /// Host only, for an invited member who hasn't answered: a small bell to remind them.
     var onRemind: (() -> Void)? = nil
+    /// A small icon before `detail`, only when both fit on one line.
+    var detailMethod: JamiyaPayment.Method? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder private var detailLine: some View {
+        if let detailMethod {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s4) {
+                    PaymentMethodIcon(method: detailMethod.record, style: .inline)
+                    Text(detail).lineLimit(1)
+                }
+                Text(detail)
+            }
+        } else {
+            Text(detail)
+        }
+    }
 
     /// A long badge ("Owes Abdulrahman") or very large text would squeeze the name: the badge goes under it.
     private var badgeBelow: Bool { typeSize.isAccessibilitySize || (badge?.count ?? 0) > 12 }
@@ -535,7 +556,7 @@ struct MemberRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                     if !detail.isEmpty {
-                        Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                        detailLine.benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
                     if badgeBelow { badgeView.padding(.top, 2) }
                 }

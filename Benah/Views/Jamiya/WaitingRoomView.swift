@@ -19,7 +19,6 @@ struct WaitingRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showInvite = false
-    @State private var confirmDecline = false
     @State private var busy = false
     @State private var showEdit = false
     @State private var showChooseTurn = false
@@ -43,24 +42,8 @@ struct WaitingRoomView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.s16) {
-                JamiyaTitle(title: jamiya.name,
-                            subtitle: isHost ? nil : "Hosted by \(hostName)",
-                            spokenState: "Waiting to start")
-
-                if isInvited {
-                    invitationCard
-                } else {
-                    startNotice
-                    detailsCard
-                    joinCodeCard
-                    membersCard
-                }
-            }
-            .padding(.horizontal, Space.s20)
-            .padding(.top, Space.s8)
-            .padding(.bottom, Space.s24)
+        Group {
+            if isInvited { invitation } else { room }
         }
         .safeAreaInset(edge: .bottom) {
             // Anyone without a turn yet: one clear button to pick it.
@@ -70,11 +53,10 @@ struct WaitingRoomView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if isHost {
                     Menu {
-                        Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
                         Button { showChooseTurn = true } label: {
                             Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                         }
-                        // Invite and Share are already on the screen (button + join code card).
+                        // Edit, Invite and Share are already on the screen.
                         Divider()
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Jam'iya", systemImage: "trash")
@@ -85,7 +67,6 @@ struct WaitingRoomView: View {
                     .accessibilityLabel("More options")
                 } else {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
-                              shareText: shareText,
                               onLeave: { await leave() },
                               module: .jamiya,
                               onSchedule: { showChooseTurn = true }, showsJamiyaRules: true,
@@ -134,45 +115,38 @@ struct WaitingRoomView: View {
             Text("Every member will be told it was cancelled. This can't be undone.")
         }
         .task(id: jamiya.id) { await listenSwaps() }
-        .alert("Decline the invitation?", isPresented: $confirmDecline) {
-            Button("Decline", role: .destructive) { Task { await declineInvitation() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("\(hostName) will be notified.")
+    }
+
+    private var room: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                JamiyaTitle(title: jamiya.name,
+                            subtitle: isHost ? nil : "Hosted by \(hostName)",
+                            spokenState: "Waiting to start")
+
+                startNotice
+                detailsCard
+                joinCodeCard
+                membersCard
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s8)
+            .padding(.bottom, Space.s24)
         }
     }
 
     // MARK: - Invited
 
-    private var invitationCard: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            HStack(spacing: Space.s12) {
-                AvatarView(initials: hostName.initials)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(hostName) invited you").benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    if !jamiya.description.isEmpty {
-                        Text(jamiya.description).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                    }
-                }
-            }
-            Divider()
-            InfoRow(label: "Monthly contribution", value: jamiya.monthlyContribution.formatted())
-            InfoRow(label: "Contributing members", value: "\(jamiya.memberCount)")
-            InfoRow(label: "Expected payout per turn", value: jamiya.payout.formatted())
-            InfoRow(label: "Frequency", value: "Monthly")
-            Button("Accept invitation") {
-                // The rules are accepted for each Jam'iya.
-                showAgreement = true
-            }
-                .buttonStyle(.benah(.primary))
-                .disabled(busy)
-                .needsConnection()
-            Button("Decline") { confirmDecline = true }
-                .buttonStyle(.benah(.tertiary))
-                .disabled(busy)
-        }
-        .benahCard()
+    private var invitation: some View {
+        InvitationDetailLayout(module: .jamiya, title: jamiya.name, hostName: hostName,
+                               description: jamiya.description,
+                               rows: [.init(icon: .banknote, text: "\(jamiya.monthlyContribution.formatted()) a month"),
+                                      .init(icon: .users, text: "\(jamiya.memberCount) contributing members"),
+                                      .init(icon: .calendar, text: "\(jamiya.payout.formatted()) when it's your turn")],
+                               busy: busy,
+                               onDecline: { Task { await declineInvitation() } },
+                               // The rules are accepted for each Jam'iya.
+                               onAccept: { showAgreement = true })
     }
 
     // MARK: - Details (this is the review: everything can change until the start)
@@ -344,8 +318,7 @@ struct WaitingRoomView: View {
     private func memberDetail(_ uid: String) -> String {
         if uid == myId { return isHost ? "You · Host" : "You" }
         if uid == jamiya.hostId { return "Host" }
-        if jamiya.invited.contains(uid) { return "" } // the "Invited" badge says it
-        return "Joined"
+        return "" // the badge says "Invited", or their turn
     }
 
     private func memberBadge(_ uid: String) -> (text: String, tone: BadgeTone) {
@@ -486,18 +459,16 @@ struct WaitingRoomView: View {
     }
 }
 
-/// "Step 4 of 4 ··· Invite" with four bars (create flow and host waiting room).
+/// "Step 4 of 4" with four bars (create flow). The page's own title says what the step is.
 struct StepProgressHeader: View {
     let step: Int
     let total: Int
-    let label: String
 
     var body: some View {
         VStack(spacing: Space.s8) {
             HStack {
                 Text("Step \(step) of \(total)").benahFont(.labelM).foregroundStyle(Color.benah.jamiya)
                 Spacer()
-                Text(label).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
             HStack(spacing: 6) {
                 ForEach(1...total, id: \.self) { index in
@@ -508,6 +479,6 @@ struct StepProgressHeader: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(step) of \(total), \(label)")
+        .accessibilityLabel("Step \(step) of \(total)")
     }
 }

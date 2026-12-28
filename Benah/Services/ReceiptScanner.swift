@@ -47,6 +47,13 @@ enum ReceiptScanner {
         }.value
     }
 
+    /// The rows of a payment screenshot, for ReferenceFinder. Never logged: they show payment details.
+    static func privateRows(in image: UIImage) async throws -> [String] {
+        guard let picture = image.cgImage else { throw Failure() }
+        let orientation = CGImagePropertyOrientation(image.imageOrientation)
+        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]) }.value
+    }
+
     private struct Photo { let image: CGImage; let orientation: CGImagePropertyOrientation }
 
     /// The ways to read a photo, the most likely one first. Vision reads best the language

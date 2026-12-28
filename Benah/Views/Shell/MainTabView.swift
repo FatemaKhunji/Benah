@@ -54,6 +54,9 @@ struct MainTabView: View {
             LocalNotifier.shared.isMuted = { [session] groupId in
                 session.currentUser?.hasMuted(groupId) ?? false
             }
+            LocalNotifier.shared.allows = { [session] event in
+                !event.isReminder || session.currentUser?.wantsNotifications(about: .paymentReminders) ?? true
+            }
             LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
             // First log in on a new phone (no sign-up here, so the permissions screen never
             // showed): ask about notifications once, with iOS's own pop-up.

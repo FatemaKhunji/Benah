@@ -107,7 +107,7 @@ struct LammahHomeView: View {
             LammahDetailView(lammahId: id)
         }
         .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(lammahs: invitations) { names.name($0) }
+            InvitationsSheet(lammahs: invitations, showsModule: false) { names.name($0) }
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .fullScreenCover(isPresented: $showCreate) {

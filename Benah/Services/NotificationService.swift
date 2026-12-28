@@ -36,13 +36,14 @@ final class NotificationService {
               body: String,
               groupId: String? = nil,
               referenceId: String? = nil,
-              from senderId: String? = nil) async throws {
+              from senderId: String? = nil,
+              event: JamiyaEvent? = nil) async throws {
         var failure: Error?
         for userId in Set(userIds) {
             let notification = AppNotification(id: store.newId(), kind: kind, module: module,
                                                title: title, body: body,
                                                groupId: groupId, referenceId: referenceId,
-                                               fromUserId: senderId)
+                                               fromUserId: senderId, event: event?.rawValue)
             // One person's failure doesn't stop the others from being told.
             do { try await create(notification, for: userId) } catch { failure = error }
         }

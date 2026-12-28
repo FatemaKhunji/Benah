@@ -144,6 +144,22 @@ enum JamiyaListGroup: Equatable, Sendable {
     case invitation, waiting, active, completed
 }
 
+/// The filter button on the Jam'iya tab, with the same names as its sections.
+enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
+    case all = "All", waiting = "Waiting to start", active = "In progress", completed = "Completed"
+    var id: Self { self }
+
+    /// Shown when nothing matches.
+    var emptyText: String {
+        switch self {
+        case .all: "No Jam'iyas yet"
+        case .waiting: "No Jam'iyas waiting to start"
+        case .active: "No Jam'iyas in progress"
+        case .completed: "No completed Jam'iyas yet"
+        }
+    }
+}
+
 extension Jamiya {
     func listGroup(for uid: String?) -> JamiyaListGroup {
         if let uid, invited.contains(uid) { return .invitation }

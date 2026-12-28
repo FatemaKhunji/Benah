@@ -197,9 +197,7 @@ struct AdminManageView: View {
                                 .foregroundStyle(Color.benah.textPrimary)
                             Spacer()
                             Button("End") { ending = item }
-                                .benahFont(.labelM)
-                                .foregroundStyle(Color.benah.danger)
-                                .buttonStyle(.plain)
+                                .buttonStyle(.benah(.destructive, size: .small))
                         }
                         if !item.body.isEmpty {
                             Text(item.body)
@@ -216,6 +214,7 @@ struct AdminManageView: View {
             Button { showCompose = true } label: {
                 Label("New announcement", systemImage: "plus")
             }
+            .adminActionButton()
             .disabled(isWorking)
         } header: {
             Text("Announcements")

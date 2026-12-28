@@ -122,7 +122,16 @@ struct AdminGroupActivitySection: View {
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
             }
-            ForEach(events) { row($0) }
+            // One card with a timeline: newest at the top.
+            if !events.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
+                        row(event, isLast: index == events.count - 1)
+                    }
+                }
+                .benahCard()
+                .adminCardRow()
+            }
         } header: {
             Text("What's happening")
         } footer: {
@@ -140,31 +149,28 @@ struct AdminGroupActivitySection: View {
         }
     }
 
-    private func row(_ event: AdminGroupEvent) -> some View {
+    private func row(_ event: AdminGroupEvent, isLast: Bool) -> some View {
         let isNew = event.date.map { d in reviewStarted.map { d > $0 } ?? false } ?? false
-        return HStack(alignment: .top, spacing: Space.s12) {
-            BenahIconView(event.icon, size: 16)
-                .foregroundStyle(event.isWarning ? Color.benah.danger : Color.benah.brandNavy)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.text)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+        let color = event.isWarning ? Color.benah.danger : event.date == nil ? Color.benah.textTertiary : group.module.color
+        return TimelineRow(isDone: true, isLast: isLast, color: color) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                HStack(spacing: Space.s8) {
+                    BenahIconView(event.icon, size: 14).foregroundStyle(color)
+                    Text(event.text)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                }
                 Text(event.detail)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-            }
-            Spacer(minLength: Space.s8)
-            VStack(alignment: .trailing, spacing: Space.s4) {
-                if let date = event.date {
-                    Text(date, format: .relative(presentation: .named))
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textTertiary)
-                }
-                if isNew {
-                    Text("New")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.danger)
+                HStack(spacing: Space.s8) {
+                    if let date = event.date {
+                        TimelineChip(text: date.formatted(.relative(presentation: .named)),
+                                     color: Color.benah.textSecondary, tint: Color.benah.bgSunken)
+                    }
+                    if isNew {
+                        TimelineChip(text: "New", color: Color.benah.danger, tint: Color.benah.dangerTint)
+                    }
                 }
             }
         }

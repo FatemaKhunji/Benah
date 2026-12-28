@@ -115,34 +115,59 @@ struct AdminGroupDetailView: View {
         }
     }
 
+    /// The group's numbers as tiles, two per row, instead of a list of text.
     private var details: some View {
         Section {
-            LabeledContent("Host", value: name(current.hostId))
-            switch current.source {
-            case .jamiya(let j):
-                LabeledContent("Monthly amount", value: j.monthlyContribution.formatted())
-                LabeledContent("Members", value: "\(j.memberIds.count) of \(j.memberCount)")
-                if j.status == .active {
-                    LabeledContent("Round", value: "\(j.currentRound) of \(j.memberCount)")
-                    LabeledContent("Paid this round",
-                                   value: "\(j.roundProgress.done) of \(j.roundProgress.total)")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s12), GridItem(.flexible(), spacing: Space.s12)],
+                      spacing: Space.s12) {
+                ForEach(detailTiles, id: \.label) { tile in
+                    AdminInfoTile(icon: tile.icon, label: tile.label, value: tile.value,
+                                  color: tile.color ?? current.module.color, tint: tile.tint ?? current.module.tint)
                 }
-                LabeledContent("Join code", value: j.joinCode)
-            case .lammah(let l):
-                LabeledContent("People", value: "\(l.participantIds.count)")
-                LabeledContent("Date", value: l.confirmedDate?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? "Not chosen yet")
-                if let venue = l.confirmedVenue { LabeledContent("Place", value: venue.name) }
-            case .qattah(let q):
-                LabeledContent("Type", value: q.kind.rawValue.capitalized)
-                if let target = q.target, q.kind == .target {
-                    LabeledContent("Target", value: target.formatted())
-                } else {
-                    LabeledContent("Total", value: q.total.formatted())
-                }
-                LabeledContent("Collected", value: q.collected.formatted())
             }
+            .adminCardRow()
         }
-        .benahFont(.bodyM)
+    }
+
+    private struct DetailTile {
+        let icon: BenahIcon
+        let label: String
+        let value: String
+        var color: Color? = nil
+        var tint: Color? = nil
+    }
+
+    private var detailTiles: [DetailTile] {
+        var tiles = [DetailTile(icon: .user, label: "Host", value: name(current.hostId),
+                                color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)]
+        switch current.source {
+        case .jamiya(let j):
+            tiles.append(DetailTile(icon: .banknote, label: "Monthly amount", value: j.monthlyContribution.formatted()))
+            tiles.append(DetailTile(icon: .users, label: "Members", value: "\(j.memberIds.count) of \(j.memberCount)"))
+            if j.status == .active {
+                tiles.append(DetailTile(icon: .refresh, label: "Round", value: "\(j.currentRound) of \(j.memberCount)"))
+                let paid = j.roundProgress
+                tiles.append(DetailTile(icon: .check, label: "Paid this round", value: "\(paid.done) of \(paid.total)",
+                                        color: paid.done == paid.total ? Color.benah.success : Color.benah.warning,
+                                        tint: paid.done == paid.total ? Color.benah.successTint : Color.benah.warningTint))
+            }
+            tiles.append(DetailTile(icon: .link, label: "Join code", value: j.joinCode))
+        case .lammah(let l):
+            tiles.append(DetailTile(icon: .users, label: "People", value: "\(l.participantIds.count)"))
+            tiles.append(DetailTile(icon: .calendar, label: "Date",
+                                    value: l.confirmedDate?.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) ?? "Not chosen yet"))
+            if let venue = l.confirmedVenue { tiles.append(DetailTile(icon: .pin, label: "Place", value: venue.name)) }
+        case .qattah(let q):
+            tiles.append(DetailTile(icon: .receipt, label: "Type", value: q.kind.rawValue.capitalized))
+            if let target = q.target, q.kind == .target {
+                tiles.append(DetailTile(icon: .target, label: "Target", value: target.formatted()))
+            } else {
+                tiles.append(DetailTile(icon: .banknote, label: "Total", value: q.total.formatted()))
+            }
+            tiles.append(DetailTile(icon: .check, label: "Collected", value: q.collected.formatted(),
+                                    color: Color.benah.success, tint: Color.benah.successTint))
+        }
+        return tiles
     }
 
     private var members: some View {
@@ -172,58 +197,60 @@ struct AdminGroupDetailView: View {
                 Label {
                     Text(current.manageSummary)
                         .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                        .foregroundStyle(Color.benah.textPrimary)
                 } icon: {
-                    BenahIconView(.info, size: 16).foregroundStyle(Color.benah.brandNavy)
+                    BenahIconView(.info, size: 16).foregroundStyle(Color.benah.info)
                 }
+                .padding(Space.s12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .adminCardRow()
                 // Works on running groups too: it doesn't touch members, turns or payments.
                 Button { Task { await toggleReview() } } label: {
-                    actionRow(review == nil ? "Put under review" : "End the review",
-                              detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). People can join again after." }
-                                ?? "Nobody new can join while you look at it. Members see a banner; payments carry on.",
-                              icon: .shield)
+                    AdminControlCard(title: review == nil ? "Put under review" : "End the review",
+                                     detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). People can join again after." }
+                                        ?? "Nobody new can join while you look at it. Members see a banner; payments carry on.",
+                                     icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
+                                     isWorking: isWorking)
                 }
+                .buttonStyle(.plain)
+                .adminCardRow()
                 .disabled(isWorking)
 
                 Button { error = nil; showRemove = true } label: {
-                    actionRow("Remove a member",
-                              detail: current.removeBlockedReason ?? "Choose who. They and the host are told.",
-                              icon: .minus)
+                    AdminControlCard(title: "Remove a member",
+                                     detail: current.removeBlockedReason ?? "Choose who. They and the host are told.",
+                                     icon: .minus, color: Color.benah.warning, tint: Color.benah.warningTint,
+                                     isEnabled: current.canRemoveMembers)
                 }
+                .buttonStyle(.plain)
+                .adminCardRow()
                 .disabled(isWorking || !current.canRemoveMembers)
 
                 Button { note = ""; confirmClose = true } label: {
-                    actionRow("Close group",
-                              detail: current.closeBlockedReason ?? "Ends it for everyone. Kept for history.",
-                              icon: .lock)
+                    AdminControlCard(title: "Close group",
+                                     detail: current.closeBlockedReason ?? "Ends it for everyone. Kept for history.",
+                                     icon: .lock, color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint,
+                                     isEnabled: current.canClose)
                 }
+                .buttonStyle(.plain)
+                .adminCardRow()
                 .disabled(isWorking || !current.canClose)
 
-                Button(role: .destructive) { note = ""; confirmDelete = true } label: {
-                    actionRow("Delete group",
-                              detail: current.deleteBlockedReason ?? "Only for fake or test groups. Can't be undone.",
-                              icon: .trash)
+                Button { note = ""; confirmDelete = true } label: {
+                    AdminControlCard(title: "Delete group",
+                                     detail: current.deleteBlockedReason ?? "Only for fake or test groups. Can't be undone.",
+                                     icon: .trash, color: Color.benah.danger, tint: Color.benah.dangerTint,
+                                     isEnabled: current.canDelete)
                 }
+                .buttonStyle(.plain)
+                .adminCardRow()
                 .disabled(isWorking || !current.canDelete)
             } header: {
                 Text("Group controls")
             } footer: {
                 Text("Each action asks for Face ID and is saved in the action log.")
             }
-        }
-    }
-
-    private func actionRow(_ title: String, detail: String, icon: BenahIcon) -> some View {
-        HStack(spacing: Space.s12) {
-            BenahIconView(icon, size: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).benahFont(.bodyMStrong)
-                Text(detail)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            Spacer()
-            if isWorking { ProgressView() }
         }
     }
 

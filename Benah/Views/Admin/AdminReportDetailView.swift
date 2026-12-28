@@ -125,7 +125,9 @@ struct AdminReportDetailView: View {
                 if handler == myId {
                     Label("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark")
                         .foregroundStyle(Color.benah.brandNavy)
-                    Button("Give it back") { Task { await release() } }
+                    Button { Task { await release() } } label: {
+                        Label("Give it back", systemImage: "arrow.uturn.backward")
+                    }
                         .adminActionButton(.secondary)
                         .disabled(isWorking)
                 } else {
@@ -182,9 +184,10 @@ struct AdminReportDetailView: View {
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
                     Button { Task { await remindHost(group) } } label: {
-                        if isWorking { ProgressView() } else { Text("Remind the host") }
+                        if isWorking { ProgressView() } else { Label("Remind the host", systemImage: "bell") }
                     }
-                    .adminActionButton(.secondary)
+                    // Saffron, so it isn't mistaken for "Give it back" (navy).
+                    .adminColorButton(Color.benah.warning, tint: Color.benah.brandSaffronTint)
                     .disabled(isWorking)
                 }
             } header: {

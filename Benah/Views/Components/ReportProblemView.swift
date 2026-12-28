@@ -252,55 +252,61 @@ struct ReportProblemView: View {
     }
 }
 
-/// One of my reports, in one line: what it was, where it's at, and a 3-step bar
-/// (Sent → An admin is looking at it → Dealt with). Simple, so it's easy to scan.
+/// One of my reports as a small timeline (Sarah's sketch, 28 Dec): the reason on top, then
+/// ● Sent [date] → ● An admin is looking at it → ● Done. Steps not reached yet are grey.
 struct ReportProgressRow: View {
     let report: Report
 
-    /// 1 sent, 2 an admin took it, 3 dealt with.
-    private var step: Int {
-        report.status == .resolved ? 3 : report.handlerId != nil ? 2 : 1
-    }
-    private var stepText: String {
-        switch step {
-        case 3: "Dealt with"
-        case 2: "An admin is looking at it"
-        default: "Sent · waiting for an admin"
-        }
-    }
+    private var isTaken: Bool { report.handlerId != nil || report.status == .resolved }
+    private var isDone: Bool { report.status == .resolved }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
+        VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .firstTextBaseline) {
                 Text(report.reason)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer(minLength: Space.s8)
-                StatusBadge(step == 3 ? "Done" : "Open", tone: step == 3 ? .success : .warning)
+                StatusBadge(isDone ? "Done" : "Open", tone: isDone ? .success : .warning)
             }
-            HStack(spacing: 4) {
-                ForEach(1...3, id: \.self) { i in
-                    Capsule()
-                        .fill(i <= step ? (step == 3 ? Color.benah.success : Color.benah.brandNavy)
-                                        : Color.benah.textTertiary.opacity(0.3))
-                        .frame(height: 4)
+            VStack(alignment: .leading, spacing: 0) {
+                TimelineRow(isDone: true, color: Color.benah.brandNavy) {
+                    HStack(spacing: Space.s8) {
+                        Text("Sent").benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
+                        TimelineChip(text: report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                    }
                 }
-            }
-            Text("\(stepText) · sent \(report.createdAt.formatted(.dateTime.day().month(.abbreviated)))")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-            if report.status == .resolved, let outcome = report.outcome {
-                let advice = AdminService.moneyAdvice(reason: report.reason, outcome: outcome)
-                if !advice.isEmpty {
-                    Text(advice.trimmingCharacters(in: .whitespaces))
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                TimelineRow(isDone: isTaken, color: Color.benah.brandNavy) {
+                    TimelineChip(text: isTaken ? "An admin is looking at it" : "Waiting for an admin",
+                                 color: isTaken ? Color.benah.brandNavy : Color.benah.textSecondary,
+                                 tint: isTaken ? Color.benah.brandNavyTint : Color.benah.bgSunken)
+                }
+                TimelineRow(isDone: isDone, isLast: true, color: Color.benah.success) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        HStack(spacing: Space.s8) {
+                            Text("Done")
+                                .benahFont(.bodyM)
+                                .foregroundStyle(isDone ? Color.benah.textPrimary : Color.benah.textTertiary)
+                            if let at = report.resolvedAt, isDone {
+                                TimelineChip(text: at.formatted(.dateTime.day().month(.abbreviated)),
+                                             color: Color.benah.success, tint: Color.benah.successTint)
+                            }
+                        }
+                        if isDone, let outcome = report.outcome {
+                            let advice = AdminService.moneyAdvice(reason: report.reason, outcome: outcome)
+                            if !advice.isEmpty {
+                                Text(advice.trimmingCharacters(in: .whitespaces))
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
+                        }
+                    }
                 }
             }
         }
         .padding(.vertical, Space.s4)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(report.reason). \(stepText).")
+        .accessibilityLabel("\(report.reason). \(isDone ? "Done" : isTaken ? "An admin is looking at it" : "Sent, waiting for an admin").")
     }
 }
 

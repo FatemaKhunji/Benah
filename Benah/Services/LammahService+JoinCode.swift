@@ -19,6 +19,7 @@ extension LammahService {
         let myId = me.id
         guard !me.isLimited else { throw LammahError.invalid("Your account can't join groups right now") }
         try await GroupReview.ensureOpen(lammahId, store: store)
+        try await PauseCheck.ensureAllowed(.lammah, .join, me: me, store: store)
         let lammah = try await change(lammahId) { lammah in
             guard lammah.stage != .completed else { throw LammahError.invalid("This Lammah has already happened") }
             if lammah.invitedIds.contains(myId) {

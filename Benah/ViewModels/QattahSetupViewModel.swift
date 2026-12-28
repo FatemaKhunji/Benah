@@ -335,6 +335,9 @@ final class QattahSetupViewModel {
         }
 
         do {
+            if let me = session.currentUser {   // Manage → Emergency controls (task X5)
+                try await PauseCheck.ensureAllowed(.qattah, .create, me: me, store: session.store)
+            }
             try await session.store.create(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)")
             let hostName = session.currentUser?.fullName ?? "Someone"
             let body: String = switch savedKind {

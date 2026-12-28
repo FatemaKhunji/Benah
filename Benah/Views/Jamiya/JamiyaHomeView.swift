@@ -206,10 +206,10 @@ struct JamiyaHomeView: View {
             VStack(spacing: Space.s8) {
                 Button("Create a Jam'iya") { showCreate = true }
                     .buttonStyle(.benah(.primary))
-                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
+                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .create))
                 Button("Join with a code") { showJoinWithCode = true }
                     .buttonStyle(.benah(.secondary))
-                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
+                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .join))
             }
             .padding(.top, Space.s8)
         }

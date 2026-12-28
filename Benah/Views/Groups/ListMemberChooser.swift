@@ -49,9 +49,16 @@ struct ListMemberChooser: View {
                         } label: {
                             HStack(spacing: Space.s12) {
                                 AvatarView(initials: names.name(id).initials)
-                                Text(names.name(id))
-                                    .benahFont(.bodyMStrong)
-                                    .foregroundStyle(Color.benah.textPrimary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(names.name(id))
+                                        .benahFont(.bodyMStrong)
+                                        .foregroundStyle(Color.benah.textPrimary)
+                                    if let phone = names.phone(id) {
+                                        Text(phone)
+                                            .benahFont(.caption)
+                                            .foregroundStyle(Color.benah.textSecondary)
+                                    }
+                                }
                                 Spacer()
                                 Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                                     .font(.title2)

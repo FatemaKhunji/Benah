@@ -7,7 +7,7 @@ import Foundation
 
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement }
+    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement, spike, watch }
     enum Goal: Equatable, Sendable { case reports(ReportTab, ReportKind = .reports), manage }
 
     let kind: Kind
@@ -33,9 +33,35 @@ struct AdminNotice: Identifiable, Equatable, Sendable {
 enum AdminNeedsYou {
     /// New reports nobody took, my reports in progress, appeals waiting, and announcements
     /// that are still showing. Empty when nothing needs the admin.
+    /// Reports about one feature in the last hour that make Needs you say "consider looking".
+    static let spikeCount = 5
+
     static func todos(reports: [Report], announcements: [Announcement], me: String,
-                      now: Date = .now) -> [AdminTodo] {
+                      now: Date = .now, features: FeatureStatus? = nil) -> [AdminTodo] {
         var items: [AdminTodo] = []
+        // Many reports about one feature in the last hour: look before deciding anything
+        // (5 reports can be about the same person). It never pauses anything by itself.
+        let lastHour = reports.filter { $0.createdAt > now.addingTimeInterval(-3600) && ReportKind.reports.matches($0) }
+        for module in Module.allCases {
+            let these = lastHour.filter { $0.module == module }
+            guard these.count >= spikeCount else { continue }
+            let groups = Set(these.compactMap(\.groupId)).count
+            items.append(AdminTodo(kind: .spike,
+                                   title: "\(these.count) reports in \(module.displayName) in the last hour",
+                                   detail: "About \(groups == 1 ? "1 group" : "\(groups) groups") · consider looking before pausing anything",
+                                   goal: .reports(.new, .reports)))
+        }
+        // A pause ended in the last 24 hours: watch for new reports about it.
+        for module in Module.allCases {
+            guard let ended = features?.pause(module)?.finishedAt(now: now),
+                  now.timeIntervalSince(ended) < 24 * 3600 else { continue }
+            let since = reports.filter { $0.module == module && $0.createdAt > ended && ReportKind.reports.matches($0) }.count
+            items.append(AdminTodo(kind: .watch,
+                                   title: "\(module.displayName) pause ended \(ended.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))",
+                                   detail: since == 0 ? "No new reports since · keep an eye on it for 24 hours"
+                                                      : "\(since) new \(since == 1 ? "report" : "reports") since · check them",
+                                   goal: .reports(.new, .reports)))
+        }
         let open = reports.filter { $0.status == .open }
         let new = open.filter { $0.handlerId == nil }
         let appeals = new.filter(\.isAppeal)

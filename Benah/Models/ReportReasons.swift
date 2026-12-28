@@ -69,6 +69,8 @@ enum ReportTab: String, CaseIterable, Identifiable, Sendable {
 
 /// Reports screen, on top: what kind of thing members sent.
 enum ReportKind: String, CaseIterable, Identifiable, Sendable {
+    /// Everything members sent: reports, appeals and questions together.
+    case all
     /// Problems from "Report a problem" in a group.
     case reports
     /// Restricted members asking to lift their restriction.
@@ -78,6 +80,7 @@ enum ReportKind: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .all: "All"
         case .reports: "Reports"
         case .appeals: "Appeals"
         case .questions: "Questions"
@@ -86,6 +89,7 @@ enum ReportKind: String, CaseIterable, Identifiable, Sendable {
 
     func matches(_ report: Report) -> Bool {
         switch self {
+        case .all: true
         case .reports: !report.isAppeal && !report.isAsk
         case .appeals: report.isAppeal
         case .questions: report.isAsk

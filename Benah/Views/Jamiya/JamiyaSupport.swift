@@ -139,9 +139,16 @@ final class MemberNames {
     static let shared = MemberNames()
 
     private(set) var names: [String: String] = [:]
+    /// Phone numbers, shown under names in Your lists ("" when someone signed up by email).
+    private(set) var phones: [String: String] = [:]
     private var loading: Set<String> = []
 
     func name(_ id: String) -> String { names[id] ?? "Member" }
+    /// "+973 3333 4444", or nil when there's no number.
+    func phone(_ id: String) -> String? {
+        guard let number = phones[id], !number.isEmpty else { return nil }
+        return PhoneFormat.display(number)
+    }
     func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
 
     /// In lists of payments: just "You" for me, so it never wraps.
@@ -161,10 +168,11 @@ final class MemberNames {
     func display(_ id: String, me: String?) -> String { id == me ? "\(name(id)) (You)" : name(id) }
 
     func load(_ ids: [String], from store: DataStore) async {
-        for id in ids where names[id] == nil && !loading.contains(id) {
+        for id in ids where (names[id] == nil || phones[id] == nil) && !loading.contains(id) {
             loading.insert(id)
             if let user = try? await store.get(AppUser.self, at: FirestorePath.user(id)) {
                 names[id] = user.fullName
+                phones[id] = user.phone
             }
             loading.remove(id)
         }

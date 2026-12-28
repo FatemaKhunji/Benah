@@ -295,13 +295,11 @@ struct AdminPersonView: View {
                     .adminActionButton()
                     .disabled(isWorking)
                 } else {
-                    // The same red button as in the Restrict sheet.
+                    // The same light-red button as in the Restrict sheet.
                     Button(role: .destructive) { showRestrict = true } label: {
-                        Label("Restrict account", systemImage: "nosign")
+                        Text("Restrict account")
                     }
-                    .buttonStyle(AdminColorButtonStyle(color: Color.benah.textOnBrand, tint: Color.benah.danger))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .adminActionButton(.destructive)
                     .disabled(isWorking)
                 }
             } footer: {
@@ -469,12 +467,10 @@ struct AdminRestrictSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button { confirm = true } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else {
-                        Label("Restrict account", systemImage: "nosign")
-                    }
+                    if isWorking { ProgressView().tint(Color.benah.danger) } else { Text("Restrict account") }
                 }
-                // Red, like Restrict everywhere else.
-                .buttonStyle(AdminColorButtonStyle(color: Color.benah.textOnBrand, tint: Color.benah.danger))
+                // The same light-red button as on the person's page.
+                .buttonStyle(.benah(.destructive))
                 .disabled(isWorking)
                 .padding(Space.s20)
                 .background(.bar)

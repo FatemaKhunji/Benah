@@ -118,9 +118,18 @@ struct AdminGroupActivitySection: View {
         let events = AdminGroupActivity.events(for: group, receipts: receipts, name: name)
         Section {
             if events.isEmpty {
-                Text("Nothing yet. Payments and answers show here as they happen.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
+                // Nothing to show yet: say when it started, so the page isn't just empty.
+                Label {
+                    Text("Nothing has happened yet. \(group.name) was created on \(group.createdAt.formatted(.dateTime.day().month(.abbreviated).year())).")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                } icon: {
+                    Image(systemName: "hourglass").foregroundStyle(Color.benah.info)
+                }
+                .padding(Space.s12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .adminCardRow()
             }
             // One card with a timeline: newest at the top.
             if !events.isEmpty {
@@ -175,5 +184,88 @@ struct AdminGroupActivitySection: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Put the group under review" from a report opens this: is it under review, the button,
+/// and what's happening in the group (so the review has something to look at).
+struct AdminGroupReviewView: View {
+    let group: AdminGroup
+    let names: [String: AppUser]
+
+    @Environment(AppSession.self) private var session
+    @State private var review: GroupReview?
+    @State private var isWorking = false
+    @State private var error: String?
+    @State private var done: String?
+
+    var body: some View {
+        List {
+            Section {
+                AdminHeader(overline: review == nil ? "Not under review" : "Under review", title: group.name)
+                    .adminListHeaderRow()
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.benah.danger)
+            }
+            if let done {
+                Label(done, systemImage: "checkmark.circle").foregroundStyle(Color.benah.success)
+            }
+            Section {
+                Label {
+                    Text(review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())). Nobody new can join; members see a banner; payments carry on." }
+                         ?? "While it's under review, nobody new can join. Members see a banner, and payments carry on.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textPrimary)
+                } icon: {
+                    Image(systemName: "checkmark.shield").foregroundStyle(Color.benah.info)
+                }
+                .padding(Space.s12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .adminCardRow()
+                Button { Task { await toggle() } } label: {
+                    if isWorking { ProgressView() } else {
+                        Label(review == nil ? "Put under review" : "End the review",
+                              systemImage: review == nil ? "checkmark.shield" : "xmark.shield")
+                    }
+                }
+                .adminActionButton(review == nil ? .primary : .secondary)
+                .disabled(isWorking)
+            }
+            AdminGroupActivitySection(group: group, reviewStarted: review?.createdAt) { names[$0]?.fullName ?? "Someone who left Benah" }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .benahScreenBackground()
+        .adminTabBarRoom()
+        .tint(Color.benah.brandNavy)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: group.id) {
+            do {
+                for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
+                    review = item
+                }
+            } catch {}
+        }
+    }
+
+    private func toggle() async {
+        guard let service = session.adminService else { return }
+        let starting = review == nil
+        guard await AdminService.confirmWithFaceID(starting ? "Put \(group.name) under review" : "End the review of \(group.name)") else {
+            error = AdminError.notConfirmed.errorDescription
+            return
+        }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            if starting { try await service.startReview(of: group) } else { try await service.endReview(of: group) }
+            done = starting ? "Under review. The members were told." : "The review ended. People can join again."
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }

@@ -80,6 +80,8 @@ struct AdminControlCard: View {
     let tint: Color
     var isEnabled = true
     var isWorking = false
+    /// Only when tapping opens another page. An action (it asks to confirm) has no arrow.
+    var showsChevron = false
 
     var body: some View {
         HStack(spacing: Space.s12) {
@@ -99,7 +101,7 @@ struct AdminControlCard: View {
             Spacer(minLength: Space.s8)
             if isWorking {
                 ProgressView()
-            } else if isEnabled {
+            } else if isEnabled, showsChevron {
                 BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
             }
         }
@@ -121,6 +123,35 @@ extension View {
         listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
             .listRowSeparator(.hidden)
+    }
+}
+
+// MARK: - A row with an icon (instead of "Label   value" text)
+
+struct AdminIconRow: View {
+    let icon: String
+    let label: String
+    let value: String
+    var color: Color = Color.benah.brandNavy
+    var tint: Color = Color.benah.brandNavyTint
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(tint)
+                .frame(width: 36, height: 36)
+                .overlay { Image(systemName: icon).foregroundStyle(color) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                Text(value)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

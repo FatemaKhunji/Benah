@@ -17,6 +17,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
         /// The super admin turned another admin's access off or back on.
         case deactivateAdmin, reactivateAdmin
+        /// Answered a Jam'iya payment its receiver didn't (from a report).
+        case decidePayment
         /// A member's question was answered (only by the admin who took it).
         case answerQuestion
         /// A payment report: the host was asked to check the payment.
@@ -322,6 +324,7 @@ extension AdminAction {
         case .endAnnouncement: "Ended an announcement"
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
+        case .decidePayment: "Decided on a payment"
         case .answerQuestion: "Answered a question"
         case .remindHost: "Asked a host to check a payment"
         case .startReview: "Put a group under review"

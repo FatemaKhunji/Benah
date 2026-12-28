@@ -6,6 +6,7 @@
 //   remove a member from a group           → the group's member list
 //   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
 //   delete a group (fake or test groups)   → the group document and its join code
+//   decide on a reported payment           → the Jam'iya payment nobody answered
 //
 // Each action: the person affected (and the host, for group actions) gets a notification,
 // and one line is added to adminLog (read in Manage). The security rules allow these
@@ -275,14 +276,7 @@ final class AdminService {
                  note: String, now: Date = .now) async throws {
         let cleanNote = Self.clean(note)
         if outcome.needsPerson, person == nil { throw AdminError.blocked("Choose who the report is about.") }
-        // Only the admin who took it resolves it (checked on the newest copy, before anything happens).
-        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
-        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
-        guard current?.handlerId == admin.id else {
-            throw AdminError.blocked(current?.handlerId == nil
-                ? "Take this report first."
-                : "\(current?.handlerName ?? "Another admin") is handling this report.")
-        }
+        try await checkIsMine(report)
 
         switch outcome {
         case .noAction:
@@ -330,6 +324,78 @@ final class AdminService {
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
     
+    /// Only the admin who took it acts on it (checked on the newest copy, before anything happens).
+    private func checkIsMine(_ report: Report) async throws {
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard current?.handlerId == admin.id else {
+            throw AdminError.blocked(current?.handlerId == nil
+                ? "Take this report first."
+                : "\(current?.handlerName ?? "Another admin") is handling this report.")
+        }
+    }
+
+    // MARK: - A reported Jam'iya payment
+
+    /// Answers a payment its receiver didn't, from the report about it. The report stays open.
+    /// Returns the Jam'iya as saved.
+    func decide(_ report: Report, received: Bool, now: Date = .now) async throws -> Jamiya {
+        guard report.module == .jamiya, let jamiyaId = report.groupId, let paymentId = report.paymentId else {
+            throw AdminError.blocked("This report isn't about a payment.")
+        }
+        try await checkIsMine(report)
+        let myId = admin.id
+        let jamiya = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(jamiyaId)") { jamiya in
+            try Self.deciding(paymentId, received: received, by: myId, at: now, in: &jamiya)
+        }
+        guard let payment = jamiya.payments?[paymentId] else { return jamiya }
+        let payer = await name(of: payment.payerId), receiver = await name(of: payment.receiverId)
+        let (payerFirst, receiverFirst) = (Self.first(payer), Self.first(receiver))
+        let place = "\(jamiya.name), round \(payment.round)"
+        let event: JamiyaEvent = received ? .paymentConfirmed : .paymentNotReceived
+        let link = JamiyaService.paymentReference(paymentId)
+        try? await notifications.send(to: [payment.payerId], kind: received ? .paymentReceived : .paymentDue, module: .jamiya,
+                                      title: "Benah's team decided \(receiverFirst) \(received ? "received" : "didn't receive") your payment",
+                                      body: received ? place : "Check it, then record it again · \(place)",
+                                      groupId: jamiya.id, referenceId: link, from: myId, event: event)
+        try? await notifications.send(to: [payment.receiverId], kind: .paymentReceived, module: .jamiya,
+                                      title: "Benah's team decided you \(received ? "received" : "didn't receive") \(payerFirst)'s payment",
+                                      body: place, groupId: jamiya.id, referenceId: link, from: myId, event: event)
+        if received, payment.kind == .cover {
+            // The same as when the receiver confirms a cover.
+            try? await notifications.send(to: [payment.memberId], kind: .reminder, module: .jamiya,
+                                          title: "\(payerFirst) covered your payment",
+                                          body: "You now owe \(payerFirst) instead of \(receiverFirst) · \(place)",
+                                          groupId: jamiya.id, referenceId: JamiyaService.moneyOwedReference, from: myId, event: .debt)
+        }
+        await log(.decidePayment, target: .jamiya, id: jamiya.id, name: jamiya.name, personId: payment.payerId, personName: payer,
+                  note: "\(received ? "Received" : "Not received") by \(receiver), round \(payment.round)")
+        return jamiya
+    }
+
+    nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
+                                     in jamiya: inout Jamiya) throws {
+        guard var payment = jamiya.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
+        guard payment.status == .sent else {
+            throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+        }
+        guard jamiya.canDecide(payment, admin: adminId) else {
+            throw AdminError.blocked("You're part of this payment or host this Jam'iya, so another admin has to decide.")
+        }
+        payment.status = received ? .confirmed : .rejected
+        payment.answeredAt = date
+        payment.answeredBy = adminId
+        jamiya.payments?[paymentId] = payment
+        jamiya.paymentEdited = paymentId
+    }
+
+    private func name(of userId: String) async -> String {
+        (try? await store.get(AppUser.self, at: FirestorePath.user(userId)))?.fullName ?? "A member"
+    }
+    nonisolated private static func first(_ name: String) -> String {
+        name == "A member" ? name : name.split(separator: " ").first.map(String.init) ?? name
+    }
+
     /// Answers a question from Profile → Q&A → Ask a question, and tells the person.
     func reply(to report: Report, text: String, now: Date = .now) async throws {
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)

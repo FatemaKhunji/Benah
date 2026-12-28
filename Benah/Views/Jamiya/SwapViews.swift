@@ -1,6 +1,6 @@
 // SwapViews.swift
 // Swapping turns while the Jam'iya runs, in three simple steps:
-//   1. SwapMyTurnSheet     (⋯ → Swap my turn): ask one member, or anyone earlier / later.
+//   1. SwapMyTurnSheet     ask anyone earlier / later. (One member: Swap on their row, ChooseTurnView.)
 //   2. SwapBanners         the other members see a small card with Accept / Decline.
 //                          A request to one member swaps as soon as they accept.
 //   3. ChooseWhoToSwapView for "anyone earlier / later": the asker picks one of the members
@@ -141,7 +141,7 @@ struct SwapBanners: View {
             }
             HStack(spacing: Space.s8) {
                 Button("Decline") { Task { await answer(request, accept: false) } }
-                    .buttonStyle(.benah(.secondary))
+                    .buttonStyle(.benah(.destructive))
                 Button("Accept") { confirming = request.id }
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
@@ -193,7 +193,7 @@ struct SwapMyTurnSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Target: Hashable { case earlier, later, member(String) }
+    enum Target: Hashable { case earlier, later }
 
     @State private var target: Target?
     @State private var message = ""
@@ -234,17 +234,6 @@ struct SwapMyTurnSheet: View {
                         option(.earlier, title: "Anyone earlier", detail: anyoneDetail(earlier), enabled: !earlier.isEmpty)
                         option(.later, title: "Anyone later", detail: anyoneDetail(later), enabled: !later.isEmpty)
 
-                        Text("Or one member").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
-                            .padding(.top, Space.s8)
-                        ForEach(jamiya.allRounds.filter { $0 != myTurn }, id: \.self) { round in
-                            if let owner = jamiya.recipient(ofRound: round) {
-                                option(.member(owner),
-                                       title: jamiya.roundText(round),
-                                       detail: names.name(owner),
-                                       enabled: jamiya.canSwap(round: round))
-                            }
-                        }
-
                         BenahTextArea(label: "Note (optional)", text: $message,
                                       placeholder: "e.g. I'd prefer a later month", maxLength: 140,
                                       showsCounter: false)
@@ -275,7 +264,6 @@ struct SwapMyTurnSheet: View {
 
     private var sendTitle: String {
         switch target {
-        case .member(let uid): "Ask \(names.firstName(uid))"
         case .earlier: "Ask \(earlier.count) member\(earlier.count == 1 ? "" : "s")"
         case .later: "Ask \(later.count) member\(later.count == 1 ? "" : "s")"
         case nil: "Send"
@@ -322,16 +310,11 @@ struct SwapMyTurnSheet: View {
         isSending = true
         defer { isSending = false }
         do {
-            switch target {
-            case .member(let uid):
-                try await service.requestDirectSwap(in: jamiya, with: uid, message: note, existing: swaps)
-                toasts.show("Asked \(names.firstName(uid)). Turns swap when they accept.", tone: .success, reduceMotion: reduceMotion)
-            case .earlier, .later:
-                let wantsLater = target == .later
-                try await service.requestGroupSwap(in: jamiya, wantsLater: wantsLater, message: note, existing: swaps)
-                toasts.show("Asked \((wantsLater ? later : earlier).count) members. You'll choose from who accepts.",
-                            tone: .success, reduceMotion: reduceMotion)
-            }
+            let wantsLater = target == .later
+            try await service.requestGroupSwap(in: jamiya, wantsLater: wantsLater, message: note, existing: swaps)
+            let asked = (wantsLater ? later : earlier).count
+            toasts.show("Asked \(asked) member\(asked == 1 ? "" : "s"). You'll choose from who accepts.",
+                        tone: .success, reduceMotion: reduceMotion)
             didSend = true
             dismiss()
         } catch {

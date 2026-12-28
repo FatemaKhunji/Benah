@@ -74,11 +74,17 @@ final class QattahCardsTests: XCTestCase {
 
     func testOtherModulesAreUnchanged() {
         for module in [Module.jamiya, .lammah] {
-            for kind in [AppNotification.Kind.paymentDue, .reminder, .general, .paymentReceived] {
+            for kind in [AppNotification.Kind.paymentDue, .general, .paymentReceived] {
+                // A Jam'iya payment has its own banner (never a Qattah headline).
+                if module == .jamiya, kind == .paymentReceived { continue }
                 XCTAssertNil(DeviceNotificationContent.make(for: note(kind, "x", module: module)))
                 XCTAssertFalse(DeviceNotificationContent.isShown(note(kind, "x", module: module)))
             }
+            // Reminders have their own banner too.
+            XCTAssertEqual(DeviceNotificationContent.make(for: note(.reminder, "x", module: module))?.title, "Reminder")
         }
+        XCTAssertEqual(DeviceNotificationContent.make(for: note(.paymentReceived, "x", module: .jamiya))?.title, "Payment update")
+        XCTAssertTrue(DeviceNotificationContent.isShown(note(.paymentReceived, "x", module: .jamiya)))
         XCTAssertEqual(DeviceNotificationContent.make(for: note(.invitation, "x", module: .jamiya))?.title, "New Jam'iya invitation")
     }
 }

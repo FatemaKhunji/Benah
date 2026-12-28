@@ -128,12 +128,13 @@ struct JamiyaService {
     /// Sends through the team's shared NotificationService (task F7). A failed
     /// notification never undoes the change itself, so errors are ignored here.
     func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String,
-                        jamiya: Jamiya, referenceId: String? = nil, includingMe: Bool = false) async {
+                        jamiya: Jamiya, referenceId: String? = nil, includingMe: Bool = false,
+                        event: JamiyaEvent? = nil) async {
         let others = includingMe ? userIds : userIds.filter { $0 != me.id }
         guard !others.isEmpty else { return }
         try? await NotificationService(store: store)
             .send(to: others, kind: kind, module: .jamiya, title: title, body: body,
-                  groupId: jamiya.id, referenceId: referenceId, from: me.id)
+                  groupId: jamiya.id, referenceId: referenceId, from: me.id, event: event)
     }
 
     // MARK: - J2 · Create
@@ -435,10 +436,22 @@ struct JamiyaService {
             jamiya.ledgerStart = 1
             jamiya.paidThisRound = [:]
         }) else { return }
-        try? await NotificationService(store: store)
-            .send(to: jamiya.memberIds, kind: .general, module: .jamiya, title: "\(jamiya.name) has started",
-                  body: "Pay \(jamiya.monthlyContribution.formatted()) today. Payments and payouts are on the same day every month.",
-                  groupId: jamiya.id)
+        // Whoever receives round 1 doesn't pay it, so they get their own text.
+        let receiver = jamiya.recipient(ofRound: 1)
+        let payers = jamiya.memberIds.filter { $0 != receiver }
+        let notifications = NotificationService(store: store)
+        if !payers.isEmpty {
+            try? await notifications
+                .send(to: payers, kind: .general, module: .jamiya, title: "\(jamiya.name) has started",
+                      body: "Pay \(jamiya.monthlyContribution.formatted()) today. Payments and payouts are on the same day every month.",
+                      groupId: jamiya.id, event: .started)
+        }
+        if let receiver {
+            try? await notifications
+                .send(to: [receiver], kind: .general, module: .jamiya, title: "\(jamiya.name) has started",
+                      body: "You receive round 1, so you don't pay this month. Payments and payouts are on the same day every month.",
+                      groupId: jamiya.id, event: .started)
+        }
     }
 
     // MARK: - J6 · Leave before start
@@ -467,11 +480,12 @@ struct JamiyaService {
     func remind(_ userIds: [String], in jamiya: Jamiya) async {
         await notify(userIds, kind: .reminder, title: "Reminder: your \(jamiya.name) payment is unpaid",
                      body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) is due \(jamiya.dueDate(ofRound: jamiya.currentRound).benahDay).",
-                     jamiya: jamiya)
+                     jamiya: jamiya, event: .paymentReminder)
     }
 
     /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:
-    ///  • from the start of the day before the due day → "due tomorrow" (or "today") to everyone who hasn't paid
+    ///  • the day before the due day → "due tomorrow" to everyone who hasn't paid
+    ///    (on the day itself, "round 2 has started" already asks them to pay)
     ///  • once the whole due day has passed → "X missed a contribution" to the rest
     /// Then the late and debt notices (see sendPaymentNotices).
     /// (A real app would do this on a server at a fixed time; this keeps it simple.)
@@ -480,7 +494,7 @@ struct JamiyaService {
         await sendPaymentNotices(current)
         let round = current.currentRound
         let due = current.noticeDue()
-        guard due != .none, current.joinedIds.contains(where: { current.needsToPay($0) }) else { return }
+        guard due == .missed || due == .dueTomorrow, current.joinedIds.contains(where: { current.needsToPay($0) }) else { return }
         // Claim this round's notice in a transaction: if two members open the Jam'iya at
         // the same moment, only one of them sends it.
         guard let jamiya = try? await change(jamiyaId, { jamiya in
@@ -490,10 +504,10 @@ struct JamiyaService {
                 guard jamiya.lateNoticeRound != round else { throw Skip() }
                 jamiya.lateNoticeRound = round
                 jamiya.remindedRound = round
-            case .dueToday, .dueTomorrow:
+            case .dueTomorrow:
                 guard jamiya.remindedRound != round else { throw Skip() }
                 jamiya.remindedRound = round
-            case .none:
+            case .dueToday, .none:
                 throw Skip()
             }
         }) else { return }
@@ -513,7 +527,7 @@ struct JamiyaService {
             }
         } else {
             await notifyAll(unpaid, kind: .paymentDue,
-                            title: "\(jamiya.name): payment due \(due == .dueToday ? "today" : "tomorrow")",
+                            title: "\(jamiya.name): payment due tomorrow",
                             body: "Your \(amount) for round \(round) is due \(dueDate.benahDay).", jamiya: jamiya)
         }
     }
@@ -642,10 +656,6 @@ struct JamiyaService {
                 await notify([current.fromUserId], kind: .swapAccepted, title: "\(me.fullName) accepted your swap",
                              body: "Your turn is now \(jamiya.roundText(jamiya.turns[current.fromUserId] ?? 0)).",
                              jamiya: jamiya)
-                let askerName = await name(of: current.fromUserId)
-                await notify([myId], kind: .swapAccepted, title: "You swapped turns with \(askerName)",
-                             body: "Your turn is now \(jamiya.roundText(jamiya.turns[myId] ?? 0)).",
-                             jamiya: jamiya, includingMe: true)
                 await tellHostAboutSwap(current.fromUserId, myId, in: jamiya)
                 await invalidateOutdated(in: jamiya)
             } else {
@@ -681,7 +691,7 @@ struct JamiyaService {
         guard ![a, b].contains(jamiya.hostId), let roundA = jamiya.turns[a], let roundB = jamiya.turns[b] else { return }
         await notify([jamiya.hostId], kind: .swapAccepted,
                      title: Self.swapNotice(await name(of: a), await name(of: b), rounds: [roundA, roundB]),
-                     body: jamiya.name, jamiya: jamiya)
+                     body: jamiya.name, jamiya: jamiya, event: .turnsChanged)
     }
 
     /// "Abbas and Noor swapped rounds 2 and 3" (full names when the first names are the same).

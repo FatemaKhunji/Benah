@@ -38,6 +38,13 @@ enum ReceiptScanner {
         }.value
     }
 
+    /// The rows of a payment screenshot, for ReferenceFinder. Never logged: they show payment details.
+    static func privateRows(in image: UIImage) async throws -> [String] {
+        guard let picture = image.cgImage else { throw Failure() }
+        let orientation = CGImagePropertyOrientation(image.imageOrientation)
+        return try await Task.detached(priority: .utility) { try read(picture, orientation) }.value
+    }
+
     private nonisolated static func read(_ image: CGImage, _ orientation: CGImagePropertyOrientation) throws -> [String] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate

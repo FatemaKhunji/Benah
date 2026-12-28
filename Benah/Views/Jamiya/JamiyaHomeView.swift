@@ -20,6 +20,7 @@ struct JamiyaHomeView: View {
     @State private var showJoinWithCode = false
     @State private var openJamiyaId: String?
     @State private var showInvitations = false
+    @State private var filter = JamiyaFilter.all
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -83,9 +84,7 @@ struct JamiyaHomeView: View {
                 }
 
                 // Invitations: the envelope button beside + (also on Home and in notifications).
-                section("Waiting to start", waiting)
-                section("In progress", active)
-                section("Completed", completed)
+                sections
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
@@ -114,14 +113,58 @@ struct JamiyaHomeView: View {
 
     // MARK: - Sections
 
+    /// The sections the filter keeps. The filter button sits on the first one, like the Qattah tab.
+    @ViewBuilder private var sections: some View {
+        let all: [(filter: JamiyaFilter, items: [Jamiya])] = [(.waiting, waiting), (.active, active), (.completed, completed)]
+        let filled = all.filter { !$0.items.isEmpty }
+        // One section: nothing to filter, so no button and everything shows.
+        let canFilter = filled.count > 1
+        let shown = filled.filter { !canFilter || filter == .all || filter == $0.filter }
+        ForEach(shown, id: \.filter) { group in
+            section(group.filter.rawValue, group.items, showsFilter: canFilter && group.filter == shown.first?.filter)
+        }
+        if shown.isEmpty && !filled.isEmpty {
+            HStack {
+                Text(filter.emptyText)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                Spacer()
+                filterMenu
+            }
+            .padding(.top, Space.s8)
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter) {
+                ForEach(JamiyaFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            BenahIconView(.sliders, size: 18)
+                .foregroundStyle(filter == .all ? Color.benah.brandNavy : Color.benah.jamiya)
+                .frame(width: 36, height: 36)
+                .background(filter == .all ? Color.clear : Color.benah.jamiyaTint, in: Circle())
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.rawValue)
+    }
+
     @ViewBuilder
-    private func section(_ title: String, _ items: [Jamiya]) -> some View {
+    private func section(_ title: String, _ items: [Jamiya], showsFilter: Bool) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.overline)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text(title)
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if showsFilter { filterMenu }
+                }
+                .frame(minHeight: 36)
                 ForEach(items) { jamiya in
                     Button { openJamiyaId = jamiya.id } label: { card(jamiya) }
                         .buttonStyle(.plain)

@@ -336,3 +336,21 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(todos.map(\.kind), [.watch])
     }
 }
+
+// MARK: - Pause confirm word and stronger passwords
+
+@MainActor
+final class PauseConfirmAndPasswordTests: XCTestCase {
+    func testConfirmWordIgnoresCapitalsAndApostrophes() {
+        XCTAssertEqual(AdminPauseSheet.lettersOnly("jam'iya"), AdminPauseSheet.lettersOnly("JAM'IYA"))
+        XCTAssertEqual(AdminPauseSheet.lettersOnly("JAM\u{2019}IYA"), "JAMIYA")   // the iPhone's curly apostrophe
+        XCTAssertEqual(AdminPauseSheet.lettersOnly("jamiya"), "JAMIYA")
+        XCTAssertNotEqual(AdminPauseSheet.lettersOnly("lammah"), AdminPauseSheet.lettersOnly("QATTAH"))
+    }
+
+    func testWeakPasswordsFromTheResetPageAreCaught() {
+        XCTAssertFalse(PasswordRules.isValid("123456"))      // what Firebase's reset page accepts
+        XCTAssertFalse(PasswordRules.isValid("password1"))   // no capital
+        XCTAssertTrue(PasswordRules.isValid("Benah2026"))
+    }
+}

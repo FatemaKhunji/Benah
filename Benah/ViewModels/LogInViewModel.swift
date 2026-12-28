@@ -27,6 +27,9 @@ final class LogInViewModel {
     private(set) var isWorking = false
     /// The address a reset link was just sent to ("Forgot your password?" with email).
     private(set) var resetSentTo: String?
+    /// Logged in, but the password is weaker than Benah's rules (Firebase's reset-link page
+    /// only asks for 6 characters): the screen goes to "Choose a stronger password".
+    private(set) var needsStrongerPassword: String?
 
     private let session: AppSession
 
@@ -74,6 +77,11 @@ final class LogInViewModel {
             case .email: try await session.logIn(email: email, password: password)
             }
             session.analytics.log(.login, ["method": method == .phone ? "password" : "email"])
+            // Logged in, but too weak a password: choose a stronger one before going in.
+            guard PasswordRules.isValid(password) else {
+                needsStrongerPassword = userId
+                return
+            }
             if method == .phone { SavedLogin.save(phone: phone, password: password) }
             await session.didSignIn(uid: userId)
             if method == .email, let phone = session.currentUser?.phone {
@@ -101,6 +109,10 @@ final class LogInViewModel {
         do {
             let userId = try await session.logIn(phone: saved.phone, password: saved.password)
             session.analytics.log(.login, ["method": "faceID"])
+            guard PasswordRules.isValid(saved.password) else {
+                needsStrongerPassword = userId
+                return
+            }
             await session.didSignIn(uid: userId)
         } catch {
             // e.g. the password was changed on another phone: type it once more.

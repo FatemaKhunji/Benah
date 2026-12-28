@@ -38,6 +38,9 @@ enum AuthRoute: Hashable {
     case name(userId: String, phone: String)
     /// Forgot password: code was right, choose a new password.
     case newPassword(userId: String)
+    /// Logged in with a password that doesn't meet the rules (e.g. one chosen on Firebase's
+    /// reset page, which accepts 6 characters): choose a stronger one before going in.
+    case strongerPassword(userId: String)
 }
 
 /// Everything the code screen needs.

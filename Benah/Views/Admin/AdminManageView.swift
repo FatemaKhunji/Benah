@@ -139,7 +139,7 @@ struct AdminManageView: View {
         } header: {
             Text("Emergency controls")
         } footer: {
-            Text("The last step, when reports, restrictions and Under review aren't enough. Existing groups, payments and history are never touched. A pause ends by itself at its time.")
+            Text("The last resort. First use the lighter tools on a report: a warning, restricting an account, reminding the host, or putting a group Under review. Pause only when that isn't enough, for example many groups at once. Existing groups, payments and history are never touched, and a pause ends by itself at its time.")
         }
     }
 
@@ -297,6 +297,13 @@ struct AdminPauseSheet: View {
     @State private var length: PauseLength = .hour
     @State private var confirming = false
     @State private var isWorking = false
+    /// The admin types the feature's name to unlock the red Pause button.
+    @State private var typedName = ""
+
+    /// "JAM'IYA": what the admin types (any capitals; the apostrophe is optional).
+    private var confirmWord: String { module.displayName.uppercased() }
+    private var typedNameMatches: Bool { Self.lettersOnly(typedName) == Self.lettersOnly(confirmWord) }
+    static func lettersOnly(_ text: String) -> String { String(text.uppercased().filter(\.isLetter)) }
 
     /// Lammah has no money: its pauses are mostly for bugs or spam invitations.
     private var joinTitle: String { module == .lammah ? "Joining and invitations" : "Joining (codes and invitations)" }
@@ -311,7 +318,9 @@ struct AdminPauseSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(confirming ? "Back" : "Cancel") { if confirming { confirming = false } else { dismiss() } }
+                    Button(confirming ? "Back" : "Cancel") {
+                        if confirming { confirming = false; typedName = "" } else { dismiss() }
+                    }
                 }
             }
         }
@@ -371,13 +380,29 @@ struct AdminPauseSheet: View {
                 .foregroundStyle(Color.benah.textSecondary)
         }
         Section {
+            Label("Warn the member", systemImage: "exclamationmark.bubble")
+            Label("Restrict the account", systemImage: "person.crop.circle.badge.xmark")
+            Label("Remind the host", systemImage: "bell")
+            Label("Put the group Under review", systemImage: "eye")
+        } header: {
+            Text("Did you try these first?")
+        } footer: {
+            Text("They're on each report. A pause stops \(module.displayName) for many people, so it's the last step.")
+        }
+        Section {
+            TextField(confirmWord, text: $typedName)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Type \(confirmWord) to confirm")
             Button { Task { await go() } } label: {
                 if isWorking { ProgressView() } else { Text("Pause \(module.displayName)") }
             }
             .adminActionButton(.destructive)
-            .disabled(isWorking)
+            .disabled(isWorking || !typedNameMatches)
+        } header: {
+            Text("Type \(confirmWord) to confirm")
         } footer: {
-            Text("It's saved in the action log with your name.")
+            Text("Then Face ID. It's saved in the action log with your name.")
         }
     }
 

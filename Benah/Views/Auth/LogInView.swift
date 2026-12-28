@@ -82,6 +82,9 @@ struct LogInView: View {
                 focus = model.phone.isEmpty ? .phone : nil
             }
         }
+        .onChange(of: model.needsStrongerPassword) { _, userId in
+            if let userId { onNext(.strongerPassword(userId: userId)) }
+        }
     }
 
     private func faceIDButton(phone: String) -> some View {

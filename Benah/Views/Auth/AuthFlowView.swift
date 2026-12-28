@@ -36,6 +36,8 @@ struct AuthFlowView: View {
             NameView(userId: userId, phone: phone, session: session)
         case .newPassword(let userId):
             NewPasswordView(userId: userId, session: session)
+        case .strongerPassword(let userId):
+            NewPasswordView(userId: userId, session: session, isStrongerPassword: true)
         }
     }
 

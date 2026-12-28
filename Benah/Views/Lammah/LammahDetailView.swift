@@ -201,7 +201,6 @@ private struct LammahInvitationView: View {
                 }
 
                 VStack(alignment: .leading, spacing: Space.s12) {
-                    infoRow(.users, "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people") invited")
                     if let when = lammah.confirmedWhenText {
                         infoRow(.calendar, "Happening \(when)")
                     } else if let range = lammah.dateRangeText {
@@ -217,6 +216,8 @@ private struct LammahInvitationView: View {
                     }
                 }
                 .benahCard()
+
+                invitedList
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
@@ -232,6 +233,28 @@ private struct LammahInvitationView: View {
                     .disabled(busy)
             }
         }
+    }
+
+    /// Everyone the host invited, whether or not they've joined yet.
+    private var invitedList: some View {
+        let invited = lammah.participantIds.filter { $0 != lammah.hostId }
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Invited")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(invited, id: \.self) { id in
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: names.name(id).initials)
+                    Text(names.display(id, me: session.currentUser?.id))
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .benahCard()
     }
 
     private func infoRow(_ icon: BenahIcon, _ text: String) -> some View {

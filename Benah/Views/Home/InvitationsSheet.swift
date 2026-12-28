@@ -78,6 +78,8 @@ struct InvitationsSheet: View {
 
     /// Title bar plus the cards, so the sheet is only as tall as it needs to be.
     @State private var fittedHeight: CGFloat = 320
+    /// The Lammah whose details are open inside the sheet.
+    @State private var openLammahId: String?
 
     var body: some View {
         NavigationStack {
@@ -104,7 +106,9 @@ struct InvitationsSheet: View {
                                              showsModule: showsModule)
                     }
                     ForEach(lammahs) { lammah in
-                        LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId))
+                        LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId)) {
+                            openLammahId = lammah.id
+                        }
                     }
                 }
                 .padding(Space.s20)
@@ -119,8 +123,11 @@ struct InvitationsSheet: View {
             .benahScreenBackground()
             .navigationTitle("Invitations")
             .navigationBarTitleDisplayMode(.inline)
+            // The same page a tapped invitation notification opens.
+            .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
         }
-        .presentationDetents([.height(fittedHeight)])
+        // The details need the whole screen.
+        .presentationDetents([openLammahId == nil ? .height(fittedHeight) : .large])
         .presentationDragIndicator(.visible)
     }
 }
@@ -135,6 +142,8 @@ private struct InvitationCardLayout: View {
     var showsModule = true
     /// What it is about, in the host's words (Lammah). Empty = not shown.
     var about = ""
+    /// Set = an arrow instead of the module badge, and tapping the card opens the details.
+    var onOpen: (() -> Void)? = nil
     let busy: Bool
     let onDecline: () -> Void
     let onAccept: () -> Void
@@ -151,7 +160,10 @@ private struct InvitationCardLayout: View {
                             .benahFont(.title3)
                             .foregroundStyle(Color.benah.textPrimary)
                         Spacer(minLength: 0)
-                        if showsModule {
+                        if onOpen != nil {
+                            BenahIconView(.chevron, size: 14)
+                                .foregroundStyle(Color.benah.textTertiary)
+                        } else if showsModule {
                             StatusBadge(module.displayName, tone: module.badgeTone).fixedSize()
                         }
                     }
@@ -186,6 +198,10 @@ private struct InvitationCardLayout: View {
             }
         }
         .benahCard()
+        // Anywhere but the two buttons.
+        .contentShape(Rectangle())
+        .onTapGesture { onOpen?() }
+        .accessibilityAction(named: "See details") { onOpen?() }
     }
 }
 
@@ -259,6 +275,7 @@ private struct JamiyaInvitationCard: View {
 private struct LammahInvitationCard: View {
     let lammah: Lammah
     let hostName: String
+    let onOpen: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -271,6 +288,7 @@ private struct LammahInvitationCard: View {
                              details: [([lammah.dateRangeText].compactMap { $0 } + ["hosted by \(hostName)"])
                                  .joined(separator: " · ")],
                              about: lammah.description,
+                             onOpen: onOpen,
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: { Task { await accept() } })

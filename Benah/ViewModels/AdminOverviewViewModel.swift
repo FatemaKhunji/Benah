@@ -110,7 +110,8 @@ final class AdminOverviewViewModel {
 
     /// "Needs you": what this admin should look at now.
     func todos(me: String) -> [AdminTodo] {
-        AdminNeedsYou.todos(reports: reports, announcements: announcements, me: me, now: now())
+        AdminNeedsYou.todos(reports: reports, announcements: announcements, me: me, now: now(),
+                            features: FeatureFlags.shared.status)
     }
 
     /// The bell's list.

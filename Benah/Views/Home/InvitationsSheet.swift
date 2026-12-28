@@ -208,6 +208,13 @@ private struct JamiyaInvitationCard: View {
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: {
+                                 // Paused for me? Say so now, not after the 5 rule pages.
+                                 if FeatureFlags.shared.blocks(.jamiya, .join) {
+                                     toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya),
+                                                                    module: .jamiya, action: .join),
+                                                 tone: .danger, reduceMotion: reduceMotion)
+                                     return
+                                 }
                                  // The rules are accepted for each Jam'iya.
                                  showAgreement = true
                              })

@@ -377,6 +377,17 @@ final class AdminGroupCheckTests: XCTestCase {
         XCTAssertTrue(AdminService.hostReminderText(report: r, groupName: "Beach day").contains("details"))
     }
 
+    func testOnlyReportsAboutAPersonStayWhenTheGroupIsDeleted() {
+        func r(_ reason: String, about: String? = nil) -> Report {
+            Report(id: reason, reporterId: "r", reporterName: "Maryam", module: .jamiya, groupId: "g",
+                   groupName: "Family", aboutUserId: about, aboutName: nil, reason: reason)
+        }
+        XCTAssertTrue(AdminService.mattersWithoutGroup(r(ReportReason.fakeProof)), "a scammer is still on Benah")
+        XCTAssertTrue(AdminService.mattersWithoutGroup(r(ReportReason.behaviour, about: "x")))
+        XCTAssertFalse(AdminService.mattersWithoutGroup(r(ReportReason.wrongInfo)))
+        XCTAssertFalse(AdminService.mattersWithoutGroup(r(ReportReason.wrongAmount)))
+    }
+
     func testAWaitingJamiyaOffersNoMoneyReasons() {
         XCTAssertEqual(ReportReason.choices(for: .jamiya, waiting: true), ReportReason.general)
         XCTAssertTrue(ReportReason.choices(for: .jamiya, waiting: false).contains(ReportReason.notPaying))

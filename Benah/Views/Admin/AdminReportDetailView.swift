@@ -154,7 +154,9 @@ struct AdminReportDetailView: View {
         handling
         if groupGone {
             Section {
-                Label("This group was deleted, so there's nothing left to act on in it. Take the report and close it with No action needed; the reporter is told.",
+                Label(AdminService.mattersWithoutGroup(report)
+                        ? "This group was deleted, but \(report.aboutName ?? "the person it's about") is still on Benah. You can still warn or restrict them."
+                        : "This group was deleted, so this report was closed by itself.",
                       systemImage: "trash")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)

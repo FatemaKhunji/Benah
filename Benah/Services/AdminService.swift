@@ -233,6 +233,45 @@ final class AdminService {
 
     nonisolated static let groupDeletedNote = "The group was deleted"
 
+    /// A report that still matters when its group is gone: it's about a person, who is
+    /// still on Benah (a scammer could delete the group to get away).
+    nonisolated static func mattersWithoutGroup(_ report: Report) -> Bool {
+        report.aboutUserId != nil
+            || [ReportReason.notPaying, ReportReason.fakeProof, ReportReason.behaviour].contains(report.reason)
+    }
+
+    /// The host deleted the group (or it ended and was removed): an open report that isn't
+    /// about a person has nothing left to act on, so it's closed by itself ("The group was
+    /// deleted"). Only when Firestore really says the group is gone, never when offline.
+    func closeIfGroupGone(_ report: Report, now: Date = .now) async -> Bool {
+        guard report.status == .open, !report.isAppeal, !report.isAsk, !Self.mattersWithoutGroup(report),
+              let id = report.groupId, let module = report.module else { return false }
+        let path = switch module {
+        case .jamiya: "\(FirestorePath.jamiyas)/\(id)"
+        case .lammah: "\(FirestorePath.lammahs)/\(id)"
+        case .qattah: "\(FirestorePath.qattahs)/\(id)"
+        }
+        do {
+            let exists: Bool = switch module {
+            case .jamiya: try await store.get(Jamiya.self, at: path) != nil
+            case .lammah: try await store.get(Lammah.self, at: path) != nil
+            case .qattah: try await store.get(Qattah.self, at: path) != nil
+            }
+            guard !exists else { return false }
+        } catch {
+            return false   // couldn't check (offline, or no access): leave it as it is
+        }
+        let me = (id: admin.id, name: admin.fullName)
+        let closed = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            guard saved.status == .open else { return }
+            saved.handlerId = saved.handlerId ?? me.id
+            saved.handlerName = saved.handlerName ?? me.name
+            Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
+                           by: me.id, name: me.name)
+        }
+        return closed != nil
+    }
+
     // Removing someone takes them out of the member list and everything that is theirs only
     // (their turn, votes, availability). Money they already paid stays on record.
 

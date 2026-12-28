@@ -20,6 +20,7 @@ struct AppLockView: View {
     @State private var failed = false
     @State private var pinMessage: String?
     @State private var showPad = false
+    @State private var counting = false
 
     private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
 
@@ -93,13 +94,25 @@ struct AppLockView: View {
             onUnlocked()
             return
         }
-        let left = BenahPIN.triesLeft(for: userId)
-        if left == 0 {
-            // Too many wrong tries: the PIN is deleted and the person logs in again.
-            BenahPIN.remove(for: userId)
-            Task { await session.signOut() }
+        if BenahPIN.pausedMessage(for: userId) != nil {
+            countDown()
         } else {
+            let left = BenahPIN.triesLeft(for: userId)
             pinMessage = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left."
+        }
+    }
+
+    /// Shows the time left while the PIN is paused, and clears the message when it ends.
+    private func countDown() {
+        guard !counting else { return }
+        counting = true
+        Task {
+            while let message = BenahPIN.pausedMessage(for: userId) {
+                pinMessage = message
+                try? await Task.sleep(for: .seconds(1))
+            }
+            pinMessage = nil
+            counting = false
         }
     }
 

@@ -11,9 +11,9 @@ struct PersonalDetailsView: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: PersonalDetailsViewModel?
     @State private var confirmDiscard = false
-
     var body: some View {
         Group {
             if let viewModel {
@@ -44,6 +44,20 @@ struct PersonalDetailsView: View {
             }
         }
         .trackScreen("PersonalDetails")
+        .task { await session.refreshEmailStatus() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await session.refreshEmailStatus() } }
+        }
+        .overlay {
+            if let viewModel, viewModel.askForPassword {
+                ConfirmPasswordSheet(viewModel: viewModel) {
+                    toasts.show("Details saved", reduceMotion: reduceMotion)
+                    dismiss()
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: viewModel?.askForPassword)
         .onAppear {
             if viewModel == nil { viewModel = PersonalDetailsViewModel(session: session) }
         }

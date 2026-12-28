@@ -11,7 +11,8 @@ import SwiftUI
 struct PrivacySecurityView: View {
     @Environment(AppSession.self) private var session
     @State private var hasPIN = false
-    @State private var confirmRemove = false
+    @State private var askPINToRemove = false
+    @State private var askPINToTurnOff = false
     @State private var showSetPIN = false
 
     private var uid: String { session.userId ?? "" }
@@ -36,15 +37,19 @@ struct PrivacySecurityView: View {
         .trackScreen("Privacy & security")
         .onAppear { hasPIN = BenahPIN.hasPIN(for: uid) }
         .navigationDestination(isPresented: $showSetPIN) { SetPINView(turnsOnLock: true) }
-        .alert("Remove your PIN?", isPresented: $confirmRemove) {
-            Button("Remove", role: .destructive) {
-                BenahPIN.remove(for: uid)
-                hasPIN = false
+        .sheet(isPresented: $askPINToRemove) {
+            ConfirmPINSheet(title: "Enter your PIN to remove it", note: "App lock will turn off too.") {
+                Task {
+                    await session.setAppLock(false)
+                    BenahPIN.remove(for: uid)
+                    hasPIN = false
+                }
+            }
+        }
+        .sheet(isPresented: $askPINToTurnOff) {
+            ConfirmPINSheet(title: "Enter your PIN to turn off App lock", note: nil) {
                 Task { await session.setAppLock(false) }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("App lock will turn off too.")
         }
     }
 
@@ -87,7 +92,7 @@ struct PrivacySecurityView: View {
                 .buttonStyle(.plain)
                 if hasPIN {
                     Divider()
-                    Button(role: .destructive) { confirmRemove = true } label: {
+                    Button(role: .destructive) { askPINToRemove = true } label: {
                         Text("Remove PIN")
                             .benahFont(.bodyMStrong)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -109,16 +114,21 @@ struct PrivacySecurityView: View {
     }
 
     /// App lock needs a Benah PIN first: turning it on opens the PIN screen, and the lock
-    /// turns on when the PIN is saved. Turning it off asks for Face ID / passcode first.
+    /// turns on when the PIN is saved. Turning it off asks for the PIN (or, with no PIN,
+    /// Face ID / the iPhone passcode).
     private func setLock(_ on: Bool) async {
         if on && !hasPIN {
             showSetPIN = true
             return
         }
+        if !on && hasPIN {
+            askPINToTurnOff = true
+            return
+        }
         let ok = await BiometricService.unlock(reason: on ? "Turn on App lock." : "Turn off App lock.")
         if ok { await session.setAppLock(on) }
     }
-
+    
     private var signInSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("Sign in")

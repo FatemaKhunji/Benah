@@ -26,6 +26,7 @@ struct SetPINView: View {
     @State private var length = 4
     @State private var first = ""
     @State private var problem: String?
+    @State private var counting = false
 
     private var uid: String { session.userId ?? "" }
 
@@ -81,16 +82,28 @@ struct SetPINView: View {
             step = .length
             return
         }
-        let left = BenahPIN.triesLeft(for: uid)
-        if left == 0 {
-            // Too many wrong tries: the PIN is deleted and the person logs in again.
-            BenahPIN.remove(for: uid)
-            Task { await session.signOut() }
+        if BenahPIN.pausedMessage(for: uid) != nil {
+            countDown()
         } else {
+            let left = BenahPIN.triesLeft(for: uid)
             problem = "Wrong PIN. \(left) \(left == 1 ? "try" : "tries") left."
         }
     }
 
+    /// Shows the time left while the PIN is paused, and clears the message when it ends.
+    private func countDown() {
+        guard !counting else { return }
+        counting = true
+        Task {
+            while let message = BenahPIN.pausedMessage(for: uid) {
+                problem = message
+                try? await Task.sleep(for: .seconds(1))
+            }
+            problem = nil
+            counting = false
+        }
+    }
+    
     private var lengthPicker: some View {
         VStack(spacing: Space.s20) {
             Text("How long should your PIN be?")

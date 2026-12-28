@@ -521,8 +521,7 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - Invite limits
 
-    func testInviteLimitsAreThreeToFifty() {
-        XCTAssertEqual(LammahRules.minInvites, 3)
+    func testThereIsAnInviteMaximumButNoMinimum() {
         XCTAssertEqual(LammahRules.maxInvites, 50)
     }
 }

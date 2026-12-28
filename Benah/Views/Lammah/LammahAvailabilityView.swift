@@ -305,6 +305,7 @@ struct LammahAvailabilityView: View {
         if !lammah.everyoneIsFree(onAll: tied) {
             Button("Edit free dates") {
                 showDecision = false
+                chooseNewDates = false
                 showEditDates = true
             }
             .buttonStyle(.benah(.secondary))

@@ -57,7 +57,7 @@ struct AdminRootView: View {
     @State private var accountsFilter: AccountFilter = .all
     /// Which reports the Reports tab shows (the Overview's "Needs you" card picks New or Mine).
     @State private var reportsTab: ReportTab = .new
-    @State private var reportsKind: ReportKind = .reports
+    @State private var reportsKind: ReportKind = .all
     /// Bumped when the open tab is tapped again: that tab goes back to its first screen
     /// (same as the member tabs).
     @State private var stackIDs: [AdminTab: Int] = [:]
@@ -77,7 +77,7 @@ struct AdminRootView: View {
             selection = .overview
             accountsFilter = .all
             reportsTab = .new
-            reportsKind = .reports
+            reportsKind = .all
             stackIDs = [:]
         }
         // Runs again for each admin who logs in (not only the first one on this phone).

@@ -332,6 +332,7 @@ struct JamiyaService {
     func acceptInvitation(_ jamiyaId: String) async throws {
         guard !me.isLimited else { throw AccountLimitError.restricted }
         try await GroupReview.ensureOpen(jamiyaId, store: store)
+        try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }

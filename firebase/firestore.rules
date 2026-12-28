@@ -259,7 +259,7 @@ service cloud.firestore {
       // Invited member accepts: removes only themselves from invitedIds. A restricted
       // account can't (it would be joining a new group); declining still works.
       function acceptsInvitation() {
-        return isMember() && notLimited() && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
+        return isMember() && notLimited() && !paused('jamiya') && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
           && removesOnlyMe('invitedIds');
       }
 
@@ -497,7 +497,7 @@ service cloud.firestore {
         && ((request.resource.data.approach in ['dateFirst', 'placeFirst']
               && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || notLimited()))
+      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
                                       || isAdmin() || joinsLammahWithCode());
       allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted

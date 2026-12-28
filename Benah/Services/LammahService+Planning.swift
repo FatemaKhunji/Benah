@@ -92,6 +92,7 @@ extension LammahService {
     func acceptInvitation(_ lammahId: String) async throws {
         guard !me.isLimited else { throw AccountLimitError.restricted }
         try await GroupReview.ensureOpen(lammahId, store: store)
+        try await PauseCheck.ensureAllowed(.lammah, .join, me: me, store: store)
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
             lammah.invitedIds.removeAll { $0 == myId }

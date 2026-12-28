@@ -54,7 +54,8 @@ struct AdminPersonView: View {
                     .foregroundStyle(doneIsGood ? Color.benah.success : Color.benah.brandNavy)
             }
             // A staff account has no groups or reports: show what they did instead.
-            if isAdmin { staffActivity } else { numbers }
+            // Another admin's activity is only for the super admin (or yourself).
+            if isAdmin { if canSeeStaffLog { staffActivity } } else { numbers }
             if !isAdmin {
                 groups
                 reports

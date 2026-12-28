@@ -143,10 +143,11 @@ struct AdminReportsView: View {
 
     nonisolated static func emptyText(tab: ReportTab, topic: ReportTopic, kind: ReportKind = .reports) -> String {
         if topic != .any { return "Nothing here for \(topic.title)." }
-        let noun = kind == .reports ? "reports" : kind == .appeals ? "appeals" : "questions"
+        let noun = kind == .all ? "reports, appeals or questions" : kind == .reports ? "reports" : kind == .appeals ? "appeals" : "questions"
         switch tab {
         case .new:
             switch kind {
+            case .all: return "Nothing new. Reports, appeals and questions from members show here."
             case .reports: return "No new reports. When someone uses \"Report a problem\" in a group, it shows here."
             case .appeals: return "No new appeals. A restricted member can make one from their account page."
             case .questions: return "No new questions. Members ask from Profile → Q&A."

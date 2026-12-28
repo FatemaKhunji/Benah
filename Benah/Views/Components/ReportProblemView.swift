@@ -45,8 +45,10 @@ struct ReportProblemView: View {
         _details = State(initialValue: details)
     }
 
-    /// The money reasons only where money moves (Jam'iya, Qattah), see ReportReason.
-    private var reasons: [String] { ReportReason.choices(for: module) }
+    /// The money reasons only where money moves (Jam'iya, Qattah), see ReportReason, and
+    /// not in a Jam'iya still waiting for members (nobody has paid anything yet).
+    private var reasons: [String] { ReportReason.choices(for: module, waiting: isWaiting) }
+    @State private var isWaiting = false
     private var others: [String] { memberIds.filter { $0 != session.currentUser?.id } }
     private var asksWho: Bool { ReportReason.isAboutPerson(reason) && !others.isEmpty }
     /// "Someone isn't paying" and "behaving badly" need a name; the others can leave it empty.
@@ -80,6 +82,10 @@ struct ReportProblemView: View {
             .task {
                 await names.load(memberIds, from: session.store)
                 await loadMine()
+                if module == .jamiya, payment == nil,
+                   let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
+                    isWaiting = j.status == .waiting
+                }
             }
         }
     }

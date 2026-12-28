@@ -283,7 +283,8 @@ final class AdminService {
             break
         case .warning:
             guard let person else { break }
-            try? await notifications.send(to: [person.id], kind: .general, module: report.module,
+            // No module: it's from the Benah team, so it doesn't show the group's icon.
+            try? await notifications.send(to: [person.id], kind: .general, module: nil,
                                           title: "A warning from Benah",
                                           body: Self.warningText(report: report, note: cleanNote),
                                           groupId: report.groupId, referenceId: Self.adminMessageReference,
@@ -627,7 +628,7 @@ final class AdminService {
         guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this report first.") }
         guard current?.hostRemindedAt == nil else { throw AdminError.blocked("The host was already reminded.") }
         try await notifications.send(to: [host], kind: .general, module: report.module,
-                                     title: "Please check a payment",
+                                     title: ReportReason.isPayment(report.reason) ? "Please check a payment" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
                                      groupId: report.groupId, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
@@ -639,14 +640,19 @@ final class AdminService {
 
     /// What the host reads. It doesn't say who reported it.
     nonisolated static func hostReminderText(report: Report, groupName: String) -> String {
-        "A member of \(groupName) told us: \"\(report.reason)\". Please check your payments"
+        guard ReportReason.isPayment(report.reason) else {
+            return "A member of \(groupName) told us: \"\(report.reason)\". Please check the group's details"
+                + " (name, dates, place or amounts) and fix anything that's wrong."
+        }
+        return "A member of \(groupName) told us: \"\(report.reason)\". Please check your payments"
             + " and confirm any you've received. If something's wrong, talk to the member or use Report a problem."
     }
 
-    /// The payment reports where asking the host makes sense.
+    /// Reports where asking the host to check first makes sense: payments (Jam'iya, Qattah)
+    /// and wrong information (any group, Lammah too). Not when the host sent the report.
     nonisolated static func canRemindHost(_ report: Report, hostId: String?) -> Bool {
         guard let hostId, report.status == .open, report.hostRemindedAt == nil else { return false }
-        return ReportReason.isPayment(report.reason) && hostId != report.reporterId
+        return ReportReason.hostCanCheck(report.reason) && hostId != report.reporterId
     }
 
     // MARK: - Money taken by someone

@@ -170,7 +170,7 @@ struct AdminReportDetailView: View {
 
     /// A payment report: before deciding, the admin can ask the host to check the payment.
     @ViewBuilder private var remindHostSection: some View {
-        if let group, ReportReason.isPayment(report.reason), group.hostId != report.reporterId {
+        if let group, ReportReason.hostCanCheck(report.reason), group.hostId != report.reporterId {
             Section {
                 if let when = report.hostRemindedAt {
                     Label("Host reminded \(when.formatted(.relative(presentation: .named)))", systemImage: "bell.badge")
@@ -185,7 +185,7 @@ struct AdminReportDetailView: View {
             } header: {
                 Text("Ask the host to check")
             } footer: {
-                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check their payments and confirm any they received. It doesn't say who reported it. Admins never touch money.")
+                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
             }
         }
     }
@@ -198,7 +198,7 @@ struct AdminReportDetailView: View {
             let now = Date.now
             try await service.remindHost(about: report, host: group.hostId, groupName: group.name, now: now)
             report.hostRemindedAt = now
-            done = "The host was asked to check the payment."
+            done = ReportReason.isPayment(report.reason) ? "The host was asked to check the payment." : "The host was asked to check the group's details."
             error = nil
         } catch {
             self.error = error.localizedDescription

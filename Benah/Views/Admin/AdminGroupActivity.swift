@@ -1,0 +1,173 @@
+// AdminGroupActivity.swift
+// Task X2 (Sarah Aljannusani, 28 Dec): "What's happening" on the admin's group page, so an
+// admin who puts a group Under review can actually see what goes on in it. Read only: it
+// shows what the group already saves, and changes nothing in Jam'iya, Lammah or Qattah.
+//
+//   Jam'iya · each payment: who paid whom, how, which round, and the answer
+//   Qattah  · each receipt: who paid, how much, and cash the host marked
+//   Lammah  · where the plan is: who gave their days, who voted, who hasn't answered
+//
+// While the group is under review, what happened since the review started is marked New.
+
+import SwiftUI
+
+/// One line in "What's happening".
+struct AdminGroupEvent: Identifiable, Hashable {
+    let id: String
+    let date: Date?
+    let text: String
+    let detail: String
+    let icon: BenahIcon
+    var isWarning = false
+}
+
+enum AdminGroupActivity {
+    /// Newest first, at most `limit` lines. `name` turns a user id into a name.
+    static func events(for group: AdminGroup, receipts: [PaymentRecord],
+                       name: (String) -> String, limit: Int = 12) -> [AdminGroupEvent] {
+        var items: [AdminGroupEvent] = []
+        switch group.source {
+        case .jamiya(let j):
+            for p in (j.payments ?? [:]).values {
+                let payer = name(p.payerId), receiver = name(p.receiverId)
+                switch p.kind {
+                case .forgiven:
+                    items.append(AdminGroupEvent(id: p.id, date: p.answeredAt ?? p.sentAt,
+                                                 text: "\(receiver) let \(name(p.memberId))'s debt go",
+                                                 detail: "Round \(p.round)", icon: .check))
+                default:
+                    let answer: String = switch p.status {
+                    case .sent: "waiting for \(receiver) to confirm"
+                    case .confirmed: "confirmed"
+                    case .rejected: "\(receiver) said it didn't arrive"
+                    }
+                    let what = p.kind == .cover ? "\(payer) covered \(name(p.memberId)), paid \(receiver)"
+                        : p.kind == .repayment ? "\(payer) repaid \(receiver)" : "\(payer) paid \(receiver)"
+                    items.append(AdminGroupEvent(id: p.id, date: p.answeredAt ?? p.sentAt, text: what,
+                                                 detail: "Round \(p.round) · \(p.method.title) · \(answer)",
+                                                 icon: p.status == .rejected ? .alert : .banknote,
+                                                 isWarning: p.status == .rejected))
+                }
+            }
+            let invited = j.invitedIds ?? []
+            if !invited.isEmpty {
+                items.append(AdminGroupEvent(id: "invited", date: nil,
+                                             text: "\(invited.count) invited, not answered yet",
+                                             detail: invited.map(name).joined(separator: ", "), icon: .send))
+            }
+            if j.status == .waiting {
+                items.append(AdminGroupEvent(id: "places", date: nil,
+                                             text: "Waiting for members: \(j.memberIds.count - invited.count) of \(j.memberCount) joined",
+                                             detail: "No payments until it starts", icon: .users))
+            }
+        case .qattah:
+            for r in receipts where r.status != .failed {
+                let how: String = switch r.method {
+                case .cash: "Cash, marked by the host"
+                case .applePay: "Apple Pay"
+                case .benefitPay: "BenefitPay"
+                case .card: "Card"
+                case .bankTransfer: "Bank transfer"
+                }
+                items.append(AdminGroupEvent(id: r.id, date: r.createdAt,
+                                             text: "\(name(r.payerId)) paid \(r.amount.formatted())",
+                                             detail: how, icon: .banknote))
+            }
+        case .lammah(let l):
+            let joined = l.participantIds.filter { !l.invitedIds.contains($0) }
+            items.append(AdminGroupEvent(id: "days", date: nil,
+                                         text: "\(l.availability.count) of \(joined.count) gave their days",
+                                         detail: stageText(l.stage), icon: .calendar))
+            if !l.dateVotes.isEmpty {
+                items.append(AdminGroupEvent(id: "votes", date: nil,
+                                             text: "\(l.dateVotes.count) voted for a date",
+                                             detail: l.dateVotes.keys.map(name).sorted().joined(separator: ", "), icon: .vote))
+            }
+            if !l.invitedIds.isEmpty {
+                items.append(AdminGroupEvent(id: "invited", date: nil,
+                                             text: "\(l.invitedIds.count) invited, not answered yet",
+                                             detail: l.invitedIds.map(name).joined(separator: ", "), icon: .send))
+            }
+        }
+        // Dated lines newest first, then the "where it is now" lines.
+        let dated = items.filter { $0.date != nil }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+        return Array(dated.prefix(limit)) + items.filter { $0.date == nil }
+    }
+
+    static func stageText(_ stage: Lammah.Stage) -> String {
+        switch stage {
+        case .collectingAvailability: "Collecting days"
+        case .dateVote: "Voting on a date"
+        case .venueVote: "Voting on a place"
+        case .confirmed: "Date and place fixed"
+        case .completed: "Finished"
+        }
+    }
+}
+
+/// The section on AdminGroupDetailView.
+struct AdminGroupActivitySection: View {
+    let group: AdminGroup
+    let reviewStarted: Date?
+    let name: (String) -> String
+
+    @Environment(AppSession.self) private var session
+    @State private var receipts: [PaymentRecord] = []
+
+    var body: some View {
+        let events = AdminGroupActivity.events(for: group, receipts: receipts, name: name)
+        Section {
+            if events.isEmpty {
+                Text("Nothing yet. Payments and answers show here as they happen.")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            ForEach(events) { row($0) }
+        } header: {
+            Text("What's happening")
+        } footer: {
+            if let reviewStarted {
+                Text("Under review since \(reviewStarted.formatted(.dateTime.day().month(.abbreviated).hour().minute())). What happened since then is marked New.")
+            } else {
+                Text("Read only. Nothing here changes the group.")
+            }
+        }
+        .task(id: group.id) {
+            guard group.module == .qattah else { return }
+            let all = (try? await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
+                                                     whereField: "groupId", equals: group.id)) ?? []
+            receipts = all.filter { $0.module == .qattah }
+        }
+    }
+
+    private func row(_ event: AdminGroupEvent) -> some View {
+        let isNew = event.date.map { d in reviewStarted.map { d > $0 } ?? false } ?? false
+        return HStack(alignment: .top, spacing: Space.s12) {
+            BenahIconView(event.icon, size: 16)
+                .foregroundStyle(event.isWarning ? Color.benah.danger : Color.benah.brandNavy)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.text)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text(event.detail)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            Spacer(minLength: Space.s8)
+            VStack(alignment: .trailing, spacing: Space.s4) {
+                if let date = event.date {
+                    Text(date, format: .relative(presentation: .named))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
+                }
+                if isNew {
+                    Text("New")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

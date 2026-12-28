@@ -43,6 +43,8 @@ struct AdminGroupDetailView: View {
                     .foregroundStyle(Color.benah.success)
             }
             members
+            // What goes on in the group (read only), so a review means something.
+            AdminGroupActivitySection(group: current, reviewStarted: review?.createdAt) { self.name($0) }
             actions
         }
         .listStyle(.insetGrouped)

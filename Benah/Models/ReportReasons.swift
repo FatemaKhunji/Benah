@@ -39,6 +39,14 @@ enum ReportReason {
         [notPaying, behaviour].contains(reason)
     }
 
+    /// The host can check these: the payments, or the group's own details.
+    static func hostCanCheck(_ reason: String) -> Bool { isPayment(reason) || reason == wrongInfo }
+
+    /// A Jam'iya still waiting for members has no payments yet, so only these.
+    static func choices(for module: Module?, waiting: Bool) -> [String] {
+        waiting ? general : choices(for: module)
+    }
+
     static func isPayment(_ reason: String) -> Bool {
         payment.contains(reason) || reason == legacyPayment
     }

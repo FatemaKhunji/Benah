@@ -365,3 +365,36 @@ final class PauseConfirmTests: XCTestCase {
         XCTAssertNotEqual(AdminPauseSheet.lettersOnly("lammah"), AdminPauseSheet.lettersOnly("QATTAH"))
     }
 }
+
+// MARK: - Wrong information, waiting groups, What's happening
+
+@MainActor
+final class AdminGroupCheckTests: XCTestCase {
+    func testWrongInformationCanAskTheHostToo() {
+        let r = Report(id: "w", reporterId: "r", reporterName: "Maryam", module: .lammah, groupId: "g",
+                       groupName: "Beach day", aboutUserId: nil, aboutName: nil, reason: ReportReason.wrongInfo)
+        XCTAssertTrue(AdminService.canRemindHost(r, hostId: "host"))
+        XCTAssertTrue(AdminService.hostReminderText(report: r, groupName: "Beach day").contains("details"))
+    }
+
+    func testAWaitingJamiyaOffersNoMoneyReasons() {
+        XCTAssertEqual(ReportReason.choices(for: .jamiya, waiting: true), ReportReason.general)
+        XCTAssertTrue(ReportReason.choices(for: .jamiya, waiting: false).contains(ReportReason.notPaying))
+    }
+
+    func testWhatsHappeningListsJamiyaPaymentsNewestFirst() {
+        var j = Jamiya(id: "j", name: "Family", hostId: "a", memberIds: ["a", "b", "c"], memberCount: 3,
+                       monthlyContribution: Money(fils: 50_000), joinCode: "J-1", startDate: .now)
+        let old = JamiyaPayment(id: "p1", kind: .share, round: 1, memberId: "b", payerId: "b", receiverId: "a",
+                                method: .cash, status: .confirmed, sentAt: Date(timeIntervalSince1970: 100))
+        let new = JamiyaPayment(id: "p2", kind: .share, round: 1, memberId: "c", payerId: "c", receiverId: "a",
+                                method: .benefitPay, status: .rejected, sentAt: Date(timeIntervalSince1970: 200))
+        j.status = .active
+        j.payments = ["p1": old, "p2": new]
+        let names = ["a": "Ali", "b": "Bader", "c": "Huda"]
+        let events = AdminGroupActivity.events(for: AdminGroup(source: .jamiya(j)), receipts: []) { names[$0] ?? "?" }
+        XCTAssertEqual(events.first?.text, "Huda paid Ali")
+        XCTAssertTrue(events.first?.isWarning ?? false, "Ali said it didn't arrive")
+        XCTAssertEqual(events.count, 2)
+    }
+}

@@ -33,6 +33,40 @@ extension Lammah {
     var isVenueVoteOpen: Bool { venueVoteOpen ?? false }
     var unavailable: [String] { unavailableIds ?? [] }
 
+    // MARK: Choosing again after a tie
+
+    /// Asked to choose again and not done yet. Nothing is decided while there are any.
+    var pendingRevoteIds: [String] { revoteIds ?? [] }
+
+    func needsRevote(_ userId: String) -> Bool { pendingRevoteIds.contains(userId) }
+
+    /// Members who voted for a day outside the tie, when the host hasn't asked them yet.
+    var dateTieOutsiders: [String] {
+        let tie = Set(dateVoteTieDays.map(BenahTime.startOfDay))
+        guard revoteIds == nil, !tie.isEmpty else { return [] }
+        return memberIds.filter { id in
+            guard id != hostId, let vote = dateVotes[id] else { return false }
+            return !tie.contains(BenahTime.startOfDay(vote))
+        }
+    }
+
+    /// The same for places.
+    var venueTieOutsiders: [String] {
+        let tie = Set(venueTie.map(\.id))
+        guard revoteIds == nil, !tie.isEmpty else { return [] }
+        return memberIds.filter { id in
+            guard id != hostId, let vote = venueVotes[id] else { return false }
+            return !tie.contains(vote)
+        }
+    }
+
+    /// A new vote (or a new step) starts clean.
+    mutating func clearRevote() {
+        revoteIds = nil
+        revoteDays = nil
+        revoteVenueIds = nil
+    }
+
     // MARK: People
 
     /// Everyone who has accepted (the host included), in the order they were added.
@@ -52,10 +86,10 @@ extension Lammah {
     }
 
     /// Members who haven't voted on a date yet.
-    var waitingForDateVote: [String] { votingMemberIds.filter { dateVotes[$0] == nil } }
+    var waitingForDateVote: [String] { votingMemberIds.filter { dateVotes[$0] == nil || needsRevote($0) } }
 
     /// Members who haven't voted on a place yet.
-    var waitingForVenueVote: [String] { memberIds.filter { venueVotes[$0] == nil } }
+    var waitingForVenueVote: [String] { memberIds.filter { venueVotes[$0] == nil || needsRevote($0) } }
 
     var everyoneVotedOnDate: Bool { !votingMemberIds.isEmpty && waitingForDateVote.isEmpty }
 
@@ -78,11 +112,29 @@ extension Lammah {
     /// The places tied for the most votes once everyone has voted. Empty when voting isn't
     /// finished or there is one clear winner. The host then chooses one, or adds a new place.
     var venueTie: [Venue] {
-        guard everyoneVotedOnVenue else { return [] }
+        // As with dates, nothing is decided while someone invited hasn't joined.
+        guard invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return [] }
         let counts = venueVoteCounts
         guard let top = counts.first?.voterIds.count, top > 0 else { return [] }
         let leaders = counts.filter { $0.voterIds.count == top }
         return leaders.count > 1 ? leaders.map(\.venue) : []
+    }
+
+    /// Takes someone out of the Lammah, with everything they answered.
+    mutating func removePerson(_ userId: String) {
+        invitedIds.removeAll { $0 == userId }
+        participantIds.removeAll { $0 == userId }
+        availability[userId] = nil
+        dateVotes[userId] = nil
+        venueVotes[userId] = nil
+        childrenCount[userId] = nil
+        attendance?[userId] = nil
+        unavailableIds?.removeAll { $0 == userId }
+        staleAvailabilityIds?.removeAll { $0 == userId }
+        stayingIds?.removeAll { $0 == userId }
+        movedOnWithoutIds?.removeAll { $0 == userId }
+        revoteIds?.removeAll { $0 == userId }
+        for index in optionalCosts.indices { optionalCosts[index].optedIn.removeAll { $0 == userId } }
     }
 
     // MARK: Days and times
@@ -233,6 +285,20 @@ extension Lammah {
         return votingMemberIds.filter { !free.contains($0) }
     }
 
+    /// The host went on without this member, or the date that was set doesn't suit them, and
+    /// they haven't said yet whether they stay or leave. The host is never asked.
+    func needsDateFitAnswer(_ userId: String) -> Bool {
+        guard stage != .collectingAvailability, !isOver, userId != hostId, memberIds.contains(userId),
+              !(stayingIds ?? []).contains(userId), attendance?[userId] == nil else { return false }
+        // Gone on without them: asked straight away, even while the others are still voting.
+        if (movedOnWithoutIds ?? []).contains(userId) { return true }
+        guard let day = confirmedDate else { return false }
+        if unavailable.contains(userId) { return true }
+        // Someone who joined after the date was set was never asked about days.
+        let wasAsked = availability[userId] != nil || dateVotes[userId] != nil
+        return wasAsked && membersMissing(on: day).contains(userId)
+    }
+
     /// The days `datePlan` puts forward (one day when it is already decided).
     var suggestedVoteDays: [Date] {
         switch datePlan {
@@ -301,6 +367,7 @@ extension Lammah {
     mutating func confirmDay(_ day: Date, parts: [DayPart]? = nil) {
         let day = BenahTime.startOfDay(day)
         let agreed = parts ?? sharedParts(on: day)
+        clearRevote()
         confirmedDate = day
         confirmedParts = (agreed.isEmpty ? offeredParts(on: day) : agreed).sorted()
         dateVoteClosed = true
@@ -311,7 +378,7 @@ extension Lammah {
     /// confirmed at once. On a tie nothing is decided: the host chooses between the tied days.
     mutating func settleDateVote() {
         // Invited people who haven't joined yet still get to vote, so nothing is decided before they do.
-        guard stage == .dateVote, invitedIds.isEmpty, everyoneVotedOnDate else { return }
+        guard stage == .dateVote, invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnDate else { return }
         dateVoteClosed = true
         let options = dateVoteOptions
         guard let top = options.first, top.votes > 0,
@@ -321,7 +388,7 @@ extension Lammah {
 
     /// Same for the place vote: a clear winner is confirmed by the app, a tie is left to the host.
     mutating func settleVenueVote() {
-        guard stage == .venueVote, invitedIds.isEmpty, everyoneVotedOnVenue else { return }
+        guard stage == .venueVote, invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return }
         let counts = venueVoteCounts
         guard let top = counts.first?.voterIds.count, top > 0 else { return }
         let leaders = counts.filter { $0.voterIds.count == top }

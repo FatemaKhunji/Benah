@@ -69,7 +69,8 @@ struct WaitingRoomView: View {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
                               onLeave: { await leave() },
                               module: .jamiya,
-                              onSchedule: { showChooseTurn = true }, showsJamiyaRules: true)
+                              onSchedule: { showChooseTurn = true }, showsJamiyaRules: true,
+                              memberIds: jamiya.memberIds)
                 }
             }
         }

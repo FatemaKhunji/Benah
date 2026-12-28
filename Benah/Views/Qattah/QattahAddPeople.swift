@@ -16,6 +16,10 @@ struct QattahAddPeople: View {
     @State private var numberText = ""
     @State private var lookup: Lookup = .idle
     @State private var showContacts = false
+    @State private var savedGroups: [SavedGroup] = []
+    @State private var liveGroups: [LammahLiveGroup] = []
+    /// Shared with the contacts sheet, so both mark the same groups.
+    @State private var groupPicks = GroupPicks()
 
     private enum Lookup: Equatable {
         case idle, searching, notOnBenah
@@ -30,10 +34,27 @@ struct QattahAddPeople: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             numberField
             result
+            GroupsRow(saved: savedGroups, live: liveGroups, selected: viewModel.selectedIds,
+                      picks: groupPicks, myId: session.userId) { id, _, members, allPicked in
+                if allPicked {
+                    viewModel.selectedIds.subtract(groupPicks.unpick(id, members: members,
+                                                                     selected: viewModel.selectedIds))
+                } else {
+                    groupPicks.pick(id, members: members)
+                    viewModel.selectedIds.formUnion(members)
+                    Task { await viewModel.loadNames() }
+                }
+            }
             addedPeople
         }
         .sheet(isPresented: $showContacts) { contactsSheet }
         .task(id: digits) { await search() }
+        .task {
+            guard let myId = session.userId else { return }
+            let groups = (try? await session.store.list(SavedGroup.self, in: FirestorePath.savedGroups(of: myId))) ?? []
+            savedGroups = groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            liveGroups = await LammahLiveGroup.load(for: myId, from: session.store)
+        }
     }
 
     // MARK: Number field + contacts button
@@ -131,7 +152,7 @@ struct QattahAddPeople: View {
     private var contactsSheet: some View {
         NavigationStack {
             ScrollView {
-                PeoplePicker(selected: $viewModel.selectedIds, placesLeft: 50)
+                PeoplePicker(selected: $viewModel.selectedIds, placesLeft: 50, groupPicks: $groupPicks)
                     .padding(.horizontal, Space.s20)
                     .padding(.bottom, Space.s24)
             }

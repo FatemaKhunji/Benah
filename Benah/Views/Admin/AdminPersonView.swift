@@ -54,7 +54,8 @@ struct AdminPersonView: View {
                     .foregroundStyle(doneIsGood ? Color.benah.success : Color.benah.brandNavy)
             }
             // A staff account has no groups or reports: show what they did instead.
-            if isAdmin { staffActivity } else { numbers }
+            // Another admin's activity is only for the super admin (or yourself).
+            if isAdmin { if canSeeStaffLog { staffActivity } } else { numbers }
             if !isAdmin {
                 groups
                 reports
@@ -63,6 +64,7 @@ struct AdminPersonView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("")   // the header card shows who it is, like the member pages
         .navigationBarTitleDisplayMode(.inline)
@@ -250,13 +252,15 @@ struct AdminPersonView: View {
                 if isSuperAdmin, !isMe, let staff, !staff.isSuperAdmin {
                     if staff.isActive {
                         Button(role: .destructive) { confirmAccess = true } label: {
-                            actionLabel("Deactivate admin", icon: .ban)
+                            Text("Deactivate admin")
                         }
+                        .adminActionButton(.destructive)
                         .disabled(isWorking)
                     } else {
                         Button { confirmAccess = true } label: {
-                            actionLabel("Reactivate admin", icon: .check)
+                            Text("Reactivate admin")
                         }
+                        .adminActionButton()
                         .disabled(isWorking)
                     }
                 }
@@ -286,13 +290,15 @@ struct AdminPersonView: View {
             Section {
                 if user.isLimited {
                     Button { confirmLift = true } label: {
-                        actionLabel("Lift restriction", icon: .check)
+                        Text("Lift restriction")
                     }
+                    .adminActionButton()
                     .disabled(isWorking)
                 } else {
                     Button(role: .destructive) { showRestrict = true } label: {
-                        actionLabel("Restrict account", icon: .ban)
+                        Text("Restrict account")
                     }
+                    .adminActionButton(.destructive)
                     .disabled(isWorking)
                 }
             } footer: {
@@ -306,15 +312,6 @@ struct AdminPersonView: View {
         if let group = report.groupName, !group.isEmpty { parts.append(group) }
         parts.append(report.createdAt.formatted(.relative(presentation: .named)))
         return parts.joined(separator: " · ")
-    }
-
-    private func actionLabel(_ title: String, icon: BenahIcon) -> some View {
-        HStack(spacing: Space.s12) {
-            BenahIconView(icon, size: 18)
-            Text(title).benahFont(.bodyMStrong)
-            Spacer()
-            if isWorking { ProgressView() }
-        }
     }
 
     // MARK: Actions

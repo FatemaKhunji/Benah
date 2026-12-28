@@ -4,8 +4,8 @@
 // Task: L8 · Costs
 //
 // What the Lammah costs and what each person coming owes (Lammah.costShares). Members can
-// opt in or out of the extras that only some people pay. The host collects the money in a
-// Qattah; paying itself happens in the Qattah screens (QattahDetailView).
+// opt in or out of the extras that only some people pay. To collect the money the host
+// creates a Qattah as usual and picks the Lammah under "Live groups" (LammahLiveGroup).
 
 import SwiftUI
 
@@ -45,7 +45,6 @@ struct LammahCostBreakdownView: View {
         .benahScreenBackground()
         .navigationTitle("Cost breakdown")
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { bottomBar }
         .navigationDestination(item: $openQattahId) { id in
             QattahDetailView(qattahId: id, title: "\(current.title) costs")
         }
@@ -132,7 +131,7 @@ struct LammahCostBreakdownView: View {
     private func depositNotice(_ cost: VenueCost) -> some View {
         var lines: [String] = []
         if let deposit = cost.deposit {
-            lines.append("Deposit \(deposit.formatted())" + (cost.depositDeadline.map { " due \($0.lammahShortDay)" } ?? ""))
+            lines.append("Deposit \(deposit.formatted())")
         }
         if let insurance = cost.insurance { lines.append("Insurance \(insurance.formatted()) is returned after the Lammah") }
         return Group {
@@ -162,21 +161,6 @@ struct LammahCostBreakdownView: View {
         }
     }
 
-    @ViewBuilder
-    private var bottomBar: some View {
-        if isHost && current.linkedQattahId == nil && !people.isEmpty {
-            BottomActionBar {
-                Button {
-                    Task { await collect() }
-                } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Collect in a Qattah") }
-                }
-                .buttonStyle(.benah(.primary))
-                .disabled(isWorking)
-            }
-        }
-    }
-
     // MARK: - Data
 
     private func optInBinding(_ item: CostItem) -> Binding<Bool> {
@@ -192,19 +176,6 @@ struct LammahCostBreakdownView: View {
         defer { isWorking = false }
         do {
             try await LammahService(store: session.store, me: me).optIn(lammah.id, costId: item.id, isIn)
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func collect() async {
-        guard let me = session.currentUser else { return }
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            let id = try await LammahService(store: session.store, me: me).createCostQattah(lammah.id)
-            toasts.show("Shares sent. Everyone coming can pay in the Qattah.", tone: .success, reduceMotion: reduceMotion)
-            openQattahId = id
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

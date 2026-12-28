@@ -57,6 +57,7 @@ struct AdminRootView: View {
     @State private var accountsFilter: AccountFilter = .all
     /// Which reports the Reports tab shows (the Overview's "Needs you" card picks New or Mine).
     @State private var reportsTab: ReportTab = .new
+    @State private var reportsKind: ReportKind = .all
     /// Bumped when the open tab is tapped again: that tab goes back to its first screen
     /// (same as the member tabs).
     @State private var stackIDs: [AdminTab: Int] = [:]
@@ -76,12 +77,15 @@ struct AdminRootView: View {
             selection = .overview
             accountsFilter = .all
             reportsTab = .new
+            reportsKind = .all
             stackIDs = [:]
         }
         // Runs again for each admin who logs in (not only the first one on this phone).
         .task(id: session.currentUser?.id) {
             staff = nil
             guard let me = session.currentUser?.id else { return }
+            // Emergency controls, for Needs you ("a pause ended…") and the Manage tab.
+            FeatureFlags.shared.start(store: session.store)
             do {
                 for try await saved in session.store.listen(StaffRecord.self, at: FirestorePath.admin(me)) {
                     staff = saved
@@ -104,8 +108,7 @@ struct AdminRootView: View {
             TabView(selection: $selection) {
                 ForEach(AdminTab.allCases) { tab in
                     NavigationStack { screen(for: tab) }
-                        // Room for the floating bar under every screen of the tab.
-                        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 72) }
+                        // Each admin screen leaves room for the floating bar itself (adminTabBarRoom).
                         .id(stackIDs[tab, default: 0])
                         .tag(tab)
                         .toolbar(.hidden, for: .tabBar)
@@ -123,9 +126,10 @@ struct AdminRootView: View {
     private func screen(for tab: AdminTab) -> some View {
         switch tab {
         case .overview:
-            AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter, reportsTab: $reportsTab)
+            AdminOverviewView(selectedTab: $selection, accountsFilter: $accountsFilter, reportsTab: $reportsTab,
+                              reportsKind: $reportsKind)
         case .reports:
-            AdminReportsView(tab: $reportsTab)
+            AdminReportsView(tab: $reportsTab, kind: $reportsKind)
         case .accounts:
             AdminAccountsView(filter: $accountsFilter)
         case .manage:
@@ -137,6 +141,22 @@ struct AdminRootView: View {
 }
 
 /// The floating glass bar, the same as BenahTabBar but with the admin's five tabs.
+extension View {
+    /// Space at the end of an admin screen, so the last row can scroll above the floating
+    /// tab bar instead of hiding under it (like the member screens).
+    func adminTabBarRoom() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 96) }
+    }
+
+    /// A main action in an admin list (Take this report, Resolve report…): a real Benah
+    /// button on its own row, instead of blue text.
+    func adminActionButton(_ kind: BenahButtonStyle.Kind = .primary) -> some View {
+        buttonStyle(.benah(kind))
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+    }
+}
+
 struct AdminTabBar: View {
     @Binding var selection: AdminTab
     var onReselect: (AdminTab) -> Void = { _ in }

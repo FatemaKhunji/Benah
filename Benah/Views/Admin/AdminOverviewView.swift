@@ -4,10 +4,10 @@
 //   ┌ "Administrator" + Hello, name
 //   ├ Bell (top right): Notifications, with how many are new since you last looked
 //   ├ Needs you: new reports, appeals, reports you're handling, the announcement showing
-//   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs
+//   ├ Numbers: people, restricted, Jam'iyas running / waiting, Lammahs, Qattahs, average time to resolve a report
 //   │   (tap one: People / Restricted open Accounts, the groups open the Groups list)
 //   ├ Last 5 weeks: reports and new members per week (Swift Charts)
-//   └ Newest open reports (up to 5)
+//   └ New reports nobody has taken yet (up to 5)
 //
 // Pull down to refresh the numbers; reports update by themselves.
 
@@ -18,6 +18,7 @@ struct AdminOverviewView: View {
     @Binding var selectedTab: AdminTab
     @Binding var accountsFilter: AccountFilter
     @Binding var reportsTab: ReportTab
+    @Binding var reportsKind: ReportKind
     @Environment(AppSession.self) private var session
     @State private var model: AdminOverviewViewModel?
     /// Bumped when Notifications closes, so the bell's number updates.
@@ -44,6 +45,7 @@ struct AdminOverviewView: View {
             .frame(maxWidth: .infinity)
         }
         .benahScreenBackground()
+        .adminTabBarRoom()
         .navigationTitle("Overview")
         .toolbar(.hidden, for: .navigationBar)   // the greeting is the header, like the member tabs
         .refreshable { await model?.loadCounts() }
@@ -107,11 +109,6 @@ struct AdminOverviewView: View {
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if let average = model?.averageText {
-                    Text(average)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
             }
             VStack(spacing: 0) {
                 if loading {
@@ -147,8 +144,11 @@ struct AdminOverviewView: View {
             switch todo.kind {
             case .newReports: todoIcon(.flag, tint: Color.benah.dangerTint, color: Color.benah.danger)
             case .appeals: todoIcon(.shield, tint: Color.benah.warningTint, color: Color.benah.warning)
+            case .questions: todoIcon(.info, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .mine: todoIcon(.user, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .announcement: todoIcon(.message, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
+            case .spike: todoIcon(.alert, tint: Color.benah.warningTint, color: Color.benah.warning)
+            case .watch: todoIcon(.clock, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(todo.title)
@@ -176,8 +176,9 @@ struct AdminOverviewView: View {
 
     private func open(_ goal: AdminTodo.Goal) {
         switch goal {
-        case .reports(let tab):
+        case .reports(let tab, let kind):
             reportsTab = tab
+            reportsKind = kind
             selectedTab = .reports
         case .manage:
             selectedTab = .manage
@@ -220,6 +221,17 @@ struct AdminOverviewView: View {
                 }
             }
             .buttonStyle(.plain)
+
+            // How fast reports get resolved. Hidden until at least one report is resolved.
+            if let average = model?.averageResolveText {
+                // Tap: the reports it's made from, and the maths.
+                NavigationLink {
+                    AdminAverageView(reports: model?.reports ?? [])
+                } label: {
+                    AverageTile(value: average)
+                }
+                .buttonStyle(.plain)
+            }
 
             NavigationLink { AdminGroupsView() } label: {
                 HStack {
@@ -287,12 +299,12 @@ struct AdminOverviewView: View {
     @ViewBuilder private var newestReports: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack {
-                Text("Newest reports")
+                Text("New reports")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
                 if (model?.openCount ?? 0) > 0 {
-                    Button("View all") { selectedTab = .reports }
+                    Button("View all") { reportsTab = .new; reportsKind = .reports; selectedTab = .reports }
                         .benahFont(.labelM)
                         .foregroundStyle(Color.benah.brandNavy)
                 }
@@ -320,7 +332,7 @@ struct AdminOverviewView: View {
                 VStack(spacing: 0) { AdminSkeletonRows(count: 3) }
                     .benahCard(padding: Space.s12)
             } else {
-                Text("No open reports. When someone uses \"Report a problem\" in a group, it shows here.")
+                Text("No new reports. When someone uses \"Report a problem\" in a group, it shows here.")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -363,6 +375,115 @@ private struct StatTile: View {
         .benahCard()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value.map(String.init) ?? "loading")")
+    }
+}
+
+/// "3 days · Average time to resolve a report", the full width of the grid.
+
+/// How long members wait: the reports the average is made from, and the maths.
+struct AdminAverageView: View {
+    let reports: [Report]
+
+    private var counted: [Report] { AdminOverviewViewModel.reportsForAverage(reports) }
+    private var hours: [Double] { counted.map(AdminOverviewViewModel.waitHours) }
+    private var total: Double { hours.reduce(0, +) }
+    private func text(_ h: Double) -> String { AdminOverviewViewModel.durationText(hours: h) }
+
+    var body: some View {
+        List {
+            Section {
+                AdminHeader(overline: "How long members wait", title: "Average time")
+                    .adminListHeaderRow()
+            }
+            if counted.isEmpty {
+                Section {
+                    Text("No reports were resolved in the last 30 days.")
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            } else {
+                Section {
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        Text(text(total / Double(counted.count)))
+                            .benahFont(.amountL)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Text("on average, from when a member sends a report to when an admin resolves it.")
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    .padding(.vertical, Space.s4)
+                }
+                Section {
+                    LabeledContent("Reports resolved", value: "\(counted.count)")
+                    LabeledContent("All their waits added up", value: text(total))
+                    LabeledContent("Divided by \(counted.count)", value: text(total / Double(counted.count)))
+                    if let fastest = hours.min(), let slowest = hours.max(), counted.count > 1 {
+                        LabeledContent("Fastest", value: text(fastest))
+                        LabeledContent("Slowest", value: text(slowest))
+                    }
+                } header: {
+                    Text("How it's worked out")
+                } footer: {
+                    Text("Only reports from the last 30 days. Questions and appeals aren't counted. If this number goes up, members are waiting longer and reports are piling up.")
+                }
+                Section("Each report") {
+                    ForEach(counted) { report in
+                        NavigationLink { AdminReportDetailView(report: report) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(report.reason)
+                                        .benahFont(.bodyMStrong)
+                                        .foregroundStyle(Color.benah.textPrimary)
+                                        .lineLimit(1)
+                                    Text("Sent \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
+                                         + (report.resolvedByName.map { " · resolved by \($0)" } ?? ""))
+                                        .benahFont(.caption)
+                                        .foregroundStyle(Color.benah.textSecondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text(text(AdminOverviewViewModel.waitHours(report)))
+                                    .benahFont(.bodyMStrong)
+                                    .foregroundStyle(Color.benah.brandNavy)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .benahScreenBackground()
+        .adminTabBarRoom()
+        .navigationTitle("Average time")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct AverageTile: View {
+    let value: String
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.benah.brandNavyTint)
+                .frame(width: 36, height: 36)
+                .overlay { BenahIconView(.clock, size: 18).foregroundStyle(Color.benah.brandNavy) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value)
+                    .benahFont(.amountM)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text("Average time to resolve a report")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            Spacer(minLength: 0)
+            BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Average time to resolve a report: \(value)")
+        .accessibilityHint("Shows how it's worked out")
     }
 }
 

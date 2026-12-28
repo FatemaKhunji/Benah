@@ -130,6 +130,8 @@ private struct InvitationCardLayout: View {
     let title: String
     let details: [String]
     var showsModule = true
+    /// What it is about, in the host's words (Lammah). Empty = not shown.
+    var about = ""
     let busy: Bool
     let onDecline: () -> Void
     let onAccept: () -> Void
@@ -155,6 +157,12 @@ private struct InvitationCardLayout: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !about.isEmpty {
+                Text(about)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: Space.s8) {
                 Button("Decline", action: onDecline)
@@ -195,6 +203,13 @@ private struct JamiyaInvitationCard: View {
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: {
+                                 // Paused for me? Say so now, not after the 5 rule pages.
+                                 if FeatureFlags.shared.blocks(.jamiya, .join) {
+                                     toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya),
+                                                                    module: .jamiya, action: .join),
+                                                 tone: .danger, reduceMotion: reduceMotion)
+                                     return
+                                 }
                                  // The rules are accepted for each Jam'iya.
                                  showAgreement = true
                              })
@@ -251,6 +266,7 @@ private struct LammahInvitationCard: View {
         InvitationCardLayout(module: .lammah, title: lammah.title,
                              details: [lammah.dateRangeText, "Hosted by \(hostName)"].compactMap { $0 },
                              showsModule: showsModule,
+                             about: lammah.description,
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: { Task { await accept() } })

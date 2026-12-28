@@ -2,7 +2,8 @@
 // Task: L8 · Who is coming (host only)
 //
 // Part of the host's plan page (LammahPlanView): who has said they are coming and who hasn't,
-// with "Change my attendance" on the host's own row. Members never see this card.
+// with "Change my attendance" on the host's own row and a reminder for those still to answer.
+// Members never see this card.
 
 import SwiftUI
 
@@ -12,9 +13,14 @@ struct LammahAttendanceCard: View {
     var onChangeMine: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var showReminder = false
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
+    private var waitingOthers: [String] { lammah.waitingForAttendance.filter { $0 != myId } }
 
     var body: some View {
         let members = lammah.memberIds
@@ -37,8 +43,31 @@ struct LammahAttendanceCard: View {
             }
             Divider()
             ForEach(members, id: \.self) { id in personRow(id) }
+            if !waitingOthers.isEmpty {
+                Button("Send a reminder") { showReminder = true }
+                    .buttonStyle(.benah(.secondary))
+            }
         }
         .benahCard()
+        .sheet(isPresented: $showReminder) {
+            LammahReminderSheet(people: waitingOthers, action: "said if they're coming") {
+                await sendReminder()
+            }
+        }
+    }
+
+    /// Sends the reminder after the host taps Send in the pop-up. Returns true when it went out.
+    private func sendReminder() async -> Bool {
+        guard let me = session.currentUser else { return false }
+        do {
+            let count = try await LammahService(store: session.store, me: me).remindAttendance(lammah.id)
+            toasts.show("Reminder sent to \(count) \(count == 1 ? "person" : "people").",
+                        tone: .success, reduceMotion: reduceMotion)
+            return true
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+            return false
+        }
     }
 
     private func stat(_ value: String, _ label: String) -> some View {

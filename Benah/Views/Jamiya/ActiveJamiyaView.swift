@@ -105,7 +105,8 @@ struct ActiveJamiyaView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
-                          onSchedule: { showSchedule = true }, showsJamiyaRules: true)
+                          onSchedule: { showSchedule = true }, showsJamiyaRules: true,
+                          memberIds: jamiya.memberIds)
             }
         }
         .task(id: jamiya.id) { await listenSwaps() }

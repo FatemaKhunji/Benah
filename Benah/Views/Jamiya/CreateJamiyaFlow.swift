@@ -41,6 +41,7 @@ struct CreateJamiyaFlow: View {
     @State private var isSaving = false
     /// People to invite as soon as the Jam'iya is created (step 3).
     @State private var invitees: Set<String> = []
+    @State private var groupPicks = GroupPicks()
     /// First payment and payout day. Default: today in Bahrain, so the calendar opens on
     /// the current month with today picked (it used to add a month and open on next month).
     @State private var startDate: Date = Jamiya.defaultStartDate()
@@ -483,7 +484,8 @@ struct CreateJamiyaFlow: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .accessibilityLabel("\(1 + invitees.count) of \(memberCount) members")
             }
-            PeoplePicker(selected: $invitees, placesLeft: memberCount - 1, showsMe: true, fullNames: true)
+            PeoplePicker(selected: $invitees, placesLeft: memberCount - 1, showsMe: true, fullNames: true,
+                         groupPicks: $groupPicks)
         }
     }
 

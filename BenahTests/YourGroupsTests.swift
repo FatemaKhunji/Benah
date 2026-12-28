@@ -105,3 +105,20 @@ final class YourListsNameTests: XCTestCase {
         XCTAssertNil(YourGroupsViewModel.nameError("العائلة", existing: []))
     }
 }
+
+final class GroupPicksTests: XCTestCase {
+    func testOnlyTheTappedGroupIsMarked() {
+        var picks = GroupPicks()
+        picks.pick("dinner", members: ["a", "b", "c"])
+        let selected: Set<String> = ["a", "b", "c"]
+        XCTAssertTrue(picks.isPicked("dinner", members: ["a", "b", "c"], selected: selected))
+        XCTAssertFalse(picks.isPicked("mine", members: ["a", "b"], selected: selected))
+    }
+
+    func testUntappingKeepsPeopleOfAnotherTappedGroup() {
+        var picks = GroupPicks()
+        picks.pick("mine", members: ["a", "b"])
+        picks.pick("dinner", members: ["a", "b", "c"])
+        XCTAssertEqual(picks.unpick("dinner", members: ["a", "b", "c"], selected: ["a", "b", "c"]), ["c"])
+    }
+}

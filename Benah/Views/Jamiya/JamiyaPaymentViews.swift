@@ -458,7 +458,8 @@ struct PaymentDetailsView: View {
             PaymentDetailsView(jamiya: jamiya, payment: $0, isPushed: true, onDone: onDone)
         }
         .sheet(isPresented: $showReport) {
-            ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya, payment: payment,
+            ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                              memberIds: jamiya.memberIds, payment: payment,
                               reason: isRefused ? "" : ReportReason.paidNotConfirmed,
                               details: jamiya.reportLine(for: payment) { names.name($0) })
         }

@@ -32,7 +32,7 @@ struct LammahInviteSheet: View {
                         .foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                     PeoplePicker(selected: $selected, alreadyIn: lammah.participantIds, placesLeft: placesLeft,
-                                 shareText: shareText, groupsStyle: .circles)
+                                 shareText: shareText)
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)

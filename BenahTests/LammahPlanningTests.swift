@@ -163,6 +163,15 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.membersWithNone(of: l.availabilityDrawDays), ["c"])
     }
 
+    func testVotingForAnUnsuitableDayMeansNoStayOrLeaveMessage() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([1])])
+        l.stage = .dateVote
+        l.dateVotes = ["a": day(2), "b": day(2)]
+        l.confirmDay(day(2))
+        XCTAssertTrue(l.dayDoesNotSuit("b", day(2)))
+        XCTAssertFalse(l.needsDateFitAnswer("b"))
+    }
+
     // MARK: - The last vote
 
     private func voting(_ candidates: [Int], _ votes: [String: Int], people: [String]) -> Lammah {

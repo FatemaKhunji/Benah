@@ -102,12 +102,25 @@ struct AdminReportDetailView: View {
             .padding(.vertical, Space.s4)
 
             if let group {
+                // Just a way in: the group's page shows its host, dates and status.
                 NavigationLink {
                     AdminGroupDetailView(group: group,
                                          people: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
                 } label: {
-                    AdminGroupRow(group: group, hostName: members.first { $0.id == group.hostId }?.fullName,
-                                  openReports: 0)
+                    HStack(spacing: Space.s12) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(group.module.tint)
+                            .frame(width: 36, height: 36)
+                            .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.color) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.name)
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("Open the group")
+                                .benahFont(.caption)
+                                .foregroundStyle(group.module.color)
+                        }
+                    }
                 }
             } else if let name = report.groupName {
                 LabeledContent("Group", value: "\(name) (no longer exists)")
@@ -193,12 +206,19 @@ struct AdminReportDetailView: View {
         if let group, ReportReason.hostCanCheck(report.reason), group.hostId != report.reporterId {
             Section {
                 if let when = report.hostRemindedAt {
-                    statusBanner("Host reminded \(when.formatted(.relative(presentation: .named)))",
-                                 systemImage: "bell.badge", color: Color.benah.warning, tint: Color.benah.brandSaffronTint)
-                    Text("When they've had time to check, choose what should happen below: No action needed if they fixed it, a warning or a restriction if not.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .adminCardRow()
+                    // One saffron card: what happened, then what to do next.
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        Label("Host reminded \(when.formatted(.relative(presentation: .named)))", systemImage: "bell.badge")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.warning)
+                        Text("When they've had time to check, choose below: No action needed if they fixed it, a warning or a restriction if not.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    }
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.benah.brandSaffronTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .adminCardRow()
                 } else {
                     Button { Task { await remindHost(group) } } label: {
                         if isWorking { ProgressView() } else { Label("Remind the host", systemImage: "bell") }
@@ -210,7 +230,9 @@ struct AdminReportDetailView: View {
             } header: {
                 Text("Ask the host to check")
             } footer: {
+                if report.hostRemindedAt == nil {
                 Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
+                }
             }
         }
     }
@@ -549,7 +571,7 @@ struct AdminReportDetailView: View {
             // The payment may have been answered since this page opened.
             if report.paymentId != nil, let latest = await service.group(for: report) { group = latest }
             error = nil
-            done = "It's yours. You'll find it under Mine."
+            done = nil   // the "You're handling this report" banner already says it
         } catch {
             self.error = error.localizedDescription
         }

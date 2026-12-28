@@ -400,9 +400,17 @@ struct AdminRestrictSheet: View {
             List {
                 Section("How long") {
                     ForEach(RestrictionLength.allCases) { option in
+                        let isOn = option == length
                         Button { length = option } label: {
                             HStack(spacing: Space.s12) {
-                                RadioMark(isOn: option == length)
+                                RadioMark(isOn: isOn)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.benah.dangerTint)
+                                    .frame(width: 36, height: 36)
+                                    .overlay {
+                                        Image(systemName: option == .untilLifted ? "lock" : "clock")
+                                            .foregroundStyle(Color.benah.danger)
+                                    }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(option.title)
                                         .benahFont(.bodyMStrong)
@@ -413,10 +421,18 @@ struct AdminRestrictSheet: View {
                                 }
                                 Spacer()
                             }
+                            .padding(Space.s12)
+                            .background(isOn ? Color.benah.dangerTint : Color.benah.bgSurface,
+                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .stroke(isOn ? Color.benah.danger : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+                            }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(option == length ? .isSelected : [])
+                        .adminCardRow()
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                 }
 
@@ -430,10 +446,14 @@ struct AdminRestrictSheet: View {
                 }
 
                 Section("What \(user.firstName) can still do") {
-                    Text("See and pay their current groups.")
+                    canRow("See their groups", icon: "eye", allowed: true)
+                    canRow("Pay what they owe", icon: "banknote", allowed: true)
+                    canRow("Keep running the groups they host now", icon: "person.2", allowed: true)
                 }
                 Section("What they can't") {
-                    Text("Create or join new groups.")
+                    canRow("Create a new group", icon: "plus.circle", allowed: false)
+                    canRow("Join with a code", icon: "number", allowed: false)
+                    canRow("Accept an invitation", icon: "envelope.open", allowed: false)
                 }
             }
             .listStyle(.insetGrouped)
@@ -446,9 +466,12 @@ struct AdminRestrictSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button { confirm = true } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Restrict account") }
+                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else {
+                        Label("Restrict account", systemImage: "nosign")
+                    }
                 }
-                .buttonStyle(.benah(.primary))
+                // Red, like Restrict everywhere else.
+                .buttonStyle(AdminColorButtonStyle(color: Color.benah.textOnBrand, tint: Color.benah.danger))
                 .disabled(isWorking)
                 .padding(Space.s20)
                 .background(.bar)
@@ -467,8 +490,27 @@ struct AdminRestrictSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(endText(length)). \(user.firstName) can't create or join groups until then, and is told by a notification.")
+            Text("\(endText(length)). \(user.firstName) can't create, join or accept new groups until then, and is told by a notification.")
         }
+    }
+
+    /// ✓ in green or ✕ in red, with an icon for the thing itself.
+    private func canRow(_ text: String, icon: String, allowed: Bool) -> some View {
+        let color = allowed ? Color.benah.success : Color.benah.danger
+        return HStack(spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(allowed ? Color.benah.successTint : Color.benah.dangerTint)
+                .frame(width: 36, height: 36)
+                .overlay { Image(systemName: icon).foregroundStyle(color) }
+            Text(text)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textPrimary)
+            Spacer()
+            Image(systemName: allowed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(color)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(text): \(allowed ? "still allowed" : "not allowed")")
     }
 
     private func endText(_ option: RestrictionLength) -> String {

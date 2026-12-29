@@ -281,18 +281,17 @@ struct LammahAvailabilityView: View {
                 Button { showAddDates = true } label: {
                     HStack(spacing: 6) {
                         BenahIconView(.calendar, size: 14)
-                        Text("Edit free days").benahFont(.labelM).lineLimit(1)
+                        Text("Edit dates").benahFont(.labelM).lineLimit(1)
                     }
                     .fixedSize()
                     .foregroundStyle(Color.benah.brandNavy)
-                    .padding(.horizontal, Space.s12)
-                    .frame(minHeight: 32)
-                    .background(Color.benah.brandNavyTint,
+                    .padding(.horizontal, Space.s16)
+                    .frame(minHeight: 44)
+                    .background(Color.benah.bgSurface,
                                 in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-                    // A 44-point tap area around the smaller shape.
-                    .padding(.vertical, 6)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                        .strokeBorder(Color.benah.borderDefault, lineWidth: 1))
                     .contentShape(Rectangle())
-                    .padding(.vertical, -6)
                 }
                 .buttonStyle(.plain)
                 .disabled(isSaving)

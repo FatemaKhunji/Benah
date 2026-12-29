@@ -80,7 +80,15 @@ final class QattahDetailViewModel {
         let store = session.store
         let found = await withTaskGroup(of: (String, String?).self) { group in
             for id in missing {
-                group.addTask { (id, try? await store.get(AppUser.self, at: FirestorePath.user(id))?.fullName) }
+                group.addTask {
+                    do {
+                        // No profile any more: that person deleted their account.
+                        let user = try await store.get(AppUser.self, at: FirestorePath.user(id))
+                        return (id, user?.fullName ?? "Deleted member")
+                    } catch {
+                        return (id, nil)
+                    }
+                }
             }
             var result: [String: String] = [:]
             for await (id, name) in group { if let name { result[id] = name } }

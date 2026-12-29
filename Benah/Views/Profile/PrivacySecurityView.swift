@@ -25,6 +25,7 @@ struct PrivacySecurityView: View {
                 lockSection
                 signInSection
                 keepsSection
+                deleteSection
             }
             .padding(Space.s20)
             .padding(.bottom, 80) // room for the floating tab bar
@@ -150,6 +151,18 @@ struct PrivacySecurityView: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, Space.s12)
+            }
+        }
+    }
+
+    private var deleteSection: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            sectionTitle("Account")
+            card {
+                NavigationLink { DeleteAccountView() } label: {
+                    row(icon: "trash", title: "Delete account", subtitle: "Remove your login and your profile")
+                }
+                .buttonStyle(.plain)
             }
         }
     }

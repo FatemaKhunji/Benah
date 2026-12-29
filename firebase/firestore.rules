@@ -122,7 +122,8 @@ service cloud.firestore {
                          && unchanged('restrictedUntil') && unchanged('restrictionNote'))
                     || (isAdmin() && unchanged('role')
                         && request.resource.data.get('restrictionNote', null) == null);
-      allow delete: if false;
+      // Delete account: a member removes their own profile (never an admin's, which stays).
+      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member';
 
       match /people/{personId} { allow read, write: if isMe(userId); }
       match /savedGroups/{groupId} { allow read, write: if isMe(userId); }

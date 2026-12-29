@@ -368,7 +368,8 @@ struct ChooseTurnView: View {
     /// so I can move to another one before the Jam'iya starts.
     private func takenByName(_ turn: Int, in jamiya: Jamiya) -> String? {
         guard let owner = jamiya.recipient(ofRound: turn), owner != myId else { return nil }
-        return names.firstName(owner)
+        // The full name, so two people with the same first name aren't mixed up (29 Dec, Sarah).
+        return names.name(owner)
     }
 }
 

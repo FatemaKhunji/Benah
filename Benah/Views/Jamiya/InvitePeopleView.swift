@@ -36,6 +36,8 @@ struct PeoplePicker: View {
     var showsSavedGroups: Bool = true
     /// Jam'iya: long names wrap instead of being cut. Off for the other features.
     var fullNames: Bool = false
+    /// The colour of a ticked person (Your lists uses navy, 29 Dec, Sarah).
+    var tickColor: Color = Color.benah.jamiyaSolid
     /// The tapped groups, when the screen around the picker needs to remember them
     /// (going back a step in a flow). nil = the picker remembers them itself.
     var groupPicks: Binding<GroupPicks>? = nil
@@ -297,8 +299,9 @@ struct PeoplePicker: View {
                     // Someone added from a saved group may not be in this phone's contacts.
                     let fullName = user?.fullName ?? MemberNames.shared.name(uid)
                     Button { withAnimation(.snappy) { _ = selected.remove(uid) } } label: {
+                        // Full names, so two people called Fatima can be told apart (29 Dec, Sarah).
                         face(initials: fullName.initials,
-                             name: user?.firstName ?? MemberNames.shared.firstName(uid), isMe: false)
+                             name: fullNames ? fullName : (user?.firstName ?? MemberNames.shared.firstName(uid)), isMe: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove \(user?.firstName ?? "member")")
@@ -359,7 +362,7 @@ struct PeoplePicker: View {
     private func roundTick(_ isOn: Bool) -> some View {
         ZStack {
             if isOn {
-                Circle().fill(Color.benah.jamiyaSolid)
+                Circle().fill(tickColor)
                 BenahIconView(.check, size: 12).foregroundStyle(Color.benah.textOnBrand)
             } else {
                 Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1.5)

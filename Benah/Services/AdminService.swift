@@ -568,6 +568,7 @@ final class AdminService {
         // The admin's note may already end with "." or "!": don't add a second one.
         var why = (note ?? report.reason).trimmingCharacters(in: .whitespacesAndNewlines)
         while let last = why.last, ".!?".contains(last) { why.removeLast() }
+        why = AdminNoteTemplates.afterColon(why)
         return "We received a report about you\(place): \(why). Please follow the group's rules. If it happens again, your account may be restricted."
     }
 

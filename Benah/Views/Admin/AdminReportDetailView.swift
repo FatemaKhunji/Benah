@@ -28,16 +28,6 @@ struct AdminReportDetailView: View {
     private var outcome: Report.Outcome { chosen ?? .noAction }
     @State private var length: RestrictionLength = .week
     @State private var note = ""
-    /// Reasons an admin can pick for a warning or a restriction, then edit.
-    static let noteTemplates = [
-        "Rude or hurtful messages to other members",
-        "Not paying on time",
-        "Not paying their share",
-        "Recording payments that weren't made",
-        "Sharing other members' details",
-        "Fake or misleading information",
-        "Spam or unwanted invitations",
-    ]
     @State private var confirm = false
     @State private var isWorking = false
     @State private var error: String?
@@ -430,15 +420,7 @@ struct AdminReportDetailView: View {
             // Ready-made reasons (29 Dec, Sarah): the message already says "Please follow the
             // group's rules", so the note says what they did. The admin can still edit it.
             if outcome != .noAction {
-                Menu {
-                    ForEach(Self.noteTemplates, id: \.self) { text in
-                        Button(text) { note = text }
-                    }
-                } label: {
-                    Label("Use a ready reason", systemImage: "text.badge.plus")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.brandNavy)
-                }
+                AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.behaviour)
             }
         } header: {
             Text("Note (optional)")

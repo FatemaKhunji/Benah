@@ -666,3 +666,33 @@ struct StaffRecord: Codable, Hashable, Sendable {
     var isSuperAdmin: Bool { superAdmin == true }
     var isActive: Bool { active != false }
 }
+
+/// Ready-made reasons an admin can pick, then edit (29 Dec, Sarah). One list for warnings and
+/// restrictions (a report or a person's page) and one for removing a member from a group.
+enum AdminNoteTemplates {
+    static let behaviour = [
+        "Rude or hurtful messages to other members",
+        "Not paying on time",
+        "Not paying their share",
+        "Recording payments that weren't made",
+        "Left a Jam'iya after receiving the payout",
+        "Sharing other members' details",
+        "Fake or misleading information",
+        "Spam or unwanted invitations",
+    ]
+    static let removeMember = [
+        "Joined with a fake name",
+        "Not part of this group",
+        "Asked to be removed",
+        "Rude or hurtful messages to other members",
+        "Spam or unwanted invitations",
+    ]
+
+    /// After a colon in a sentence a ready reason starts with a small letter:
+    /// "…in favourites: rude or hurtful messages…". What an admin typed stays as typed.
+    static func afterColon(_ note: String) -> String {
+        guard let first = note.first, (behaviour + removeMember).contains(where: { note.hasPrefix($0) })
+        else { return note }
+        return first.lowercased() + note.dropFirst()
+    }
+}

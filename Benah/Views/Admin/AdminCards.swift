@@ -413,3 +413,21 @@ struct AdminMonthCalendar: View {
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
+
+/// "Use a ready reason": fills the note with one of the ready reasons (it can still be edited).
+struct AdminReasonMenu: View {
+    @Binding var note: String
+    let reasons: [String]
+
+    var body: some View {
+        Menu {
+            ForEach(reasons, id: \.self) { text in
+                Button(text) { note = text }
+            }
+        } label: {
+            Label("Use a ready reason", systemImage: "text.badge.plus")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.brandNavy)
+        }
+    }
+}

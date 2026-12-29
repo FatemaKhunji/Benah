@@ -441,8 +441,9 @@ struct AdminRestrictSheet: View {
                 }
 
                 Section {
-                    TextField("e.g. Left a Jam'iya after receiving the payout", text: $note, axis: .vertical)
+                    TextField("What happened, e.g. not paying on time", text: $note, axis: .vertical)
                         .lineLimit(2...4)
+                    AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.behaviour)
                 } header: {
                     Text("Reason (optional)")
                 } footer: {

@@ -146,8 +146,8 @@ struct SimulatedPaySheet: View {
                 switch step {
                 case .review: review
                 case .paying: status(icon: nil, title: "Paying…", message: "Please wait a moment.")
-                case .done: status(icon: .check, title: "Sent to \(hostFirstName ?? "the host")",
-                                   message: "\(paidAmount.formatted()) · \(paidTo).\nIt only counts once \(hostFirstName ?? "the host") confirms they received it.")
+                case .done: status(icon: .clock, title: "Waiting for \(hostFirstName ?? "the host") to confirm",
+                                   message: "Your payment of \(paidAmount.formatted()) is recorded. It only counts once \(hostFirstName ?? "the host") confirms they received it.")
                     .overlay(alignment: .bottom) { receiptCard.padding(.bottom, 120) }
                 case .failed(let message): status(icon: .info, title: "Payment didn't go through",
                                                   message: message)
@@ -371,7 +371,7 @@ struct SimulatedPaySheet: View {
         VStack(spacing: Space.s16) {
             if let icon {
                 BenahIconView(icon, size: 44)
-                    .foregroundStyle(step == .done ? Color.benah.success : Color.benah.danger)
+                    .foregroundStyle(step == .done ? Color.benah.info : Color.benah.danger)
                     .modifier(PopIn())
                     .accessibilityHidden(true)
             } else {
@@ -396,7 +396,7 @@ struct SimulatedPaySheet: View {
         if let receipt {
             VStack(spacing: Space.s8) {
                 LabeledContent("Paid with", value: receipt.method.title)
-                LabeledContent("Status", value: "Waiting for \(hostFirstName ?? "the host") to confirm")
+                LabeledContent("Status", value: "Sent, not confirmed yet")
                 LabeledContent("Time", value: receipt.createdAt.formatted(date: .abbreviated, time: .shortened))
             }
             .benahFont(.caption)

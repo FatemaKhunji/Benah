@@ -291,7 +291,8 @@ private struct QattahDetailContent: View {
                 let refused = viewModel.myWaitingPayment == nil
                 Button { showMyPayment = true } label: {
                     VStack(alignment: .leading, spacing: Space.s12) {
-                        Text("You owe \(payment.amount.formatted())")
+                        Text(refused ? "\(viewModel.hostName) didn't receive it"
+                                     : "Waiting for \(viewModel.hostName) to confirm")
                             .benahFont(.title3)
                             .foregroundStyle(Color.benah.textPrimary)
                         HStack(spacing: Space.s12) {

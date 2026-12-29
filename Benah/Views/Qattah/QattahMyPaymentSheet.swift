@@ -27,7 +27,7 @@ struct QattahMyPaymentSheet: View {
             VStack(spacing: Space.s4) {
                 AvatarView(initials: hostName.initials, size: .large)
                     .padding(.bottom, Space.s4)
-                Text(refused ? "\(first) didn't receive it" : "You owe \(first)")
+                Text(refused ? "\(first) didn't receive it" : "Waiting for \(first)")
                     .benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                 Text(payment.amount.formatted())
                     .benahFont(.amountXL).foregroundStyle(Color.benah.textPrimary)
@@ -41,7 +41,7 @@ struct QattahMyPaymentSheet: View {
 
             Text(refused
                  ? "Check it with \(first), then record it again."
-                 : "\(first) hasn't confirmed it yet. It counts once they do.")
+                 : "\(first) needs to confirm they received your payment. It counts once they do.")
                 .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
 
@@ -51,9 +51,10 @@ struct QattahMyPaymentSheet: View {
             }
         }
         .padding(Space.s20)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .benahScreenBackground()
-        .presentationDetents([.height(refused ? 380 : 320)])
+        .presentationDetents([.height(refused ? 380 : 340)])
+        .presentationBackground(Color.benah.bgCanvas)
         .presentationDragIndicator(.visible)
     }
 }

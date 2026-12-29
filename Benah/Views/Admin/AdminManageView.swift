@@ -548,27 +548,13 @@ struct AdminActionLogView: View {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
             }
-            // The super admin picks one admin (with their picture) to see only their actions.
-            if isSuperAdmin, admins.count > 1 {
-                Section("Admin") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Space.s8) {
-                            adminChip(id: nil, name: "Everyone")
-                            ForEach(admins, id: \.id) { adminChip(id: $0.id, name: $0.name) }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                    .adminCardRow()
-                }
-            }
-            // Types of action, each with its colour.
-            Section("Type") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Space.s8) {
-                        categoryChip(nil)
-                        ForEach(LogCategory.allCases) { categoryChip($0) }
-                    }
-                    .padding(.vertical, 2)
+            // Two dropdowns side by side (29 Dec, Sarah): every choice and full name is in the
+            // list, nothing hidden off the side. The super admin also chooses an admin.
+            Section {
+                HStack(spacing: Space.s8) {
+                    if isSuperAdmin, admins.count > 1 { adminMenu }
+                    typeMenu
+                    Spacer(minLength: 0)
                 }
                 .adminCardRow()
             }
@@ -673,37 +659,48 @@ struct AdminActionLogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func adminChip(id: String?, name: String) -> some View {
-        let isOn = onlyAdminId == id
-        return Button { onlyAdminId = id } label: {
-            HStack(spacing: Space.s8) {
-                if id != nil { AvatarView(initials: name.initials, size: .small) }
-                Text(chipName(name))
-                    .benahFont(.labelM)
+    /// "Admin: Everyone ▾", a list of the admins with their full names.
+    private var adminMenu: some View {
+        let chosen = admins.first { $0.id == onlyAdminId }
+        return Menu {
+            Picker("Admin", selection: $onlyAdminId) {
+                Label("Everyone", systemImage: "person.2").tag(String?.none)
+                ForEach(admins, id: \.id) { Text($0.name).tag(Optional($0.id)) }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
-            .background(isOn ? Color.benah.brandNavy : Color.benah.bgSurface, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.benah.borderDefault, lineWidth: isOn ? 0 : 1) }
+        } label: {
+            menuLabel(icon: chosen == nil ? "person.2" : "person.crop.circle",
+                      text: chosen.map { chipName($0.name) } ?? "Everyone",
+                      color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint, isOn: chosen != nil)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityLabel("Admin: \(chosen?.name ?? "Everyone")")
     }
 
-    private func categoryChip(_ c: LogCategory?) -> some View {
-        let isOn = category == c
-        let color = c?.color ?? Color.benah.brandNavy
-        return Button { category = c } label: {
-            Label(c?.title ?? "All", systemImage: c?.icon ?? "list.bullet")
-                .benahFont(.labelM)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
-                .background(isOn ? color : (c?.tint ?? Color.benah.brandNavyTint), in: Capsule())
+    /// "Type: All ▾", the types of action with their icons.
+    private var typeMenu: some View {
+        Menu {
+            Picker("Type", selection: $category) {
+                Label("All types", systemImage: "list.bullet").tag(LogCategory?.none)
+                ForEach(LogCategory.allCases) { Label($0.title, systemImage: $0.icon).tag(Optional($0)) }
+            }
+        } label: {
+            menuLabel(icon: category?.icon ?? "list.bullet", text: category?.title ?? "All types",
+                      color: category?.color ?? Color.benah.brandNavy,
+                      tint: category?.tint ?? Color.benah.brandNavyTint, isOn: category != nil)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityLabel("Type: \(category?.title ?? "All types")")
+    }
+
+    private func menuLabel(icon: String, text: String, color: Color, tint: Color, isOn: Bool) -> some View {
+        HStack(spacing: Space.s4) {
+            Image(systemName: icon)
+            Text(text).lineLimit(1)
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+        }
+        .benahFont(.labelM)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
+        .background(isOn ? color : tint, in: Capsule())
     }
 
     /// "Ghufran", or the full name ("Fatima Ahmed", "Fatima Alrafaei") when two admins share
@@ -774,7 +771,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .people: "People"
-        case .reports: "Reports"
+        case .reports: "Reports & questions"
         case .groups: "Groups"
         case .app: "Benah-wide"
         case .admins: "Admins"

@@ -29,9 +29,21 @@ struct AdminReportsView: View {
     /// Reports · Appeals · Questions (Needs you can open Appeals or Questions).
     @Binding var kind: ReportKind
     @State private var topic: ReportTopic = .any
+    /// The 🔍 next to the title opens a search (29 Dec, Sarah): handy in Done, which keeps growing.
+    @State private var isSearching = false
+    @State private var search = ""
+    @FocusState private var searchFocused: Bool
 
     private var myId: String { session.currentUser?.id ?? "" }
-    private var shown: [Report] { AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId, kind: kind) }
+    private var shown: [Report] {
+        let list = AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId, kind: kind)
+        let words = search.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return list }
+        return list.filter { r in
+            [r.reason, r.details, r.reporterName, r.groupName ?? "", r.aboutName ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(words) }
+        }
+    }
 
     /// "Appeals · 2": how many of that kind nobody has taken yet.
     private func kindTitle(_ k: ReportKind) -> String {
@@ -42,8 +54,29 @@ struct AdminReportsView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: "What members told us", title: "Reports")
-                    .adminListHeaderRow()
+                HStack(alignment: .bottom) {
+                    AdminHeader(overline: "What members told us", title: "Reports")
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) { isSearching.toggle() }
+                        if isSearching { searchFocused = true } else { search = "" }
+                    } label: {
+                        Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Color.benah.bgSurface, in: Circle())
+                            .overlay { Circle().strokeBorder(Color.benah.borderDefault, lineWidth: 1) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isSearching ? "Close search" : "Search reports")
+                }
+                .adminListHeaderRow()
+                if isSearching {
+                    AdminSearchField(text: $search, prompt: "Group, member or reason")
+                        .focused($searchFocused)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: Space.s12, leading: 0, bottom: 0, trailing: 0))
+                }
             }
             Section {
                 // What members sent: problems, appeals or questions.
@@ -85,7 +118,9 @@ struct AdminReportsView: View {
                 if isLoading {
                     AdminSkeletonRows()
                 } else if shown.isEmpty {
-                    Text(AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind))
+                    Text(search.trimmingCharacters(in: .whitespaces).isEmpty
+                         ? AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind)
+                         : "Nothing here matches \u{201C}\(search)\u{201D}. Try New, Mine or Done.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {

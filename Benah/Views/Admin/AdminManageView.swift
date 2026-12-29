@@ -540,12 +540,6 @@ struct AdminActionLogView: View {
                             title: "Action log")
                     .adminListHeaderRow()
             }
-            // Under the title, like Accounts and Groups; it scrolls with the page.
-            Section {
-                AdminSearchField(text: $search, prompt: "Actions, names or groups")
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
-            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
@@ -629,6 +623,9 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
+        // At the top, and it stays there while the page scrolls.
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Search actions, names or groups")
     }
 
     private var shown: [AdminAction] {
@@ -706,13 +703,13 @@ struct AdminActionLogView: View {
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
-    /// "Fatima", or "Fatima A." when two admins share a first name.
+    /// "Ghufran", or the full name ("Fatima Ahmed", "Fatima Alrafaei") when two admins share
+    /// a first name: their initials can match too, so a letter isn't enough.
     private func chipName(_ name: String) -> String {
         let parts = name.split(separator: " ")
         guard let first = parts.first else { return name }
         let clash = admins.filter { $0.name.split(separator: " ").first == first }.count > 1
-        guard clash, parts.count > 1, let initial = parts.last?.first else { return String(first) }
-        return "\(first) \(initial)."
+        return clash ? name : String(first)
     }
 
     /// Each admin once, with the newest name they used (entries are newest first).

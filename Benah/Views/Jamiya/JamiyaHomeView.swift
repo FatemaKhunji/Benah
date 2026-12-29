@@ -40,39 +40,6 @@ struct JamiyaHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                // Small coloured caption, big title, round tinted buttons (Home uses the same header).
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("Monthly rotating savings")
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.jamiya)
-                    HStack(alignment: .center) {
-                        Text("Jam'iya")
-                            .benahFont(.title1)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        // Invitations (SF Symbol envelope), with a count badge when there are any.
-                        InvitationsButton(count: invitations.count) { showInvitations = true }
-                        Menu {
-                            Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
-                                .disabled(session.currentUser?.isLimited == true)
-                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
-                                .disabled(session.currentUser?.isLimited == true)
-                        } label: {
-                            BenahIconView(.plus, size: 18)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .frame(width: 36, height: 36)
-                                .background(Color.benah.brandNavyTint, in: Circle())
-                                .frame(width: 44, height: 44) // bigger tap area
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
-                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya) ? 0.4 : 1)
-                        .accessibilityLabel("Create or join a Jam'iya")
-                    }
-                }
-                .padding(.top, Space.s16)
-
                 RestrictedBanner()
                 PausedBanner(module: .jamiya)
 
@@ -93,8 +60,11 @@ struct JamiyaHomeView: View {
                 sections
             }
             .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s12)
             .padding(.bottom, 110) // room for the floating tab bar
         }
+        .scrollsToTopOnReselect()
+        .fixedTabHeader { header }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openJamiyaId) { id in
@@ -114,6 +84,42 @@ struct JamiyaHomeView: View {
             guard let id else { return }
             openJamiyaId = id
             NotificationRouter.shared.pendingJamiyaId = nil
+        }
+    }
+
+    // MARK: - Header
+
+    /// Small coloured caption, big title, round tinted buttons (Home uses the same header).
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text("Monthly rotating savings")
+                .benahFont(.overline)
+                .foregroundStyle(Color.benah.jamiya)
+            HStack(alignment: .center) {
+                Text("Jam'iya")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                // Invitations (SF Symbol envelope), with a count badge when there are any.
+                InvitationsButton(count: invitations.count) { showInvitations = true }
+                Menu {
+                    Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
+                        .disabled(session.currentUser?.isLimited == true)
+                    Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                        .disabled(session.currentUser?.isLimited == true)
+                } label: {
+                    BenahIconView(.plus, size: 18)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(width: 36, height: 36)
+                        .background(Color.benah.brandNavyTint, in: Circle())
+                        .frame(width: 44, height: 44) // bigger tap area
+                        .contentShape(Rectangle())
+                }
+                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
+                .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya) ? 0.4 : 1)
+                .accessibilityLabel("Create or join a Jam'iya")
+            }
         }
     }
 

@@ -175,6 +175,12 @@ private struct QattahDetailContent: View {
             Text("\(viewModel.stillToAgreeNames) paid, so they need to agree before you can close it.")
         }
         .sheet(item: $paying) { kind in
+            if kind == .contribution && viewModel.isHost {
+                // The host holds the money: no method, no proof, nobody to confirm it.
+                QattahHostAddSheet(qattah: qattah, stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil) { amount in
+                    try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: .cash)
+                }
+            } else {
             SimulatedPaySheet(
                 title: kind == .contribution ? "Contribute" : "Record payment",
                 paidTo: "\(viewModel.hostName == "yourself" ? "You" : viewModel.hostName) · \(qattah.title)",
@@ -198,6 +204,7 @@ private struct QattahDetailContent: View {
                 }
                 return try await QattahPaymentService(session: viewModel.session)
                     .pay(amount, into: qattah.id, method: method, reference: reference, screenshotBase64: screenshot)
+            }
             }
         }
         .sheet(item: $checking) { payment in
@@ -393,7 +400,8 @@ private struct QattahDetailContent: View {
             if isPicking {
                 choiceButton
             } else if !isSplit {
-                Button((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
+                Button(viewModel.isHost ? ((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Add another amount" : "Add an amount")
+                       : (qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
                     paying = .contribution
                 }
                 .buttonStyle(.benah(.primary))

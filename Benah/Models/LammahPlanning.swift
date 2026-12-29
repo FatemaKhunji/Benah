@@ -471,7 +471,19 @@ extension Lammah {
               let day = confirmedDate else { return false }
         if unavailable.contains(userId) { return true }
         // Someone who never answered about days (joined later, or place first) isn't told.
-        return availability[userId] != nil && membersMissing(on: day).contains(userId)
+        return (availability[userId] != nil && membersMissing(on: day).contains(userId))
+            || timeDoesNotSuit(userId)
+    }
+
+    /// The member gave their free times for the set day and none of the set times is one of
+    /// them. Voting for the set time counts as saying it works.
+    func timeDoesNotSuit(_ userId: String) -> Bool {
+        guard !skipped.contains(userId), let day = confirmedDate.map(BenahTime.startOfDay),
+              let parts = confirmedParts, parts.isTimeSet,
+              let mine = availability[userId]?.first(where: { BenahTime.startOfDay($0.day) == day }),
+              !mine.parts.isEmpty else { return false }
+        if let vote = timeVotes?[userId], parts.map(\.rawValue).contains(vote) { return false }
+        return Set(mine.parts).isDisjoint(with: parts)
     }
 
     /// The days `datePlan` puts forward (one day when it is already decided).

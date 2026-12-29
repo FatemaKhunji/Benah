@@ -33,6 +33,19 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .alreadyDone(.attendance))
     }
 
+    // MARK: - A time that doesn't suit
+
+    func testAMemberIsToldWhenTheSetTimeIsNotOneTheyGave() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1], [.asr]),
+                                                  "c": times([1], [.maghrib])])
+        l.stage = .confirmed
+        l.confirmedDate = day(1)
+        l.confirmedParts = [.maghrib]
+        XCTAssertTrue(l.needsDateFitAnswer("b"))
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+        XCTAssertFalse(l.needsDateFitAnswer("a"))
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

@@ -1,5 +1,5 @@
 // LammahDateFitPrompt.swift
-// Tells a member that the set date doesn't suit them. It only informs: leaving is up to them,
+// Tells a member that the set date or time doesn't suit them. It only informs: leaving is up to them,
 // from the Participants page. It sits over the whole app and listens live, so it appears the
 // moment the date is decided, whichever screen the member is on. Only "OK" closes it.
 
@@ -33,7 +33,8 @@ private struct LammahDateFitPrompt: ViewModifier {
     @ViewBuilder
     private var popup: some View {
         if let lammah = waiting {
-            LammahPopupHeader(title: "This date doesn't suit you", message: message(for: lammah))
+            LammahPopupHeader(title: isTimeOnly(lammah) ? "This time doesn't suit you" : "This date doesn't suit you",
+                              message: message(for: lammah))
             Button {
                 Task { await acknowledge(lammah) }
             } label: {
@@ -44,8 +45,17 @@ private struct LammahDateFitPrompt: ViewModifier {
         }
     }
 
+    /// The day is fine for me and only the time isn't.
+    private func isTimeOnly(_ lammah: Lammah) -> Bool {
+        session.userId.map(lammah.timeDoesNotSuit) ?? false
+    }
+
     private func message(for lammah: Lammah) -> String {
-        "\(lammah.title) is on \(lammah.confirmedDate?.lammahShortDay ?? "a set date"), a day you didn't say you're free."
+        let day = lammah.confirmedDate?.lammahShortDay ?? "a set date"
+        if isTimeOnly(lammah), let parts = lammah.confirmedParts {
+            return "\(lammah.title) is on \(day) at \(parts.summary), a time you didn't say you're free."
+        }
+        return "\(lammah.title) is on \(day), a day you didn't say you're free."
     }
 
     private func listen() async {

@@ -333,14 +333,11 @@ struct SimulatedPaySheet: View {
         }
     }
 
-    /// One tap fills the amount: BHD 5, BHD 10, or what's still needed for a target.
+    /// One tap fills what's still needed for a target. (Other collections have no quick amounts.)
+    @ViewBuilder
     private var quickAmounts: some View {
-        HStack(spacing: Space.s8) {
-            quickButton("BHD 5", Money(dinars: 5))
-            quickButton("BHD 10", Money(dinars: 10))
-            if let stillNeeded, stillNeeded > .zero {
-                quickButton("What's left", stillNeeded)
-            }
+        if let stillNeeded, stillNeeded > .zero {
+            quickButton("What's left", stillNeeded)
         }
     }
 

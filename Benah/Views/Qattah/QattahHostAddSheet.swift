@@ -64,7 +64,7 @@ struct QattahHostAddSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
-            .navigationTitle("Add an amount")
+            .navigationTitle("Contribute")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -93,13 +93,10 @@ struct QattahHostAddSheet: View {
         .presentationDetents([.large])
     }
 
-    /// One tap fills the amount: BHD 5, BHD 10, or what a target still needs.
+    /// One tap fills what a target still needs. (Other collections have no quick amounts.)
+    @ViewBuilder
     private var quickAmounts: some View {
-        HStack(spacing: Space.s8) {
-            quick("BHD 5", Money(dinars: 5))
-            quick("BHD 10", Money(dinars: 10))
-            if let stillNeeded, stillNeeded > .zero { quick("What's left", stillNeeded) }
-        }
+        if let stillNeeded, stillNeeded > .zero { quick("What's left", stillNeeded) }
     }
 
     private func quick(_ title: String, _ value: Money) -> some View {

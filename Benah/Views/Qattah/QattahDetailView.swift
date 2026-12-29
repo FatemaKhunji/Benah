@@ -400,8 +400,7 @@ private struct QattahDetailContent: View {
             if isPicking {
                 choiceButton
             } else if !isSplit {
-                Button(viewModel.isHost ? ((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Add another amount" : "Add an amount")
-                       : (qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
+                Button((qattah.paid[viewModel.uid] ?? .zero) > .zero ? "Give another amount" : "Contribute") {
                     paying = .contribution
                 }
                 .buttonStyle(.benah(.primary))

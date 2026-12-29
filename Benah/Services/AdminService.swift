@@ -233,6 +233,7 @@ final class AdminService {
                 Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
                                by: me.id, name: me.name)
             }
+            await releaseHold(report.id)
             try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
                                           title: "We looked at your report",
                                           body: "Thank you for telling us about \"\(report.reason)\" in \(group.name). The group was removed by a Benah administrator.",
@@ -279,6 +280,7 @@ final class AdminService {
             Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
                            by: me.id, name: me.name)
         }
+        if closed != nil { await releaseHold(report.id) }
         return closed != nil
     }
 
@@ -350,6 +352,7 @@ final class AdminService {
             Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
                            by: me.id, name: me.name)
         }
+        await releaseHold(report.id)
         if report.isAppeal {
             // Lifted: "Your account is active again" was already sent by unrestrict.
             if cleanNote != "Restriction lifted" {
@@ -514,6 +517,20 @@ final class AdminService {
     ]
 
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
+    /// The report is closed, so the person it was about can delete their account again.
+    func releaseHold(_ reportId: String) async {
+        try? await store.delete(at: FirestorePath.reportHold(reportId))
+    }
+
+    /// Accounts deleted in the last 30 days (Accounts → Users → Deleted). Older ones are removed.
+    func recentlyDeleted(now: Date = .now) async -> [DeletedAccount] {
+        let all = (try? await store.list(DeletedAccount.self, in: FirestorePath.deletedAccounts)) ?? []
+        for old in all where !old.isRecent(now: now) {
+            try? await store.delete(at: FirestorePath.deletedAccount(old.id))
+        }
+        return all.filter { $0.isRecent(now: now) }.sorted { $0.deletedAt > $1.deletedAt }
+    }
+
     nonisolated static func appealReason(_ note: String?) -> String {
         guard let note, note.hasPrefix("Kept: ") else { return "" }
         return " Note from the team: " + String(note.dropFirst(6))

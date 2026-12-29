@@ -21,6 +21,9 @@ struct AdminReportDetailView: View {
     /// The group's review, for "Put the group under review" on a report about the group.
     @State private var review: GroupReview?
     @State private var members: [AppUser] = []
+    /// The person the report is about deleted their account (29 Dec, Sarah): it says so, and
+    /// a warning or restriction can't be chosen.
+    @State private var aboutGone = false
     @State private var aboutId: String?
     /// A report names one person: only they are listed, so others aren't shown next to a
     /// warning they had nothing to do with (29 Dec, Sarah). "Someone else" shows the rest.
@@ -129,6 +132,7 @@ struct AdminReportDetailView: View {
                              ?? (report.paymentId != nil ? "About a payment" : "About the group"))
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
+                        if aboutGone { StatusBadge("Deleted account", tone: .neutral) }
                     }
                 }
                 Text("\(report.isAsk ? "Asked by" : report.isAppeal ? "Appeal from" : "Reported by") \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
@@ -385,6 +389,7 @@ struct AdminReportDetailView: View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
                 let isOn = option == chosen
+                let blocked = aboutGone && option.needsPerson
                 Button { chosen = option } label: {
                     HStack(alignment: .top, spacing: Space.s12) {
                         RadioMark(isOn: isOn)
@@ -415,11 +420,17 @@ struct AdminReportDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(blocked)
+                .opacity(blocked ? 0.45 : 1)
                 .adminCardRow()
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         } header: {
             Text("What should happen?")
+        } footer: {
+            if aboutGone {
+                Text("\(report.aboutName ?? "This person") deleted their account, so there's nobody to warn or restrict. Close it with No action needed.")
+            }
         }
 
         if chosen?.needsPerson == true {
@@ -674,7 +685,13 @@ struct AdminReportDetailView: View {
         let ids = Set((group?.memberIds ?? []) + [report.aboutUserId].compactMap { $0 })
         var found: [AppUser] = []
         for id in ids {
-            if let user = try? await session.store.get(AppUser.self, at: FirestorePath.user(id)) { found.append(user) }
+            do {
+                if let user = try await session.store.get(AppUser.self, at: FirestorePath.user(id)) {
+                    found.append(user)
+                } else if id == report.aboutUserId {
+                    aboutGone = true   // really not there (not just offline)
+                }
+            } catch {}
         }
         members = found.sorted { $0.fullName < $1.fullName }
         if aboutId == nil { aboutId = report.aboutUserId }

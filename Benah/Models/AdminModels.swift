@@ -678,14 +678,14 @@ enum AdminNoteTemplates {
         "Stopped paying after receiving the payout",
         "Sharing other members' details",
         "Fake or misleading information",
-        "Spam or unwanted invitations",
+        "Pressuring others to pay, swap turns or leave",
     ]
     static let removeMember = [
         "Joined with a fake name",
         "Not part of this group",
         "Asked to be removed",
         "Rude or hurtful messages to other members",
-        "Spam or unwanted invitations",
+        "Pressuring others to pay, swap turns or leave",
     ]
 
     /// What a member can pick on "Tell us more" for each reason: the same words the admin
@@ -693,7 +693,7 @@ enum AdminNoteTemplates {
     static func forMember(reason: String) -> [String] {
         switch reason {
         case ReportReason.behaviour:
-            ["Rude or hurtful messages to other members", "Spam or unwanted invitations", "Sharing other members' details"]
+            ["Rude or hurtful messages to other members", "Pressuring others to pay, swap turns or leave", "Sharing other members' details"]
         case ReportReason.notPaying:
             ["Not paying on time", "Not paying their share", "Stopped paying after receiving the payout"]
         case ReportReason.fakeProof:

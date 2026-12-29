@@ -416,7 +416,8 @@ await env.withSecurityRulesDisabled(async (ctx) => {
 });
 await t('A fully paid split closes without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl1'), { status: 'closed' }));
 await t('Fully paid, where Carol owes nothing, closes too', 'allow', () => updateDoc(doc(A, 'qattahs/cl2'), { status: 'closed' }));
-await t('Alice ends a collection Bob gave to', 'deny', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
+await t('Bob ends a flexible collection', 'deny', () => updateDoc(doc(B, 'qattahs/cl3'), { status: 'closed' }));
+await t('Alice ends a flexible collection Bob gave to, without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
 await t('Alice closes a split nobody else paid', 'allow', () => updateDoc(doc(A, 'qattahs/cl4'), { status: 'closed' }));
 await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
 

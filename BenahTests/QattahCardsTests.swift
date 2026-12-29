@@ -126,6 +126,22 @@ final class QattahCardsTests: XCTestCase {
         XCTAssertThrowsError(try qattah.close())
     }
 
+    func testOnlyAFlexibleCollectionEndsWithoutAsking() throws {
+        let paid = ["sara": Money(fils: 500)]
+        for kind in Qattah.Kind.allCases {
+            var qattah = dinner(paid: paid)
+            qattah.kind = kind
+            qattah.target = kind == .target ? Money(fils: 3000) : nil
+            XCTAssertEqual(qattah.stillToAgree, kind == .flexible ? [] : ["sara"], "\(kind)")
+        }
+        var flexible = dinner(paid: paid)
+        flexible.kind = .flexible
+        flexible.closeRequestedAt = .now // asked by an older version of the app
+        XCTAssertFalse(flexible.mustAnswerClose("sara"))
+        try flexible.close()
+        XCTAssertEqual(flexible.status, .closed)
+    }
+
     func testFullyPaidClosesWithoutAsking() {
         let all = Money(fils: 1000)
         XCTAssertEqual(dinner(paid: ["host": all, "sara": all, "ali": all]).stillToAgree, [])

@@ -328,7 +328,7 @@ private struct QattahDetailContent: View {
         if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
             note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
         }
-        if qattah.closeRequestedAt != nil {
+        if qattah.closeRequestedAt != nil, qattah.kind != .flexible {
             note(qattah.stillToAgree.isEmpty ? "Everyone who paid agreed. You can close it."
                                              : "Waiting for \(viewModel.stillToAgreeNames) to agree to close it.")
         }

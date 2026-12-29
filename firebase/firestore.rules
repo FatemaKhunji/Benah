@@ -685,12 +685,13 @@ service cloud.firestore {
     // Once someone has paid, the host can only close it if everyone who paid agreed, or
     // everything is paid. (The rules can't add up a map or the items, so for a target, a
     // receipt, or a split where someone owes 0, "everything is paid" stays an app check.)
+    // A flexible collection has no goal, so the host ends it without asking.
     function closeAllowed() {
       let q = resource.data;
       let shares = q.get('shares', {});
       let payers = q.get('paid', {}).keys().toSet().difference([q.hostId].toSet());
       return payers.difference(q.get('closeApprovals', []).toSet()).size() == 0
-        || q.kind == 'target' || q.kind == 'itemised'
+        || q.kind in ['flexible', 'target', 'itemised']
         || (shares.size() > 0
             && (shares.keys().toSet().difference(q.get('paid', {}).keys().toSet()).size() == 0
                 || 0 in shares.values()));

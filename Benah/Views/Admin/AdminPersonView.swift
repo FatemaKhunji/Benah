@@ -115,10 +115,13 @@ struct AdminPersonView: View {
                     .multilineTextAlignment(.center)
                 HStack(spacing: Space.s8) {
                     let status = AdminAccountsViewModel.statusText(for: user)
-                    StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
+                    // A super admin shows one badge, not "Admin" and "Super admin".
                     if staff?.isSuperAdmin == true {
                         StatusBadge("Super admin", tone: .brand)
-                    } else if staff?.isActive == false {
+                    } else {
+                        StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
+                    }
+                    if staff?.isSuperAdmin != true, staff?.isActive == false {
                         StatusBadge("Deactivated", tone: .neutral)
                     }
                 }

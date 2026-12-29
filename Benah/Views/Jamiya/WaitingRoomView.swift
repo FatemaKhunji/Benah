@@ -26,6 +26,8 @@ struct WaitingRoomView: View {
     @State private var memberToRemove: String?
     @State private var showAgreement = false
     @State private var confirmDelete = false
+    /// The host can report a problem too, like in every other group (29 Dec, Sarah).
+    @State private var showReport = false
     /// Members a reminder is being sent to right now (no double taps).
     @State private var reminding: Set<String> = []
     /// Swap requests (shown before the start too: asked from Choose your turn).
@@ -58,6 +60,7 @@ struct WaitingRoomView: View {
                         }
                         // Edit, Invite and Share are already on the screen.
                         Divider()
+                        ReportProblemMenuItem(isPresented: $showReport)
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Jam'iya", systemImage: "trash")
                         }
@@ -76,6 +79,10 @@ struct WaitingRoomView: View {
         }
         .sheet(isPresented: $showInvite) {
             InvitePeopleView(jamiya: jamiya)
+        }
+        .sheet(isPresented: $showReport) {
+            ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                              memberIds: jamiya.memberIds)
         }
         .navigationDestination(isPresented: $showChooseTurn) {
             ChooseTurnView(jamiyaId: jamiya.id)

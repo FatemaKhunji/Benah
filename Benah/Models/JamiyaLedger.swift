@@ -80,8 +80,9 @@ struct JamiyaPaymentProof: Codable, Identifiable, Hashable, Sendable {
 
 /// One member's contribution in one round.
 struct JamiyaShare: Identifiable, Hashable, Sendable {
-    /// What tapping it opens: a payment (to check, or to look at), a debt of mine, or covering it.
-    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt, cover }
+    /// What tapping it opens: a payment (to check, or to look at), a debt of mine, covering it,
+    /// or one I'm still waiting for this round (to say I got it in cash).
+    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt, cover, receive }
 
     enum State: Hashable, Sendable {
         case unpaid
@@ -163,6 +164,15 @@ struct JamiyaShare: Identifiable, Hashable, Sendable {
         case .paid, .cancelled: return true
         default: return false
         }
+    }
+}
+
+extension [JamiyaShare] {
+    /// Who still has to pay first, then payments waiting for an answer, then the settled ones.
+    /// Inside each group the order stays the same.
+    var unpaidFirst: [JamiyaShare] {
+        func isUnpaid(_ share: JamiyaShare) -> Bool { !share.isSettledForReceiver && share.needsPayment }
+        return filter(isUnpaid) + filter { !isUnpaid($0) && !$0.isSettledForReceiver } + filter(\.isSettledForReceiver)
     }
 }
 
@@ -337,6 +347,7 @@ extension Jamiya {
         }
         if let payment = share.waitingPayment, seesProof(payment) { return .payment(payment) }
         if share.isOpenDebt, share.memberId == userId || share.creditorId == userId { return .debt }
+        if canReceiveCash(share, by: userId) { return .receive }
         // No covering after the last round.
         if status == .active, share.canBeCovered(by: userId) { return .cover }
         if opensPaid, let payment = share.paidBy, seesProof(payment) { return .payment(payment) }
@@ -344,12 +355,17 @@ extension Jamiya {
         return refusedPayment(of: share, for: userId).map { .payment($0) }
     }
 
+    /// Only whoever is owed can say they got it in cash, while nothing else was sent for it.
+    func canReceiveCash(_ share: JamiyaShare, by userId: String?) -> Bool {
+        status != .waiting && userId != nil && share.creditorId == userId && share.memberId != userId && share.needsPayment
+    }
+
     /// What a report about a payment starts with:
-    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received." (or "not answered for 3 days.")
-    func reportLine(for payment: JamiyaPayment, name: (String) -> String) -> String {
+    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received." (or "not answered for 5 days.")
+    func reportLine(for payment: JamiyaPayment, now: Date = .now, name: (String) -> String) -> String {
         let what = payment.kind == .repayment ? "repayment" : "payment"
         let forWhom = payment.kind == .cover ? " for \(name(payment.memberId))" : ""
-        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): \(payment.status == .sent ? "not answered for \(Self.answerDays) days" : "not received")."
+        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): \(payment.status == .sent ? "not answered for \(daysWaited(payment, now: now)) days" : "not received")."
     }
 
     /// The last payment of this share, when the receiver said it didn't arrive: for whoever sent it,
@@ -402,6 +418,14 @@ extension Jamiya {
         payment.status == .sent && now > payment.sentAt.addingTimeInterval(Double(Self.answerDays) * 24 * 3600)
     }
 
+    /// Whole days since it was sent. At least 3: it's only shown once that long has passed.
+    func daysWaited(_ payment: JamiyaPayment, now: Date = .now) -> Int {
+        max(Int(now.timeIntervalSince(payment.sentAt) / (24 * 3600)), Self.answerDays)
+    }
+
+    /// This payment as it is now: a page that stays open keeps the copy it was opened with.
+    func latest(_ payment: JamiyaPayment) -> JamiyaPayment { payments?[payment.id] ?? payment }
+
     /// "Report a problem" on a payment: one that wasn't received, or mine once it's unanswered.
     func canReport(_ payment: JamiyaPayment, by userId: String?, now: Date = .now) -> Bool {
         payment.status == .rejected || payment.payerId == userId && isUnanswered(payment, now: now)
@@ -442,6 +466,11 @@ extension Jamiya {
         guard status == .active, currentRound >= memberCount, now >= date(ofRound: currentRound) else { return false }
         return now > graceEnd(ofRound: currentRound)
             || ledger(now: now).shares(inRound: currentRound).allSatisfy(\.isSettledForReceiver)
+    }
+
+    /// The next round's date has come, or the last round is over (JamiyaService.moveOnIfDue).
+    func isDueToMoveOn(now: Date = .now) -> Bool {
+        status == .active && (roundDue(now: now) > currentRound || isDueToFinish(now: now))
     }
 
     /// With a debt nobody moves to an earlier turn.

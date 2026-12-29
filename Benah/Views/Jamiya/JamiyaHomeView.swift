@@ -31,6 +31,12 @@ struct JamiyaHomeView: View {
     private var active: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .active } }
     private var completed: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .completed } }
 
+    /// Something to pay, repay or check: the same ones as under "Needs you" on Home.
+    private var needsAction: [Jamiya] {
+        guard let myId else { return [] }
+        return (active + completed).filter { HomeActivity(jamiya: $0, me: myId).needsAction }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
@@ -120,8 +126,13 @@ struct JamiyaHomeView: View {
         // One section: nothing to filter, so no button and everything shows.
         let canFilter = filled.count > 1
         let shown = filled.filter { !canFilter || filter == .all || filter == $0.filter }
-        ForEach(shown, id: \.filter) { group in
-            section(group.filter.rawValue, group.items, showsFilter: canFilter && group.filter == shown.first?.filter)
+        // Only without a filter. Each Jam'iya is on the page once.
+        let urgent = !canFilter || filter == .all ? needsAction : []
+        let urgentIds = Set(urgent.map(\.id))
+        let rest = shown.map { (filter: $0.filter, items: $0.items.filter { !urgentIds.contains($0.id) }) }.filter { !$0.items.isEmpty }
+        section("Needs your action", urgent, showsFilter: canFilter)
+        ForEach(rest, id: \.filter) { group in
+            section(group.filter.rawValue, group.items, showsFilter: canFilter && urgent.isEmpty && group.filter == rest.first?.filter)
         }
         if shown.isEmpty && !filled.isEmpty {
             HStack {

@@ -16,9 +16,46 @@ enum ReferenceFinder {
             guard let label = label(rows[index]) else { return nil }
             let beside = words(label.rest)
             let under = index + 1 < rows.count ? words(rows[index + 1]) : []
-            return onlyReference(beside.isEmpty ? under : beside).map { (label.kind, $0) }
+            // A BenefitPay number may be cut in two, or go on in the next line.
+            let value = benefitPay(beside, under) ?? benefitPay(under, []) ?? onlyReference(beside.isEmpty ? under : beside)
+            return value.map { (label.kind, $0) }
         }
         return Kind.allCases.lazy.compactMap { kind in found.first { $0.kind == kind }?.value }.first
+            ?? onlyBenefitPay(in: rows)
+    }
+
+    // MARK: - BenefitPay
+
+    /// BenefitPay's numbers have their own shape: digits, "-BP", digits, letters.
+    private nonisolated static let benefitPayShape = "[0-9]{8,12}-BP[0-9]{8,12}[A-Z]{2,6}"
+
+    /// A BenefitPay number written in `words`, also in pieces or ending in the next line.
+    private nonisolated static func benefitPay(_ words: [String], _ next: [String]) -> String? {
+        guard !words.isEmpty else { return nil }
+        func whole(_ words: [String]) -> String? {
+            // The dash may be lost where the number was cut.
+            let text = words.joined().replacingOccurrences(of: "^([0-9]+)-?BP", with: "$1-BP", options: .regularExpression)
+            return text.range(of: "^\(benefitPayShape)$", options: .regularExpression) != nil ? text : nil
+        }
+        return whole(words) ?? (next.count == 1 ? whole(words + next) : nil)
+    }
+
+    /// For a label that was misread: the only number of that shape on the page. Two different
+    /// ones, or one in a line the sender typed, don't count.
+    private nonisolated static func onlyBenefitPay(in rows: [String]) -> String? {
+        let found = Set(rows.indices.compactMap { index -> String? in
+            // The row above matters only when it's a label without its value.
+            let above = index > 0 ? rows[index - 1] : ""
+            guard !isNotOurs(rows[index]), above.contains(where: \.isNumber) || !isNotOurs(above),
+                  let range = rows[index].range(of: "(?<![A-Za-z0-9-])\(benefitPayShape)(?![A-Za-z0-9-])", options: .regularExpression)
+            else { return nil }
+            return String(rows[index][range])
+        })
+        return found.count == 1 ? found.first : nil
+    }
+
+    private nonisolated static func isNotOurs(_ row: String) -> Bool {
+        words(row).contains { isLike($0.lowercased(), anyOf: notOurs) }
     }
 
     // MARK: - Labels
@@ -45,7 +82,7 @@ enum ReferenceFinder {
         }
         let all = words(text), arabic = all.filter(isArabic), others = all.filter { !isArabic($0) }
         // Text the sender typed, or somebody else's number.
-        guard !all.contains(where: { isLike($0.lowercased(), anyOf: notOurs) }) else { return nil }
+        guard !isNotOurs(text) else { return nil }
         let arabicKind = arabicKind(arabic)
         // Arabic beside an English label must be the same label in Arabic.
         if !arabic.isEmpty, arabicKind == nil { return nil }
@@ -171,10 +208,18 @@ enum ReferenceFinder {
 
     // MARK: - Text
 
-    /// Arabic digits become 0–9; invisible direction marks, vowel marks and extra spaces go.
+    /// Letters of other alphabets that look exactly like Latin ones. Vision sometimes returns
+    /// them for plain capitals: "AKPO" came back in Cyrillic, and the number was refused.
+    private nonisolated static let lookAlikes: [Character: Character] = Dictionary(uniqueKeysWithValues: zip(
+        "АВЕЅІЈКМНОРСТУХԚԜавеѕіјкмнорстухԛԝ" + "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧο",
+        "ABESIJKMHOPCTYXQWaBesijkMHopcTyxqw" + "ABEZHIKMNOPTYXo"))
+
+    /// Arabic digits become 0–9, long dashes "-", look-alike letters Latin; invisible direction marks, vowel marks and extra spaces go.
     private nonisolated static func clean(_ row: String) -> String {
         let kept = row.unicodeScalars.filter { !($0.properties.generalCategory == .format || (0x064B...0x0652).contains($0.value) || $0.value == 0x0640) }
         let text = String(String.UnicodeScalarView(kept)).map { character -> String in
+            if let latin = lookAlikes[character] { return String(latin) }
+            if "‐‑‒–—−".contains(character) { return "-" }
             if character == "ى" { return "ي" }
             if character == "ة" { return "ه" }
             if "أإآ".contains(character) { return "ا" }

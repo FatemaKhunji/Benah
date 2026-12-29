@@ -319,7 +319,7 @@ service cloud.firestore {
           && data().payments.diff(before).affectedKeys() == [id].toSet()
           && (id in before
               ? answersPayment(p, before[id])
-              : validPayment(p, id) && (p.kind == 'forgiven' ? forgivesDebt(p) : recordsPayment(p, id)));
+              : validPayment(p, id) && (p.kind == 'forgiven' ? forgivesDebt(p) : p.status == 'confirmed' ? receivesCash(p) : recordsPayment(p, id)));
       }
       function hasTurn(person, round) { return old().turns.get(person, -1) == round; }
       function validPayment(p, id) {
@@ -351,6 +351,15 @@ service cloud.firestore {
         return p.status == 'confirmed'
           && p.receiverId == uid() && p.payerId == p.memberId
           && p.answeredBy == uid();
+      }
+
+      // The person owed got it in cash, so the payer doesn't have to record it. Never a cover:
+      // that would put the member in debt to someone who may not have paid.
+      function receivesCash(p) {
+        return p.method == 'cash' && p.get('hasProof', false) == false
+          && p.receiverId == uid() && p.payerId == p.memberId
+          && p.answeredBy == uid()
+          && ((p.kind == 'share' && hasTurn(uid(), p.round)) || p.kind == 'repayment');
       }
 
       // "I received it" / "I didn't": only the receiver, however long it takes. Answered once.

@@ -86,6 +86,30 @@ extension JamiyaService {
                      referenceId: Self.paymentReference(paymentId), event: .paymentToCheck)
     }
 
+    /// The person owed says they got the money in cash, so whoever paid doesn't have to record it.
+    /// It counts straight away: the receiver is the one who would confirm it.
+    func receiveCash(_ share: JamiyaShare, in jamiyaId: String) async throws {
+        let myId = me.id
+        let id = store.newId()
+        let jamiya = try await change(jamiyaId) { jamiya in
+            // Checked again on the newest copy: they may have recorded it, or someone covered it.
+            guard let now = jamiya.ledger().share(round: share.round, member: share.memberId) else { throw JamiyaError.notFound }
+            guard now.waitingPayment == nil else { throw JamiyaError.paymentWaiting }
+            guard jamiya.canReceiveCash(now, by: myId) else { throw JamiyaError.alreadyPaid }
+            var payments = jamiya.payments ?? [:]
+            payments[id] = JamiyaPayment(id: id, kind: now.isDebt ? .repayment : .share, round: now.round, memberId: now.memberId,
+                                         payerId: now.memberId, receiverId: myId, method: .cash, status: .confirmed,
+                                         sentAt: .now, answeredAt: .now, answeredBy: myId)
+            jamiya.payments = payments
+            jamiya.paymentEdited = id
+        }
+        await notify([share.memberId], kind: .paymentReceived,
+                     title: "\(me.firstName) received your cash \(jamiya.payments?[id]?.kind == .repayment ? "repayment" : "payment")",
+                     body: "\(jamiya.name), round \(share.round)", jamiya: jamiya, event: .paymentConfirmed)
+        // It can be the last payment.
+        await moveOnIfDue(jamiya)
+    }
+
     /// Who the money goes to, or an error if this share can't be paid by `payer` now.
     nonisolated static func receiver(of memberId: String, round: Int, payer: String, in jamiya: Jamiya) throws -> String {
         guard let share = jamiya.ledger().share(round: round, member: memberId) else { throw JamiyaError.notReady }
@@ -164,7 +188,9 @@ extension JamiyaService {
         await moveOnIfDue(jamiya)
     }
 
-    func remindDebt(_ share: JamiyaShare, in jamiya: Jamiya) async {
+    /// False if it couldn't be sent.
+    @discardableResult
+    func remindDebt(_ share: JamiyaShare, in jamiya: Jamiya) async -> Bool {
         await notify([share.memberId], kind: .reminder, title: "Reminder: you still owe \(await firstName(of: share.creditorId))",
                      body: "\(jamiya.name), round \(share.round)", jamiya: jamiya, referenceId: Self.moneyOwedReference,
                      event: .debtReminder)
@@ -175,12 +201,12 @@ extension JamiyaService {
     /// Starts the next round on its date, and finishes the Jam'iya once the last round is
     /// settled or its 3 days are over. Runs from whichever member's app opens it first.
     func moveOnIfDue(_ current: Jamiya) async {
-        guard current.status == .active, current.roundDue() > current.currentRound || current.isDueToFinish() else { return }
+        guard current.isDueToMoveOn() else { return }
         let before = Captured(current)
         guard let jamiya = try? await change(current.id, { jamiya in
             before.value = jamiya
+            guard jamiya.isDueToMoveOn() else { throw Skip() }
             let round = jamiya.roundDue()
-            guard round > jamiya.currentRound || jamiya.isDueToFinish() else { throw Skip() }
             if jamiya.ledgerStart == nil { jamiya.ledgerStart = jamiya.currentRound }
             jamiya.currentRound = round
             if jamiya.isDueToFinish() { jamiya.status = .completed }
@@ -224,9 +250,9 @@ extension JamiyaService {
     }
 
     private func sendRoundNotice(_ current: Jamiya) async {
-        guard let key = current.paymentNoticeKey(), key != current.noticeKey else { return }
+        guard let key = current.newPaymentNoticeKey() else { return }
         guard let jamiya = try? await change(current.id, { jamiya in
-            guard jamiya.paymentNoticeKey() == key, jamiya.noticeKey != key else { throw Skip() }
+            guard jamiya.newPaymentNoticeKey() == key else { throw Skip() }
             jamiya.noticeKey = key
             // The debts just announced aren't repeated by this week's reminder.
             if key.hasSuffix("owed") { jamiya.debtNoticeWeek = Self.week() }
@@ -253,11 +279,11 @@ extension JamiyaService {
     private func sendWeeklyDebtReminders(_ current: Jamiya) async {
         let week = Self.week()
         func due(_ jamiya: Jamiya) -> [JamiyaShare] {
-            jamiya.debtNoticeWeek == week ? [] : jamiya.ledger().openDebts.filter(\.needsPayment)
+            (jamiya.debtNoticeWeek ?? 0) >= week ? [] : jamiya.ledger().openDebts.filter(\.needsPayment)
         }
         guard !due(current).isEmpty else { return }
         guard let jamiya = try? await change(current.id, { jamiya in
-            guard jamiya.debtNoticeWeek != week else { throw Skip() }
+            guard (jamiya.debtNoticeWeek ?? 0) < week else { throw Skip() }
             jamiya.debtNoticeWeek = week
         }) else { return }
         for share in jamiya.ledger().openDebts where share.needsPayment {
@@ -307,5 +333,32 @@ extension Jamiya {
             if case .late(let daysLeft) = share.state { return "\(currentRound).late.\(daysLeft)" }
         }
         return nil
+    }
+
+    /// The same, only when it comes after the last one sent. Two phones whose clocks differ a
+    /// little around midnight would otherwise keep taking turns to send "2 days" and "1 day left".
+    func newPaymentNoticeKey(now: Date = .now) -> String? {
+        guard let key = paymentNoticeKey(now: now) else { return nil }
+        guard let noticeKey else { return key }
+        return Self.noticeOrder(noticeKey).lexicographicallyPrecedes(Self.noticeOrder(key)) ? key : nil
+    }
+
+    /// "2.late.3" → [2, -3], "2.late.1" → [2, -1], "2.owed" → [2, 0]
+    private static func noticeOrder(_ key: String) -> [Int] {
+        let parts = key.split(separator: ".")
+        return [parts.first.flatMap { Int($0) } ?? 0, parts.count == 3 ? -(Int(parts[2]) ?? 0) : 0]
+    }
+
+    /// Something for `sendAutomaticNotices` to send now. False again once it's sent.
+    func hasNoticesToSend(now: Date = .now) -> Bool {
+        guard status != .waiting else { return false }
+        if newPaymentNoticeKey(now: now) != nil || !answerRemindersDue(now: now).isEmpty { return true }
+        if (debtNoticeWeek ?? 0) < JamiyaService.week(now: now), ledger(now: now).openDebts.contains(where: \.needsPayment) { return true }
+        switch noticeDue(now: now) {
+        case .missed where lateNoticeRound != currentRound,
+             .dueTomorrow where remindedRound != currentRound:
+            return joinedIds.contains { needsToPay($0, now: now) }
+        default: return false
+        }
     }
 }

@@ -146,18 +146,8 @@ struct NotificationRow: View {
     var showsChevron = true
     let onOpen: () -> Void
 
-    /// "<full name> wants to join…" → their initials. Only for notifications about a person.
-    private var personInitials: String? {
-        switch notification.kind {
-        case .joinRequest, .paymentReceived:
-            // The title starts with the person's full name, e.g. "<full name> wants to join…".
-            let words = notification.title.split(separator: " ").prefix(2)
-            guard words.count == 2 else { return nil }
-            return words.compactMap(\.first).map(String.init).joined()
-        default:
-            return nil
-        }
-    }
+    /// The sender's initials. Only for notifications about a person.
+    private var personInitials: String? { notification.personName(in: MemberNames.shared.names)?.initials }
 
     /// Icon used when the notification is not about a person.
     private var icon: BenahIcon {

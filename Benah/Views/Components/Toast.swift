@@ -86,12 +86,13 @@ struct ToastView: View {
 }
 
 private struct ToastHostModifier: ViewModifier {
+    let isOn: Bool
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
-            if let message = toasts.current {
+            if isOn, let message = toasts.current {
                 ToastView(message: message)
                     .padding(.top, Space.s8)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
@@ -105,7 +106,7 @@ private struct ToastHostModifier: ViewModifier {
 
 extension View {
     /// Put this once on the root view so toasts can appear above every screen.
-    func toastHost() -> some View { modifier(ToastHostModifier()) }
+    func toastHost(isOn: Bool = true) -> some View { modifier(ToastHostModifier(isOn: isOn)) }
 }
 
 #Preview {

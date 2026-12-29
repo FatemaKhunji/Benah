@@ -140,6 +140,15 @@ await t('Bob finishes it before the last round', 'deny', () => updateDoc(doc(B, 
 await t('Bob finishes it in the last round', 'allow', () => updateDoc(doc(B, 'jamiyas/m3'), { status: 'completed' }));
 await t('Carol forgives Bob\'s debt', 'allow', () => send(C, 'm4', pay('f1', { kind: 'forgiven', status: 'confirmed', answeredBy: 'carol' })));
 await t('Bob forgives his own debt', 'deny', () => send(B, 'm4', pay('f2', { kind: 'forgiven', status: 'confirmed', answeredBy: 'bob' })));
+const gotCash = (id, more = {}) => pay(id, { status: 'confirmed', answeredBy: 'carol', answeredAt: Timestamp.now(), ...more });
+await t('Carol says she got Bob\'s payment in cash', 'allow', () => send(C, 'm1', gotCash('c1')));
+await t('Carol says she got Bob\'s repayment in cash', 'allow', () => send(C, 'm4', gotCash('c2', { kind: 'repayment' })));
+await t('Bob says Carol got his cash', 'deny', () => send(B, 'm1', gotCash('c3')));
+await t('Bob says it in his own name', 'deny', () => send(B, 'm1', gotCash('c4', { answeredBy: 'bob' })));
+await t('Alice (host) says Carol got it', 'deny', () => send(A, 'm1', gotCash('c5', { answeredBy: 'alice' })));
+await t('Carol says she got a BenefitPay payment this way', 'deny', () => send(C, 'm1', gotCash('c6', { method: 'benefitPay' })));
+await t('Carol says Alice covered Bob in cash', 'deny', () => send(C, 'm1', gotCash('c7', { kind: 'cover', payerId: 'alice' })));
+await t('Alice says she got cash in Carol\'s round', 'deny', () => send(A, 'm1', gotCash('c8', { receiverId: 'alice', answeredBy: 'alice' })));
 await t('Bob repays after the last round', 'allow', () => send(B, 'm4', pay('r1', { kind: 'repayment' })));
 await t('Bob records that debt reminders went out', 'allow', () => updateDoc(doc(B, 'jamiyas/m4'), { debtNoticeWeek: 2900 }));
 // Notices still go out when an earlier round's reminder or late notice is on record.

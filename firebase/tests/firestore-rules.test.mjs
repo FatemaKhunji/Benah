@@ -293,6 +293,70 @@ await t('Alice reminds Carol 5 minutes after the last one', 'deny', () => remind
 await t('Bob reads the host\'s reminder stamps', 'deny', () => getDoc(doc(B, 'jamiyas/r2/inviteReminders/bob')));
 await t('Alice reads her reminder stamp', 'allow', () => getDoc(doc(A, 'jamiyas/r2/inviteReminders/bob')));
 await t('Bob sends a notification signed as Alice', 'deny', () => setDoc(doc(B, 'users/carol/notifications/fake'), { title: 'Hi', isRead: false, fromUserId: 'alice' }));
+// Payment reminders: the host and whoever is owed share one stamp per member, an hour apart.
+// Alice hosts and receives round 3, Bob received round 1, Carol round 2 (now), Frank round 4.
+{
+  const F = db('frank'), E = db('erin');
+  const ago = (minutes) => Timestamp.fromDate(new Date(Date.now() - minutes * 60000));
+  const running = { ...jam, memberCount: 4, memberIds: ['alice', 'bob', 'carol', 'frank'], status: 'active', currentRound: 2, ledgerStart: 1,
+    turns: { alice: 3, bob: 1, carol: 2, frank: 4 },
+    payments: { cov: { id: 'cov', kind: 'cover', round: 1, memberId: 'carol', payerId: 'frank', receiverId: 'bob', method: 'cash', status: 'confirmed', sentAt: past },
+                sentCov: { id: 'sentCov', kind: 'cover', round: 1, memberId: 'alice', payerId: 'frank', receiverId: 'bob', method: 'cash', status: 'sent', sentAt: past } } };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    for (const id of ['pr1', 'pr2', 'pr3', 'pr4', 'pr5']) await setDoc(doc(f, `jamiyas/${id}`), running);
+    await setDoc(doc(f, 'jamiyas/prDone'), { ...running, status: 'completed', currentRound: 4 });
+    await setDoc(doc(f, 'jamiyas/prWait'), { ...running, status: 'waiting', currentRound: 0, payments: {} });
+    await setDoc(doc(f, 'jamiyas/pr2/paymentReminders/bob'), { id: 'bob', lastSentAt: ago(61), sentBy: 'alice', round: 2 });
+    await setDoc(doc(f, 'jamiyas/pr2/paymentReminders/frank'), { id: 'frank', lastSentAt: ago(55), sentBy: 'alice', round: 2 });
+  });
+  const pay = (ctx, jid, member, sender, extra = {}) => {
+    const batch = writeBatch(ctx);
+    batch.set(doc(ctx, `jamiyas/${jid}/paymentReminders/${member}`), { id: member, lastSentAt: serverTimestamp(), sentBy: sender, round: 2, ...extra });
+    batch.set(doc(ctx, `users/${member}/notifications/pay-${jid}-${Math.random()}`),
+      { kind: 'reminder', event: 'paymentReminder', module: 'jamiya', title: 'Reminder', body: '', groupId: jid, isRead: false, fromUserId: sender, createdAt: serverTimestamp() });
+    return batch.commit();
+  };
+  await t('Payment reminder: Frank finds no stamp yet (the rule is live)', 'allow', () => getDoc(doc(F, 'jamiyas/pr1/paymentReminders/bob')));
+  await t('Payment reminder: Erin, not a member, looks for a stamp', 'deny', () => getDoc(doc(E, 'jamiyas/pr1/paymentReminders/bob')));
+  await t('Payment reminder: Alice (host) reminds Bob', 'allow', () => pay(A, 'pr1', 'bob', 'alice'));
+  await t('Payment reminder: Alice reminds Bob again straight away', 'deny', () => pay(A, 'pr1', 'bob', 'alice'));
+  await t('Payment reminder: Carol (receiver) reminds Bob right after Alice did', 'deny', () => pay(C, 'pr1', 'bob', 'carol'));
+  await t('Payment reminder: Carol (receiver) reminds Frank', 'allow', () => pay(C, 'pr1', 'frank', 'carol'));
+  await t('Payment reminder: Alice reminds Frank right after Carol did', 'deny', () => pay(A, 'pr1', 'frank', 'alice'));
+  await t('Payment reminder: Alice and Carol remind Bob at the same moment, one goes through', 'allow', async () => {
+    const r = await Promise.allSettled([pay(A, 'pr3', 'bob', 'alice'), pay(C, 'pr3', 'bob', 'carol')]);
+    if (r.filter(x => x.status === 'fulfilled').length !== 1) throw new Error('sent ' + r.filter(x => x.status === 'fulfilled').length);
+  });
+  await t('Payment reminder: Carol reminds Bob 61 minutes after Alice', 'allow', () => pay(C, 'pr2', 'bob', 'carol'));
+  await t('Payment reminder: Carol reminds Frank 55 minutes after Alice', 'deny', () => pay(C, 'pr2', 'frank', 'carol'));
+  await t('Payment reminder: Frank (neither host nor owed) reminds Bob', 'deny', () => pay(F, 'pr4', 'bob', 'frank'));
+  await t('Payment reminder: Carol reminds herself', 'deny', () => pay(C, 'pr4', 'carol', 'carol'));
+  await t('Payment reminder: Alice (host) reminds Carol about Carol\'s own round', 'deny', () => pay(A, 'pr4', 'carol', 'alice'));
+  await t('Payment reminder: Alice reminds Erin, who isn\'t a member', 'deny', () => pay(A, 'pr4', 'erin', 'alice'));
+  await t('Payment reminder: Erin, not a member, reminds Bob', 'deny', () => pay(E, 'pr4', 'bob', 'erin'));
+  await t('Payment reminder: Carol stamps it as Alice', 'deny', () => pay(C, 'pr4', 'bob', 'alice'));
+  await t('Payment reminder: Alice uses her phone\'s clock', 'deny', () => pay(A, 'pr4', 'bob', 'alice', { lastSentAt: ago(30) }));
+  await t('Payment reminder: Alice adds another field', 'deny', () => pay(A, 'pr4', 'bob', 'alice', { note: 'x' }));
+  await t('Payment reminder: Alice reminds about a round that hasn\'t come', 'deny', () => pay(A, 'pr4', 'bob', 'alice', { round: 3 }));
+  await t('Payment reminder: Bob is owed from round 1 and reminds Frank', 'allow', () => pay(B, 'pr4', 'frank', 'bob', { round: 1 }));
+  await t('Payment reminder: Bob reminds Alice about round 2, which wasn\'t his', 'deny', () => pay(B, 'pr4', 'alice', 'bob'));
+  await t('Payment reminder: Frank covered Carol and reminds her', 'allow', () => pay(F, 'pr5', 'carol', 'frank', { round: 1, coverId: 'cov' }));
+  await t('Payment reminder: Frank uses his cover of Carol to remind Bob', 'deny', () => pay(F, 'pr5', 'bob', 'frank', { round: 1, coverId: 'cov' }));
+  await t('Payment reminder: Frank\'s cover of Alice isn\'t confirmed yet', 'deny', () => pay(F, 'pr5', 'alice', 'frank', { round: 1, coverId: 'sentCov' }));
+  await t('Payment reminder: Frank reads his own stamp', 'allow', () => getDoc(doc(F, 'jamiyas/pr5/paymentReminders/carol')));
+  await t('Payment reminder: Alice (host) lists the stamps', 'allow', () => getDocs(collection(A, 'jamiyas/pr1/paymentReminders')));
+  await t('Payment reminder: Carol (receiver) lists the stamps', 'allow', () => getDocs(collection(C, 'jamiyas/pr1/paymentReminders')));
+  await t('Payment reminder: Frank (his round hasn\'t come) lists the stamps', 'deny', () => getDocs(collection(F, 'jamiyas/pr1/paymentReminders')));
+  await t('Payment reminder: Frank reads the stamp Alice wrote', 'deny', () => getDoc(doc(F, 'jamiyas/pr1/paymentReminders/bob')));
+  await t('Payment reminder: Alice deletes a stamp to remind again', 'deny', () => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'jamiyas/pr1/paymentReminders/bob'))));
+  await t('Payment reminder: Bob is owed after the last round', 'allow', () => pay(B, 'prDone', 'frank', 'bob', { round: 1 }));
+  await t('Payment reminder: Alice reminds before the start', 'deny', () => pay(A, 'prWait', 'bob', 'alice', { round: 1 }));
+  const plain = (ctx, sender, id, extra = {}) => setDoc(doc(ctx, `users/bob/notifications/${id}`),
+    { kind: 'reminder', module: 'jamiya', title: 'Your payment is late', body: '', groupId: 'pr1', isRead: false, fromUserId: sender, createdAt: serverTimestamp(), ...extra });
+  await t('Automatic late notice from any member still goes out without a stamp', 'allow', () => plain(F, 'frank', 'auto1', { event: 'paymentLate' }));
+  await t('An older app still sends the host\'s reminder without a stamp', 'allow', () => plain(A, 'alice', 'old1', { event: 'paymentReminder' }));
+}
 // Devices (push tokens): only the owner
 await t('Alice registers her device', 'allow', () => setDoc(doc(A, 'users/alice/devices/d1'), { id: 'd1', platform: 'ios', pushToken: null, notificationsAllowed: true }));
 await t('Bob reads Alice\'s devices', 'deny', () => getDocs(collection(B, 'users/alice/devices')));
@@ -416,7 +480,8 @@ await env.withSecurityRulesDisabled(async (ctx) => {
 });
 await t('A fully paid split closes without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl1'), { status: 'closed' }));
 await t('Fully paid, where Carol owes nothing, closes too', 'allow', () => updateDoc(doc(A, 'qattahs/cl2'), { status: 'closed' }));
-await t('Alice ends a collection Bob gave to', 'deny', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
+await t('Bob ends a flexible collection', 'deny', () => updateDoc(doc(B, 'qattahs/cl3'), { status: 'closed' }));
+await t('Alice ends a flexible collection Bob gave to, without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
 await t('Alice closes a split nobody else paid', 'allow', () => updateDoc(doc(A, 'qattahs/cl4'), { status: 'closed' }));
 await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
 
@@ -676,6 +741,126 @@ const swapNote = (from) => ({ title: 'Bob and Carol swapped rounds 2 and 3', bod
 await t('Bob tells the host about his swap with Carol', 'allow', () => setDoc(doc(B, 'users/alice/notifications/swapHost1'), swapNote('bob')));
 await t('Bob tells the host as if he were Carol', 'deny', () => setDoc(doc(B, 'users/alice/notifications/swapHost2'), swapNote('carol')));
 await t('Erin (not a member) tells the host about a swap', 'deny', () => setDoc(doc(db('erin'), 'users/alice/notifications/swapHost3'), swapNote('erin')));
+
+// ---------- Qattah payments the host checks ----------
+const qpay = (id, o = {}) => ({ id, payerId: 'bob', amount: 10000, method: 'cash', status: 'sent', sentAt: Timestamp.now(), hasProof: false, ...o });
+const qsend = (d, qid, p) => updateDoc(doc(d, `qattahs/${qid}`), { [`payments.${p.id}`]: p, paymentEdited: p.id });
+const qsendProof = (d, qid, p, proof = {}) => {
+  const b = writeBatch(d);
+  b.update(doc(d, `qattahs/${qid}`), { [`payments.${p.id}`]: p, paymentEdited: p.id });
+  b.set(doc(d, `qattahs/${qid}/paymentProofs/${p.id}`), { id: p.id, payerId: p.payerId, reference: 'BP-1', imageBase64: 'abc', createdAt: serverTimestamp(), ...proof });
+  return b.commit();
+};
+// The host answers: confirmed raises `paid` and saves the receipt in the same write.
+const qconfirm = (d, qid, id, payer, amount, newPaid, by = 'alice', receiptOver = {}) => {
+  const b = writeBatch(d);
+  b.update(doc(d, `qattahs/${qid}`), { [`payments.${id}.status`]: 'confirmed', [`payments.${id}.answeredBy`]: by,
+    [`payments.${id}.answeredAt`]: Timestamp.now(), paymentEdited: id, [`paid.${payer}`]: newPaid, lastPaymentId: id });
+  b.set(doc(d, `payments/${id}`), { payerId: payer, amount, method: 'benefitPay', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: by, ...receiptOver });
+  return b.commit();
+};
+const qreject = (d, qid, id, by = 'alice') => updateDoc(doc(d, `qattahs/${qid}`),
+  { [`payments.${id}.status`]: 'rejected', [`payments.${id}.answeredBy`]: by, [`payments.${id}.answeredAt`]: Timestamp.now(), paymentEdited: id });
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  await setDoc(doc(f, 'qattahs/w1'), { ...qat });
+  await setDoc(doc(f, 'qattahs/w2'), { ...qat, kind: 'target', total: 0, target: 50000, shares: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/w3'), { ...qat, status: 'closed' });
+  await setDoc(doc(f, 'qattahs/w4'), { ...qat, kind: 'itemised', shares: {}, picks: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/w5'), { ...qat, kind: 'target', total: 0, target: 50000, shares: {}, paid: {}, status: 'closed',
+    payments: { late: qpay('late', { amount: 3000 }) } });
+});
+await t('Bob records a cash payment for the host to check', 'allow', () => qsend(B, 'w1', qpay('wp1')));
+await t('Bob records a BenefitPay payment with its proof', 'allow', () => qsendProof(B, 'w1', qpay('wp2', { method: 'benefitPay', hasProof: true })));
+await t('Bob records a bank transfer without its proof', 'deny', () => qsend(B, 'w1', qpay('wp3', { method: 'bankTransfer', hasProof: true })));
+await t('Bob saves a BenefitPay proof with no screenshot', 'deny', () => qsendProof(B, 'w1', qpay('wp4', { method: 'benefitPay', hasProof: true }), { imageBase64: null }));
+await t('Bob saves a screenshot that is too big', 'deny', () => qsendProof(B, 'w1', qpay('wp5', { method: 'benefitPay', hasProof: true }), { imageBase64: 'a'.repeat(700001) }));
+await t('Bob records a payment already confirmed', 'deny', () => qsend(B, 'w1', qpay('wp6', { status: 'confirmed' })));
+await t('Bob records a payment in Carol\'s name', 'deny', () => qsend(B, 'w1', qpay('wp7', { payerId: 'carol' })));
+await t('Bob records more than his share', 'deny', () => qsend(B, 'w1', qpay('wp8', { amount: 20000 })));
+await t('Bob records a payment of 0', 'deny', () => qsend(B, 'w1', qpay('wp9', { amount: 0 })));
+await t('Bob backdates a payment', 'deny', () => qsend(B, 'w1', qpay('wp10', { sentAt: ago(3) })));
+await t('Bob records a payment and marks himself paid too', 'deny', () => updateDoc(doc(B, 'qattahs/w1'), { 'payments.wp11': qpay('wp11'), paymentEdited: 'wp11', 'paid.bob': 10000 }));
+await t('Bob changes another payment while recording his', 'deny', () => updateDoc(doc(B, 'qattahs/w1'), { 'payments.wp12': qpay('wp12'), 'payments.wp1.status': 'confirmed', paymentEdited: 'wp12' }));
+await t('Dave (not in it) records a payment', 'deny', () => qsend(D, 'w1', qpay('wp13', { payerId: 'dave' })));
+await t('Bob records a payment in a closed Qattah', 'deny', () => qsend(B, 'w3', qpay('wp14')));
+await t('Bob records a payment in a receipt split', 'deny', () => qsend(B, 'w4', qpay('wp15')));
+await t('Bob records a payment for the items he chose (receipt)', 'allow', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp18': qpay('wp18', { amount: 2500 }), paymentEdited: 'wp18', 'picks.bob': { i1: 100 }, 'shares.bob': 2500 }));
+await t('Bob records a receipt payment that is not what his items cost', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp19': qpay('wp19', { amount: 1000 }), paymentEdited: 'wp19', 'picks.bob': { i1: 100 }, 'shares.bob': 2500 }));
+await t('Bob records a receipt payment and marks it paid too', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp20': qpay('wp20', { amount: 2500 }), paymentEdited: 'wp20', 'picks.bob': { i1: 100 }, 'shares.bob': 2500, 'paid.bob': 2500 }));
+await t('Bob records a receipt payment and changes Carol\'s items', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp21': qpay('wp21', { amount: 2500 }), paymentEdited: 'wp21', 'picks.bob': { i1: 100 }, 'shares.bob': 2500, 'picks.carol': { i2: 100 } }));
+await t('Bob records a receipt payment without choosing any items', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp22': qpay('wp22', { amount: 2500 }), paymentEdited: 'wp22', 'picks.bob': {}, 'shares.bob': 2500 }));
+await t('Alice (host) records a payment for herself', 'deny', () => qsend(A, 'w1', qpay('wp16', { payerId: 'alice' })));
+await t('Bob contributes to a target collection for the host to check', 'allow', () => qsend(B, 'w2', qpay('wp17', { amount: 3000 })));
+await t('Bob reads his own proof', 'allow', () => getDoc(doc(B, 'qattahs/w1/paymentProofs/wp2')));
+await t('Alice (host) reads the proof', 'allow', () => getDoc(doc(A, 'qattahs/w1/paymentProofs/wp2')));
+await t('Carol reads Bob\'s proof', 'deny', () => getDoc(doc(C, 'qattahs/w1/paymentProofs/wp2')));
+await t('Bob confirms his own payment', 'deny', () => qconfirm(B, 'w1', 'wp1', 'bob', 10000, 10000, 'bob'));
+await t('Carol confirms Bob\'s payment', 'deny', () => qconfirm(C, 'w1', 'wp1', 'bob', 10000, 10000, 'carol'));
+await t('Alice confirms it but says Bob answered', 'deny', () => qconfirm(A, 'w1', 'wp1', 'bob', 10000, 10000, 'bob'));
+await t('Alice confirms it without the receipt', 'deny', () => updateDoc(doc(A, 'qattahs/w1'), { 'payments.wp1.status': 'confirmed', 'payments.wp1.answeredBy': 'alice', 'payments.wp1.answeredAt': Timestamp.now(), paymentEdited: 'wp1', 'paid.bob': 10000, lastPaymentId: 'wp1' }));
+await t('Alice confirms but raises Bob\'s paid by too much', 'deny', () => qconfirm(A, 'w1', 'wp1', 'bob', 10000, 20000));
+await t('Alice confirms with a receipt for the wrong amount', 'deny', () => qconfirm(A, 'w1', 'wp1', 'bob', 5000, 10000));
+await t('Alice confirms she received it', 'allow', () => qconfirm(A, 'w1', 'wp1', 'bob', 10000, 10000));
+await t('Alice answers the same payment again', 'deny', () => qreject(A, 'w1', 'wp1'));
+await t('Alice says she did not receive the other one', 'allow', () => qreject(A, 'w1', 'wp2'));
+await t('Bob reads his receipt', 'allow', () => getDoc(doc(B, 'payments/wp1')));
+await t('Bob says his own payment was not received', 'deny', () => qreject(B, 'w1', 'wp17', 'bob'));
+await t('Alice confirms a payment after the target closed', 'allow', () => qconfirm(A, 'w5', 'late', 'bob', 3000, 3000));
+
+// Collections: people are invited and answer first
+const inv = { ...qat, kind: 'flexible', total: 0, shares: {}, paid: {}, participantIds: ['alice', 'bob', 'carol'], invitedIds: ['bob', 'carol'] };
+await t('Alice creates a collection and invites Bob and Carol', 'allow', () => setDoc(doc(A, 'qattahs/in1'), inv));
+await t('Alice creates a collection saying Carol already accepted', 'deny', () => setDoc(doc(A, 'qattahs/in2'), { ...inv, invitedIds: ['bob'] }));
+await t('Alice creates a split with invited people', 'deny', () => setDoc(doc(A, 'qattahs/in3'), { ...qat, invitedIds: ['bob', 'carol'] }));
+await t('Bob gives before accepting', 'deny', () => payQ(B, 'bob', 'in1', 'ri1', 5000, 5000));
+await t('Bob accepts for Carol', 'deny', () => updateDoc(doc(B, 'qattahs/in1'), { invitedIds: ['bob'] }));
+await t('Alice (host) accepts for Bob', 'deny', () => updateDoc(doc(A, 'qattahs/in1'), { invitedIds: ['carol'] }));
+await t('Bob accepts', 'allow', () => updateDoc(doc(B, 'qattahs/in1'), { invitedIds: ['carol'] }));
+await t('Bob declines after accepting', 'deny', () => updateDoc(doc(B, 'qattahs/in1'), { participantIds: ['alice', 'carol'] }));
+await t('Carol declines and takes Bob out', 'deny', () => updateDoc(doc(C, 'qattahs/in1'), { invitedIds: [], participantIds: ['alice'] }));
+await t('Alice adds Erin without inviting her', 'deny', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'bob', 'carol', 'erin'] }));
+await t('Alice adds Erin as invited', 'allow', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'bob', 'carol', 'erin'], invitedIds: ['carol', 'erin'] }));
+await t('Alice removes Erin again', 'allow', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'bob', 'carol'], invitedIds: ['carol'] }));
+await t('Carol declines', 'allow', () => updateDoc(doc(C, 'qattahs/in1'), { invitedIds: [], participantIds: ['alice', 'bob'] }));
+await t('Bob gives after accepting', 'allow', () => payQ(B, 'bob', 'in1', 'ri2', 5000, 5000));
+await t('Alice removes Bob, who gave', 'deny', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'carol'], invitedIds: ['carol'] }));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'users/nadia'), { role: 'member', status: 'limited' });
+  await setDoc(doc(ctx.firestore(), 'qattahs/in4'), { ...inv, participantIds: ['alice', 'nadia', 'bob'], invitedIds: ['nadia', 'bob'] });
+});
+await t('Nadia (restricted) accepts a collection', 'deny', () => updateDoc(doc(db('nadia'), 'qattahs/in4'), { invitedIds: ['bob'] }));
+await t('Nadia (restricted) declines it', 'allow', () => updateDoc(doc(db('nadia'), 'qattahs/in4'), { invitedIds: ['bob'], participantIds: ['alice', 'bob'] }));
+
+// Until someone else has paid, the host can add and remove people
+const half = { participantIds: ['alice', 'bob'], shares: { alice: 15000, bob: 15000 }, paid: { alice: 15000 } };
+await env.withSecurityRulesDisabled(async (ctx) => {
+  for (const id of ['pe1', 'pe2', 'pe6']) await setDoc(doc(ctx.firestore(), `qattahs/${id}`), qat);
+  await setDoc(doc(ctx.firestore(), 'qattahs/pe3'), rec);
+  await setDoc(doc(ctx.firestore(), 'qattahs/pe4'), { ...qat, kind: 'custom', paid: {}, linkedLammahId: 'l1' });
+  await setDoc(doc(ctx.firestore(), 'qattahs/pe5'), { ...qat, status: 'closed' });
+});
+await t('Bob removes Carol with new shares', 'deny', () => updateDoc(doc(B, 'qattahs/pe1'), half));
+await t('Alice removes Carol but keeps her share', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { participantIds: ['alice', 'bob'] }));
+await t('Alice changes the total with the people', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { ...half, total: 1 }));
+await t('Alice marks Bob paid while editing people', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { ...half, paid: { alice: 15000, bob: 15000 } }));
+await t('Alice removes Carol and divides again', 'allow', () => updateDoc(doc(A, 'qattahs/pe1'), half));
+await t('Alice removes everyone', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { participantIds: ['alice'], shares: { alice: 30000 }, paid: { alice: 30000 } }));
+await t('Bob pays, then Alice removes him', 'deny', () => payQ(B, 'bob', 'pe2', 'rp1', 10000, 10000)
+  .then(() => updateDoc(doc(A, 'qattahs/pe2'), { participantIds: ['alice', 'carol'], shares: { alice: 15000, carol: 15000 }, paid: { alice: 15000 } })));
+// The way the app saves it: only the entries that changed, and the removed person's deleted.
+await t('Alice removes Bob from pe6, field by field', 'allow', () => updateDoc(doc(A, 'qattahs/pe6'), {
+  participantIds: arrayRemove('bob'), 'shares.bob': deleteField(), 'shares.alice': 15000, 'shares.carol': 15000, 'paid.alice': 15000 }));
+await t('Alice adds Erin to pe6, field by field', 'allow', () => updateDoc(doc(A, 'qattahs/pe6'), {
+  participantIds: arrayUnion('erin'), 'shares.erin': 10000, 'shares.alice': 10000, 'shares.carol': 10000, 'paid.alice': 10000 }));
+await t('Alice adds Erin to a receipt', 'allow', () => updateDoc(doc(A, 'qattahs/pe3'), { participantIds: ['alice', 'bob', 'carol', 'erin'] }));
+await t('Alice edits the people of a Lammah cost', 'deny', () => updateDoc(doc(A, 'qattahs/pe4'), { ...half, paid: {} }));
+await t('Alice edits the people of a closed Qattah', 'deny', () => updateDoc(doc(A, 'qattahs/pe5'), half));
 
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);

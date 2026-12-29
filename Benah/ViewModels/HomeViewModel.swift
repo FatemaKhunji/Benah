@@ -87,6 +87,9 @@ final class HomeViewModel {
                                               whereArray: "participantIds", contains: uid)
             for try await items in stream {
                 qattahs = items
+                // Host names for the invitations sheet.
+                let hosts = items.filter { $0.isInvited(uid) }.map(\.hostId)
+                if !hosts.isEmpty { Task { await MemberNames.shared.load(hosts, from: session.store) } }
                 QattahAutoClose.check(items, me: uid, session: session)
             }
         } catch {
@@ -148,7 +151,13 @@ final class HomeViewModel {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
-    var invitationCount: Int { jamiyaInvitations.count + lammahInvitations.count }
+    /// Qattah collections waiting for my answer.
+    var qattahInvitations: [Qattah] {
+        guard let uid = session.userId else { return [] }
+        return (qattahs ?? []).filter { $0.isInvited(uid) }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var invitationCount: Int { jamiyaInvitations.count + lammahInvitations.count + qattahInvitations.count }
 
     /// Lammahs I'm in (not just invited to) that haven't finished.
     /// A Lammah only counts as finished once its date and time have passed.
@@ -158,7 +167,7 @@ final class HomeViewModel {
     }
 
     private var openQattahs: [Qattah] {
-        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
+        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) && !$0.invitedIds.contains(session.userId ?? "") }
     }
 
     /// The small grey line under each module tile: a count, or "Start new" when there is none.
@@ -195,7 +204,12 @@ final class HomeViewModel {
             row.needsAction = true
             return row
         }
-        return (jamiyaRows + lammahRows).sorted { $0.createdAt > $1.createdAt }
+        let qattahRows = qattahInvitations.map { qattah in
+            var row = HomeActivity(invitation: qattah)
+            row.needsAction = true
+            return row
+        }
+        return (jamiyaRows + lammahRows + qattahRows).sorted { $0.createdAt > $1.createdAt }
     }
 
     /// "Needs you": Jam'iya money first, so it's never past the 3 rows Home shows, then invitations,
@@ -232,7 +246,7 @@ final class HomeViewModel {
             // CHANGED: a Lammah is completed once its date and time have passed.
             + (lammahs ?? []).filter { $0.isOver && $0.listGroup(for: uid) != .invitation }
                 .map { HomeActivity(lammah: $0, me: uid) }
-            + (qattahs ?? []).filter { $0.status == .closed || $0.status == .finalised }
+            + (qattahs ?? []).filter { ($0.status == .closed || $0.status == .finalised) && !$0.invitedIds.contains(uid) }
                 .map { HomeActivity(qattah: $0, me: uid) }
         return rows.map { row in
             var done = row
@@ -287,6 +301,18 @@ struct HomeActivity: Identifiable, Hashable {
         icon = .lammah
         title = lammah.title
         createdAt = lammah.createdAt
+        subtitle = "New invitation"
+        badge = "Invitation"
+        badgeTone = .info
+    }
+
+    /// A Qattah collection invitation I haven't answered yet.
+    init(invitation qattah: Qattah) {
+        id = "invitation-\(qattah.id)"
+        module = .qattah
+        icon = .qattah
+        title = qattah.title
+        createdAt = qattah.createdAt
         subtitle = "New invitation"
         badge = "Invitation"
         badgeTone = .info

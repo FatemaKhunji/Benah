@@ -122,7 +122,8 @@ service cloud.firestore {
                          && unchanged('restrictedUntil') && unchanged('restrictionNote'))
                     || (isAdmin() && unchanged('role')
                         && request.resource.data.get('restrictionNote', null) == null);
-      allow delete: if false;
+      // Delete account: a member removes their own profile (never an admin's, which stays).
+      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member';
 
       match /people/{personId} { allow read, write: if isMe(userId); }
       match /savedGroups/{groupId} { allow read, write: if isMe(userId); }
@@ -136,7 +137,8 @@ service cloud.firestore {
         // saved together with its reminder stamp (30-minute limit, see inviteReminders).
         allow create: if signedIn() && request.resource.data.isRead == false
           && request.resource.data.get('fromUserId', uid()) == uid()
-          && (sharesGroupWith(userId) || isAdmin())
+          && (sharesGroupWith(userId) || isAdmin()
+              || (userId == uid() && request.resource.data.get('kind', '') == 'general'))
           && (request.resource.data.get('kind', '') != 'invitationReminder'
               || reminderStampedNow(request.resource.data.groupId, userId))
           // A Qattah payment reminder is saved together with the Qattah's hourly stamp.
@@ -457,6 +459,49 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Payment and debt reminders sent with "Remind": one stamp per reminded member, server
+      // time only, at most one an hour whoever sends it. (The notification rule doesn't ask for
+      // the stamp: automatic notices use the same kind, and older apps send without one.)
+      match /paymentReminders/{memberId} {
+        function parentJamiya() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        // The host, and whoever's round has come: they are, or were, owed by the others.
+        function hostOrReceiver(jamiya) {
+          return jamiya.hostId == uid()
+            || (uid() in jamiya.memberIds && jamiya.get('turns', {}).get(uid(), 999) <= jamiya.currentRound);
+        }
+        // Owed for this round: its receiver, or whoever covered this member's payment.
+        function isOwed(jamiya, stamp) {
+          return jamiya.turns.get(uid(), -1) == stamp.round
+            || (stamp.get('coverId', null) is string
+                && coveredByMe(jamiya.get('payments', {}).get(stamp.coverId, {}), stamp));
+        }
+        function coveredByMe(p, stamp) {
+          return p.get('kind', '') == 'cover' && p.status == 'confirmed' && p.payerId == uid()
+            && p.memberId == memberId && p.round == stamp.round;
+        }
+        function validStamp() {
+          let jamiya = parentJamiya();
+          let stamp = request.resource.data;
+          return jamiya.status in ['active', 'completed']
+            && uid() in jamiya.memberIds && memberId in jamiya.memberIds
+            && memberId != uid()
+            && stamp.keys().hasOnly(['id', 'lastSentAt', 'sentBy', 'round', 'coverId'])
+            && stamp.id == memberId && stamp.sentBy == uid()
+            && stamp.lastSentAt == request.time
+            && stamp.round is int && stamp.round >= 1 && stamp.round <= jamiya.currentRound
+            && jamiya.turns.get(memberId, -1) != stamp.round
+            && (jamiya.hostId == uid() || isOwed(jamiya, stamp));
+        }
+        // Any member may find that there is no stamp: that's how the app knows this rule is live.
+        allow get: if signedIn() && (hostOrReceiver(parentJamiya())
+          || (resource == null ? uid() in parentJamiya().memberIds : resource.data.sentBy == uid()));
+        allow list: if signedIn() && hostOrReceiver(parentJamiya());
+        allow create: if signedIn() && validStamp();
+        allow update: if signedIn() && validStamp()
+          && request.time >= resource.data.lastSentAt + duration.value(1, 'h');
+        allow delete: if false;
+      }
+
       // The reference and screenshot of one payment: only the payer, the receiver and the
       // host see them, and the admin who took an open report about it. Saved together with
       // the payment, and never changed after.
@@ -578,7 +623,17 @@ service cloud.firestore {
         && q.get('includedVat', 0) is int && q.get('includedVat', 0) >= 0
         && q.get('picks', {}).size() == 0
         && q.get('closeApprovals', []).size() == 0
+        && invitationsAreNew(q)
         && !('lastPaymentId' in q);
+    }
+
+    // Collections are voluntary: everyone except the host is invited and answers first.
+    // (Empty is allowed too: splits, and app versions from before invitations.)
+    function invitationsAreNew(q) {
+      return q.get('invitedIds', []) is list
+        && (q.get('invitedIds', []).size() == 0
+            || (q.kind in ['target', 'flexible']
+                && q.invitedIds.toSet() == q.participantIds.toSet().difference([uid()].toSet())));
     }
 
     // A receipt (itemised) where each person chooses what they had and pays for it.
@@ -590,9 +645,59 @@ service cloud.firestore {
 
     // Set at creation, never changed afterwards (by anyone).
     function qattahFixedKept() {
-      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'linkedLammahId', 'createdAt',
+      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'invitedIds', 'linkedLammahId', 'createdAt',
                                 'total', 'items', 'extras', 'discount', 'includedVat', 'claims'])
         && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
+    }
+
+    // Until anyone else has paid, the host can add and remove people. An equal or custom
+    // split gets new shares; people added to a collection are invited, and only they
+    // themselves can accept. (That the shares add up to the total stays an app check.)
+    function hostEditsPeople() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return uid() == before.hostId && before.status == 'open'
+        && changed().hasAny(['participantIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid'])
+        && before.get('linkedLammahId', null) == null
+        && before.get('paid', {}).keys().hasOnly([uid()])
+        && after.participantIds is list && uid() in after.participantIds
+        && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
+        && after.participantIds.toSet().size() == after.participantIds.size()
+        && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
+        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : unchanged('invitedIds'));
+    }
+    function newSharesOK() {
+      let after = request.resource.data;
+      return after.get('shares', {}).keys().toSet() == after.participantIds.toSet()
+        && after.get('paid', {}).keys().hasOnly([uid()])
+        && paidAfter(uid()) <= after.shares[uid()];
+    }
+    // Still invited: whoever was and stays, plus everyone just added.
+    function newInvitesOK() {
+      let people = request.resource.data.participantIds.toSet();
+      return request.resource.data.get('invitedIds', []).toSet()
+        == resource.data.get('invitedIds', []).toSet().intersection(people)
+             .union(people.difference(resource.data.participantIds.toSet()));
+    }
+
+    // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
+    // account can't (it would be joining a new group); declining still works.
+    function acceptsQattahInvite() {
+      return resource.data.status == 'open' && notLimited() && !paused('qattah')
+        && changed().hasOnly(['invitedIds'])
+        && onlyILeave('invitedIds');
+    }
+    // Decline: I leave both lists.
+    function declinesQattahInvite() {
+      return uid() != resource.data.hostId
+        && changed().hasOnly(['invitedIds', 'participantIds'])
+        && onlyILeave('invitedIds') && onlyILeave('participantIds');
+    }
+    function onlyILeave(field) {
+      let before = resource.data.get(field, []).toSet();
+      let after = request.resource.data.get(field, []).toSet();
+      return before.difference(after) == [uid()].toSet() && after.difference(before).size() == 0;
     }
 
     // In a map of person → value, only my own entry changed.
@@ -625,12 +730,13 @@ service cloud.firestore {
     // Once someone has paid, the host can only close it if everyone who paid agreed, or
     // everything is paid. (The rules can't add up a map or the items, so for a target, a
     // receipt, or a split where someone owes 0, "everything is paid" stays an app check.)
+    // A flexible collection has no goal, so the host ends it without asking.
     function closeAllowed() {
       let q = resource.data;
       let shares = q.get('shares', {});
       let payers = q.get('paid', {}).keys().toSet().difference([q.hostId].toSet());
       return payers.difference(q.get('closeApprovals', []).toSet()).size() == 0
-        || q.kind == 'target' || q.kind == 'itemised'
+        || q.kind in ['flexible', 'target', 'itemised']
         || (shares.size() > 0
             && (shares.keys().toSet().difference(q.get('paid', {}).keys().toSet()).size() == 0
                 || 0 in shares.values()));
@@ -664,6 +770,7 @@ service cloud.firestore {
     function memberPays(qattahId) {
       let receiptId = request.resource.data.get('lastPaymentId', '');
       return resource.data.status == 'open'
+        && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && onlyMine('paid')
         && paidAfter(uid()) > paidBefore(uid())
         && (isPicking()
@@ -694,15 +801,118 @@ service cloud.firestore {
     // Votes (flexible collections, not built yet) will need their own member rule here,
     // e.g. a member changing only `votes.<their id>`.
 
+    // ----- Payments the host checks (equal / custom / target / flexible) -----
+    // Like a Jam'iya payment: a member records what they paid outside Benah. It waits in the
+    // Qattah's `payments` map and only counts (`paid` goes up) when the HOST says they got it.
+    // Nothing here replaces the rules above: they stay for receipts, hosts and older app builds.
+    function qattahProofPath(qattahId, id) {
+      return /databases/$(database)/documents/qattahs/$(qattahId)/paymentProofs/$(id);
+    }
+
+    // A member records a payment: exactly one new entry in `payments`, sent and unanswered.
+    // BenefitPay and bank transfers need their proof saved in the same write. Never more than
+    // what the member still owes (a split). The host has nobody to confirm for them.
+    function sendsQattahPayment(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let before = resource.data.get('payments', {});
+      return resource.data.status == 'open'
+        && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
+        && (isPicking() ? recordsPickedPayment() : changed().hasOnly(['payments', 'paymentEdited']))
+        && id is string && id.size() > 0 && !(id in before)
+        && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
+        && validQattahPayment(request.resource.data.payments[id], id, qattahId);
+    }
+    // On a receipt the member's choice is saved with the payment (only their own `picks` and
+    // `shares`, nothing paid yet). The payment is then exactly what the choice still costs.
+    // (The rules can't add up the items, so "enough is left" and the price stay app checks.)
+    function recordsPickedPayment() {
+      let id = request.resource.data.get('paymentEdited', '');
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return changed().hasOnly(['payments', 'paymentEdited', 'picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && id is string && id in request.resource.data.get('payments', {})
+        && request.resource.data.payments[id].amount == mine - paidBefore(uid());
+    }
+    function validQattahPayment(p, id, qattahId) {
+      return p.id == id && p.payerId == uid() && p.status == 'sent'
+        && p.get('answeredBy', null) == null && p.get('answeredAt', null) == null
+        && p.amount is int && p.amount > 0 && p.amount <= 10000000
+        && (!(uid() in request.resource.data.get('shares', {})) || p.amount <= request.resource.data.shares[uid()] - paidBefore(uid()))
+        && p.method in ['benefitPay', 'bankTransfer', 'cash']
+        && p.sentAt > request.time - duration.value(1, 'h') && p.sentAt < request.time + duration.value(1, 'h')
+        && p.keys().hasOnly(['id', 'payerId', 'amount', 'method', 'status', 'sentAt', 'answeredAt', 'answeredBy', 'hasProof'])
+        && (p.method == 'cash'
+            || (p.get('hasProof', false) == true && existsAfter(qattahProofPath(qattahId, id))));
+    }
+
+    // The host answers once: "received" raises that member's `paid` by exactly the amount
+    // (with the receipt saved in the same write), "not received" changes only the answer.
+    // Also when it has closed meanwhile (a target closes by itself when it is full).
+    function answersQattahPayment(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let before = resource.data.get('payments', {});
+      let was = before.get(id, null);
+      let p = request.resource.data.get('payments', {}).get(id, null);
+      return uid() == resource.data.hostId && resource.data.status in ['open', 'closed']
+        && was != null && p != null
+        && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
+        && was.status == 'sent' && p.status in ['confirmed', 'rejected']
+        && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+        && p.answeredBy == uid()
+        && (p.status == 'rejected'
+            ? changed().hasOnly(['payments', 'paymentEdited'])
+            : changed().hasOnly(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])
+              && confirmRaisesPaid(was, id, qattahId));
+    }
+    function confirmRaisesPaid(was, id, qattahId) {
+      let payer = was.payerId;
+      let receipt = /databases/$(database)/documents/payments/$(id);
+      return payer in resource.data.participantIds
+        && paidAfter(payer) == paidBefore(payer) + was.amount
+        && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys() == [payer].toSet()
+        && (!(payer in resource.data.get('shares', {})) || paidAfter(payer) <= resource.data.shares[payer])
+        && request.resource.data.get('lastPaymentId', '') == id
+        && existsAfter(receipt)
+        && getAfter(receipt).data.payerId == payer
+        && getAfter(receipt).data.get('module', '') == 'qattah'
+        && getAfter(receipt).data.groupId == qattahId
+        && getAfter(receipt).data.amount == was.amount;
+    }
+
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
-                                        && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose())) || isAdmin());
+                                        && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                                            || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
+                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
         && resource.data.get('paid', {}).keys().hasOnly([uid()])) || isAdmin());
+
+      // The reference and screenshot of one payment: only the payer and the host read them.
+      // Saved together with the payment (sendsQattahPayment), and never changed after.
+      match /paymentProofs/{paymentId} {
+        function proofQattah() { return getAfter(/databases/$(database)/documents/qattahs/$(qattahId)).data; }
+        function proof() { return request.resource.data; }
+        allow get: if signedIn() && (resource.data.payerId == uid()
+          || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid());
+        allow list, update, delete: if false;
+        allow create: if signedIn() && savedWithItsPayment();
+        function savedWithItsPayment() {
+          let q = proofQattah();
+          let p = q.payments[paymentId];
+          return proof().payerId == uid() && proof().id == paymentId
+            && q.paymentEdited == paymentId && p.payerId == uid()
+            && proof().reference is string && proof().reference.size() <= 200
+            && (proof().get('imageBase64', null) == null || proof().imageBase64.size() <= 700000)
+            && (p.method == 'cash'
+                || (proof().reference.size() > 0 && proof().get('imageBase64', null) != null));
+        }
+      }
     }
 
     // ---------- Join requests (Lammah / Qattah) ----------
@@ -725,8 +935,20 @@ service cloud.firestore {
         && request.resource.data.amount <= 10000000 // BHD 10,000 at most (Qattah.maximum)
         && ((request.resource.data.payerId == uid()
              && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
-            || isCashReceipt());
+            || isCashReceipt() || isConfirmedReceipt(paymentId));
       allow update, delete: if false;
+    }
+    // The host saves the receipt of a payment they just confirmed (see answersQattahPayment).
+    function isConfirmedReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId == uid()
+        && p.payerId in get(q).data.participantIds
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount;
     }
     function isCashReceipt() {
       let p = request.resource.data;

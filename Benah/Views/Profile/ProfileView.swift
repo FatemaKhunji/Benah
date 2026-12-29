@@ -24,30 +24,6 @@ struct ProfileView: View {
 
     var body: some View {
         List {
-            // Same header as the Jam'iya, Lammah and Qattah tabs: small line + big title.
-            Section {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("Your account")
-                            .benahFont(.overline)
-                            .foregroundStyle(Color.benah.brandNavy)
-                        Text("Profile")
-                            .benahFont(.title1)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    Spacer()
-                    Button { showSettings = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.title3)
-                            .foregroundStyle(Color.benah.brandNavy)
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Preferences")
-                }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: Space.s16, leading: Space.s4, bottom: 0, trailing: Space.s4))
-            }
             Section {
                 header
             }
@@ -73,6 +49,9 @@ struct ProfileView: View {
                 NavigationLink { HowBenahWorksView() } label: {
                     ProfileRow(icon: .message, title: "Q&A")
                 }
+                NavigationLink { TermsView() } label: {
+                    ProfileRow(icon: .receipt, title: "Terms of use")
+                }
             }
 
             Section {
@@ -83,6 +62,8 @@ struct ProfileView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .contentMargins(.top, Space.s16, for: .scrollContent)
+        .fixedTabHeader { tabHeader }
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
         .toolbar(.hidden, for: .navigationBar)
@@ -110,6 +91,29 @@ struct ProfileView: View {
             await model.load()
         }
         .task(id: session.userId) { await listenJamiyas() }
+    }
+
+    /// Same header as the Jam'iya, Lammah and Qattah tabs: small line + big title.
+    private var tabHeader: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text("Your account")
+                    .benahFont(.overline)
+                    .foregroundStyle(Color.benah.brandNavy)
+                Text("Profile")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer()
+            Button { showSettings = true } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.title3)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Preferences")
+        }
     }
 
     private func listenJamiyas() async {
@@ -140,6 +144,11 @@ struct ProfileView: View {
             Text(phoneText)
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
+            if let since = session.currentUser?.createdAt {
+                Text("Member since \(since.formatted(.dateTime.month(.wide).year()))")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.brandNavy)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

@@ -19,6 +19,8 @@ final class QattahDetailViewModel {
     private(set) var state: LoadState<Qattah> = .loading
     private(set) var isWorking = false
     var errorMessage: String?
+    /// Why "Edit people" couldn't save (shown in its own sheet).
+    var peopleError: String?
 
     let session: AppSession
     private var names: [String: String] = [:]
@@ -39,14 +41,23 @@ final class QattahDetailViewModel {
     /// Members who still have to pay (receipt: who haven't chosen anything), host not included.
     var unpaidIds: [String] {
         guard let qattah, qattah.kind == .equal || qattah.kind == .custom || qattah.kind == .itemised else { return [] }
-        return qattah.participantIds.filter { $0 != qattah.hostId && !qattah.hasPaid($0) }
+        // Someone whose payment is waiting for the host has paid, as far as they can do anything.
+        return qattah.participantIds.filter {
+            $0 != qattah.hostId && !qattah.hasPaid($0) && qattah.waitingPayment(of: $0) == nil
+        }
     }
+
+    /// Payments waiting for me to check (I'm the host).
+    var paymentsToCheck: [QattahPayment] { isHost ? (qattah?.waitingPayments ?? []) : [] }
+
+    /// The payment I recorded that the host hasn't answered, and the one they said didn't arrive.
+    var myWaitingPayment: QattahPayment? { qattah?.waitingPayment(of: uid) }
+    var myRefusedPayment: QattahPayment? { qattah?.refusedPayment(of: uid) }
 
     /// What the signed-in member still has to pay (equal / custom).
     var myAmountDue: Money {
-        guard let qattah, let share = qattah.shares[uid] else { return .zero }
-        let due = share - (qattah.paid[uid] ?? .zero)
-        return due > .zero ? due : .zero
+        // Less what I already recorded and the host hasn't answered yet.
+        qattah?.stillToRecord(uid) ?? .zero
     }
 
     func name(for userId: String) -> String {
@@ -66,11 +77,25 @@ final class QattahDetailViewModel {
                 }
                 await loadNames(qattah.participantIds)
                 state = .loaded(qattah)
+                noticeConfirmedPayments(in: qattah)
             }
         } catch {
             // Removed from it (the rules then refuse to read it) or offline.
             state = .failed("This Qattah isn't available any more.")
         }
+    }
+
+    /// My payments the host has confirmed. A new one counts towards my monthly limit, so the
+    /// limit check runs on my phone (the host's phone only saves the answer).
+    private var confirmedSeen: Set<String>?
+
+    private func noticeConfirmedPayments(in qattah: Qattah) {
+        let confirmed = Set((qattah.payments ?? [:]).values
+            .filter { $0.payerId == uid && $0.status == .confirmed }.map(\.id))
+        if let seen = confirmedSeen, !confirmed.subtracting(seen).isEmpty {
+            Task { await SpendingLimitAlert.check(session: session) }
+        }
+        confirmedSeen = confirmed
     }
 
     /// Reads every missing name at the same time, not one after another.
@@ -80,7 +105,15 @@ final class QattahDetailViewModel {
         let store = session.store
         let found = await withTaskGroup(of: (String, String?).self) { group in
             for id in missing {
-                group.addTask { (id, try? await store.get(AppUser.self, at: FirestorePath.user(id))?.fullName) }
+                group.addTask {
+                    do {
+                        // No profile any more: that person deleted their account.
+                        let user = try await store.get(AppUser.self, at: FirestorePath.user(id))
+                        return (id, user?.fullName ?? "Deleted member")
+                    } catch {
+                        return (id, nil)
+                    }
+                }
             }
             var result: [String: String] = [:]
             for await (id, name) in group { if let name { result[id] = name } }
@@ -114,7 +147,8 @@ final class QattahDetailViewModel {
 
     /// Host: record that a member paid outside the app (cash, transfer).
     func markPaid(_ userId: String) async {
-        guard let qattah, isHost, !qattah.isPicking, let share = qattah.shares[userId] else { return }
+        guard let qattah, isHost, !qattah.isPicking, let share = qattah.shares[userId],
+              qattah.waitingPayment(of: userId) == nil else { return }
         finishPendingCash() // a previous mark still waiting: save its receipt now
         let previous = qattah.paid[userId]
         // Only this person's entry changes, inside a transaction, so two taps at once can't overwrite each other.
@@ -284,6 +318,51 @@ final class QattahDetailViewModel {
         return true
     }
 
+    /// Host: add or remove people, until someone else pays. `shares` is for a custom split.
+    /// Returns true when it was saved.
+    func setPeople(_ others: [String], shares: [String: Money]? = nil) async -> Bool {
+        guard isHost else { return false }
+        let path = "\(FirestorePath.qattahs)/\(qattahId)"
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            // Tried on the newest copy first, so nobody is told about a change that can't be made.
+            guard let before = try await session.store.get(Qattah.self, at: path) else { throw DataStoreError.notFound }
+            var after = before
+            try after.setPeople(others, customShares: shares)
+            let removed = before.participantIds.filter { !after.participantIds.contains($0) }
+            let added = after.participantIds.filter { !before.participantIds.contains($0) }
+            // Those removed are told first, while they're still in it (the rules only allow
+            // notifications inside a group).
+            await tell(removed, .general, "You were removed from \(before.title)", "You don't need to do anything.")
+            _ = try await session.store.update(Qattah.self, at: path) { try $0.setPeople(others, customShares: shares) }
+
+            let host = session.currentUser?.fullName ?? "Someone"
+            if after.isCollection {
+                await tell(added, .invitation, "\(host) invited you to \(after.title)",
+                                "Accept or decline. Giving is voluntary.")
+            } else {
+                await tell(added, .paymentDue, "\(host) added you to \(after.title)",
+                                after.isPicking ? "Choose what you had and pay." : "Your share is ready to pay.")
+                for id in after.participantIds where !added.contains(id) && before.shares[id] != after.shares[id] {
+                    await tell([id], .general, "Your share of \(after.title) changed",
+                                    "It is now \((after.shares[id] ?? .zero).formatted()).")
+                }
+            }
+            return true
+        } catch {
+            peopleError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func tell(_ ids: [String], _ kind: AppNotification.Kind, _ title: String, _ body: String) async {
+        let others = ids.filter { $0 != uid }
+        guard !others.isEmpty else { return }
+        try? await session.notifications.send(to: others, kind: kind, module: .qattah, title: title, body: body,
+                                              groupId: qattahId, from: uid)
+    }
+
     // MARK: - Receipt (R3–R4): choose what I had, then pay (host: confirm)
 
     /// What I'm choosing now, not saved yet: item id → parts.
@@ -332,12 +411,26 @@ final class QattahDetailViewModel {
         return (copy.shares[uid] ?? .zero, due)
     }
 
-    /// Member: pay for what I chose.
-    func payForChoice(_ amount: Money, method: PaymentRecord.Method) async throws -> PaymentRecord {
-        let record = try await QattahPaymentService(session: session)
-            .pay(amount, into: qattahId, method: method, for: myChoice)
-        draft = [:]
-        return record
+    /// Member (not the host): record a payment for the host to check. Returns what the pay sheet
+    /// shows on its last screen.
+    /// On a receipt, `choice` is what I had.
+    func recordPayment(_ amount: Money, method: PaymentRecord.Method, for choice: [String: Int]? = nil,
+                       reference: String?, screenshot: String?) async throws -> PaymentRecord {
+        let payment = try await QattahPaymentService(session: session)
+            .send(amount, into: qattahId, method: method, for: choice, reference: reference, screenshotBase64: screenshot)
+        if choice != nil { draft = [:] }
+        return PaymentRecord(id: payment.id, payerId: payment.payerId, amount: payment.amount, method: payment.method,
+                             module: .qattah, groupId: qattahId, status: .processing, reference: reference)
+    }
+
+    /// Host: "I received it" / "I didn't receive it". Returns true when it was saved.
+    func answerPayment(_ paymentId: String, received: Bool) async -> Bool {
+        var saved = false
+        await perform {
+            try await QattahPaymentService(session: self.session).answer(paymentId, received: received, in: self.qattahId)
+            saved = true
+        }
+        return saved
     }
 
     /// Host: confirm what I had. The money goes to the host (they paid the bill), so their

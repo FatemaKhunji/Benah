@@ -66,6 +66,7 @@ enum DeviceNotificationContent {
     private static func qattahHeadline(_ kind: AppNotification.Kind) -> String? {
         switch kind {
         case .paymentDue: "New Qattah"
+        case .invitation: "New Qattah invitation"
         case .reminder: "Qattah reminder"
         case .paymentReceived: "Qattah payment"
         case .general: "Qattah update" // closed, fully paid, or a note from an administrator

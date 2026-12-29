@@ -19,13 +19,27 @@ enum QattahPaymentError: LocalizedError {
     case nothingToPay
     case moreThanDue(Money)
     case amountChanged(Money)
+    case hostCannotRecord
+    case alreadyWaiting
+    case proofNeeded
+    case notHost
+    case alreadyAnswered
+    case notJoined
+    case tooMuch
 
     var errorDescription: String? {
         switch self {
         case .closed: "This Qattah is closed. You have not been charged."
+        case .notJoined: "Accept the invitation first. You have not been charged."
+        case .tooMuch: "The most you can pay at once is \(Qattah.maximum.formatted())."
         case .nothingToPay: "There is nothing left to pay."
         case .moreThanDue(let due): "You only owe \(due.formatted())."
         case .amountChanged(let due): "The amount is now \(due.formatted()). You have not been charged. Check it and try again."
+        case .hostCannotRecord: "You organise this one, so there is nobody to confirm your payment."
+        case .alreadyWaiting: "You already recorded a payment. Wait for the host to answer it."
+        case .proofNeeded: "Add the reference number and a screenshot, or choose cash."
+        case .notHost: "Only the host can answer a payment."
+        case .alreadyAnswered: "This payment was already answered."
         }
     }
 }
@@ -45,7 +59,8 @@ struct QattahPaymentService {
     /// nobody can take a piece without paying, or pay for one somebody else just took.
     @discardableResult
     func pay(_ amount: Money, into qattahId: String, method: PaymentRecord.Method,
-             for choice: [String: Int]? = nil) async throws -> PaymentRecord {
+             for choice: [String: Int]? = nil,
+             reference: String? = nil, screenshotBase64: String? = nil) async throws -> PaymentRecord {
         guard let me = session.currentUser else { throw DataStoreError.notFound }
         let myId = me.id
         guard amount > .zero else { throw QattahPaymentError.nothingToPay }
@@ -60,7 +75,8 @@ struct QattahPaymentService {
         // 3. Only my own entry changes, checked again on the newest copy, saved together
         //    with the receipt.
         let record = PaymentRecord(id: store.newId(), payerId: myId, amount: amount, method: method,
-                                   module: .qattah, groupId: qattahId, status: .succeeded)
+                                   module: .qattah, groupId: qattahId, status: .succeeded,
+                                   reference: reference, screenshotBase64: screenshotBase64)
         let receipt = BatchWrite(path: "\(FirestorePath.payments)/\(record.id)", value: record)
         let qattah = try await store.update(Qattah.self, at: path(qattahId), alsoCreating: receipt) { qattah in
             try Self.apply(amount, for: choice, by: myId, to: &qattah)
@@ -75,6 +91,7 @@ struct QattahPaymentService {
                 groupId: qattah.id, referenceId: record.id, from: myId)
         }
         session.analytics.log(.paymentCompleted, ["module": "qattah", "method": method.rawValue])
+        Task { await SpendingLimitAlert.check(session: session) }
         return record
     }
 
@@ -95,6 +112,162 @@ struct QattahPaymentService {
     /// Open, and for a split: not more than what's still owed.
     nonisolated static func check(_ amount: Money, by userId: String, in qattah: Qattah) throws {
         guard qattah.status == .open else { throw QattahPaymentError.closed }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
+        guard amount <= Qattah.maximum else { throw QattahPaymentError.tooMuch }
+        if let share = qattah.shares[userId] {
+            let due = share - (qattah.paid[userId] ?? .zero)
+            guard due > .zero else { throw QattahPaymentError.nothingToPay }
+            guard amount <= due else { throw QattahPaymentError.moreThanDue(due) }
+        }
+    }
+}
+
+
+// MARK: - Payments the host checks (equal, custom, target, flexible)
+
+extension QattahPaymentService {
+    /// Notifications with this reference open one payment (to check it).
+    nonisolated static func paymentReference(_ paymentId: String) -> String { "payment:\(paymentId)" }
+
+    /// A member records a payment they made outside Benah. It waits for the host: it only
+    /// counts (`paid` goes up) when the host says they received it. BenefitPay and bank
+    /// transfers need the reference and a screenshot; they are saved in the same transaction.
+    @discardableResult
+    /// For a scanned receipt, `choice` is what they had: it is saved with the payment (so nobody
+    /// else can take those pieces), and the amount must be exactly what it comes to.
+    func send(_ amount: Money, into qattahId: String, method: PaymentRecord.Method,
+              for choice: [String: Int]? = nil,
+              reference: String?, screenshotBase64: String?) async throws -> QattahPayment {
+        guard let me = session.currentUser else { throw DataStoreError.notFound }
+        let myId = me.id
+        let cleanReference = (reference ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if method != .cash && (cleanReference.isEmpty || screenshotBase64 == nil) { throw QattahPaymentError.proofNeeded }
+        let hasProof = !cleanReference.isEmpty || screenshotBase64 != nil
+
+        guard var before = try await store.get(Qattah.self, at: path(qattahId)) else { throw DataStoreError.notFound }
+        try Self.prepareSend(amount, for: choice, by: myId, in: &before)
+
+        let payment = QattahPayment(id: store.newId(), payerId: myId, amount: amount, method: method,
+                                    sentAt: .now, hasProof: hasProof)
+        // Checked again on the newest copy: it may have closed, or another payment was sent.
+        let edit: @Sendable (inout Qattah) throws -> Void = { qattah in
+            try Self.prepareSend(amount, for: choice, by: myId, in: &qattah)
+            var all = qattah.payments ?? [:]
+            all[payment.id] = payment
+            qattah.payments = all
+            qattah.paymentEdited = payment.id
+        }
+        let updated: Qattah
+        if hasProof {
+            let proof = QattahPaymentProof(id: payment.id, payerId: myId, reference: cleanReference,
+                                           imageBase64: screenshotBase64)
+            // One transaction: the payment is never saved without its proof.
+            updated = try await store.update(
+                Qattah.self, at: path(qattahId),
+                alsoCreating: BatchWrite(path: FirestorePath.qattahPaymentProof(qattahId, payment.id), value: proof),
+                edit)
+        } else {
+            updated = try await store.update(Qattah.self, at: path(qattahId), edit)
+        }
+
+        // A notification that fails must not turn a saved payment into an error. No amounts in it.
+        try? await session.notifications.send(
+            to: [updated.hostId], kind: .paymentReceived, module: .qattah,
+            title: "\(me.fullName) recorded a payment",
+            body: "Check that you received it · \(updated.title)",
+            groupId: updated.id, referenceId: Self.paymentReference(payment.id), from: myId)
+        session.analytics.log(.paymentCompleted, ["module": "qattah", "method": method.rawValue])
+        return payment
+    }
+
+    /// The host says whether the money arrived. "Received" raises that member's `paid` and saves
+    /// their receipt (shown in their Payment history) in the same transaction. "Not received"
+    /// only saves the answer, and the member can record it again.
+    func answer(_ paymentId: String, received: Bool, in qattahId: String) async throws {
+        guard let me = session.currentUser else { throw DataStoreError.notFound }
+        let hostId = me.id
+        guard let current = try await store.get(Qattah.self, at: path(qattahId)),
+              let payment = current.payments?[paymentId] else { throw DataStoreError.notFound }
+        guard current.hostId == hostId else { throw QattahPaymentError.notHost }
+        guard payment.status == .sent else { throw QattahPaymentError.alreadyAnswered }
+
+        let edit: @Sendable (inout Qattah) throws -> Void = { qattah in
+            guard qattah.hostId == hostId else { throw QattahPaymentError.notHost }
+            guard var p = qattah.payments?[paymentId], p.status == .sent else { throw QattahPaymentError.alreadyAnswered }
+            p.status = received ? .confirmed : .rejected
+            p.answeredAt = .now
+            p.answeredBy = hostId
+            qattah.payments?[paymentId] = p
+            qattah.paymentEdited = paymentId
+            if received {
+                let have = qattah.paid[p.payerId] ?? .zero
+                if let share = qattah.shares[p.payerId], have + p.amount > share {
+                    throw QattahPaymentError.moreThanDue(share - have)
+                }
+                qattah.paid[p.payerId] = have + p.amount
+                qattah.lastPaymentId = paymentId
+            }
+        }
+
+        let updated: Qattah
+        if received {
+            // The receipt keeps the reference and screenshot, so Payment history still has them.
+            var proof: QattahPaymentProof?
+            if payment.hasProof { proof = try? await self.proof(of: payment, in: qattahId) }
+            let receipt = PaymentRecord(id: paymentId, payerId: payment.payerId, amount: payment.amount,
+                                        method: payment.method, module: .qattah, groupId: qattahId,
+                                        status: .succeeded, recordedBy: hostId,
+                                        reference: proof?.reference, screenshotBase64: proof?.imageBase64)
+            updated = try await store.update(Qattah.self, at: path(qattahId),
+                                             alsoCreating: BatchWrite(path: "\(FirestorePath.payments)/\(paymentId)", value: receipt),
+                                             edit)
+        } else {
+            updated = try await store.update(Qattah.self, at: path(qattahId), edit)
+        }
+
+        if received {
+            try? await session.notifications.send(
+                to: [payment.payerId], kind: .paymentReceived, module: .qattah,
+                title: "\(me.firstName) confirmed your payment", body: updated.title,
+                groupId: updated.id, referenceId: Self.paymentReference(paymentId), from: hostId)
+        } else {
+            try? await session.notifications.send(
+                to: [payment.payerId], kind: .paymentDue, module: .qattah,
+                title: "\(me.firstName) didn't receive your payment",
+                body: "Check it, then record it again · \(updated.title)",
+                groupId: updated.id, referenceId: Self.paymentReference(paymentId), from: hostId)
+        }
+    }
+
+    /// The reference and screenshot. Only the payer and the host can read them.
+    func proof(of payment: QattahPayment, in qattahId: String) async throws -> QattahPaymentProof? {
+        guard payment.hasProof else { return nil }
+        return try await store.get(QattahPaymentProof.self, at: FirestorePath.qattahPaymentProof(qattahId, payment.id))
+    }
+
+    /// Checks a payment before it is recorded. On a receipt it also saves what the member chose
+    /// (`picks` and `shares`), and the amount must be exactly what that choice still costs.
+    nonisolated static func prepareSend(_ amount: Money, for choice: [String: Int]?, by userId: String,
+                                        in qattah: inout Qattah) throws {
+        guard qattah.isPicking else { return try checkSend(amount, by: userId, in: qattah) }
+        guard qattah.status == .open else { throw QattahPaymentError.closed }
+        guard userId != qattah.hostId else { throw QattahPaymentError.hostCannotRecord }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
+        guard qattah.waitingPayment(of: userId) == nil else { throw QattahPaymentError.alreadyWaiting }
+        let due = try qattah.choose(choice ?? [:], by: userId)
+        guard due > .zero else { throw QattahPaymentError.nothingToPay }
+        guard due == amount else { throw QattahPaymentError.amountChanged(due) }
+    }
+
+    /// Open, a split or collection (not a receipt), not the host, nothing waiting already, and
+    /// for a split not more than what is still owed.
+    nonisolated static func checkSend(_ amount: Money, by userId: String, in qattah: Qattah) throws {
+        guard amount > .zero else { throw QattahPaymentError.nothingToPay }
+        guard qattah.status == .open else { throw QattahPaymentError.closed }
+        guard userId != qattah.hostId else { throw QattahPaymentError.hostCannotRecord }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
+        guard qattah.waitingPayment(of: userId) == nil else { throw QattahPaymentError.alreadyWaiting }
+        guard amount <= Qattah.maximum else { throw QattahPaymentError.moreThanDue(Qattah.maximum) }
         if let share = qattah.shares[userId] {
             let due = share - (qattah.paid[userId] ?? .zero)
             guard due > .zero else { throw QattahPaymentError.nothingToPay }

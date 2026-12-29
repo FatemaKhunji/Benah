@@ -61,10 +61,8 @@ struct QattahAddPeople: View {
 
     private var numberField: some View {
         HStack(spacing: Space.s8) {
-            TextField("Enter Mobile Number", text: $numberText)
-                .keyboardType(.phonePad)
-                .benahFont(.bodyM)
-                .accessibilityLabel("Mobile number")
+            MoneyKeypadField(label: "Mobile number", text: $numberText, content: .phone,
+                             placeholder: "Enter Mobile Number")
             Button { showContacts = true } label: {
                 Image(systemName: "phone.fill")
                     .font(.system(size: 22))
@@ -88,7 +86,7 @@ struct QattahAddPeople: View {
         case .idle:
             if hasFullNumber { EmptyView() }
         case .searching:
-            ProgressView().frame(maxWidth: .infinity)
+            QattahPersonSkeleton()
         case .notOnBenah:
             Text("\(digits) isn't on Benah yet. They need an account first.")
                 .benahFont(.caption)
@@ -152,7 +150,7 @@ struct QattahAddPeople: View {
     private var contactsSheet: some View {
         NavigationStack {
             ScrollView {
-                PeoplePicker(selected: $viewModel.selectedIds, placesLeft: 50, groupPicks: $groupPicks)
+                PeoplePicker(selected: $viewModel.selectedIds, placesLeft: Qattah.maximumPeople - 1, groupPicks: $groupPicks)
                     .padding(.horizontal, Space.s20)
                     .padding(.bottom, Space.s24)
             }

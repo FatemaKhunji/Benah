@@ -124,6 +124,10 @@ enum FirestorePath {
     static func inviteReminder(_ jamiyaId: String, _ memberId: String) -> String {
         "jamiyas/\(jamiyaId)/inviteReminders/\(memberId)"
     }
+    static func paymentReminders(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/paymentReminders" }
+    static func paymentReminder(_ jamiyaId: String, _ memberId: String) -> String {
+        "\(paymentReminders(of: jamiyaId))/\(memberId)"
+    }
     static func device(_ userId: String, _ deviceId: String) -> String { "users/\(userId)/devices/\(deviceId)" }
     /// Phone number (8 local digits) → the email that number logs in with. See LoginEmailEntry.
     static func loginEmail(_ digits: String) -> String { "loginEmails/\(digits)" }
@@ -132,6 +136,9 @@ enum FirestorePath {
     static func swapRequests(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/swapRequests" }
     static func paymentProof(_ jamiyaId: String, _ paymentId: String) -> String {
         "jamiyas/\(jamiyaId)/paymentProofs/\(paymentId)"
+    }
+    static func qattahPaymentProof(_ qattahId: String, _ paymentId: String) -> String {
+        "qattahs/\(qattahId)/paymentProofs/\(paymentId)"
     }
     static let lammahs = "lammahs"
     static let qattahs = "qattahs"

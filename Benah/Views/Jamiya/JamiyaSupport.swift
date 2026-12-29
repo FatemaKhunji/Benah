@@ -156,7 +156,12 @@ final class MemberNames {
         guard let number = phones[id], !number.isEmpty else { return nil }
         return PhoneFormat.display(number)
     }
-    func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
+    /// Shown for someone who deleted their account.
+    static let deleted = "Deleted member"
+
+    func firstName(_ id: String) -> String {
+        name(id) == Self.deleted ? Self.deleted : (name(id).split(separator: " ").first.map(String.init) ?? "Member")
+    }
 
     /// In lists of payments: just "You" for me, so it never wraps.
     func you(_ id: String, me: String?) -> String { id == me ? "You" : name(id) }
@@ -177,9 +182,17 @@ final class MemberNames {
     func load(_ ids: [String], from store: DataStore) async {
         for id in ids where (names[id] == nil || phones[id] == nil) && !loading.contains(id) {
             loading.insert(id)
-            if let user = try? await store.get(AppUser.self, at: FirestorePath.user(id)) {
-                names[id] = user.fullName
-                phones[id] = user.phone
+            do {
+                if let user = try await store.get(AppUser.self, at: FirestorePath.user(id)) {
+                    names[id] = user.fullName
+                    phones[id] = user.phone
+                } else {
+                    // The profile is gone: that person deleted their account.
+                    names[id] = Self.deleted
+                    phones[id] = ""
+                }
+            } catch {
+                // Offline or refused: no name for now, tried again next time.
             }
             loading.remove(id)
         }
@@ -250,35 +263,6 @@ struct BottomActionBar<Content: View>: View {
                     .overlay(alignment: .top) { Divider() }
                     .ignoresSafeArea()
             }
-    }
-}
-
-/// Big screen title with an optional badge on the right, e.g. "Family Circle   • Active".
-struct JamiyaTitle: View {
-    let title: String
-    var subtitle: String? = nil
-    /// Under the title, and only when it says something the page doesn't show already.
-    var badge: String? = nil
-    var badgeTone: BadgeTone = .neutral
-    /// For VoiceOver, when there is no badge.
-    var spokenState: String? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            Text(title)
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityValue(spokenState ?? "")
-            if let subtitle {
-                Text(subtitle)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            if let badge { StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

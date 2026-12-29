@@ -11,9 +11,9 @@ struct PersonalDetailsView: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: PersonalDetailsViewModel?
     @State private var confirmDiscard = false
-
     var body: some View {
         Group {
             if let viewModel {
@@ -25,18 +25,22 @@ struct PersonalDetailsView: View {
         .benahScreenBackground()
         .navigationTitle("Personal details")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
+        // Our own Back only while there is something to lose: hiding the system's also stops
+        // the slide from the edge, which would skip the question.
+        .navigationBarBackButtonHidden(hasChanges)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { goBack() } label: { Image(systemName: "chevron.left") }
-                    .accessibilityLabel("Back")
-                    .confirmationDialog("Discard changes?", isPresented: $confirmDiscard,
-                                        titleVisibility: .visible) {
-                        Button("Discard changes", role: .destructive) { dismiss() }
-                        Button("Keep editing") {}
-                    } message: {
-                        Text("Your changes haven't been saved.")
-                    }
+            if hasChanges {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { confirmDiscard = true } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Back")
+                        .confirmationDialog("Discard changes?", isPresented: $confirmDiscard,
+                                            titleVisibility: .visible) {
+                            Button("Discard changes", role: .destructive) { dismiss() }
+                            Button("Keep editing") {}
+                        } message: {
+                            Text("Your changes haven't been saved.")
+                        }
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { if let viewModel { save(viewModel) } }
@@ -44,10 +48,26 @@ struct PersonalDetailsView: View {
             }
         }
         .trackScreen("PersonalDetails")
+        .task { await session.refreshEmailStatus() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await session.refreshEmailStatus() } }
+        }
+        .overlay {
+            if let viewModel, viewModel.askForPassword {
+                ConfirmPasswordSheet(viewModel: viewModel) {
+                    toasts.show("Details saved", reduceMotion: reduceMotion)
+                    dismiss()
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: viewModel?.askForPassword)
         .onAppear {
             if viewModel == nil { viewModel = PersonalDetailsViewModel(session: session) }
         }
     }
+
+    private var hasChanges: Bool { viewModel?.hasChanges == true }
 
     private func form(_ viewModel: PersonalDetailsViewModel) -> some View {
         @Bindable var viewModel = viewModel
@@ -84,15 +104,6 @@ struct PersonalDetailsView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-    }
-
-    /// Back button: asks first if there are unsaved changes.
-    private func goBack() {
-        if viewModel?.hasChanges == true {
-            confirmDiscard = true
-        } else {
-            dismiss()
-        }
     }
 
     private func save(_ viewModel: PersonalDetailsViewModel) {

@@ -22,7 +22,6 @@ struct AboutBenahView: View {
                 project
             }
             .padding(Space.s20)
-            .padding(.bottom, 80) // room for the floating tab bar
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
@@ -62,13 +61,13 @@ struct AboutBenahView: View {
         VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("What you can do")
             card {
-                moduleRow(icon: .jamiya, title: "Jam'iya",
+                moduleRow(module: .jamiya, icon: .jamiya, title: "Jam'iya",
                           text: "A savings circle. Everyone pays every month, and each month one member receives the whole pot.")
                 Divider()
-                moduleRow(icon: .lammah, title: "Lammah",
+                moduleRow(module: .lammah, icon: .lammah, title: "Lammah",
                           text: "Plan a get-together. Find a date and a place that everyone can make.")
                 Divider()
-                moduleRow(icon: .qattah, title: "Qattah",
+                moduleRow(module: .qattah, icon: .qattah, title: "Qattah",
                           text: "Split a bill or collect money from a group, fairly and clearly.")
             }
         }
@@ -106,12 +105,12 @@ struct AboutBenahView: View {
                         in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
-    private func moduleRow(icon: BenahIcon, title: String, text: String) -> some View {
+    private func moduleRow(module: Module, icon: BenahIcon, title: String, text: String) -> some View {
         HStack(alignment: .top, spacing: Space.s12) {
             BenahIconView(icon, size: 20)
-                .foregroundStyle(Color.benah.brandNavy)
+                .foregroundStyle(module.color)
                 .frame(width: 32, height: 32)
-                .background(Color.benah.brandNavyTint,
+                .background(module.tint,
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

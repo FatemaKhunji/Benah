@@ -33,6 +33,14 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// Groups this person muted from the group menu : no phone alerts from them.
     /// Optional so profiles saved before this field still load.
     var mutedGroupIds: [String]?
+    /// The most this person wants to spend in a month (Profile → Payment history → Monthly limit).
+    /// nil = no limit. Optional so profiles saved before this field still load.
+    var monthlyLimit: Money?
+    var appLockEnabled: Bool?
+    /// Shown once per account: the Monthly limit offer in Payment history, and the tip after the first payment.
+    /// Optional so profiles saved before these fields still load.
+    var seenLimitPrompt: Bool?
+    var seenPaymentTip: Bool?
     var role: Role = .member
     var status: AccountStatus = .active
     var createdAt: Date = .now
@@ -51,6 +59,25 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
 
     func wantsNotifications(about topic: NotificationTopic) -> Bool {
         notificationsEnabled && !(disabledNotificationTopics ?? []).contains(topic.rawValue)
+    }
+
+    /// The topics switched off. An older account that turned "All notifications" off counts as
+    /// having every topic off, so one topic can be switched on by itself.
+    var offTopics: Set<String> {
+        notificationsEnabled ? Set(disabledNotificationTopics ?? []) : Set(NotificationTopic.allCases.map(\.rawValue))
+    }
+
+    /// "All notifications" shows as on only when every topic is on.
+    var allNotificationsOn: Bool {
+        notificationsEnabled && Set(disabledNotificationTopics ?? []).isDisjoint(with: NotificationTopic.allCases.map(\.rawValue))
+    }
+
+    /// Saves which topics are off. `notificationsEnabled` stays false only when all of them are.
+    mutating func setOffTopics(_ off: Set<String>) {
+        let known = Set(NotificationTopic.allCases.map(\.rawValue))
+        let offKnown = off.intersection(known)
+        disabledNotificationTopics = offKnown.sorted()
+        notificationsEnabled = offKnown.count < known.count
     }
     var initials: String { fullName.initials }
     /// Restricted right now: "limited", and a timed restriction hasn't ended yet.

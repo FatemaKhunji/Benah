@@ -142,7 +142,7 @@ private struct LeavingWatcher: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             // Not when another page opens on top of this one.
-            guard isGoingBack, let transition = transitionCoordinator else { return }
+            guard isGoingBack, let transition = navigation?.transitionCoordinator ?? transitionCoordinator else { return }
             if transition.isInteractive {
                 transition.notifyWhenInteractionChanges { [weak self] context in
                     if !context.isCancelled { self?.onChange?(true) }
@@ -157,10 +157,21 @@ private struct LeavingWatcher: UIViewControllerRepresentable {
             }
         }
 
+        /// Remembered while on screen: on the way out, the page may already have left its parents.
+        private weak var navigation: UINavigationController?
+        private weak var page: UIViewController?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            var top: UIViewController = self
+            while let parent = top.parent, !(parent is UINavigationController) { top = parent }
+            page = top
+            navigation = top.parent as? UINavigationController
+        }
+
         private var isGoingBack: Bool {
-            var page: UIViewController = self
-            while let parent = page.parent, !(parent is UINavigationController) { page = parent }
-            return page.isMovingFromParent
+            guard let page, let navigation else { return false }
+            return !navigation.viewControllers.contains(page)
         }
     }
 }

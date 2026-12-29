@@ -118,65 +118,72 @@ struct LammahIconTile: View {
     }
 }
 
-// MARK: - "None of these days work"
+// MARK: - Quick answers around a free-days calendar
 
-/// A select box under the calendar for someone who can't make any of the offered days.
-/// Ticking it doesn't send anything: the main button at the bottom does.
-struct LammahNoneWorkBox: View {
-    @Binding var isOn: Bool
-    var title = "None of these days work for me"
-
-    var body: some View {
-        Button { isOn.toggle() } label: {
-            HStack(spacing: Space.s8) {
-                // Drawn by the shared checkbox; the whole row is what's tapped.
-                CheckboxView(isChecked: $isOn)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Space.s8)
-            .padding(.vertical, Space.s4)
-            .background(isOn ? Color.benah.lammahTint : Color.benah.bgSurface,
-                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-// MARK: - Quick answers under a free-days calendar
-
-/// "Select all", "None of these days work for me" and "Not sure yet": the same three choices for
-/// everyone picking free days. Ticking one box clears the other.
-struct LammahAnswerOptions: View {
-    @Binding var noneWork: Bool
-    @Binding var notSure: Bool
+/// "Tap the days you can make" with "Select all" on the right, above the calendar.
+struct LammahSelectAllRow: View {
     let onSelectAll: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Button("Select all days") {
-                noneWork = false
-                notSure = false
-                onSelectAll()
+        HStack {
+            Text("Tap the days you can make")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+            Spacer(minLength: Space.s8)
+            Button(action: onSelectAll) {
+                Text("Select all")
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.benah(.secondary, size: .small))
-            LammahNoneWorkBox(isOn: Binding(get: { noneWork }, set: { isOn in
-                noneWork = isOn
-                if isOn { notSure = false }
-            }))
-            LammahNoneWorkBox(isOn: Binding(get: { notSure }, set: { isOn in
-                notSure = isOn
-                if isOn { noneWork = false }
-            }), title: "Not sure yet, I won't vote")
+            .buttonStyle(.plain)
         }
+    }
+}
+
+/// The two answers that aren't days, side by side under the calendar. Picking one clears the other.
+struct LammahAnswerOptions: View {
+    @Binding var noneWork: Bool
+    @Binding var notSure: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            HStack(spacing: Space.s8) {
+                choice("None work for me", icon: .close, isOn: noneWork) {
+                    noneWork.toggle()
+                    if noneWork { notSure = false }
+                }
+                choice("Not sure yet", icon: .clock, isOn: notSure) {
+                    notSure.toggle()
+                    if notSure { noneWork = false }
+                }
+            }
+            if notSure {
+                Text("You won't be counted and nobody will wait for you.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+    }
+
+    private func choice(_ title: String, icon: BenahIcon, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                BenahIconView(isOn ? .check : icon, size: 14)
+                Text(title)
+                    .benahFont(.labelM)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(isOn ? Color.benah.brandNavySolid : Color.benah.bgSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(isOn ? Color.clear : Color.benah.borderStrong, lineWidth: 1) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -251,6 +258,8 @@ struct LammahCalendar: View {
     var availableLegend: String = "Available"
     /// How many people picked a day, shown under its number. nil = no counts on this calendar.
     var pickCount: ((Date) -> Int)? = nil
+    /// Grey circles mark the days that can be tapped. Off when every coming day can be.
+    var highlightsEnabled: Bool = true
 
     private var calendar: Calendar { BenahTime.calendar }
 
@@ -358,24 +367,31 @@ struct LammahCalendar: View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
         return Button { onTap(day) } label: {
-            VStack(spacing: 0) {
+            VStack(spacing: 2) {
                 Text("\(calendar.component(.day, from: day))")
-                    .benahFont(.bodyMStrong)
-                if enabled, let count = pickCount?(day), count > 0 {
-                    Text("\(count)")
-                        .benahFont(.labelS)
+                    .benahFont(selected ? .bodyMStrong : .bodyM)
+                    .foregroundStyle(selected ? Color.benah.textOnBrand
+                                     : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
+                    .frame(width: 38, height: 38)
+                    .background {
+                        if selected {
+                            Circle().fill(Color.benah.lammahSolid)
+                        } else if enabled && highlightsEnabled {
+                            Circle().fill(Color.benah.bgSunken)
+                        }
+                    }
+                if let pickCount {
+                    // Kept (empty) on days without picks, so the rows stay level.
+                    HStack(spacing: 2) {
+                        BenahIconView(.user, size: 8)
+                        Text("\(pickCount(day))")
+                            .benahFont(.labelS)
+                    }
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .opacity(enabled && pickCount(day) > 0 ? 1 : 0)
                 }
             }
-            .foregroundStyle(selected ? Color.benah.textOnBrand
-                             : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.lammahSolid)
-                } else if enabled {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.bgSunken)
-                }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -388,15 +404,22 @@ struct LammahCalendar: View {
     private var legend: some View {
         HStack(spacing: Space.s16) {
             legendItem(Color.benah.lammahSolid, selectedLegend)
-            legendItem(Color.benah.bgSunken, availableLegend)
+            if highlightsEnabled { legendItem(Color.benah.bgSunken, availableLegend) }
             if showsWeekBoxes { legendItem(Color.benah.brandNavySolid, "Whole week") }
+            if pickCount != nil {
+                HStack(spacing: 4) {
+                    BenahIconView(.user, size: 10)
+                    Text("People picked").benahFont(.caption)
+                }
+                .foregroundStyle(Color.benah.textSecondary)
+            }
         }
         .accessibilityHidden(true)
     }
 
     private func legendItem(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 12, height: 12)
+            Circle().fill(color).frame(width: 10, height: 10)
             Text(text).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
         }
     }
@@ -597,11 +620,10 @@ struct ChipFlow: Layout {
 
 // MARK: - List of picked days
 
-/// "Fri 11 Dec · Night  ✎" rows in a card. A day without a time
-/// gets an "Add time" button.
+/// One compact row per picked day: the date, and its time as a small button on the right.
 struct DayTimesList: View {
     let items: [DayTimes]
-    /// false = nothing to choose on that day (only one time was offered), so no pencil.
+    /// false = nothing to choose on that day (only one time was offered), so no button.
     var canEdit: (DayTimes) -> Bool = { _ in true }
     let onEdit: (DayTimes) -> Void
 
@@ -609,36 +631,35 @@ struct DayTimesList: View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.day) { index, item in
                 HStack(spacing: Space.s12) {
-                    LammahIconTile(icon: .clock, size: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.day.lammahShortDay)
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        if item.parts.isTimeSet {
-                            Text(item.parts.summary)
-                                .benahFont(.caption)
-                                .foregroundStyle(Color.benah.textSecondary)
-                        }
-                    }
+                    Text(item.day.lammahShortDay)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
                     Spacer(minLength: Space.s8)
-                    if canEdit(item) && !item.parts.isTimeSet {
-                        Button("Add time") { onEdit(item) }
-                            .buttonStyle(.benah(.secondary, size: .small))
-                            .accessibilityLabel("Add a time for \(item.day.lammahLongDay), optional")
-                    } else if canEdit(item) {
+                    if canEdit(item) {
                         Button { onEdit(item) } label: {
-                            BenahIconView(.edit, size: 16)
-                                .foregroundStyle(Color.benah.textPrimary)
-                                .frame(width: 40, height: 40)
-                                .background(Color.benah.bgSunken, in: Circle())
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
+                            HStack(spacing: 6) {
+                                BenahIconView(.clock, size: 12)
+                                Text(item.parts.isTimeSet ? item.parts.summary : "Any time")
+                                    .benahFont(.labelM)
+                                    .lineLimit(1)
+                                BenahIconView(.down, size: 10)
+                            }
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .padding(.horizontal, Space.s12)
+                            .frame(height: 32)
+                            .background(Color.benah.bgSunken, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Change times for \(item.day.lammahLongDay)")
+                    } else if item.parts.isTimeSet {
+                        Text(item.parts.summary)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
                     }
                 }
-                .padding(.vertical, Space.s12)
+                .frame(minHeight: 52)
                 .overlay(alignment: .bottom) { if index < items.count - 1 { Divider() } }
             }
         }

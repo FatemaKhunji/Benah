@@ -36,6 +36,9 @@ extension Lammah {
     var isVenueVoteOpen: Bool { venueVoteOpen ?? false }
     var unavailable: [String] { unavailableIds ?? [] }
     var skipped: [String] { skippedIds ?? [] }
+    var venueSkipped: [String] { venueSkippedIds ?? [] }
+    /// Picked a place, or said they have no preference.
+    func hasVotedOnVenue(_ userId: String) -> Bool { venueVotes[userId] != nil || venueSkipped.contains(userId) }
     /// Invited people the group is still waiting for before anything is decided.
     var awaitedInvitedIds: [String] { goingWithoutInvited == true ? [] : invitedIds }
 
@@ -264,7 +267,7 @@ extension Lammah {
     }
 
     /// Members who haven't voted on a place yet.
-    var waitingForVenueVote: [String] { memberIds.filter { venueVotes[$0] == nil || needsRevote($0) } }
+    var waitingForVenueVote: [String] { memberIds.filter { !hasVotedOnVenue($0) || needsRevote($0) } }
 
     var everyoneVotedOnDate: Bool { !votingMemberIds.isEmpty && waitingForDateVote.isEmpty }
 
@@ -293,7 +296,8 @@ extension Lammah {
         // As with dates, nothing is decided while someone invited hasn't joined.
         guard awaitedInvitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return [] }
         let counts = venueVoteCounts
-        guard let top = counts.first?.voterIds.count, top > 0 else { return [] }
+        // Everyone had no preference: every place is level, so the host chooses.
+        guard let top = counts.first?.voterIds.count, top > 0 else { return venues }
         let leaders = counts.filter { $0.voterIds.count == top }
         return leaders.count > 1 ? leaders.map(\.venue) : []
     }
@@ -307,6 +311,7 @@ extension Lammah {
         timeVotes?[userId] = nil
         skippedIds?.removeAll { $0 == userId }
         venueVotes[userId] = nil
+        venueSkippedIds?.removeAll { $0 == userId }
         childrenCount[userId] = nil
         attendance?[userId] = nil
         unavailableIds?.removeAll { $0 == userId }
@@ -520,6 +525,12 @@ extension Lammah {
 
     /// Same for the place vote: a clear winner is confirmed by the app, a tie is left to the host.
     mutating func settleVenueVote() {
+        // As with dates: the leading place is selected before a last vote that could level it.
+        if let venueId = venueSelectedBeforeLastVote {
+            confirmedVenueId = venueId
+            stage = .confirmed
+            return
+        }
         guard stage == .venueVote, awaitedInvitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return }
         let counts = venueVoteCounts
         guard let top = counts.first?.voterIds.count, top > 0 else { return }
@@ -543,6 +554,26 @@ extension Lammah {
     }
 
     // MARK: Venue vote
+
+    /// The place in the lead when one person is left to vote and their vote could level it.
+    var venueSelectedBeforeLastVote: String? {
+        guard stage == .venueVote, isVenueVoteOpen, awaitedInvitedIds.isEmpty, pendingRevoteIds.isEmpty,
+              waitingForVenueVote.count == 1 else { return nil }
+        let counts = venueVoteCounts
+        guard counts.count > 1, counts[0].voterIds.count - counts[1].voterIds.count == 1 else { return nil }
+        return counts[0].venue.id
+    }
+
+    /// My vote would be the last and leave two or more places level.
+    func wouldCauseVenueTie(_ userId: String, voting venueId: String) -> Bool {
+        guard stage == .venueVote, isVenueVoteOpen, awaitedInvitedIds.isEmpty,
+              waitingForVenueVote == [userId] else { return false }
+        var after = self
+        after.venueVotes[userId] = venueId
+        let counts = after.venueVoteCounts
+        guard let top = counts.first?.voterIds.count else { return false }
+        return counts.filter { $0.voterIds.count == top }.count > 1
+    }
 
     /// Venue votes per place, most votes first.
     var venueVoteCounts: [(venue: Venue, voterIds: [String])] {

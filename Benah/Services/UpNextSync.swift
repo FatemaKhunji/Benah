@@ -184,10 +184,10 @@ enum UpNextBuilder {
             return UpNextItem(id: id, module: .lammah, step: .lammahDateVote,
                               title: lammah.title, detail: "vote on a date",
                               progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnDate($0) }))
-        case .venueVote where lammah.venueVotes[uid] == nil:
+        case .venueVote where !lammah.hasVotedOnVenue(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahVenueVote,
                               title: lammah.title, detail: "vote on a place",
-                              progress: answered(lammah, lammah.venueVotes.keys))
+                              progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }))
         case .confirmed:
             guard let date = lammah.confirmedDate, date >= BenahTime.startOfDay(now) else { return nil }
             let detail = lammah.confirmedVenue?.name ?? "\(lammah.participantIds.count) going"

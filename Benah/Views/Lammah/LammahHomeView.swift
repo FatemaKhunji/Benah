@@ -245,7 +245,8 @@ struct LammahHomeView: View {
             guard lammah.isVenueVoteOpen else {
                 return lammah.isHost(myId) ? "Add places to vote on" : "Waiting for places to vote on"
             }
-            return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted on a place"
+            let voted = lammah.memberIds.filter { lammah.hasVotedOnVenue($0) }.count
+            return "\(voted) of \(lammah.memberCount) voted on a place"
         case .confirmed, .completed:
             if lammah.isOver { return "\(lammah.memberCount) attended" }
             if lammah.isFinalised { return "\(lammah.attendingIds.count) going" }

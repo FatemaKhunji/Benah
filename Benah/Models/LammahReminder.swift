@@ -48,7 +48,7 @@ enum LammahNotificationResult: Equatable, Sendable {
             if lammah.hasVotedOnDate(me) { return .alreadyDone(topic) }
             return lammah.stage == .dateVote && !lammah.isDateVoteClosed && !none ? .open : .closed
         case .venueVote:
-            if lammah.venueVotes[me] != nil { return .alreadyDone(topic) }
+            if lammah.hasVotedOnVenue(me) { return .alreadyDone(topic) }
             return lammah.stage == .venueVote && lammah.isVenueVoteOpen ? .open : .closed
         case .revote:
             if lammah.needsRevote(me) { return .open }

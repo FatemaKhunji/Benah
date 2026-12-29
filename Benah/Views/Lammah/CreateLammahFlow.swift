@@ -216,7 +216,8 @@ struct CreateLammahFlow: View {
                                for day in days {
                                    if on { pickedTimes[day] = pickedTimes[day] ?? DayPart.allCases } else { pickedTimes[day] = nil }
                                }
-                           })
+                           },
+                           highlightsEnabled: false)
             if !pickedDays.isEmpty {
                 // Just the count, small, at the right under the calendar.
                 Text("\(pickedDays.count) \(pickedDays.count == 1 ? "day" : "days") selected")
@@ -250,6 +251,12 @@ struct CreateLammahFlow: View {
     private var myTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("When are you free?")
+            LammahSelectAllRow {
+                noneWork = false
+                notSure = false
+                for day in offeredTimes.keys { myTimes[day] = myTimes[day] ?? offeredParts(on: day) }
+            }
+            .disabled(isSaving)
             LammahCalendar(month: $month,
                            isEnabled: { offeredTimes[$0] != nil },
                            isSelected: { !noneWork && !notSure && myTimes[$0] != nil },
@@ -260,10 +267,8 @@ struct CreateLammahFlow: View {
                            },
                            selectedLegend: "Your availability",
                            availableLegend: approach == .dateFirst ? "Picked days" : "Place is free")
-            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure) {
-                for day in offeredTimes.keys { myTimes[day] = myTimes[day] ?? offeredParts(on: day) }
-            }
-            .disabled(isSaving)
+            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
+                .disabled(isSaving)
             if !noneWork && !notSure && !myTimes.isEmpty {
                 DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
                     editingDay = EditingDay(day: $0.day)
@@ -375,7 +380,8 @@ struct CreateLammahFlow: View {
                                for day in days {
                                    if on { placeTimes[day] = placeTimes[day] ?? DayPart.allCases } else { placeTimes[day] = nil }
                                }
-                           })
+                           },
+                           highlightsEnabled: false)
             if !placeTimes.isEmpty {
                 // As on the people-first calendar.
                 Text("\(placeTimes.count) \(placeTimes.count == 1 ? "day" : "days") selected")

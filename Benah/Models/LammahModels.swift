@@ -48,7 +48,7 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     /// userId → chosen date option (for the date vote).
     var dateVotes: [String: Date] = [:]
     var venues: [Venue] = []
-    /// userId → venue id (for the venue vote).
+    /// userId → venue id (for the venue vote). "No preference" is kept in venueSkippedIds.
     var venueVotes: [String: String] = [:]
     var confirmedDate: Date?
     var confirmedVenueId: String?
@@ -93,6 +93,8 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var timeVotes: [String: String]?
     /// The host chose to decide without the people who haven't accepted yet. They can still join.
     var goingWithoutInvited: Bool?
+    /// People who chose "no preference" in the place vote. Nobody waits for them.
+    var venueSkippedIds: [String]?
     /// userId → true once they have said how many children they're bringing.
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).

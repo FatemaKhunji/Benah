@@ -478,6 +478,29 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.stage, .dateVote)
     }
 
+    func testTheLeadingPlaceIsSelectedBeforeAVoteThatCouldTie() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2"])
+        XCTAssertEqual(l.venueSelectedBeforeLastVote, "v1")
+        l.settleVenueVote()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+    }
+
+    func testTheLastVoterCannotTieThePlaces() {
+        let l = venueVote(votes: ["a": "v1", "b": "v2", "c": "v3"])
+        XCTAssertFalse(l.wouldCauseVenueTie("d", voting: "v1"))
+        XCTAssertNil(l.venueSelectedBeforeLastVote)
+        let leading = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2"])
+        XCTAssertTrue(leading.wouldCauseVenueTie("d", voting: "v2"))
+    }
+
+    func testSomeoneWithNoPreferenceIsNotWaitedFor() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1"])
+        l.venueSkippedIds = ["d"]
+        XCTAssertTrue(l.waitingForVenueVote.isEmpty)
+        l.settleVenueVote()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+    }
+
     func testPlaceVoteWithAClearWinnerIsConfirmedByTheApp() {
         var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1", "d": "v2"])
         l.settleVenueVote()

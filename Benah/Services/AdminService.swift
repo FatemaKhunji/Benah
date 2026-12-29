@@ -248,6 +248,7 @@ final class AdminService {
         l.availability[userId] = nil
         l.dateVotes[userId] = nil
         l.venueVotes[userId] = nil
+        l.venueSkippedIds?.removeAll { $0 == userId }
         l.childrenCount[userId] = nil
     }
 

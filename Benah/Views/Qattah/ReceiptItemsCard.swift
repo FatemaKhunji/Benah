@@ -138,6 +138,16 @@ struct ReceiptItemsCard: View {
                     .minimumScaleFactor(0.6)
             }
             .accessibilityElement(children: .combine)
+            if viewModel.rounding != .zero {
+                Text("Rounded to the receipt's total.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            if viewModel.totalNotFound {
+                Text("Couldn't find the receipt's total. Compare every line with the receipt.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            }
             if let printed = viewModel.totalMismatch {
                 Text("The receipt says \(printed.formatted()). Check the lines for a misread price.")
                     .benahFont(.caption)

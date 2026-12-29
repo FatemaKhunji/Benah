@@ -3,8 +3,8 @@
 //
 // One page serves every type, top to bottom:
 //   1. what it is (icon, name, one line)
-//   2. the amount, with "Scan receipt" for the two splits
-//   3. its name
+//   2. its name
+//   3. the amount, with "Scan receipt" for the two splits
 //   4. the participants
 //   5. only when needed: an amount per person, or the scanned items
 
@@ -49,9 +49,9 @@ struct QattahSetupForm: View {
         ScrollView {
             VStack(spacing: Space.s20) {
                 hero
-                if viewModel.kind != .flexible { amountCard }
                 BenahTextField(label: viewModel.isSplit ? "Name" : "Collection name", text: $viewModel.title,
                                placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift")
+                if viewModel.kind != .flexible { amountCard }
                 QattahParticipantsCard(viewModel: viewModel)
                 if viewModel.byItems {
                     ReceiptItemsCard(viewModel: viewModel)
@@ -84,7 +84,7 @@ struct QattahSetupForm: View {
                    subtitle: viewModel.savedKind.explanation)
     }
 
-    // MARK: 2. The amount
+    // MARK: 3. The amount
 
     private var amountCard: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -93,11 +93,15 @@ struct QattahSetupForm: View {
             BenahTextField(label: viewModel.amountLabel,
                            text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText,
                            placeholder: "0.000", prefix: "BHD",
-                           helper: viewModel.byItems ? "Adds up from the items below." : nil,
                            keyboard: .decimalPad)
                 .allowsHitTesting(!viewModel.byItems)
             if let items = viewModel.amountMismatch {
                 Text("The scanned items add up to \(items.formatted()). Check the total.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            }
+            if viewModel.totalNotFound, !viewModel.byItems {
+                Text("Couldn't find the receipt's total. Check this amount.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.danger)
             }

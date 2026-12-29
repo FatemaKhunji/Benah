@@ -147,7 +147,17 @@ final class QattahSetupViewModel {
     private var itemsTotal: Money { items.compactMap(\.lineTotal).reduce(.zero, +) }
 
     /// Items plus extras minus the discount: what the Qattah will collect.
-    var receiptTotal: Money { max(.zero, itemsTotal + extras - discount) }
+    var receiptTotal: Money { max(.zero, itemsTotal + extras - discount + rounding) }
+
+    /// Shops and delivery apps round what you pay: the lines make 9.558, the receipt says 9.550.
+    var rounding: Money {
+        guard let scannedTotal else { return .zero }
+        let difference = scannedTotal - (itemsTotal + extras - discount)
+        return abs(difference.fils) <= ReceiptParser.roundedBy ? difference : .zero
+    }
+
+    /// Something was read, but no total to compare the lines with.
+    private(set) var totalNotFound = false
 
     /// The receipt says a different total than the lines add up to (a line was misread).
     /// A few fils are only the shop's rounding.
@@ -180,19 +190,22 @@ final class QattahSetupViewModel {
         vatIncluded = parsed.vatIncluded
         vatNeedsCheck = parsed.vatUncertain
         scannedTotal = parsed.total
+        totalNotFound = parsed.total == nil
         amountText = (parsed.total ?? receiptTotal).plainText
         // An equal split stays equal. Different amounts: everyone picks what they had.
         byItems = kind == .custom && !items.isEmpty
         return true
     }
 
-    /// Back to a typed total.
+    /// As if nothing was scanned: the bill total is empty again too.
     func removeReceipt() {
+        amountText = ""
         byItems = false
         items = []
         (vatText, serviceText, discountText) = ("", "", "")
         vatIncluded = false
         scannedTotal = nil
+        totalNotFound = false
     }
 
     /// A new empty line, for the edit sheet. It's only added when saved.
@@ -215,8 +228,9 @@ final class QattahSetupViewModel {
             ReceiptItem(id: $0.id, name: $0.name.trimmingCharacters(in: .whitespaces),
                         unitPrice: $0.price ?? .zero, quantity: $0.quantity, total: $0.lineTotal)
         }
-        qattah.extras = extras
-        qattah.discount = discount
+        // The rounding goes with them, so the saved bill is exactly the receipt's total.
+        qattah.extras = extras + max(.zero, rounding)
+        qattah.discount = discount + max(.zero, .zero - rounding)
         qattah.includedVat = vatIncluded ? vat : .zero
         qattah.total = receiptTotal
         return qattah

@@ -9,6 +9,7 @@
 
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 
 /// The pretend bank said no (the "Simulate a declined payment" switch). Nothing is saved.
 private struct SimulatedDecline: LocalizedError {
@@ -40,6 +41,11 @@ struct SimulatedPaySheet: View {
     @State private var reference = ""
     @State private var screenshot: Data?
     @State private var picked: PhotosPickerItem?
+    /// Upload: the three ways to add the payment proof.
+    @State private var showSource = false
+    @State private var showLibrary = false
+    @State private var showFiles = false
+    @State private var showCamera = false
     /// Like the Jam'iya payment: what the screenshot scan filled in, and whether it found nothing.
     @State private var scannedReference: String?
     @State private var scan: Task<Void, Never>?
@@ -73,11 +79,24 @@ struct SimulatedPaySheet: View {
 
     private func loadScreenshot(_ item: PhotosPickerItem) async {
         defer { picked = nil }
-        if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
-           let jpeg = PaymentScreenshot.jpeg(from: image) {
-            screenshot = jpeg
-            readReference(from: image)
+        if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+            use(image)
         }
+    }
+
+    /// A file from the Files app (a screenshot saved there, a photo).
+    private func loadFile(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        if let data = try? Data(contentsOf: url), let image = UIImage(data: data) { use(image) }
+    }
+
+    /// Keeps the picture (made small enough to save) and reads its reference.
+    private func use(_ image: UIImage) {
+        guard let jpeg = PaymentScreenshot.jpeg(from: image) else { return }
+        screenshot = jpeg
+        readReference(from: image)
     }
 
     /// Reads the reference in the background, like the Jam'iya payment. Sending never waits for it,
@@ -250,7 +269,7 @@ struct SimulatedPaySheet: View {
     private var screenshotField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 2) {
-                Text(needsProof ? "Screenshot" : "Screenshot (optional)")
+                Text(needsProof ? "Payment proof" : "Payment proof (optional)")
                     .benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
                 if needsProof {
                     Text("*").benahFont(.labelM).foregroundStyle(Color.benah.danger).accessibilityHidden(true)
@@ -261,8 +280,8 @@ struct SimulatedPaySheet: View {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: 56, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-                        .accessibilityLabel("Your screenshot")
-                    PhotosPicker("Change", selection: $picked, matching: .images)
+                        .accessibilityLabel("Your payment proof")
+                    Button("Change") { showSource = true }
                         .buttonStyle(.benah(.secondary, size: .small, fullWidth: false, hasLargeTapArea: true))
                     Button("Remove") {
                         self.screenshot = nil
@@ -271,15 +290,33 @@ struct SimulatedPaySheet: View {
                     .buttonStyle(.benah(.tertiary, size: .small, fullWidth: false, hasLargeTapArea: true))
                 }
             } else {
-                PhotosPicker(selection: $picked, matching: .images) {
-                    Label("Add screenshot", systemImage: "photo")
+                Button { showSource = true } label: {
+                    Label("Upload", systemImage: "arrow.up.circle")
                 }
                 .buttonStyle(.benah(.secondary))
                 if showErrors && needsProof {
-                    Text("Add a screenshot of the payment").benahFont(.caption).foregroundStyle(Color.benah.danger)
+                    Text("Upload the payment proof").benahFont(.caption).foregroundStyle(Color.benah.danger)
                 }
             }
             Text(whoSees).benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
+        }
+        // Take a photo, or choose one from Photos or Files.
+        .confirmationDialog("Upload payment proof", isPresented: $showSource, titleVisibility: .visible) {
+            if ReceiptCamera.isAvailable {
+                Button("Take photo") { showCamera = true }
+            }
+            Button("Choose from photos") { showLibrary = true }
+            Button("Choose from files") { showFiles = true }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], onCompletion: loadFile)
+        .fullScreenCover(isPresented: $showCamera) {
+            ReceiptCamera { pages in
+                showCamera = false
+                if let first = pages.first { use(first) }
+            }
+            .ignoresSafeArea()
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }
@@ -296,7 +333,7 @@ struct SimulatedPaySheet: View {
                           maxLength: 60, showsCounter: false, singleLine: true)
                 .autocorrectionDisabled()
             if let scannedReference, reference == scannedReference {
-                Text("Read from your screenshot. Check it's right.")
+                Text("Read from your payment proof. Check it's right.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             } else if scanFoundNothing, needsProof, !showErrors, cleanReference.isEmpty {
                 Text("Couldn't read it. Type it from your receipt.")

@@ -160,13 +160,14 @@ private struct QattahDetailContent: View {
         }
         .sheet(item: $paying) { kind in
             SimulatedPaySheet(
-                title: kind == .share ? "Pay your share" : kind == .choice ? "Pay for your items" : "Contribute",
+                title: kind == .contribution ? "Contribute" : "Record payment",
                 paidTo: "\(viewModel.hostName == "yourself" ? "You" : viewModel.hostName) · \(qattah.title)",
                 amount: kind == .share ? viewModel.myAmountDue : kind == .choice ? viewModel.myChoiceCost.due : nil,
                 amountNote: qattah.kind == .target && viewModel.leftToTarget > .zero
                     ? "\(viewModel.leftToTarget.formatted()) still needed. Give any amount you like."
                     : "Give any amount you like.",
-                stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil
+                stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil,
+                hostFirstName: viewModel.isHost ? nil : viewModel.hostName.split(separator: " ").first.map(String.init)
             ) { amount, method, reference, screenshot in
                 // A receipt: what I had is saved with the payment, and the host confirms it.
                 // (The host's own items are confirmed with "Chosen", not paid.)

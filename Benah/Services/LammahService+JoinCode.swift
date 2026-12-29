@@ -32,5 +32,6 @@ extension LammahService {
         }
         await notify([lammah.hostId], kind: .general, title: "\(me.fullName) joined \(lammah.title)",
                      body: "They used your join code.", lammah: lammah)
+        await settleAfterJoining(lammahId)
     }
 }

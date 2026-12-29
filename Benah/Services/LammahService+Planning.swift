@@ -99,6 +99,16 @@ extension LammahService {
         }
         await notify([lammah.hostId], kind: .general, title: "\(me.fullName) joined \(lammah.title)",
                      body: "\(lammah.memberCount) of \(lammah.participantIds.count) have joined.", lammah: lammah)
+        await settleAfterJoining(lammahId)
+    }
+
+    /// The person who just joined may be the only one left to vote.
+    func settleAfterJoining(_ lammahId: String) async {
+        guard let before = try? await store.get(Lammah.self, at: path(lammahId)),
+              before.daySelectedBeforeLastVote != nil,
+              let lammah = try? await change(lammahId, { $0.settleDateVote() }),
+              let day = lammah.confirmedDate else { return }
+        await notifyDateSet(day, lammah: lammah)
     }
 
     /// Declines or leaves the Lammah: removes me from the people, my days and my votes.
@@ -177,10 +187,13 @@ extension LammahService {
         }
         if before.stage == .collectingAvailability, let day = lammah.confirmedDate {
             await notifyAgreedDate(day, lammah: lammah)
+        } else if before.stage == .dateVote, let day = lammah.confirmedDate {
+            await notifyDateSet(day, lammah: lammah)
         }
     }
 
     /// The date doesn't suit me, but I'm staying in. I can take part in what comes next.
+    /// People first members are only told about the date, so the host isn't notified.
     func stayDespiteDate(_ lammahId: String) async throws {
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
@@ -189,6 +202,7 @@ extension LammahService {
             lammah.stayingIds = staying
             lammah.unavailableIds?.removeAll { $0 == myId }
         }
+        guard lammah.approach == .placeFirst else { return }
         await notify([lammah.hostId], kind: .general, title: "\(me.fullName) is staying in \(lammah.title)",
                      body: "The date doesn't suit them, but they're continuing.", lammah: lammah)
     }
@@ -269,11 +283,14 @@ extension LammahService {
     /// still in the Lammah can send its notifications.
     private func notifyIfLeavingAgreesADate(_ userId: String, _ path: String) async {
         guard let before = try? await store.get(Lammah.self, at: path),
-              before.stage == .collectingAvailability else { return }
+              before.stage == .collectingAvailability || before.stage == .dateVote else { return }
         var after = before
         after.removePerson(userId)
         after.applyDatePlan()
-        if let day = after.confirmedDate { await notifyAgreedDate(day, lammah: after) }
+        after.settleDateVote()
+        guard let day = after.confirmedDate else { return }
+        if before.stage == .collectingAvailability { await notifyAgreedDate(day, lammah: after) }
+        else { await notifyDateSet(day, lammah: after) }
     }
 
     private func notifyAgreedDate(_ day: Date, lammah: Lammah) async {
@@ -553,13 +570,23 @@ extension LammahService {
     /// Host: adds or removes places during the vote, and the vote starts again with them.
     func editVenues(_ lammahId: String, venues: [Venue]) async throws {
         let myId = me.id
-        guard (2...8).contains(venues.count) else { throw LammahError.invalid("Pick 2 to 8 places to vote on") }
+        guard (1...8).contains(venues.count) else { throw LammahError.invalid("Pick 1 to 8 places") }
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
             lammah.venues = venues
             lammah.clearRevote()
             lammah.venueVotes = [:]
+            // One place left: it is the place, with no vote.
+            if venues.count == 1 {
+                lammah.confirmedVenueId = venues[0].id
+                lammah.stage = .confirmed
+            }
+        }
+        if lammah.stage == .confirmed, let place = lammah.confirmedVenue {
+            await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is confirmed",
+                         body: "\(lammah.confirmedWhenText ?? "Date set") at \(place.name). Tell the host if you're coming.", lammah: lammah)
+            return
         }
         await notify(lammah.memberIds, kind: .voteOpen, title: "The places changed for \(lammah.title)",
                      body: "Vote again: \(venues.count) places to choose from.", lammah: lammah)

@@ -129,7 +129,9 @@ struct LammahVenueView: View {
                 // Below the options, not above them.
                 addPlaceButton
                 if lammah.venues.count < 2 {
-                    Text("Add at least two places so everyone can vote.")
+                    Text(lammah.venues.isEmpty
+                         ? "Add one place to go with it, or two or more to vote."
+                         : "Go with this place, or add another to hold a vote.")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -465,6 +467,17 @@ struct LammahVenueView: View {
                 .buttonStyle(.benah(.primary))
                 .disabled(isWorking)
             }
+        } else if isHost, let only = lammah.venues.first {
+            // One place needs no vote.
+            BottomActionBar {
+                Button {
+                    Task { await goWith(only) }
+                } label: {
+                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Go with this place") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(isWorking)
+            }
         }
     }
 
@@ -509,6 +522,10 @@ struct LammahVenueView: View {
 
     private func confirm() async {
         guard let venue = tied.first(where: { $0.id == tiePick }) else { return }
+        await goWith(venue)
+    }
+
+    private func goWith(_ venue: Venue) async {
         let title = lammah.title
         let count = lammah.memberCount
         guard await run({ try await $0.confirmVenue(lammah.id, venueId: venue.id) }) else { return }

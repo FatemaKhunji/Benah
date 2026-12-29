@@ -35,7 +35,7 @@ struct LammahEditPlacesView: View {
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Add or remove places, then everyone votes again.")
+                        Text("Add or remove places. With two or more, everyone votes again.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -51,7 +51,7 @@ struct LammahEditPlacesView: View {
                     .buttonStyle(.benah(.secondary))
                     .disabled(places.count >= 8 || isSaving)
                     if places.count < 2 {
-                        Text("Keep at least two places so there is something to vote on.")
+                        Text(places.isEmpty ? "Keep at least one place." : "With one place there is no vote.")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -74,10 +74,10 @@ struct LammahEditPlacesView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Start the vote again") }
+                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(places.count == 1 ? "Go with this place" : "Start the vote again") }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(isUnchanged || !(2...8).contains(places.count) || isSaving)
+                    .disabled(isUnchanged || !(1...8).contains(places.count) || isSaving)
                 }
             }
             .sheet(isPresented: $showAdd) {
@@ -137,7 +137,7 @@ struct LammahEditPlacesView: View {
         defer { isSaving = false }
         do {
             try await LammahService(store: session.store, me: me).editVenues(lammah.id, venues: places)
-            toasts.show("The new vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+            toasts.show(places.count == 1 ? "Place confirmed. Everyone has been told." : "The new vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
             dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

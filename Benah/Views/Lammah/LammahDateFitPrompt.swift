@@ -1,7 +1,7 @@
 // LammahDateFitPrompt.swift
-// "Stay in or leave?" for a member the host went on without, or whom the set date doesn't
-// suit. It sits over the whole app and listens live, so it appears the moment the host
-// decides, whichever screen the member is on. Only its two buttons close it.
+// For a member the set date doesn't suit. People first: it only tells them. Place first:
+// "Stay in or leave?". It sits over the whole app and listens live, so it appears the moment
+// the date is decided, whichever screen the member is on. Only its buttons close it.
 
 import SwiftUI
 
@@ -39,18 +39,24 @@ private struct LammahDateFitPrompt: ViewModifier {
             Button {
                 Task { await stay(lammah) }
             } label: {
-                if busy { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Continue anyway") }
+                if busy { ProgressView().tint(Color.benah.textOnBrand) }
+                else { Text(lammah.approach == .dateFirst ? "OK" : "Continue anyway") }
             }
             .buttonStyle(.benah(.primary))
             .disabled(busy)
-            Button("Leave the Lammah") { Task { await leave(lammah) } }
-                .buttonStyle(.benah(.destructive))
-                .disabled(busy)
+            if lammah.approach == .placeFirst {
+                Button("Leave the Lammah") { Task { await leave(lammah) } }
+                    .buttonStyle(.benah(.destructive))
+                    .disabled(busy)
+            }
         }
     }
 
     private func message(for lammah: Lammah) -> String {
         if let day = lammah.confirmedDate {
+            if lammah.approach == .dateFirst {
+                return "\(lammah.title) is on \(day.lammahShortDay), a day you didn't say you're free."
+            }
             return "\(lammah.title) is going ahead on \(day.lammahShortDay), a day you didn't say you're free. Do you want to stay in or leave?"
         }
         let days = lammah.candidateDates.sorted().map(\.lammahShortDay).joined(separator: ", ")
@@ -74,7 +80,9 @@ private struct LammahDateFitPrompt: ViewModifier {
         defer { busy = false }
         do {
             try await LammahService(store: session.store, me: me).stayDespiteDate(lammah.id)
-            toasts.show("You're still in.", tone: .success, reduceMotion: reduceMotion)
+            if lammah.approach == .placeFirst {
+                toasts.show("You're still in.", tone: .success, reduceMotion: reduceMotion)
+            }
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

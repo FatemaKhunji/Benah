@@ -60,6 +60,8 @@ final class LammahPlanningTests: XCTestCase {
         l.stage = .dateVote
         XCTAssertFalse(l.needsDateFitAnswer("c"))
         l.movedOnWithoutIds = ["c"]
+        XCTAssertFalse(l.needsDateFitAnswer("c")) // people first: nothing until there is a date
+        l.approach = .placeFirst
         XCTAssertTrue(l.needsDateFitAnswer("c"))
         XCTAssertFalse(l.needsDateFitAnswer("b"))
         l.stayingIds = ["c"]
@@ -225,6 +227,20 @@ final class LammahPlanningTests: XCTestCase {
     func testSomeoneWhoIsNotLastIsNotBlocked() {
         let l = voting([1, 2], ["a": 1], people: ["a", "b", "c"])
         XCTAssertFalse(l.wouldCauseTie("b", voting: day(2)))
+    }
+
+    func testTheLeadingDayIsSelectedBeforeAVoteThatCouldTie() {
+        var l = voting([1, 2], ["a": 1, "b": 1, "c": 2], people: ["a", "b", "c", "d"])
+        XCTAssertEqual(l.daySelectedBeforeLastVote, day(1))
+        l.settleDateVote()
+        XCTAssertEqual(l.confirmedDate, day(1))
+    }
+
+    func testTheLastPersonStillVotesWhenTheyCannotCauseATie() {
+        let ahead = voting([1, 2], ["a": 1, "b": 1], people: ["a", "b", "c"])
+        XCTAssertNil(ahead.daySelectedBeforeLastVote)
+        let level = voting([1, 2], ["a": 1, "b": 2], people: ["a", "b", "c"])
+        XCTAssertNil(level.daySelectedBeforeLastVote)
     }
 
     // MARK: - A day that doesn't suit

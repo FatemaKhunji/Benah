@@ -32,13 +32,10 @@ struct LammahDateVoteView: View {
     @State private var isWorking = false
     @State private var showEditDates = false
     @State private var showReminder = false
-    /// Why my vote can't go in as it is (last voter).
-    @State private var lastVote: LastVote?
+    /// My choice would cause a tie (last voter).
+    @State private var showWouldTie = false
     /// The day I'm about to vote for although I didn't say I'm free.
     @State private var unsuitableDay: Date?
-    @State private var showLeave = false
-
-    private enum LastVote { case pickAnother, onlyLeader }
 
     private var myId: String? { session.currentUser?.id }
     private var isHost: Bool { lammah.isHost(myId) }
@@ -87,10 +84,11 @@ struct LammahDateVoteView: View {
             showPopup = hasDecision
         }
         .task(id: iMustRevote) { showPickAgain = iMustRevote }
-        // Two options and the only one I may choose doesn't suit me: say so straight away.
-        .task(id: forcedDay) { if forcedDay != nil { lastVote = .onlyLeader } }
-        .lammahPopup(isPresented: Binding(get: { lastVote != nil }, set: { if !$0 { lastVote = nil } })) {
-            lastVotePopup
+        .lammahPopup(isPresented: $showWouldTie) {
+            LammahPopupHeader(title: "Please choose another option",
+                              message: "You're the last to vote, and this choice would cause a tie.")
+            Button("Choose again") { showWouldTie = false }
+                .buttonStyle(.benah(.primary))
         }
         .alert("This date doesn't suit you",
                isPresented: Binding(get: { unsuitableDay != nil }, set: { if !$0 { unsuitableDay = nil } }),
@@ -100,7 +98,6 @@ struct LammahDateVoteView: View {
         } message: { day in
             Text("You didn't say you're free on \(day.lammahShortDay). Vote for it anyway?")
         }
-        .sheet(isPresented: $showLeave) { LammahLeaveSheet(lammah: lammah) }
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForDateVote.filter { $0 != myId }, action: "voted") {
                 await sendReminder()
@@ -111,49 +108,6 @@ struct LammahDateVoteView: View {
 
     private func votes(for day: Date) -> Int {
         lammah.dateVoteOptions.first { BenahTime.startOfDay($0.day) == BenahTime.startOfDay(day) }?.votes ?? 0
-    }
-
-    // MARK: - The last vote
-
-    /// With two options, the one day I can still vote for without causing a tie.
-    private var onlyAllowedDay: Date? {
-        guard let myId, optionDays.count == 2 else { return nil }
-        let allowed = optionDays.filter { !lammah.wouldCauseTie(myId, voting: $0) }
-        return allowed.count == 1 ? allowed.first : nil
-    }
-
-    /// `onlyAllowedDay` when it doesn't suit me.
-    private var forcedDay: Date? {
-        guard let myId, let day = onlyAllowedDay, lammah.dayDoesNotSuit(myId, day) else { return nil }
-        return day
-    }
-
-    @ViewBuilder
-    private var lastVotePopup: some View {
-        if lastVote == .onlyLeader, let day = onlyAllowedDay, let myId {
-            let suits = !lammah.dayDoesNotSuit(myId, day)
-            LammahPopupHeader(
-                title: "You can't cause a tie",
-                message: suits
-                    ? "You're the last to vote. Vote for \(day.lammahShortDay), which is in the lead, or leave."
-                    : "You're the last to vote, so you can only go with \(day.lammahShortDay), which is in the lead. That day doesn't suit you. Do you want to stay or leave?")
-            Button(suits ? "Vote for \(day.lammahShortDay)" : "Stay and go with \(day.lammahShortDay)") {
-                lastVote = nil
-                Task { await cast(day, staying: !suits) }
-            }
-            .buttonStyle(.benah(.primary))
-            .disabled(isWorking)
-            Button("Leave the Lammah") {
-                lastVote = nil
-                showLeave = true
-            }
-            .buttonStyle(.benah(.destructive))
-        } else {
-            LammahPopupHeader(title: "Please choose another option",
-                              message: "You're the last to vote, and this choice would cause a tie.")
-            Button("Choose again") { lastVote = nil }
-                .buttonStyle(.benah(.primary))
-        }
     }
 
     // MARK: - Vote open
@@ -440,21 +394,20 @@ struct LammahDateVoteView: View {
     private func submit() async {
         guard let myId, let day = pending else { return }
         if lammah.wouldCauseTie(myId, voting: day) {
-            lastVote = onlyAllowedDay == nil ? .pickAnother : .onlyLeader
+            showWouldTie = true
         } else if lammah.dayDoesNotSuit(myId, day) {
-            if forcedDay != nil { lastVote = .onlyLeader } else { unsuitableDay = day }
+            unsuitableDay = day
         } else {
             await cast(day)
         }
     }
 
-    private func cast(_ day: Date, staying: Bool = false) async {
+    private func cast(_ day: Date) async {
         guard let service = makeService() else { return }
         isWorking = true
         defer { isWorking = false }
         do {
             try await service.voteDate(lammah.id, day: day)
-            if staying { try await service.stayDespiteDate(lammah.id) }
             selected = nil
             toasts.show("Your vote is in.", tone: .success, reduceMotion: reduceMotion)
         } catch {

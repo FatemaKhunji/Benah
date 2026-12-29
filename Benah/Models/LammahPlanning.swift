@@ -97,6 +97,18 @@ extension Lammah {
         return options.filter { $0.votes == top }.count > 1
     }
 
+    /// The day in the lead when one person is left to vote and their vote could level it.
+    /// It is selected before they vote, so there is no tie. Nil in every other case.
+    var daySelectedBeforeLastVote: Date? {
+        guard stage == .dateVote, !isDateVoteClosed, invitedIds.isEmpty,
+              waitingForDateVote.count == 1, let last = waitingForDateVote.first else { return nil }
+        var without = self
+        without.dateVotes[last] = nil
+        let options = without.dateVoteOptions
+        guard options.count > 1, options[0].votes > 0, options[0].votes - options[1].votes == 1 else { return nil }
+        return options[0].day
+    }
+
     // MARK: Choosing again after a tie
 
     /// Asked to choose again and not done yet. Nothing is decided while there are any.
@@ -310,10 +322,18 @@ extension Lammah {
     }
 
     /// The host went on without this member, or the date that was set doesn't suit them, and
-    /// they haven't said yet whether they stay or leave. The host is never asked.
+    /// they haven't answered yet. People first: they are only told, once the date is set.
+    /// Place first: they say whether they stay or leave. The host is never asked.
     func needsDateFitAnswer(_ userId: String) -> Bool {
         guard stage != .collectingAvailability, !isOver, userId != hostId, memberIds.contains(userId),
               !(stayingIds ?? []).contains(userId), attendance?[userId] == nil else { return false }
+        if approach == .dateFirst {
+            // Told about the date itself: not before there is one, and not if they voted for it.
+            guard let day = confirmedDate else { return false }
+            if unavailable.contains(userId) { return true }
+            let wasAsked = availability[userId] != nil || dateVotes[userId] != nil
+            return wasAsked && membersMissing(on: day).contains(userId)
+        }
         // Gone on without them: asked straight away, even while the others are still voting.
         if (movedOnWithoutIds ?? []).contains(userId) { return true }
         guard let day = confirmedDate else { return false }
@@ -397,6 +417,11 @@ extension Lammah {
     /// Once everyone has voted the vote closes by itself, and the day with the most votes is
     /// confirmed at once. On a tie nothing is decided: the host chooses between the tied days.
     mutating func settleDateVote() {
+        // One vote left that could level the lead: the leading day is selected now.
+        if let day = daySelectedBeforeLastVote {
+            confirmDay(day)
+            return
+        }
         // Invited people who haven't joined yet still get to vote, so nothing is decided before they do.
         guard stage == .dateVote, invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnDate else { return }
         dateVoteClosed = true

@@ -107,6 +107,14 @@ struct AdminReportDetailView: View {
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textPrimary)
                 }
+                // Who it's about and who sent it, clearly apart (29 Dec, Sarah).
+                if !report.isAsk {
+                    Label(report.aboutName.map { "About \($0)" }
+                          ?? (report.paymentId != nil ? "About a payment" : "About the group"),
+                          systemImage: report.aboutName != nil ? "person" : report.paymentId != nil ? "banknote" : "person.3")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                }
                 Text("\(report.isQuestion == true ? "Asked" : "Reported") by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)

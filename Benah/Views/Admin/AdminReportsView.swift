@@ -242,7 +242,14 @@ struct AdminReportRow: View {
                 Text(AdminOverviewViewModel.subtitle(for: report))
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                // Who sent it, on its own line (29 Dec, Sarah): "About" and "From" never mix up.
+                if report.aboutName?.isEmpty == false || report.groupName?.isEmpty == false {
+                    Text("From \(report.reporterName)")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
+                        .lineLimit(1)
+                }
                 if let outcome = report.outcome, report.status == .resolved {
                     Text((report.isAsk ? "Answered" : outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
                         .benahFont(.caption)

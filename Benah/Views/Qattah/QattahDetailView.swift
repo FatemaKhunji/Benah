@@ -167,7 +167,7 @@ private struct QattahDetailContent: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(viewModel.stillToAgreeNames) paid, so they need to agree before you can close it.")
+            Text("\(viewModel.stillToAgreeNames) paid, so they need to agree. It closes by itself once they all do.")
         }
         .sheet(item: $paying) { kind in
             SimulatedPaySheet(
@@ -227,7 +227,7 @@ private struct QattahDetailContent: View {
             Text("\(viewModel.hostName) wants to close this")
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
-            note("You've paid, so it only closes if you agree. After that nobody can pay any more.")
+            note("It closes once everyone who paid agrees. After that nobody can pay any more.")
             HStack(spacing: Space.s8) {
                 Button("Keep it open") { answerClose(false) }
                     .buttonStyle(.benah(.secondary))
@@ -241,9 +241,7 @@ private struct QattahDetailContent: View {
 
     private func answerClose(_ agrees: Bool) {
         Task {
-            if await viewModel.answerClose(agrees) {
-                toasts.show(agrees ? "You agreed to close it" : "It stays open")
-            }
+            if let text = await viewModel.answerClose(agrees) { toasts.show(text) }
         }
     }
 
@@ -328,9 +326,8 @@ private struct QattahDetailContent: View {
         if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
             note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
         }
-        if qattah.closeRequestedAt != nil, qattah.kind != .flexible {
-            note(qattah.stillToAgree.isEmpty ? "Everyone who paid agreed. You can close it."
-                                             : "Waiting for \(viewModel.stillToAgreeNames) to agree to close it.")
+        if qattah.closeRequestedAt != nil, !qattah.stillToAgree.isEmpty {
+            note("Waiting for \(viewModel.stillToAgreeNames) to agree. Then it closes by itself.")
         }
         HStack(spacing: Space.s8) {
             if isSplit {

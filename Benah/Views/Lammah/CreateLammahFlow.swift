@@ -115,6 +115,10 @@ struct CreateLammahFlow: View {
             }
             .safeAreaInset(edge: .bottom) {
                 BottomActionBar {
+                    if step == .myTimes {
+                        LammahAnswerStatus(selected: noneWork || notSure ? 0 : myTimes.count,
+                                           total: offeredTimes.count, noneWork: noneWork, notSure: notSure)
+                    }
                     Button {
                         Task { await next() }
                     } label: {
@@ -250,11 +254,13 @@ struct CreateLammahFlow: View {
 
     private var myTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            title("When are you free?")
-            LammahSelectAllRow {
+            title("When are you free?", "Tap the days you can make.")
+            LammahProposedHeader(allSelected: allMyDaysSelected) {
                 noneWork = false
                 notSure = false
                 for day in offeredTimes.keys { myTimes[day] = myTimes[day] ?? offeredParts(on: day) }
+            } onClearAll: {
+                myTimes = [:]
             }
             .disabled(isSaving)
             LammahCalendar(style: .compact,
@@ -268,14 +274,19 @@ struct CreateLammahFlow: View {
                            },
                            selectedLegend: "Your availability",
                            availableLegend: approach == .dateFirst ? "Proposed days" : "Place is free")
-            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
-                .disabled(isSaving)
             if !noneWork && !notSure && !myTimes.isEmpty {
+                LammahYourTimesHeader()
                 DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
                     editingDay = EditingDay(day: $0.day)
                 }
             }
+            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
+                .disabled(isSaving)
         }
+    }
+
+    private var allMyDaysSelected: Bool {
+        !noneWork && !notSure && !offeredTimes.isEmpty && offeredTimes.keys.allSatisfy { myTimes[$0] != nil }
     }
 
     /// The parts of `day` I may pick for myself: only what was offered when the days were picked.

@@ -154,13 +154,19 @@ struct LammahAvailabilityView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            heading("When are you free?")
+            VStack(alignment: .leading, spacing: Space.s4) {
+                heading("When are you free?")
+                Text("Tap the days you can make.")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
             if hasNewDays {
                 LammahPlanBanner(title: "The host added more free dates",
                                  message: "Add any new days you're free: \((lammah.addedDays ?? []).filter { offered.contains($0) }.map(\.lammahShortDay).joined(separator: ", ")).")
             }
             LammahChosenPlaceCard(lammah: lammah)
-            LammahSelectAllRow { selectAll() }
+            LammahProposedHeader(allSelected: allOfferedSelected, onSelectAll: { selectAll() },
+                                 onClearAll: { days = [:] })
                 .disabled(isSaving)
             LammahCalendar(style: .compact,
                            month: $month,
@@ -173,17 +179,14 @@ struct LammahAvailabilityView: View {
             Text("The small number is how many people picked that day.")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
-            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
-                .disabled(isSaving)
             if !answeredWithoutDays && !days.isEmpty {
-                Text("Your times")
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+                LammahYourTimesHeader()
                 DayTimesList(items: sortedDays, canEdit: { canChooseTimes(on: $0.day) }) {
                     editingDay = EditingDay(day: $0.day)
                 }
             }
+            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
+                .disabled(isSaving)
         }
     }
 
@@ -192,6 +195,13 @@ struct LammahAvailabilityView: View {
         let day = BenahTime.startOfDay(day)
         let others = lammah.availableMembers(on: day).filter { $0 != myId }.count
         return others + (!answeredWithoutDays && days[day] != nil ? 1 : 0)
+    }
+
+    /// Offered days that can still be picked.
+    private var openDays: [Date] { offered.filter { $0 >= BenahTime.today } }
+
+    private var allOfferedSelected: Bool {
+        !answeredWithoutDays && !openDays.isEmpty && openDays.allSatisfy { days[$0] != nil }
     }
 
     private var sortedDays: [DayTimes] {
@@ -646,6 +656,8 @@ struct LammahAvailabilityView: View {
     private var bottomBar: some View {
         if showEditor {
             BottomActionBar {
+                LammahAnswerStatus(selected: answeredWithoutDays ? 0 : openDays.filter { days[$0] != nil }.count,
+                                   total: openDays.count, noneWork: noneWork, notSure: notSure)
                 Button {
                     Task { await save(answeredWithoutDays ? [] : sortedDays, skip: notSure) }
                 } label: {

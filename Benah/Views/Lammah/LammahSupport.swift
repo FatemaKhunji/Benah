@@ -120,20 +120,25 @@ struct LammahIconTile: View {
 
 // MARK: - Quick answers around a free-days calendar
 
-/// "Tap the days you can make" with "Select all" on the right, above the calendar.
-struct LammahSelectAllRow: View {
+/// "Proposed dates" above the calendar, with "Select all" (or "Clear all" once all are picked).
+struct LammahProposedHeader: View {
+    let allSelected: Bool
     let onSelectAll: () -> Void
+    let onClearAll: () -> Void
 
     var body: some View {
         HStack {
-            Text("Tap the days you can make")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
+            Text("Proposed dates")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.s8)
             Button {
-                withAnimation(.snappy(duration: 0.2)) { onSelectAll() }
+                withAnimation(.snappy(duration: 0.2)) {
+                    if allSelected { onClearAll() } else { onSelectAll() }
+                }
             } label: {
-                Text("Select all")
+                Text(allSelected ? "Clear all" : "Select all")
                     .benahFont(.labelM)
                     .foregroundStyle(Color.benah.brandNavy)
                     .frame(minHeight: 44)
@@ -144,58 +149,84 @@ struct LammahSelectAllRow: View {
     }
 }
 
-/// The two answers that aren't days, as two rows of one card under the calendar.
-/// Only one can be on, and tapping it again turns it off.
+/// "Your times" above the picked days: adding a time is never required.
+struct LammahYourTimesHeader: View {
+    var body: some View {
+        HStack {
+            Text("Your times")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.s8)
+            Text("Optional")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+    }
+}
+
+/// The two answers that aren't days, as quiet buttons side by side. Only one can be on, and
+/// tapping it again turns it off.
 struct LammahAnswerOptions: View {
     @Binding var noneWork: Bool
     @Binding var notSure: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            row("None work for me", detail: "I'm unavailable on the proposed dates.",
-                icon: .calendarMinus, isOn: noneWork) {
+        HStack(spacing: Space.s8) {
+            choice("None work for me", icon: .calendarMinus, isOn: noneWork) {
                 noneWork.toggle()
                 if noneWork { notSure = false }
             }
-            // Starts where the text starts, as in an iOS list.
-            Divider().padding(.leading, Space.s16 + 24 + Space.s12)
-            row("Not sure yet", detail: "I won't vote yet.", icon: .clock, isOn: notSure) {
+            Divider().frame(height: 20)
+            choice("Not sure yet", icon: .clock, isOn: notSure) {
                 notSure.toggle()
                 if notSure { noneWork = false }
             }
         }
-        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .frame(maxWidth: .infinity)
     }
 
-    private func row(_ title: String, detail: String, icon: BenahIcon, isOn: Bool,
-                     action: @escaping () -> Void) -> some View {
+    private func choice(_ title: String, icon: BenahIcon, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button {
             withAnimation(.snappy(duration: 0.2)) { action() }
         } label: {
-            HStack(spacing: Space.s12) {
-                BenahIconView(icon, size: 18)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .frame(width: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text(detail)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: Space.s8)
-                RadioView(isSelected: isOn)
+            HStack(spacing: 6) {
+                BenahIconView(icon, size: 16)
+                Text(title)
+                    .benahFont(.labelM)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, Space.s16)
-            .padding(.vertical, Space.s12)
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .foregroundStyle(isOn ? Color.benah.brandNavy : Color.benah.textSecondary)
+            .padding(.horizontal, Space.s12)
+            .frame(minHeight: 44)
+            .background(isOn ? Color.benah.brandNavyTint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// The line above the main button: what will be sent.
+struct LammahAnswerStatus: View {
+    let selected: Int
+    let total: Int
+    let noneWork: Bool
+    let notSure: Bool
+
+    private var text: String {
+        if noneWork { return "None of these days work for you" }
+        if notSure { return "You'll be told what's decided." }
+        return "\(selected) of \(total) \(total == 1 ? "day" : "days") selected"
+    }
+
+    var body: some View {
+        Text(text)
+            .benahFont(.captionStrong)
+            .foregroundStyle(Color.benah.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

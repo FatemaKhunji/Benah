@@ -237,6 +237,15 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - The host adds days
 
+    func testRemovingADayTakesItOffEveryonesPicks() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([2])])
+        XCTAssertEqual(l.removeDays([day(2)]).sorted(), ["a", "b"])
+        XCTAssertEqual(l.candidateDates, [day(1)])
+        XCTAssertEqual(l.availableMembers(on: day(1)), ["a"])
+        XCTAssertTrue(l.hasSharedAvailability("a"))
+        XCTAssertFalse(l.hasSharedAvailability("b"))
+    }
+
     func testAddedDaysKeepEarlierAnswersAndAskMembersToLookAgain() {
         var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
         l.addDays(times([2, 1]))

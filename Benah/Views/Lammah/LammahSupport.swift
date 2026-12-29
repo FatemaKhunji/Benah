@@ -275,6 +275,8 @@ struct LammahCalendar: View {
     var availableLegend: String = "Available"
     /// How many people picked a day, shown with its number. nil = no counts on this calendar.
     var pickCount: ((Date) -> Int)? = nil
+    /// What the counts are, in the legend.
+    var pickLegend: String = "People picked"
     /// Grey circles mark the days that can be tapped. Off when every coming day can be.
     var highlightsEnabled: Bool = true
 
@@ -475,7 +477,7 @@ struct LammahCalendar: View {
             if pickCount != nil {
                 HStack(spacing: 4) {
                     BenahIconView(.user, size: 10)
-                    Text("People picked").benahFont(.caption)
+                    Text(pickLegend).benahFont(.caption)
                 }
                 .foregroundStyle(Color.benah.textSecondary)
             }

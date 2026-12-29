@@ -212,6 +212,28 @@ extension Lammah {
         movedOnWithoutIds = nil
     }
 
+    /// Takes days off the ones offered, along with anyone's pick of them. Someone left with no
+    /// day at all is asked to pick again. Returns the people who had picked one of those days.
+    @discardableResult
+    mutating func removeDays(_ days: [Date]) -> [String] {
+        let gone = Set(days.map(BenahTime.startOfDay))
+        func isGone(_ day: Date) -> Bool { gone.contains(BenahTime.startOfDay(day)) }
+        guard !gone.isEmpty else { return [] }
+        let affected = memberIds.filter { id in (availability[id] ?? []).contains { isGone($0.day) } }
+        for id in affected {
+            availability[id]?.removeAll { isGone($0.day) }
+            if availability[id]?.isEmpty == true && !(staleAvailabilityIds ?? []).contains(id) {
+                staleAvailabilityIds = (staleAvailabilityIds ?? []) + [id]
+            }
+        }
+        candidateDates.removeAll(where: isGone)
+        placeTimes.removeAll { isGone($0.day) }
+        askedDates?.removeAll(where: isGone)
+        addedDays?.removeAll(where: isGone)
+        movedOnWithoutIds = nil
+        return affected
+    }
+
     // MARK: Choosing again after a tie
 
     /// Asked to choose again and not done yet. Nothing is decided while there are any.

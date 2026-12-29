@@ -491,23 +491,37 @@ extension LammahService {
 
     // MARK: - The host adds days
 
-    /// Host: offers more days on top of the ones already there. Answers already given stay,
-    /// and everyone who had answered is told and asked to look again.
-    func addDates(_ lammahId: String, days: [DayTimes]) async throws {
+    /// Host: adds days to the ones offered and takes others off. Other answers stay. Members
+    /// are asked to look at new days, and told if a day they picked was removed.
+    func updateDays(_ lammahId: String, adding: [DayTimes], removing: [Date]) async throws {
         let myId = me.id
+        let before = try await store.get(Lammah.self, at: path(lammahId))
+        let gone = Set(removing.map(BenahTime.startOfDay))
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
+            lammah.removeDays(Array(gone))
             let existing = Set(lammah.candidateDates.map(BenahTime.startOfDay))
-            let new = days.filter {
+            let new = adding.filter {
                 BenahTime.startOfDay($0.day) >= BenahTime.today && !existing.contains(BenahTime.startOfDay($0.day))
             }
-            guard !new.isEmpty else { throw LammahError.invalid("Pick at least one new day") }
             lammah.addDays(new)
+            guard lammah.candidateDates.contains(where: { BenahTime.startOfDay($0) >= BenahTime.today }) else {
+                throw LammahError.invalid("Keep at least one day")
+            }
         }
-        await notify(lammah.memberIds, kind: .reminder, title: "\(me.firstName) added more free dates",
-                     body: "Look at the new days for \(lammah.title) and add the ones you're free.",
-                     lammah: lammah, reminder: .availability)
+        // Who had picked a removed day, read before it was taken off.
+        let affected = (before?.memberIds ?? []).filter { id in
+            id != myId && (before?.availability[id] ?? []).contains { gone.contains(BenahTime.startOfDay($0.day)) }
+        }
+        if !adding.isEmpty {
+            await notify(lammah.memberIds, kind: .reminder, title: "\(me.firstName) added more free dates",
+                         body: "Look at the new days for \(lammah.title) and add the ones you're free.",
+                         lammah: lammah, reminder: .availability)
+        } else if !affected.isEmpty {
+            await notify(affected, kind: .reminder, title: "\(me.firstName) removed a day you picked",
+                         body: "Check your free days for \(lammah.title).", lammah: lammah, reminder: .availability)
+        }
     }
 
     /// Host: adds or removes days. While free days are being collected, everyone picks again

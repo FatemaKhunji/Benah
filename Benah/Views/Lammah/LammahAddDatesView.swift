@@ -1,8 +1,8 @@
 // LammahAddDatesView.swift
-// Task: L5 · Add free days
+// Task: L5 · Edit free days
 //
-// Host only: offers more days on top of the ones already there. Nothing already offered or
-// answered is changed, and members are told that there are new days to look at.
+// Host only: the offered days show as selected, with how many members picked each. Tapping adds
+// or removes a day; removing one that a member picked asks first. Other answers are kept.
 
 import SwiftUI
 
@@ -19,15 +19,42 @@ struct LammahAddDatesView: View {
         var id: Date { day }
     }
 
+    private struct Removal {
+        let day: Date
+        let pickers: [String]
+    }
+
     /// Most days that can be added in one go.
     private let limit = 10
 
+    /// New days, with their times.
     @State private var picked: [Date: [DayPart]] = [:]
+    /// Offered days I'm taking off.
+    @State private var removed: Set<Date> = []
+    /// A day members picked, waiting for me to confirm.
+    @State private var removal: Removal?
     @State private var month: Date = BenahTime.today
     @State private var editing: Editing?
     @State private var isSaving = false
 
     private var offered: Set<Date> { Set(lammah.candidateDates.map(BenahTime.startOfDay)) }
+
+    private var names: MemberNames { MemberNames.shared }
+    private var hasChanges: Bool { !picked.isEmpty || !removed.isEmpty }
+    /// Something is still on offer after these changes.
+    private var keepsADay: Bool {
+        !picked.isEmpty || offered.subtracting(removed).contains { $0 >= BenahTime.today }
+    }
+
+    /// Members (not me) who picked this day.
+    private func pickers(on day: Date) -> [String] {
+        lammah.availableMembers(on: day).filter { $0 != lammah.hostId }
+    }
+
+    /// Offered days that stay and that someone picked.
+    private var pickedByMembers: [Date] {
+        offered.subtracting(removed).filter { $0 >= BenahTime.today && !pickers(on: $0).isEmpty }.sorted()
+    }
 
     private var pickedList: [DayTimes] {
         picked.map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
@@ -42,20 +69,29 @@ struct LammahAddDatesView: View {
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
-                        Text("These are added to the days you already offered. Everyone is told.")
+                        Text("Tap a day to add or remove it.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
-                    LammahCalendar(month: $month,
-                                   isEnabled: { $0 >= BenahTime.today && !offered.contains(BenahTime.startOfDay($0)) },
-                                   isSelected: { picked[$0] != nil },
+                    LammahCalendar(style: .compact,
+                                   month: $month,
+                                   isEnabled: { $0 >= BenahTime.today },
+                                   isSelected: { isOffered($0) },
                                    onTap: { toggle($0) },
-                                   selectedLegend: "New days",
-                                   availableLegend: "Can be added")
-                    Text("Already offered: \(lammah.candidateDates.sorted().map(\.lammahShortDay).joined(separator: ", "))")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                                   selectedLegend: "Offered days",
+                                   availableLegend: "Can be added",
+                                   pickCount: { pickers(on: $0).count },
+                                   pickLegend: "Members picked")
+                    if !pickedByMembers.isEmpty { membersCard }
+                    if !keepsADay {
+                        Text("Keep at least one day.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
                     if !picked.isEmpty {
+                        Text("Times for new days")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
                         DayTimesList(items: pickedList) { editing = Editing(day: $0.day) }
                     }
                 }
@@ -77,10 +113,10 @@ struct LammahAddDatesView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Add these days") }
+                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Save changes") }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(picked.isEmpty || isSaving)
+                    .disabled(!hasChanges || !keepsADay || isSaving)
                 }
             }
             .sheet(item: $editing) { item in
@@ -89,12 +125,56 @@ struct LammahAddDatesView: View {
                               onSave: { picked[item.day] = $0 },
                               onRemove: { picked[item.day] = nil })
             }
+            .alert("Remove \(removal?.day.lammahShortDay ?? "this day")?",
+                   isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+                   presenting: removal) { item in
+                Button("Remove", role: .destructive) { removed.insert(item.day) }
+                Button("Keep it", role: .cancel) {}
+            } message: { item in
+                Text("\(names.list(item.pickers, firstNamesOnly: true)) picked this day. It will be removed from their free days.")
+            }
+            .task { await names.load(lammah.participantIds, from: session.store) }
         }
         .toastHost()
     }
 
+    private var membersCard: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Picked by members")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(pickedByMembers, id: \.self) { day in
+                HStack(alignment: .top, spacing: Space.s12) {
+                    Text(day.lammahShortDay)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer(minLength: Space.s8)
+                    Text(names.list(pickers(on: day), firstNamesOnly: true))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .benahCard()
+    }
+
+    private func isOffered(_ day: Date) -> Bool {
+        picked[day] != nil || (offered.contains(day) && !removed.contains(day))
+    }
+
     private func toggle(_ day: Date) {
-        if picked[day] != nil {
+        if offered.contains(day) {
+            if removed.contains(day) {
+                removed.remove(day)
+            } else if pickers(on: day).isEmpty {
+                removed.insert(day)
+            } else {
+                removal = Removal(day: day, pickers: pickers(on: day))
+            }
+        } else if picked[day] != nil {
             picked[day] = nil
         } else if picked.count < limit {
             picked[day] = DayPart.allCases
@@ -108,8 +188,9 @@ struct LammahAddDatesView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            try await LammahService(store: session.store, me: me).addDates(lammah.id, days: pickedList)
-            toasts.show("Days added. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+            try await LammahService(store: session.store, me: me).updateDays(lammah.id, adding: pickedList,
+                                                                                 removing: Array(removed))
+            toasts.show("Free days saved.", tone: .success, reduceMotion: reduceMotion)
             dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

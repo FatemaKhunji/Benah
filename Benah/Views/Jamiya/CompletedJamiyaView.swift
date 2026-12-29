@@ -112,7 +112,8 @@ struct CompletedJamiyaView: View {
             Text("All \(jamiya.memberCount) rounds").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(jamiya.allRounds, id: \.self) { round in
-                RoundRow(jamiya: jamiya, round: round, myId: myId, showsMyDebts: false) { openRound = round }
+                RoundRow(jamiya: jamiya, round: round, myId: myId, showsMyDebts: false,
+                         keepsArrowSpace: jamiya.allRounds.contains { jamiya.hasRecord(ofRound: $0) }) { openRound = round }
             }
         }
         .benahCard()

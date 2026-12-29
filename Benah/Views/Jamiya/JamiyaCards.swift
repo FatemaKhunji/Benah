@@ -47,26 +47,27 @@ extension Jamiya {
 
     /// The one status on a card: what I have to do, or else where the Jam'iya is.
     func cardStatus(for myId: String, swaps: [SwapRequest] = [], now: Date = .now) -> CardStatus {
-        let swap = swaps.needsMe(myId, in: self) ? CardStatus(text: "Swap request", tone: .yellow) : nil
-        guard status != .waiting else {
-            if mustChooseTurn(myId) { return CardStatus(text: "Choose turn", tone: .yellow) }
-            return swap ?? CardStatus(text: "\(joinedIds.count) of \(memberCount) joined")
+        if let action = myAction(myId, swaps: swaps, now: now) { return action.tag }
+        switch status {
+        case .waiting:
+            return CardStatus(text: cardStage(now: now))
+        case .active where hasNotStartedYet(now: now):
+            return CardStatus(text: cardStage(now: now))
+        case .active, .completed:
+            let owedToMe = ledger(now: now).debts(owedTo: myId).count
+            if owedToMe > 0 { return CardStatus(text: "Owed \((monthlyContribution * owedToMe).short)") }
+            let waits = status == .completed && (payments ?? [:]).values.contains { $0.status == .sent }
+            return CardStatus(text: waits ? "Not confirmed" : cardStage(now: now))
         }
-        if !paymentsToAnswer(by: myId).isEmpty { return CardStatus(text: "To check", tone: .yellow) }
-        let ledger = ledger(now: now)
-        let iOwe = ledger.debts(of: myId).filter(\.needsPayment).count
-        if iOwe > 0 { return CardStatus(text: "Owe \((monthlyContribution * iOwe).short)", tone: .red) }
-        if status == .active {
-            if isLate(myId, now: now) { return CardStatus(text: "Late", tone: .red) }
-            if hasNotStartedYet(now: now) { return swap ?? CardStatus(text: startsInText) }
-            if needsToPay(myId, now: now) { return CardStatus(text: "Pay \(monthlyContribution.short)", tone: .yellow) }
-            if let swap { return swap }
+    }
+
+    /// Where it is, whatever I have to do: "2 of 5 joined", "Round 1 of 5", "Completed".
+    func cardStage(now: Date = .now) -> String {
+        switch status {
+        case .waiting: "\(joinedIds.count) of \(memberCount) joined"
+        case .active: hasNotStartedYet(now: now) ? startsInText(now: now) : "Round \(currentRound) of \(memberCount)"
+        case .completed: "Completed"
         }
-        let owedToMe = ledger.debts(owedTo: myId).count
-        if owedToMe > 0 { return CardStatus(text: "Owed \((monthlyContribution * owedToMe).short)") }
-        if status == .active { return CardStatus(text: "Round \(currentRound) of \(memberCount)") }
-        let waits = (payments ?? [:]).values.contains { $0.status == .sent }
-        return CardStatus(text: waits ? "Not confirmed" : "Completed")
     }
 
     /// "Your turn: Jan" on the front card. Nil in my own round: the card already says "to you".
@@ -84,6 +85,47 @@ extension Jamiya {
         let month = isFar ? shortMonth(ofRound: mine)
             : date(ofRound: mine).formatted(Date.FormatStyle.dateTime.month(.abbreviated).inBahrain)
         return "Your turn: \(month)"
+    }
+}
+
+extension Jamiya {
+    /// "Nov 2026": the month of the last round.
+    var endMonth: String { shortMonth(ofRound: memberCount) }
+
+    /// "Jul – Nov", or "Nov 2026 – Feb 2027" when the years differ.
+    var monthsItRan: String {
+        let first = date(ofRound: 1), last = date(ofRound: memberCount)
+        guard BenahTime.calendar.component(.year, from: first) == BenahTime.calendar.component(.year, from: last) else {
+            return "\(shortMonth(ofRound: 1)) – \(endMonth)"
+        }
+        let month = Date.FormatStyle.dateTime.month(.abbreviated).inBahrain
+        return "\(first.formatted(month)) – \(last.formatted(month))"
+    }
+}
+
+extension Jamiya.MyAction {
+    /// The tag at the top of the card.
+    var tag: Jamiya.CardStatus {
+        switch self {
+        case .owe(let money): .init(text: "Owe \(money.short)", tone: .red)
+        case .late: .init(text: "Late", tone: .red)
+        case .pay(let money): .init(text: "Pay \(money.short)", tone: .yellow)
+        case .check: .init(text: "To check", tone: .yellow)
+        case .chooseTurn: .init(text: "Choose turn", tone: .yellow)
+        case .swap: .init(text: "Swap request", tone: .yellow)
+        }
+    }
+
+    /// The line at the bottom of the front card.
+    var line: String {
+        switch self {
+        case .owe(let money): "You owe \(money.short)"
+        case .late: "You're late"
+        case .pay(let money): "Pay \(money.short)"
+        case .check(let count): "\(count) payment\(count == 1 ? "" : "s") to check"
+        case .chooseTurn: "Choose your turn"
+        case .swap: "Swap request"
+        }
     }
 }
 
@@ -135,17 +177,23 @@ struct JamiyaNameLabel: View {
     let isHost: Bool
     var color = JamiyaCardColor.text
     var isCentered = false
+    /// No room for a second line: a long name gets smaller, then ends in "…".
+    var isOneLine = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            line(.title3)
-            line(.button)
-            // The space doesn't break, so the mark stays with the last word.
-            (Text(name) + (isHost ? Text("\u{00A0}") + HostMark.text : Text("")))
-                .benahFont(.button)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-                .fixedSize(horizontal: false, vertical: true)
+            line(.title3).fixedSize()
+            line(.button).fixedSize()
+            if isOneLine {
+                line(.button)
+            } else {
+                // The space doesn't break, so the mark stays with the last word.
+                (Text(name) + (isHost ? Text("\u{00A0}") + HostMark.text : Text("")))
+                    .benahFont(.button)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .foregroundStyle(color)
         .multilineTextAlignment(isCentered ? .center : .leading)
@@ -155,10 +203,9 @@ struct JamiyaNameLabel: View {
 
     private func line(_ font: BenahTextStyle) -> some View {
         HStack(spacing: 6) {
-            Text(name).benahFont(font).lineLimit(1)
+            Text(name).benahFont(font).lineLimit(1).minimumScaleFactor(0.8)
             if isHost { HostMark() }
         }
-        .fixedSize()
     }
 }
 
@@ -216,6 +263,8 @@ struct CardProgress: View {
     let total: Int
     let left: String
     var right: String? = nil
+    /// The right text says what I have to do.
+    var isAction = false
 
     private var part: CGFloat { total > 0 ? min(1, CGFloat(done) / CGFloat(total)) : 0 }
 
@@ -233,7 +282,11 @@ struct CardProgress: View {
             HStack {
                 Text(left)
                 Spacer(minLength: Space.s8)
-                if let right { Text(right) }
+                if let right {
+                    Text(right)
+                        .foregroundStyle(isAction ? JamiyaCardColor.dueText : JamiyaCardColor.text)
+                        .multilineTextAlignment(.trailing)
+                }
             }
             .benahFont(.captionStrong)
             .foregroundStyle(JamiyaCardColor.text)
@@ -241,40 +294,21 @@ struct CardProgress: View {
     }
 }
 
-/// A round button with its name below, like in a bank app.
-struct JamiyaShortcutLabel: View {
-    let title: String
-    let systemImage: String
-    /// Can't be used now, though a tap may still say why.
-    var isDimmed = false
-    /// Something in there waits for me.
-    var hasDot = false
-
-    @Environment(\.isEnabled) private var isEnabled
+/// Turns & swaps, in the bar next to the menu. The dot: a swap request waits for me.
+struct JamiyaTurnsButton: View {
+    let hasSwap: Bool
+    let hint: String
+    let open: () -> Void
 
     var body: some View {
-        VStack(spacing: Space.s8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .medium))
-                .frame(width: 54, height: 54)
-                .background(Color.benah.bgSurface, in: Circle())
-                .elevation(.card)
+        Button(action: open) {
+            BenahIconView(.swap, size: 18)
                 .overlay(alignment: .topTrailing) {
-                    if hasDot { Circle().fill(Color.benah.danger).frame(width: 12, height: 12).offset(x: -3, y: 3) }
+                    if hasSwap { Circle().fill(Color.benah.danger).frame(width: 9, height: 9).offset(x: 5, y: -4) }
                 }
-            Text(title).benahFont(.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(Color.benah.textPrimary)
-        .opacity(isEnabled && !isDimmed ? 1 : 0.4)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
-    }
-}
-
-/// The label dims itself; the plain style would dim a disabled one a second time.
-struct JamiyaShortcutStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+        .accessibilityLabel("Turns")
+        .accessibilityHint(hasSwap ? "A swap request waits for you" : hint)
     }
 }
 
@@ -327,14 +361,17 @@ struct JamiyaStackCard: View {
     let isFront: Bool
     let myId: String
     var swaps: [SwapRequest] = []
+    /// Only a narrow strip shows.
+    var isTight = false
 
     var body: some View {
         let real = jamiya.cardStatus(for: myId, swaps: swaps)
         // In front, "2 of 5 joined" is under the bar already.
-        let status = isFront && jamiya.status == .waiting && real.tone == .plain ? Jamiya.CardStatus(text: "Waiting") : real
+        let status = isPutAway ? Jamiya.CardStatus(text: jamiya.endMonth)
+            : isFront && jamiya.status == .waiting && real.tone == .plain ? Jamiya.CardStatus(text: "Waiting") : real
         JamiyaCardFace(amount: jamiya.payout, caption: caption, progress: progress) {
             HStack(spacing: Space.s8) {
-                JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId))
+                JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), isOneLine: isTight)
                 Spacer(minLength: 0)
                 CardStatusView(status: status).layoutPriority(1)
                 BenahIconView(.chevron, size: 13).foregroundStyle(JamiyaCardColor.muted)
@@ -342,17 +379,23 @@ struct JamiyaStackCard: View {
         }
     }
 
+    /// Finished and settled: when it ran is all there is to say.
+    private var isPutAway: Bool { jamiya.isPutAway(for: myId) }
+
     private var progress: CardProgress {
+        let action = jamiya.myAction(myId, swaps: swaps)
+        let right = action?.line ?? jamiya.cardTurn(for: myId), isAction = action != nil
         switch jamiya.status {
         case .waiting:
             return CardProgress(done: jamiya.joinedIds.count, total: jamiya.memberCount,
-                                left: "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined", right: jamiya.cardTurn(for: myId))
+                                left: "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined", right: right, isAction: isAction)
         case .active:
             let (done, total) = jamiya.roundProgress
             return CardProgress(done: done, total: total,
-                                left: "\(done) of \(total) \(jamiya.roundWord())", right: jamiya.cardTurn(for: myId))
+                                left: "\(done) of \(total) \(jamiya.roundWord())", right: right, isAction: isAction)
         case .completed:
-            return CardProgress(done: 1, total: 1, left: "All \(jamiya.memberCount) rounds done")
+            return CardProgress(done: 1, total: 1, left: "All \(jamiya.memberCount) rounds done",
+                                right: isPutAway ? jamiya.monthsItRan : action?.line, isAction: isAction)
         }
     }
 
@@ -361,8 +404,8 @@ struct JamiyaStackCard: View {
         switch jamiya.status {
         case .waiting:
             // "Starts 1 Jan", or what everyone pays while there is no date yet.
-            guard let start = jamiya.startDate, jamiya.daysUntilStart() >= 0 else { return monthly }
-            return "Starts \(start.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))"
+            guard let start = jamiya.startDate, jamiya.daysUntilStart() >= 0 else { return "per turn · \(monthly)" }
+            return "per turn · Starts \(start.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))"
         case .active:
             guard let receiver = jamiya.recipient(ofRound: jamiya.currentRound) else { return monthly }
             return "to \(receiver == myId ? "you" : MemberNames.shared.name(receiver))"
@@ -472,14 +515,24 @@ struct JamiyaCardStack: View {
     var onFrame: (Jamiya, CGRect) -> Void = { _, _ in }
     let open: (Jamiya) -> Void
 
+    /// Many cards may lie closer together.
+    var mayTighten = false
+
     /// How much of a card behind another one shows.
-    @ScaledMetric(relativeTo: .body) private var strip: CGFloat = 64
+    @ScaledMetric(relativeTo: .body) private var fullStrip: CGFloat = 64
+    @ScaledMetric(relativeTo: .body) private var leastStrip: CGFloat = 50
+    /// From the seventh card on they move closer, down to a strip that still shows the whole name.
+    private var strip: CGFloat {
+        mayTighten ? max(leastStrip, fullStrip - CGFloat(max(0, jamiyas.count - 6)) * 4) : fullStrip
+    }
+    static func isTight(_ depth: Int, of count: Int) -> Bool { count > 6 && depth > 0 }
 
     var body: some View {
         StackedCards(strip: strip) {
             ForEach(Array(jamiyas.enumerated()).reversed(), id: \.element.id) { depth, jamiya in
                 Button { open(jamiya) } label: {
-                    JamiyaStackCard(jamiya: jamiya, isFront: depth == 0, myId: myId, swaps: swaps[jamiya.id] ?? [])
+                    JamiyaStackCard(jamiya: jamiya, isFront: depth == 0, myId: myId, swaps: swaps[jamiya.id] ?? [],
+                                    isTight: mayTighten && Self.isTight(depth, of: jamiyas.count))
                         .background { JamiyaCardBack(depth: depth) }
                         .contentShape(JamiyaCardBack.shape)
                 }
@@ -498,11 +551,10 @@ struct JamiyaCardStack: View {
     }
 
     private func spoken(_ jamiya: Jamiya) -> String {
-        let status = jamiya.cardStatus(for: myId, swaps: swaps[jamiya.id] ?? []).text
-        if jamiya.status == .completed { return status }
-        let detail = jamiya.cardDetail(for: myId)
-        // The two the detail doesn't know about.
-        return ["Choose turn", "Swap request"].contains(status) ? "\(detail), \(status)" : detail
+        let swaps = swaps[jamiya.id] ?? []
+        if let action = jamiya.myAction(myId, swaps: swaps) { return "\(jamiya.cardStage()), \(action.line)" }
+        if jamiya.isPutAway(for: myId) { return "Completed, \(jamiya.longMonth(ofRound: jamiya.memberCount))" }
+        return jamiya.status == .completed ? jamiya.cardStatus(for: myId, swaps: swaps).text : jamiya.cardDetail(for: myId)
     }
 }
 
@@ -551,54 +603,29 @@ private struct StackedCards: Layout {
 
 // MARK: - Completed
 
-/// The finished Jam'iyas with nothing left to do: one quiet row under the stack that opens in place.
+/// The finished Jam'iyas with nothing left to do: one quiet row under the stack that opens their own screen.
 struct CompletedJamiyasRow: View {
-    let jamiyas: [Jamiya]
-    let myId: String
-    let isOpen: Bool
-    let toggle: () -> Void
-    let open: (Jamiya) -> Void
+    let count: Int
+    let open: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: toggle) {
-                HStack(spacing: Space.s8) {
-                    Text("Completed").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text("\(jamiyas.count)").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                    Spacer(minLength: 0)
-                    BenahIconView(.chevron, size: 13)
-                        .rotationEffect(.degrees(isOpen ? -90 : 90))
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .padding(.horizontal, Space.s20)
-                .frame(minHeight: 56)
-                .contentShape(Rectangle())
+        Button(action: open) {
+            HStack(spacing: Space.s8) {
+                Text("Completed").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                Text("\(count)").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                Spacer(minLength: 0)
+                BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textSecondary)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Completed, \(jamiyas.count)")
-            .accessibilityValue(isOpen ? "Open" : "Closed")
-            .accessibilityAddTraits(.isButton)
-            if isOpen {
-                ForEach(jamiyas) { jamiya in
-                    Rectangle().fill(Color.benah.borderDefault).frame(height: 1).padding(.leading, Space.s20)
-                    Button { open(jamiya) } label: {
-                        HStack(spacing: Space.s8) {
-                            JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), color: Color.benah.textPrimary)
-                            Spacer(minLength: 0)
-                            BenahIconView(.chevron, size: 13).foregroundStyle(Color.benah.textSecondary)
-                        }
-                        .padding(.horizontal, Space.s20)
-                        .padding(.vertical, Space.s8)
-                        .frame(minHeight: 52)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityHint("Opens \(jamiya.name)")
-                }
-            }
+            .padding(.horizontal, Space.s20)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(Color.benah.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Completed, \(count)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens your completed Jam'iyas")
     }
 }
 
@@ -679,14 +706,26 @@ struct MarkRow: View {
     var note: String? = nil
     var noteColor = Color.benah.textSecondary
     let mark: RoundMark
-    /// Another row in the list has an arrow: this one keeps its space, so the marks line up.
-    var arrow: Arrow = .none
     /// The mark is only a colour and a sign, so VoiceOver says it in words.
     let spoken: String
-
-    enum Arrow { case none, space, shown }
+    /// Another row on the page opens something: this one keeps the arrow's space, so the marks line up.
+    var keepsArrowSpace = false
+    /// What a tap opens, for VoiceOver.
+    var hint = ""
+    /// With this the row is a button with an arrow, without it neither: they can't disagree.
+    var open: (() -> Void)? = nil
 
     var body: some View {
+        if let open {
+            Button(action: open) { row }
+                .buttonStyle(.plain)
+                .accessibilityHint(hint)
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: Space.s12) {
             AvatarView(initials: avatarName.initials)
             VStack(alignment: .leading, spacing: 2) {
@@ -699,7 +738,7 @@ struct MarkRow: View {
                 Text(note).benahFont(.captionStrong).foregroundStyle(noteColor).lineLimit(1).fixedSize()
             }
             mark
-            if arrow != .none { RowArrow().opacity(arrow == .shown ? 1 : 0) }
+            if open != nil || keepsArrowSpace { RowArrow().opacity(open == nil ? 0 : 1) }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -715,10 +754,13 @@ struct MemberPaymentRow: View {
     /// The mark is only a colour and a sign, so VoiceOver says it in words.
     let spoken: String
     var detail: String? = nil
-    var arrow: MarkRow.Arrow = .none
+    var keepsArrowSpace = false
+    var hint = ""
+    var open: (() -> Void)? = nil
 
     var body: some View {
         MarkRow(name: name, avatarName: avatarName, detail: detail, note: mark.note, noteColor: mark.color,
-                mark: RoundMark(icon: mark.icon, fill: mark.fill, sign: mark.sign), arrow: arrow, spoken: spoken)
+                mark: RoundMark(icon: mark.icon, fill: mark.fill, sign: mark.sign), spoken: spoken,
+                keepsArrowSpace: keepsArrowSpace, hint: hint, open: open)
     }
 }

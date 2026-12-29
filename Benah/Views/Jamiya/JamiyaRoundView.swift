@@ -73,11 +73,8 @@ struct JamiyaRoundView: View {
                 VStack(spacing: Space.s16) {
                     ForEach(checks) { payment in
                         let name = names.name(payment.payerId)
-                        Button { sheet = .payment(payment) } label: {
-                            MemberPaymentRow(name: name, avatarName: name, mark: .check, spoken: "To check", arrow: .shown)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens the payment")
+                        MemberPaymentRow(name: name, avatarName: name, mark: .check, spoken: "To check",
+                                         hint: "Opens the payment") { sheet = .payment(payment) }
                     }
                     ForEach(items, id: \.share.id) { row($0.share, $0.mark, opens: opens) }
                 }
@@ -86,28 +83,15 @@ struct JamiyaRoundView: View {
         }
     }
 
-    @ViewBuilder private func row(_ share: JamiyaShare, _ mark: MemberPaymentMark, opens: Bool) -> some View {
+    private func row(_ share: JamiyaShare, _ mark: MemberPaymentMark, opens: Bool) -> some View {
         let line = ShareLine(share, in: jamiya, me: myId, isPast: true, name: names.name)
         let action = action(share)
         // The amount is the same for everyone and on the card.
         let detail = line.detail == jamiya.monthlyContribution.formatted() || line.detail == mark.note ? nil : line.detail
-        let row = MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId), mark: mark,
-                                   spoken: "\(line.spoken ?? line.badge), \(line.detail)", detail: detail,
-                                   arrow: action != nil ? .shown : opens ? .space : .none)
-        if let action {
-            Button { open(action, share) } label: { row }.buttonStyle(.plain).accessibilityHint(hint(action))
-        } else {
-            row
-        }
-    }
-
-    private func hint(_ action: JamiyaShare.Action) -> String {
-        switch action {
-        case .payment: "Opens the payment"
-        case .debt: "Opens this debt"
-        case .cover: "Opens covering this payment"
-        case .receive: "Opens this payment, to say you got it in cash"
-        }
+        return MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId), mark: mark,
+                                spoken: "\(line.spoken ?? line.badge), \(line.detail)", detail: detail,
+                                keepsArrowSpace: opens, hint: action?.opensHint ?? "",
+                                open: action.map { action in { open(action, share) } })
     }
 
     private func action(_ share: JamiyaShare) -> JamiyaShare.Action? {
@@ -207,6 +191,18 @@ struct ShareLine: Equatable {
     }
 }
 
+extension JamiyaShare.Action {
+    /// What a tap on the row does, for VoiceOver.
+    var opensHint: String {
+        switch self {
+        case .payment: "Opens the payment"
+        case .debt: "Opens this debt"
+        case .cover: "Opens covering this payment"
+        case .receive: "Opens this payment, to say you got it in cash"
+        }
+    }
+}
+
 /// The small arrow at the end of a row that opens something.
 struct RowArrow: View {
     var body: some View {
@@ -221,6 +217,8 @@ struct RoundRow: View {
     let myId: String
     /// The finished page lists my debts above the rounds: the rows don't repeat them.
     var showsMyDebts = true
+    /// Another round in the list can be opened.
+    var keepsArrowSpace = true
     let open: () -> Void
 
     private var badge: (text: String, tone: BadgeTone) {
@@ -251,13 +249,9 @@ struct RoundRow: View {
         let receiver = jamiya.recipient(ofRound: round)
         let badge = badge, name = receiver.map { MemberNames.shared.name($0) } ?? "–"
         let isSettled = badge.tone == .success
-        Button(action: open) {
-            MarkRow(name: receiver == myId ? "You" : name, avatarName: name, detail: jamiya.roundText(round),
+        return MarkRow(name: receiver == myId ? "You" : name, avatarName: name, detail: jamiya.roundText(round),
                     note: isSettled ? nil : badge.text, noteColor: badge.tone == .danger ? Color.benah.danger : Color.benah.textSecondary,
-                    mark: mark(badge.tone), arrow: opens ? .shown : .space, spoken: "")
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(opens)
+                    mark: mark(badge.tone), spoken: "", keepsArrowSpace: keepsArrowSpace, open: opens ? open : nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(jamiya.roundText(round)), to \(receiver == myId ? "you" : name), \(badge.text)")
         .accessibilityAddTraits(opens ? .isButton : [])

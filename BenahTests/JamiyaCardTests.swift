@@ -162,6 +162,55 @@ final class JamiyaCardTests: XCTestCase {
         XCTAssertEqual(filters(j, "sara"), [])
     }
 
+    // MARK: - The order of the cards
+
+    private func named(_ id: String, _ j: Jamiya) -> Jamiya { var j = j; j.id = id; return j }
+
+    func testWhatNeedsMeComesFirst() {
+        // Ali: round 1 is his, Sara pays him.
+        var late = jamiya(.active); late.turns = ["sara": 1, "ali": 2, "huda": 3]
+        var pay = late; pay.startDate = .now.addingTimeInterval(-60)
+        let check = finished { $0["1-sara"]!.status = .sent }
+        var choose = jamiya(.waiting, joined: 2); choose.turns["ali"] = nil
+        let waiting = jamiya(.waiting, joined: 2)
+        let unconfirmed = finished { $0["2-ali"]!.status = .sent }
+        var notBegun = jamiya(.active); notBegun.startDate = .now.addingTimeInterval(3 * 86_400)
+        let all = [named("8", unconfirmed), named("7a", waiting), named("7b", notBegun), named("6", jamiya(.active)), named("5", jamiya(.waiting)),
+                   named("4", choose), named("3", check), named("2", pay), named("1", late)]
+        let swaps = ["5": [swap(from: "sara", to: ["ali"])]]
+        XCTAssertEqual(all.inCardOrder(for: "ali", swaps: swaps).map(\.id), ["1", "2", "3", "4", "5", "6", "7a", "7b", "8"])
+    }
+
+    func testACompletedOneWithAPaymentToCheckBeatsARunningOneWithNothing() {
+        let check = named("office", finished { $0["1-sara"]!.status = .sent; $0["1-huda"]!.status = .sent })
+        XCTAssertEqual([named("family", jamiya(.active)), check].inCardOrder(for: "ali").map(\.id), ["office", "family"])
+        XCTAssertEqual(check.myAction("ali")?.line, "2 payments to check")
+        XCTAssertEqual(check.cardStatus(for: "ali").text, "To check")
+    }
+
+    func testOwingComesBeforeChecking() {
+        // Ali never paid Sara's round, and Huda's payment to him waits for his answer.
+        let j = finished { $0["2-ali"] = nil; $0["1-huda"]!.status = .sent }
+        XCTAssertEqual(j.myAction("ali"), .owe(Money(dinars: 50)))
+        XCTAssertEqual(j.cardStatus(for: "ali"), .init(text: "Owe BHD 50", tone: .red))
+        XCTAssertEqual(j.myAction("ali")?.line, "You owe BHD 50")
+        XCTAssertEqual(filters(j, "ali"), [.needsAction])
+    }
+
+    func testCompletedCardSaysWhenItRan() throws {
+        var j = finished()
+        j.startDate = try XCTUnwrap(BenahTime.calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))
+        XCTAssertEqual(j.endMonth, "Nov 2026")
+        XCTAssertEqual(j.monthsItRan, "Sep – Nov")
+        j.startDate = try XCTUnwrap(BenahTime.calendar.date(from: DateComponents(year: 2026, month: 11, day: 1)))
+        XCTAssertEqual(j.monthsItRan, "Nov 2026 – Jan 2027")
+    }
+
+    func testTheSameRankKeepsItsOrder() {
+        let all = ["a", "b", "c"].map { named($0, jamiya(.active)) }
+        XCTAssertEqual(all.inCardOrder(for: "ali").map(\.id), ["a", "b", "c"])
+    }
+
     func testTurnIsLeftOutInMyOwnRound() {
         XCTAssertNil(jamiya(.active).cardTurn(for: "ali"))
         XCTAssertEqual(jamiya(.active).cardTurn(for: "sara")?.hasPrefix("Your turn: "), true)

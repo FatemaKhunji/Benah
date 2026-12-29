@@ -32,6 +32,9 @@ final class JamiyaWallet {
         let headerFrame: CGRect
         let banners: AnyView
         let bannersFrame: CGRect
+        /// The cards are on a page of their own, not on the tab: its bar ends at `headerFrame` and stays
+        /// as it is, and there is no tab bar.
+        let isPage: Bool
         /// The Completed row under the stack.
         let footer: AnyView?
         let footerFrame: CGRect
@@ -65,8 +68,10 @@ final class JamiyaWallet {
     private static let fade = Animation.easeInOut(duration: 0.25)
 
     /// `push` shows the page. A second tap while a card is moving does nothing.
-    func open(_ jamiya: Jamiya, in items: [Jamiya], myId: String, swaps: [String: [SwapRequest]], pull: JamiyaStackPull, reduceMotion: Bool,
-              header: AnyView, banners: AnyView, footer: AnyView?, push: @escaping () -> Void) {
+    /// `barBottom`: the cards are on a page, under its bar.
+    func open(_ jamiya: Jamiya, in items: [Jamiya], myId: String, swaps: [String: [SwapRequest]] = [:], pull: JamiyaStackPull, reduceMotion: Bool,
+              header: AnyView = AnyView(EmptyView()), banners: AnyView = AnyView(EmptyView()), footer: AnyView? = nil,
+              barBottom: CGFloat? = nil, push: @escaping () -> Void) {
         guard phase == .idle else { return }
         let cards = items.enumerated().reversed().compactMap { depth, item -> Card? in
             guard let frame = frames[item.id] else { return nil }
@@ -74,8 +79,9 @@ final class JamiyaWallet {
             return Card(jamiya: item, depth: depth, start: frame, rest: frame.offsetBy(dx: 0, dy: -moved))
         }
         guard cards.contains(where: { $0.id == jamiya.id }) else { return push() }
-        scene = Scene(cards: cards, myId: myId, swaps: swaps, header: header, headerFrame: headerFrame,
-                      banners: banners, bannersFrame: bannersFrame, footer: footer, footerFrame: footerFrame)
+        scene = Scene(cards: cards, myId: myId, swaps: swaps, header: header,
+                      headerFrame: barBottom.map { CGRect(x: 0, y: 0, width: 0, height: $0) } ?? headerFrame,
+                      banners: banners, bannersFrame: bannersFrame, isPage: barBottom != nil, footer: footer, footerFrame: footerFrame)
         openId = jamiya.id
         pageCard = nil
         progress = 0
@@ -152,6 +158,7 @@ struct JamiyaWalletOverlay: View {
                 GeometryReader { geo in
                     ZStack(alignment: .topLeading) {
                         Color.benah.bgCanvas.opacity(1 - progress)
+                            .padding(.top, scene.isPage ? scene.headerFrame.maxY : 0)
                         placed(scene.banners, scene.bannersFrame).modifier(Leaves(progress: progress, blurs: !wallet.onlyFades))
                         if let footer = scene.footer {
                             placed(footer, scene.footerFrame).modifier(Leaves(progress: progress, blurs: !wallet.onlyFades))
@@ -163,10 +170,12 @@ struct JamiyaWalletOverlay: View {
                     }
                 }
                 .ignoresSafeArea()
-                BenahTabBar(selection: .constant(.jamiya))
-                    .padding(.bottom, Space.s4)
-                    .offset(y: wallet.onlyFades ? 0 : progress * 60)
-                    .opacity(1 - progress)
+                if !scene.isPage {
+                    BenahTabBar(selection: .constant(.jamiya))
+                        .padding(.bottom, Space.s4)
+                        .offset(y: wallet.onlyFades ? 0 : progress * 60)
+                        .opacity(1 - progress)
+                }
             }
             .contentShape(Rectangle())
             .accessibilityHidden(true)
@@ -198,7 +207,8 @@ struct JamiyaWalletOverlay: View {
             ForEach(cards) { card in
                 let from = start(card, wallet)
                 JamiyaStackCard(jamiya: card.jamiya, isFront: card.depth == 0, myId: scene.myId,
-                                swaps: scene.swaps[card.id] ?? [])
+                                swaps: scene.swaps[card.id] ?? [],
+                                isTight: scene.isPage && JamiyaCardStack.isTight(card.depth, of: scene.cards.count))
                     .frame(width: from.width, height: from.height)
                     .background { JamiyaCardBack(depth: card.depth) }
                     .offset(x: from.minX, y: from.minY)
@@ -222,7 +232,8 @@ struct JamiyaWalletOverlay: View {
         let blends = card.jamiya.status == .active
         return ZStack {
             JamiyaStackCard(jamiya: card.jamiya, isFront: card.depth == 0, myId: scene.myId,
-                                swaps: scene.swaps[card.id] ?? [])
+                                swaps: scene.swaps[card.id] ?? [],
+                                isTight: scene.isPage && JamiyaCardStack.isTight(card.depth, of: scene.cards.count))
                 .modifier(FadesBetween(progress: progress, from: 0, to: blends ? 1 : 0.45))
             JamiyaPageCard(jamiya: card.jamiya, myId: scene.myId)
                 .modifier(FadesBetween(progress: progress, from: blends ? 0 : 0.45, to: blends ? 1 : 0.9, comesIn: true))

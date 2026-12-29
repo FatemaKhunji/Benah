@@ -639,19 +639,29 @@ private struct QattahDetailContent: View {
                 StatusBadge("Invited", tone: .info)
             } else if isPicking {
                 let hasChosen = qattah.shares[id] != nil
-                StatusBadge(!hasChosen ? "Not yet" : id == qattah.hostId ? "Chosen" : "Paid",
-                            tone: hasChosen ? .success : .neutral)
+                if id == qattah.hostId {
+                    StatusBadge(hasChosen ? "Chosen" : "Not yet", tone: hasChosen ? .success : .neutral)
+                } else if qattah.waitingPayment(of: id) != nil {
+                    waitingBadge
+                } else if qattah.hasPaid(id) {
+                    StatusBadge("Paid", tone: .success)
+                } else if hasChosen {
+                    // Chose items but the payment isn't confirmed (not sent yet, or not received).
+                    StatusBadge("Unpaid", tone: .warning)
+                } else {
+                    StatusBadge("Not yet", tone: .neutral)
+                }
             } else if isSplit {
                 if qattah.hasPaid(id) {
                     StatusBadge("Paid", tone: .success)
                 } else if qattah.waitingPayment(of: id) != nil {
-                    StatusBadge("Sent", tone: .info)
+                    waitingBadge
                 } else {
                     StatusBadge("Unpaid", tone: .warning)
                 }
             } else if showsAmounts || id == viewModel.uid {
                 if paid == .zero, qattah.waitingPayment(of: id) != nil {
-                    StatusBadge("Sent", tone: .info)
+                    waitingBadge
                 } else {
                     StatusBadge(paid > .zero ? "Gave" : "Not yet",
                                 tone: paid > .zero ? .success : .neutral)
@@ -659,6 +669,12 @@ private struct QattahDetailContent: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// A payment is waiting for the host: the host sees "To check", everyone else "Sent".
+    @ViewBuilder
+    private var waitingBadge: some View {
+        if viewModel.isHost { StatusBadge("To check", tone: .warning) } else { StatusBadge("Sent", tone: .info) }
     }
 
     private var errorBinding: Binding<Bool> {

@@ -99,7 +99,8 @@ struct GroupEditorView: View {
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
                         PeoplePicker(selected: $selected, placesLeft: YourGroupsViewModel.maxMembers,
-                                     showsSavedGroups: false, tickColor: Color.benah.brandNavy)
+                                     showsSavedGroups: false, tickColor: Color.benah.brandNavy,
+                                     hasJoinCode: false)
                     }
 
                     if let errorMessage {

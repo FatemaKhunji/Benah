@@ -38,6 +38,8 @@ struct PeoplePicker: View {
     var fullNames: Bool = false
     /// The colour of a ticked person (Your lists uses navy, 29 Dec, Sarah).
     var tickColor: Color = Color.benah.jamiyaSolid
+    /// Your lists have no join code, so their messages don't mention one (29 Dec, Sarah).
+    var hasJoinCode: Bool = true
     /// The tapped groups, when the screen around the picker needs to remember them
     /// (going back a step in a flow). nil = the picker remembers them itself.
     var groupPicks: Binding<GroupPicks>? = nil
@@ -169,7 +171,8 @@ struct PeoplePicker: View {
                     .accessibilityLabel("Manage shared contacts or allow all in Settings")
             }
         case .denied:
-            note(shareText == nil
+            note(!hasJoinCode ? "Contacts are off. Type a full number."
+                 : shareText == nil
                  ? "Contacts are off. Type a full number, or share the join code after creating."
                  : "Contacts are off. Type a full number, or share the join code.",
                  action: "Settings") { openSettings() }
@@ -256,7 +259,11 @@ struct PeoplePicker: View {
     private var numberResult: some View {
         let digits = PhoneContacts.normalise(search)
         Group {
-            if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
+            if digits.count == 8, digits == session.currentUser?.phone || (myId != nil && usersByPhone[digits]?.id == myId) {
+                // My own number (29 Dec, Sarah): not "isn't on Benah yet".
+                Text("That's your number. You don't need to add yourself.")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            } else if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
                 rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
             } else if digits.count == 8, usersByPhone[digits] == nil, lookups[digits] == nil {
                 Text("Searching…")
@@ -267,7 +274,8 @@ struct PeoplePicker: View {
                     lookupAttempt += 1
                 }
             } else if digits.count == 8 {
-                Text("\(digits) isn't on Benah yet. Share the join code with them.")
+                Text(hasJoinCode ? "\(digits) isn't on Benah yet. Share the join code with them."
+                                 : "\(digits) isn't on Benah yet.")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             } else {
                 Text("No contacts match \"\(search)\".")

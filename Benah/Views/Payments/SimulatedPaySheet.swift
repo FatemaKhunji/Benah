@@ -192,7 +192,8 @@ struct SimulatedPaySheet: View {
                 amountCard
                 methodsCard
                 screenshotField
-                referenceField
+                // Cash: only the photo (optional), no reference number.
+                if needsProof { referenceField }
             }
             .padding(Space.s20)
             .frame(maxWidth: 600)
@@ -326,10 +327,10 @@ struct SimulatedPaySheet: View {
 
     private var referenceField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            BenahTextArea(label: needsProof ? "Reference number" : "Reference number (optional)",
+            BenahTextArea(label: "Reference number",
                           text: $reference, placeholder: "From your payment receipt",
-                          isRequired: needsProof,
-                          error: showErrors && needsProof && cleanReference.isEmpty ? "Enter the reference number" : nil,
+                          isRequired: true,
+                          error: showErrors && cleanReference.isEmpty ? "Enter the reference number" : nil,
                           maxLength: 60, showsCounter: false, singleLine: true)
                 .autocorrectionDisabled()
             if let scannedReference, reference == scannedReference {
@@ -446,7 +447,7 @@ struct SimulatedPaySheet: View {
                     try await Task.sleep(for: .milliseconds(1200))
                     throw SimulatedDecline()
                 }
-                let ref = cleanReference
+                let ref = needsProof ? cleanReference : ""
                 receipt = try await onPay(pay, method, ref.isEmpty ? nil : ref, screenshot?.base64EncodedString())
                 if session.currentUser?.seenPaymentTip != true, var user = session.currentUser {
                     showTip = true

@@ -73,6 +73,9 @@ struct ProfileView: View {
                 NavigationLink { HowBenahWorksView() } label: {
                     ProfileRow(icon: .message, title: "Q&A")
                 }
+                NavigationLink { TermsView() } label: {
+                    ProfileRow(icon: .receipt, title: "Terms of use")
+                }
             }
 
             Section {

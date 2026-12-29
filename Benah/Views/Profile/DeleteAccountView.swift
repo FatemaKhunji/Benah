@@ -55,9 +55,14 @@ struct DeleteAccountView: View {
                                 .benahFont(.bodyM)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        Text("Finish or leave these first, then come back here.")
+                        Text("Once these are sorted, come back here.")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
+                        // Shown but greyed out, so it's clear why it can't be pressed (29 Dec, Sarah).
+                        Button("Delete my account") {}
+                            .buttonStyle(.benah(.destructive))
+                            .disabled(true)
+                            .accessibilityHint("Not available yet. See the reasons above.")
                     }
                     .benahCard()
                 case .allowed:

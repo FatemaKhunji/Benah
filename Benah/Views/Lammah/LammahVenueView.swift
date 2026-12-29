@@ -46,6 +46,8 @@ struct LammahVenueView: View {
     @State private var showEditPlaces = false
     /// My choice would cause a tie (last voter).
     @State private var showWouldTie = false
+    /// A member's suggestion the host is about to delete.
+    @State private var suggestionToDelete: Venue?
     /// Submitting a single location chooses it, so it's confirmed first.
     @State private var showSingleSubmit = false
 
@@ -133,6 +135,14 @@ struct LammahVenueView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("With one location there's no vote. It will be the location.")
+        }
+        .alert("Delete \(suggestionToDelete?.name ?? "this location")?",
+               isPresented: Binding(get: { suggestionToDelete != nil }, set: { if !$0 { suggestionToDelete = nil } }),
+               presenting: suggestionToDelete) { venue in
+            Button("Delete", role: .destructive) { Task { await delete(venue) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { venue in
+            Text("\(names.firstName(venue.suggestedBy)) suggested it. Anyone who voted for it will need to vote again.")
         }
         .task(id: tied.map(\.id)) {
             declinedRevote = false
@@ -333,6 +343,19 @@ struct LammahVenueView: View {
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+            // The host can delete what members suggested.
+            if isHost && venue.suggestedBy != lammah.hostId {
+                Button { suggestionToDelete = venue } label: {
+                    BenahIconView(.trash, size: 16)
+                        .foregroundStyle(Color.benah.danger)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isWorking)
+                .accessibilityLabel("Delete \(venue.name)")
+            }
 
             NavigationLink {
                 LammahPlaceDetailsView(lammah: lammah, venue: venue)
@@ -624,6 +647,20 @@ struct LammahVenueView: View {
     private func confirm() async {
         guard let venue = tied.first(where: { $0.id == tiePick }) else { return }
         await goWith(venue)
+    }
+
+    private func delete(_ venue: Venue) async {
+        guard let me = session.currentUser else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await LammahService(store: session.store, me: me).removeVenue(lammah.id, venueId: venue.id)
+            if selectedId == venue.id { selectedId = nil }
+            toasts.show("\(venue.name) deleted.", tone: .success, reduceMotion: reduceMotion)
+            await refresh()
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
     }
 
     private func goWith(_ venue: Venue) async {

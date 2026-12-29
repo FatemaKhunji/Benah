@@ -33,6 +33,17 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .alreadyDone(.attendance))
     }
 
+    // MARK: - Removing a suggested place
+
+    func testRemovingASuggestionKeepsOtherVotes() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1]), "c": times([1])])
+        l.venues = [Venue(id: "v1", name: "Farm", suggestedBy: "a"), Venue(id: "v2", name: "Chalet", suggestedBy: "b")]
+        l.venueVotes = ["a": "v1", "b": "v2"]
+        XCTAssertEqual(l.removeVenueKeepingVotes("v2"), ["b"])
+        XCTAssertEqual(l.venues.map(\.id), ["v1"])
+        XCTAssertEqual(l.venueVotes, ["a": "v1"])
+    }
+
     // MARK: - Choosing again after a tie
 
     func testAnOutsiderVotingAgainBreaksTheTie() {

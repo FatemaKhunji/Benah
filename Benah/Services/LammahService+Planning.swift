@@ -698,11 +698,16 @@ extension LammahService {
     /// Host removes a place (before the vote opens, or during it).
     func removeVenue(_ lammahId: String, venueId: String) async throws {
         let myId = me.id
-        try await change(lammahId) { lammah in
+        var affected: [String] = []
+        let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
-            lammah.venues.removeAll { $0.id == venueId }
-            lammah.venueVotes = lammah.venueVotes.filter { $0.value != venueId }
+            affected = lammah.removeVenueKeepingVotes(venueId)
+        }
+        let others = affected.filter { $0 != myId }
+        if lammah.isVenueVoteOpen && !others.isEmpty {
+            await notify(others, kind: .voteOpen, title: "A place was removed from \(lammah.title)",
+                         body: "The place you picked is gone. Please vote again.", lammah: lammah)
         }
     }
 

@@ -255,6 +255,28 @@ extension Lammah {
         }
     }
 
+    /// Takes a place off the vote. Other votes stay; whoever had picked it has to vote again.
+    /// Returns those people.
+    @discardableResult
+    mutating func removeVenueKeepingVotes(_ venueId: String) -> [String] {
+        let affected = memberIds.filter { venueVotes[$0] == venueId }
+        venues.removeAll { $0.id == venueId }
+        venueVotes = venueVotes.filter { $0.value != venueId }
+        // While people are choosing again between tied places, keep that going if there is
+        // still a choice to make.
+        if let tiedIds = revoteVenueIds {
+            let left = tiedIds.filter { $0 != venueId }
+            if left.count < 2 {
+                clearRevote()
+            } else {
+                revoteVenueIds = left
+                let pending = pendingRevoteIds
+                revoteIds = pending + affected.filter { !pending.contains($0) }
+            }
+        }
+        return affected
+    }
+
     /// A new vote (or a new step) starts clean.
     mutating func clearRevote() {
         revoteIds = nil

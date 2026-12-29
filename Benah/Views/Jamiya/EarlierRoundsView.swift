@@ -100,7 +100,8 @@ struct EarlierRoundsView: View {
         ScrollView {
             VStack(spacing: Space.s16) {
                 ForEach(rounds, id: \.self) { round in
-                    RoundRow(jamiya: jamiya, round: round, myId: myId) { openRound = round }
+                    RoundRow(jamiya: jamiya, round: round, myId: myId,
+                             keepsArrowSpace: rounds.contains { jamiya.hasRecord(ofRound: $0) }) { openRound = round }
                 }
             }
             .benahCard()

@@ -170,12 +170,50 @@ enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
 }
 
 extension Jamiya {
-    /// I have to pay (again, when it was refused), repay, check a payment, choose a turn or answer a swap.
+    /// Something only I can do. The most important one gives the card its place, its tag and its line,
+    /// and puts it in the Needs action filter.
+    enum MyAction: Equatable, Sendable {
+        case owe(Money), late, pay(Money), check(Int), chooseTurn, swap
+
+        /// The place among the cards: 1 is in front.
+        var rank: Int {
+            switch self {
+            case .owe, .late: 1
+            case .pay: 2
+            case .check: 3
+            case .chooseTurn: 4
+            case .swap: 5
+            }
+        }
+    }
+
+    /// The most important thing I have to do here, or nil.
+    func myAction(_ uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> MyAction? {
+        if status != .waiting {
+            let iOwe = ledger(now: now).debts(of: uid).filter(\.needsPayment).count
+            if iOwe > 0 { return .owe(monthlyContribution * iOwe) }
+            if isLate(uid, now: now) { return .late }
+            if needsToPay(uid, now: now) && !hasNotStartedYet(now: now) { return .pay(monthlyContribution) }
+            let toCheck = paymentsToAnswer(by: uid).count
+            if toCheck > 0 { return .check(toCheck) }
+        } else if mustChooseTurn(uid) {
+            return .chooseTurn
+        }
+        return swaps.needsMe(uid, in: self) ? .swap : nil
+    }
+
+    /// What needs me first, then running, waiting to start, and finished but not settled.
+    func cardRank(for uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Int {
+        if let action = myAction(uid, swaps: swaps, now: now) { return action.rank }
+        switch status {
+        case .active: return hasNotStartedYet(now: now) ? 7 : 6
+        case .waiting: return 7
+        case .completed: return 8
+        }
+    }
+
     func needsAction(from uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Bool {
-        if swaps.needsMe(uid, in: self) { return true }
-        guard status != .waiting else { return mustChooseTurn(uid) }
-        return !paymentsToAnswer(by: uid).isEmpty || mustRepay(uid, now: now)
-            || needsToPay(uid, now: now) && !hasNotStartedYet(now: now)
+        myAction(uid, swaps: swaps, now: now) != nil
     }
 
     /// I've joined, and it hasn't started: any free turn can be mine.
@@ -187,11 +225,6 @@ extension Jamiya {
     func canHaveSwaps(_ uid: String) -> Bool {
         guard let mine = turns[uid], canSwap(round: mine) else { return false }
         return turns.contains { $0.key != uid && canSwap(round: $0.value) }
-    }
-
-    /// A debt I haven't sent a repayment for yet.
-    func mustRepay(_ uid: String, now: Date = .now) -> Bool {
-        ledger(now: now).debts(of: uid).contains(where: \.needsPayment)
     }
 
     /// An open debt, whether I owe it or am owed it. Finished Jam'iyas count too.
@@ -206,6 +239,16 @@ extension Jamiya {
         return !(payments ?? [:]).values.contains {
             $0.status == .sent && [$0.memberId, $0.payerId, $0.receiverId].contains(uid)
         }
+    }
+}
+
+extension [Jamiya] {
+    /// The cards, front one first. The same rank keeps the order it came in.
+    func inCardOrder(for uid: String, swaps: [String: [SwapRequest]] = [:], now: Date = .now) -> [Jamiya] {
+        enumerated()
+            .map { (rank: $0.element.cardRank(for: uid, swaps: swaps[$0.element.id] ?? [], now: now), place: $0.offset, jamiya: $0.element) }
+            .sorted { ($0.rank, $0.place) < ($1.rank, $1.place) }
+            .map(\.jamiya)
     }
 }
 

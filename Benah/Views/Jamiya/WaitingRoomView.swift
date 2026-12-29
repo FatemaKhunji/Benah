@@ -23,6 +23,7 @@ struct WaitingRoomView: View {
     @State private var busy = false
     @State private var showEdit = false
     @State private var showRules = false
+    @State private var calendarAdder = CalendarAdder()
     @State private var showChooseTurn = false
     @State private var showDateEdit = false
     @State private var memberToRemove: String?
@@ -56,10 +57,21 @@ struct WaitingRoomView: View {
         .toolbar {
             // The invitation page has its own title.
             if !isInvited { JamiyaBarTitle(jamiya: jamiya, myId: myId) }
+            if !isInvited {
+                ToolbarItem(placement: .topBarTrailing) {
+                    JamiyaTurnsButton(hasSwap: swaps.needsMe(myId, in: jamiya),
+                                      hint: myTurn == nil ? "Choose your turn" : "Change your turn or ask for a swap") { showChooseTurn = true }
+                }
+                // Two round buttons, not one wide one.
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if isHost {
                     Menu {
-                        // Turns, Edit, Invite and Share are already on the screen.
+                        // Turns is next to this menu, Share is with the join code, and Invite is under the members.
+                        Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
+                        // The dates can still change until it starts.
+                        CalendarMenuItem(choices: [], adder: calendarAdder, toasts: toasts)
                         Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
                         Divider()
                         ReportProblemMenuItem(isPresented: $showReport)
@@ -73,7 +85,7 @@ struct WaitingRoomView: View {
                 } else {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
                               onLeave: { await leave() },
-                              module: .jamiya, showsJamiyaRules: true,
+                              module: .jamiya, calendar: isInvited ? nil : [], showsJamiyaRules: true,
                               memberIds: jamiya.memberIds)
                 }
             }
@@ -132,7 +144,6 @@ struct WaitingRoomView: View {
                 JamiyaPageCard(jamiya: jamiya, myId: myId).jamiyaPageCard(jamiya.id)
                 VStack(alignment: .leading, spacing: Space.s16) {
                     startNotice
-                    shortcuts
                     detailTiles
                     joinCodeRow
                     membersCard
@@ -157,27 +168,6 @@ struct WaitingRoomView: View {
                                onDecline: { Task { await declineInvitation() } },
                                // The rules are accepted for each Jam'iya.
                                onAccept: { showAgreement = true })
-    }
-
-    // MARK: - Shortcuts
-
-    /// Everything can still change until the start: Turns for everyone, Edit for the host.
-    private var shortcuts: some View {
-        let hasSwap = swaps.needsMe(myId, in: jamiya)
-        return HStack(alignment: .top, spacing: 0) {
-            ShareLink(item: shareText) { JamiyaShortcutLabel(title: "Share", systemImage: "square.and.arrow.up") }
-                .accessibilityLabel("Share the join code")
-            Button { showChooseTurn = true } label: {
-                JamiyaShortcutLabel(title: "Turns", systemImage: "arrow.left.arrow.right", hasDot: hasSwap)
-            }
-            .accessibilityHint(hasSwap ? "A swap request waits for you" : myTurn == nil ? "Choose your turn" : "Change your turn or ask for a swap")
-            if isHost {
-                Button { showEdit = true } label: { JamiyaShortcutLabel(title: "Edit", systemImage: "pencil") }
-                    .accessibilityLabel("Edit details")
-            }
-        }
-        .buttonStyle(JamiyaShortcutStyle())
-        .padding(.vertical, Space.s4)
     }
 
     // MARK: - Details
@@ -231,28 +221,45 @@ struct WaitingRoomView: View {
 
     // MARK: - Join code
 
-    /// The whole row copies the code; Share is above. Anyone with the code joins straight away.
+    /// Tapping the code or its icon copies it, and the icon after that shares it.
+    /// Anyone with the code joins straight away.
     private var joinCodeRow: some View {
-        Button {
-            UIPasteboard.general.string = jamiya.joinCode
-            toasts.show("Join code copied", tone: .info, reduceMotion: reduceMotion)
-        } label: {
-            HStack(spacing: Space.s12) {
-                Text("Join code").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                Spacer(minLength: 0)
-                Text(jamiya.joinCode)
-                    .font(.system(.body, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(Color.benah.textPrimary)
-                BenahIconView(.copy, size: 16).foregroundStyle(Color.benah.jamiya)
+        HStack(spacing: 0) {
+            Button {
+                UIPasteboard.general.string = jamiya.joinCode
+                toasts.show("Join code copied", tone: .info, reduceMotion: reduceMotion)
+            } label: {
+                HStack(spacing: 0) {
+                    Text("Join code").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                    Spacer(minLength: Space.s8)
+                    Text(jamiya.joinCode)
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Color.benah.textPrimary)
+                    joinCodeIcon(.copy, before: 10, after: 6)
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-            .benahCard()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Copy join code")
+            .accessibilityValue(jamiya.joinCode.map(String.init).joined(separator: " "))
+            .accessibilityAddTraits(.isButton)
+            ShareLink(item: shareText) { joinCodeIcon(.share, before: 8, after: 16) }
+                .accessibilityLabel("Share join code")
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Join code \(jamiya.joinCode.map(String.init).joined(separator: " "))")
-        .accessibilityHint("Copies it")
-        .accessibilityAddTraits(.isButton)
+        // The icons are bigger to tap than they look, without a taller card.
+        .padding(.vertical, -12)
+        .padding(.trailing, -16)
+        .benahCard()
+    }
+
+    /// The two are close together, so each one's room to tap is mostly on its outer side.
+    private func joinCodeIcon(_ icon: BenahIcon, before: CGFloat, after: CGFloat) -> some View {
+        BenahIconView(icon, size: 16).foregroundStyle(Color.benah.jamiya)
+            .frame(height: 44)
+            .padding(.leading, before)
+            .padding(.trailing, after)
+            .contentShape(Rectangle())
     }
 
     // MARK: - Members
@@ -263,12 +270,11 @@ struct WaitingRoomView: View {
                 SwipeActionsRow(actions: swipeActions(for: uid)) {
                     let state = memberMark(uid)
                     MarkRow(name: names.name(uid), avatarName: names.name(uid), detail: memberDetail(uid), note: state.note,
-                            mark: state.mark, spoken: [memberDetail(uid), state.spoken].compactMap(\.self).joined(separator: ", "))
+                            mark: state.mark, spoken: [memberDetail(uid), state.spoken].compactMap(\.self).joined(separator: ", "),
+                            // My own row: tap to change my turn (until the Jam'iya starts).
+                            keepsArrowSpace: myTurn != nil, hint: "Change your turn",
+                            open: uid == myId && myTurn != nil ? { showChooseTurn = true } : nil)
                         .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                        // My own row: tap to change my turn (until the Jam'iya starts).
-                        .onTapGesture { if uid == myId && myTurn != nil { showChooseTurn = true } }
-                        .accessibilityHint(uid == myId && myTurn != nil ? "Change your turn" : "")
                 }
             }
             // Host only: members can't invite, and "2 of 8 joined" already shows the open places.

@@ -39,7 +39,7 @@ final class QattahCardsTests: XCTestCase {
         q.paid = ["sara": Money(fils: 15_000), "ali": .zero]
         XCTAssertEqual(q.peopleDone, ["sara"])
         XCTAssertEqual(q.fundedPercent, 50)
-        XCTAssertEqual(q.peopleText, "1 contributor")
+        XCTAssertEqual(q.peopleText, "1 of 3 contributed")
         XCTAssertNil(qattah(.flexible).fundedPercent, "no goal, so no bar")
     }
 

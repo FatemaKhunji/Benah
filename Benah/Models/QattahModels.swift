@@ -192,11 +192,9 @@ extension Qattah {
         peopleCounted.filter { isCollection ? (paid[$0] ?? .zero) > .zero : hasPaid($0) }
     }
 
-    /// "2 of 4 paid", "3 contributors".
+    /// "2 of 4 paid", "3 of 8 contributed".
     var peopleText: String {
-        let done = peopleDone.count
-        if isCollection { return done == 1 ? "1 contributor" : "\(done) contributors" }
-        return "\(done) of \(peopleCounted.count) paid"
+        "\(peopleDone.count) of \(peopleCounted.count) \(isCollection ? "contributed" : "paid")"
     }
 
     /// How much of the total (or target) is collected, 0–100. nil when there is no goal.

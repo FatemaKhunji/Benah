@@ -1,7 +1,8 @@
 // QattahDesign.swift
 // The pieces every Qattah page shares, so they look the same:
 //   • QattahHero:      icon, title and one line, centred at the top of a page
-//   • QattahProgress:  the bar with %, a circle per person, "2 of 4 paid"
+//   • QattahBar:       how much is in
+//   • PeopleCircles:   the initials of the people in it, "+5"
 //   • QattahCardTitle: the title (and a count) at the top of a card
 //   • QattahValueRow:  a label with a value on the right
 
@@ -77,53 +78,56 @@ struct QattahValueRow: View {
     }
 }
 
-/// How much is in and who has paid. No bar when there is no goal (flexible collection).
-struct QattahProgress: View {
-    let qattah: Qattah
+/// How much of the total (or target) is in.
+struct QattahBar: View {
+    let percent: Int
 
     var body: some View {
-        if let percent = qattah.fundedPercent {
-            HStack(spacing: Space.s12) {
-                ProgressView(value: Double(percent), total: 100)
-                    .tint(Color.benah.qattahSolid)
-                    .accessibilityHidden(true)
-                Text("\(percent)%")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
+        Capsule()
+            .fill(Color.benah.bgSunken)
+            .overlay {
+                GeometryReader { space in
+                    Capsule()
+                        .fill(Color.benah.qattahSolid)
+                        .frame(width: space.size.width * Double(percent) / 100)
+                }
             }
-        }
-        HStack(spacing: Space.s8) {
-            PaidCircles(done: qattah.peopleDone.count, total: qattah.peopleCounted.count)
-            Spacer(minLength: Space.s8)
-            Text(qattah.peopleText)
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-        }
+            .frame(height: 6)
+            .accessibilityHidden(true) // the amounts are written on the card
     }
 }
 
-/// A tick for each person who paid, then a person for each who hasn't (6 circles at most).
-private struct PaidCircles: View {
-    let done: Int
-    let total: Int
+/// The first three people's initials, overlapping, then "+5" for the rest.
+struct PeopleCircles: View {
+    let ids: [String]
 
-    private var shown: Int { total > 6 ? 5 : total }
+    /// Four fit where "+1" would be.
+    private var shown: [String] { ids.count > 4 ? Array(ids.prefix(3)) : ids }
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<shown, id: \.self) { index in
-                let paid = index < done
-                BenahIconView(paid ? .check : .user, size: 13)
-                    .foregroundStyle(paid ? Color.benah.qattah : Color.benah.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(paid ? Color.benah.qattahTint : Color.benah.bgCanvas, in: Circle())
+        HStack(spacing: -6) {
+            ForEach(shown, id: \.self) { id in
+                // Empty until the name is loaded.
+                ring { AvatarView(initials: MemberNames.shared.names[id]?.initials ?? "", size: .small) }
             }
-            if total > shown {
-                Text("+\(total - shown)")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.textSecondary)
+            if ids.count > shown.count {
+                ring {
+                    Text("+\(ids.count - shown.count)")
+                        .benahFont(.labelS)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: 24, height: 24)
+                        .background(Color.benah.bgSunken, in: Circle())
+                }
             }
         }
         .accessibilityHidden(true) // the count is written next to them
+    }
+
+    /// The card's colour around each circle, so they stay apart.
+    private func ring<Circled: View>(@ViewBuilder _ circle: () -> Circled) -> some View {
+        circle()
+            .padding(2)
+            .background(Color.benah.bgSurface, in: Circle())
     }
 }

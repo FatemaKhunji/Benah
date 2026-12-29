@@ -22,7 +22,7 @@ struct QattahRow: Identifiable, Hashable {
     let subtitle: String
     /// The big amount: "BHD 12.000". nil = only `note` is shown.
     let amount: String?
-    /// What it is: "/ 24.000 paid", "your share", "Choose what you had and pay".
+    /// What it is: "of 24.000", "your share", "Choose what you had and pay".
     let note: String
     let badge: Badge?
     /// Finished (closed or everyone paid): the card is shown faded and can be removed.
@@ -89,6 +89,10 @@ final class QattahHomeViewModel {
                     await names.load(Array(missing), from: session.store)
                     show(qattahs, uid: uid)
                 }
+                // The initials on the cards; the rest load when the list of people is opened.
+                let onCards = Set(qattahs.flatMap { $0.peopleCounted.prefix(4) })
+                let store = session.store
+                Task { await MemberNames.shared.load(Array(onCards), from: store) }
             }
         } catch {
             state = .failed(error.localizedDescription)
@@ -182,9 +186,9 @@ final class QattahHomeViewModel {
         case .flexible:
             return (collected, "collected")
         case .target:
-            return (collected, "/ \(Self.number(qattah.target ?? .zero)) collected")
+            return (collected, "of \(Self.number(qattah.target ?? .zero))")
         case .equal, .custom, .itemised:
-            if qattah.hostId == uid { return (collected, "/ \(Self.number(qattah.total)) paid") }
+            if qattah.hostId == uid { return (collected, "of \(Self.number(qattah.total))") }
             if qattah.isPicking && !qattah.hasPaid(uid) {
                 return (nil, qattah.isFinished ? "You didn't choose anything" : "Choose what you had and pay")
             }

@@ -418,6 +418,7 @@ struct AdminMonthCalendar: View {
 struct AdminReasonMenu: View {
     @Binding var note: String
     let reasons: [String]
+    var title = "Use a ready reason"
 
     var body: some View {
         Menu {
@@ -425,7 +426,7 @@ struct AdminReasonMenu: View {
                 Button(text) { note = text }
             }
         } label: {
-            Label("Use a ready reason", systemImage: "text.badge.plus")
+            Label(title, systemImage: "text.badge.plus")
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.brandNavy)
         }

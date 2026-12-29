@@ -688,6 +688,25 @@ enum AdminNoteTemplates {
         "Spam or unwanted invitations",
     ]
 
+    /// What a member can pick on "Tell us more" for each reason: the same words the admin
+    /// uses in a warning, so the admin can send it as it is (29 Dec, Sarah).
+    static func forMember(reason: String) -> [String] {
+        switch reason {
+        case ReportReason.behaviour:
+            ["Rude or hurtful messages to other members", "Spam or unwanted invitations", "Sharing other members' details"]
+        case ReportReason.notPaying:
+            ["Not paying on time", "Not paying their share", "Left a Jam'iya after receiving the payout"]
+        case ReportReason.fakeProof:
+            ["Recording payments that weren't made", "Fake or misleading information"]
+        case ReportReason.fakeGroup, ReportReason.wrongInfo:
+            ["Fake or misleading information"]
+        case ReportReason.other:
+            behaviour
+        default:
+            []
+        }
+    }
+
     /// After a colon in a sentence a ready reason starts with a small letter:
     /// "…in favourites: rude or hurtful messages…". What an admin typed stays as typed.
     static func afterColon(_ note: String) -> String {

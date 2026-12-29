@@ -230,6 +230,11 @@ struct ReportProblemView: View {
                 TextField(item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
                           text: $details, axis: .vertical)
                     .lineLimit(3...8)
+                // The same words the admin uses in a warning (29 Dec, Sarah). Still editable.
+                let suggestions = AdminNoteTemplates.forMember(reason: item)
+                if !suggestions.isEmpty {
+                    AdminReasonMenu(note: $details, reasons: suggestions, title: "Choose what happened")
+                }
             } header: {
                 Text(item == ReportReason.other ? "What happened?" : "Tell us more")
             } footer: {

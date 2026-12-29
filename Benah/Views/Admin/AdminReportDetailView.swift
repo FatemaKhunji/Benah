@@ -67,6 +67,13 @@ struct AdminReportDetailView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadGroup() }
+        // The member chose a ready reason: it's already in the note for a warning or restriction.
+        .onChange(of: chosen) {
+            if chosen != nil, chosen != .noAction, note.isEmpty,
+               AdminNoteTemplates.behaviour.contains(report.details) {
+                note = report.details
+            }
+        }
         .alert(confirmTitle, isPresented: $confirm) {
             Button(outcome == .noAction ? "Resolve" : outcome == .warning ? "Send warning" : "Restrict",
                    role: outcome == .noAction ? nil : .destructive) {

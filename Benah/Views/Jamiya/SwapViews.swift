@@ -494,7 +494,6 @@ struct ChooseWhoToSwapView: View {
         .benahScreenBackground()
         .navigationTitle("Choose who to swap with")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .alert("Swap with \(selected.map { names.firstName($0) } ?? "")?",
                isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             Button("Swap") { Task { await swap() } }

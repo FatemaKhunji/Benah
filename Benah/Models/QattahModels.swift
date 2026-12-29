@@ -129,9 +129,10 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
 
 extension Qattah {
     /// Who paid and hasn't agreed to close it yet. Empty = the host can close it.
-    /// Nobody is asked once everything is paid: it then closes by itself.
+    /// Nobody is asked once everything is paid: it then closes by itself. A flexible
+    /// collection never asks: it has no goal to reach, so the host ends it when they like.
     var stillToAgree: [String] {
-        guard !isSettled else { return [] }
+        guard kind != .flexible, !isSettled else { return [] }
         return participantIds.filter {
             $0 != hostId && (paid[$0] ?? .zero) > .zero && !closeApprovals.contains($0)
         }

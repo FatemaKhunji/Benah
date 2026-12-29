@@ -35,7 +35,6 @@ struct QattahHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                header
                 RestrictedBanner()
                 PausedBanner(module: .qattah)
                 if let viewModel {
@@ -57,10 +56,13 @@ struct QattahHomeView: View {
                 }
             }
             .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s12)
             .padding(.bottom, 110) // room for the floating tab bar
             .frame(maxWidth: 700) // stays readable on iPad
             .frame(maxWidth: .infinity)
         }
+        .scrollsToTopOnReselect()
+        .fixedTabHeader { header.frame(maxWidth: 660) }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openQattah) { qattah in
@@ -91,7 +93,6 @@ struct QattahHomeView: View {
         .navigationDestination(item: $newKind) { kind in
             // Created: back to the Qattah home, where the new one is listed.
             QattahSetupView(kind: kind) { newKind = nil }
-                .hidesBenahTabBar()
         }
         .alert(removeTitle,
                isPresented: Binding(get: { !toRemove.isEmpty }, set: { if !$0 { toRemove = [] } })) {
@@ -151,8 +152,8 @@ struct QattahHomeView: View {
                     .accessibilityLabel("New Qattah")
                 }
             }
+            .frame(minHeight: 44) // the title stays put when the + appears
         }
-        .padding(.top, Space.s16)
     }
 
     /// While selecting, on the "Completed" line: how many, delete, and X to stop.

@@ -459,6 +459,49 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Payment and debt reminders sent with "Remind": one stamp per reminded member, server
+      // time only, at most one an hour whoever sends it. (The notification rule doesn't ask for
+      // the stamp: automatic notices use the same kind, and older apps send without one.)
+      match /paymentReminders/{memberId} {
+        function parentJamiya() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        // The host, and whoever's round has come: they are, or were, owed by the others.
+        function hostOrReceiver(jamiya) {
+          return jamiya.hostId == uid()
+            || (uid() in jamiya.memberIds && jamiya.get('turns', {}).get(uid(), 999) <= jamiya.currentRound);
+        }
+        // Owed for this round: its receiver, or whoever covered this member's payment.
+        function isOwed(jamiya, stamp) {
+          return jamiya.turns.get(uid(), -1) == stamp.round
+            || (stamp.get('coverId', null) is string
+                && coveredByMe(jamiya.get('payments', {}).get(stamp.coverId, {}), stamp));
+        }
+        function coveredByMe(p, stamp) {
+          return p.get('kind', '') == 'cover' && p.status == 'confirmed' && p.payerId == uid()
+            && p.memberId == memberId && p.round == stamp.round;
+        }
+        function validStamp() {
+          let jamiya = parentJamiya();
+          let stamp = request.resource.data;
+          return jamiya.status in ['active', 'completed']
+            && uid() in jamiya.memberIds && memberId in jamiya.memberIds
+            && memberId != uid()
+            && stamp.keys().hasOnly(['id', 'lastSentAt', 'sentBy', 'round', 'coverId'])
+            && stamp.id == memberId && stamp.sentBy == uid()
+            && stamp.lastSentAt == request.time
+            && stamp.round is int && stamp.round >= 1 && stamp.round <= jamiya.currentRound
+            && jamiya.turns.get(memberId, -1) != stamp.round
+            && (jamiya.hostId == uid() || isOwed(jamiya, stamp));
+        }
+        // Any member may find that there is no stamp: that's how the app knows this rule is live.
+        allow get: if signedIn() && (hostOrReceiver(parentJamiya())
+          || (resource == null ? uid() in parentJamiya().memberIds : resource.data.sentBy == uid()));
+        allow list: if signedIn() && hostOrReceiver(parentJamiya());
+        allow create: if signedIn() && validStamp();
+        allow update: if signedIn() && validStamp()
+          && request.time >= resource.data.lastSentAt + duration.value(1, 'h');
+        allow delete: if false;
+      }
+
       // The reference and screenshot of one payment: only the payer, the receiver and the
       // host see them, and the admin who took an open report about it. Saved together with
       // the payment, and never changed after.
@@ -687,12 +730,13 @@ service cloud.firestore {
     // Once someone has paid, the host can only close it if everyone who paid agreed, or
     // everything is paid. (The rules can't add up a map or the items, so for a target, a
     // receipt, or a split where someone owes 0, "everything is paid" stays an app check.)
+    // A flexible collection has no goal, so the host ends it without asking.
     function closeAllowed() {
       let q = resource.data;
       let shares = q.get('shares', {});
       let payers = q.get('paid', {}).keys().toSet().difference([q.hostId].toSet());
       return payers.difference(q.get('closeApprovals', []).toSet()).size() == 0
-        || q.kind == 'target' || q.kind == 'itemised'
+        || q.kind in ['flexible', 'target', 'itemised']
         || (shares.size() > 0
             && (shares.keys().toSet().difference(q.get('paid', {}).keys().toSet()).size() == 0
                 || 0 in shares.values()));

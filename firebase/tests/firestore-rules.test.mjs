@@ -293,6 +293,70 @@ await t('Alice reminds Carol 5 minutes after the last one', 'deny', () => remind
 await t('Bob reads the host\'s reminder stamps', 'deny', () => getDoc(doc(B, 'jamiyas/r2/inviteReminders/bob')));
 await t('Alice reads her reminder stamp', 'allow', () => getDoc(doc(A, 'jamiyas/r2/inviteReminders/bob')));
 await t('Bob sends a notification signed as Alice', 'deny', () => setDoc(doc(B, 'users/carol/notifications/fake'), { title: 'Hi', isRead: false, fromUserId: 'alice' }));
+// Payment reminders: the host and whoever is owed share one stamp per member, an hour apart.
+// Alice hosts and receives round 3, Bob received round 1, Carol round 2 (now), Frank round 4.
+{
+  const F = db('frank'), E = db('erin');
+  const ago = (minutes) => Timestamp.fromDate(new Date(Date.now() - minutes * 60000));
+  const running = { ...jam, memberCount: 4, memberIds: ['alice', 'bob', 'carol', 'frank'], status: 'active', currentRound: 2, ledgerStart: 1,
+    turns: { alice: 3, bob: 1, carol: 2, frank: 4 },
+    payments: { cov: { id: 'cov', kind: 'cover', round: 1, memberId: 'carol', payerId: 'frank', receiverId: 'bob', method: 'cash', status: 'confirmed', sentAt: past },
+                sentCov: { id: 'sentCov', kind: 'cover', round: 1, memberId: 'alice', payerId: 'frank', receiverId: 'bob', method: 'cash', status: 'sent', sentAt: past } } };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    for (const id of ['pr1', 'pr2', 'pr3', 'pr4', 'pr5']) await setDoc(doc(f, `jamiyas/${id}`), running);
+    await setDoc(doc(f, 'jamiyas/prDone'), { ...running, status: 'completed', currentRound: 4 });
+    await setDoc(doc(f, 'jamiyas/prWait'), { ...running, status: 'waiting', currentRound: 0, payments: {} });
+    await setDoc(doc(f, 'jamiyas/pr2/paymentReminders/bob'), { id: 'bob', lastSentAt: ago(61), sentBy: 'alice', round: 2 });
+    await setDoc(doc(f, 'jamiyas/pr2/paymentReminders/frank'), { id: 'frank', lastSentAt: ago(55), sentBy: 'alice', round: 2 });
+  });
+  const pay = (ctx, jid, member, sender, extra = {}) => {
+    const batch = writeBatch(ctx);
+    batch.set(doc(ctx, `jamiyas/${jid}/paymentReminders/${member}`), { id: member, lastSentAt: serverTimestamp(), sentBy: sender, round: 2, ...extra });
+    batch.set(doc(ctx, `users/${member}/notifications/pay-${jid}-${Math.random()}`),
+      { kind: 'reminder', event: 'paymentReminder', module: 'jamiya', title: 'Reminder', body: '', groupId: jid, isRead: false, fromUserId: sender, createdAt: serverTimestamp() });
+    return batch.commit();
+  };
+  await t('Payment reminder: Frank finds no stamp yet (the rule is live)', 'allow', () => getDoc(doc(F, 'jamiyas/pr1/paymentReminders/bob')));
+  await t('Payment reminder: Erin, not a member, looks for a stamp', 'deny', () => getDoc(doc(E, 'jamiyas/pr1/paymentReminders/bob')));
+  await t('Payment reminder: Alice (host) reminds Bob', 'allow', () => pay(A, 'pr1', 'bob', 'alice'));
+  await t('Payment reminder: Alice reminds Bob again straight away', 'deny', () => pay(A, 'pr1', 'bob', 'alice'));
+  await t('Payment reminder: Carol (receiver) reminds Bob right after Alice did', 'deny', () => pay(C, 'pr1', 'bob', 'carol'));
+  await t('Payment reminder: Carol (receiver) reminds Frank', 'allow', () => pay(C, 'pr1', 'frank', 'carol'));
+  await t('Payment reminder: Alice reminds Frank right after Carol did', 'deny', () => pay(A, 'pr1', 'frank', 'alice'));
+  await t('Payment reminder: Alice and Carol remind Bob at the same moment, one goes through', 'allow', async () => {
+    const r = await Promise.allSettled([pay(A, 'pr3', 'bob', 'alice'), pay(C, 'pr3', 'bob', 'carol')]);
+    if (r.filter(x => x.status === 'fulfilled').length !== 1) throw new Error('sent ' + r.filter(x => x.status === 'fulfilled').length);
+  });
+  await t('Payment reminder: Carol reminds Bob 61 minutes after Alice', 'allow', () => pay(C, 'pr2', 'bob', 'carol'));
+  await t('Payment reminder: Carol reminds Frank 55 minutes after Alice', 'deny', () => pay(C, 'pr2', 'frank', 'carol'));
+  await t('Payment reminder: Frank (neither host nor owed) reminds Bob', 'deny', () => pay(F, 'pr4', 'bob', 'frank'));
+  await t('Payment reminder: Carol reminds herself', 'deny', () => pay(C, 'pr4', 'carol', 'carol'));
+  await t('Payment reminder: Alice (host) reminds Carol about Carol\'s own round', 'deny', () => pay(A, 'pr4', 'carol', 'alice'));
+  await t('Payment reminder: Alice reminds Erin, who isn\'t a member', 'deny', () => pay(A, 'pr4', 'erin', 'alice'));
+  await t('Payment reminder: Erin, not a member, reminds Bob', 'deny', () => pay(E, 'pr4', 'bob', 'erin'));
+  await t('Payment reminder: Carol stamps it as Alice', 'deny', () => pay(C, 'pr4', 'bob', 'alice'));
+  await t('Payment reminder: Alice uses her phone\'s clock', 'deny', () => pay(A, 'pr4', 'bob', 'alice', { lastSentAt: ago(30) }));
+  await t('Payment reminder: Alice adds another field', 'deny', () => pay(A, 'pr4', 'bob', 'alice', { note: 'x' }));
+  await t('Payment reminder: Alice reminds about a round that hasn\'t come', 'deny', () => pay(A, 'pr4', 'bob', 'alice', { round: 3 }));
+  await t('Payment reminder: Bob is owed from round 1 and reminds Frank', 'allow', () => pay(B, 'pr4', 'frank', 'bob', { round: 1 }));
+  await t('Payment reminder: Bob reminds Alice about round 2, which wasn\'t his', 'deny', () => pay(B, 'pr4', 'alice', 'bob'));
+  await t('Payment reminder: Frank covered Carol and reminds her', 'allow', () => pay(F, 'pr5', 'carol', 'frank', { round: 1, coverId: 'cov' }));
+  await t('Payment reminder: Frank uses his cover of Carol to remind Bob', 'deny', () => pay(F, 'pr5', 'bob', 'frank', { round: 1, coverId: 'cov' }));
+  await t('Payment reminder: Frank\'s cover of Alice isn\'t confirmed yet', 'deny', () => pay(F, 'pr5', 'alice', 'frank', { round: 1, coverId: 'sentCov' }));
+  await t('Payment reminder: Frank reads his own stamp', 'allow', () => getDoc(doc(F, 'jamiyas/pr5/paymentReminders/carol')));
+  await t('Payment reminder: Alice (host) lists the stamps', 'allow', () => getDocs(collection(A, 'jamiyas/pr1/paymentReminders')));
+  await t('Payment reminder: Carol (receiver) lists the stamps', 'allow', () => getDocs(collection(C, 'jamiyas/pr1/paymentReminders')));
+  await t('Payment reminder: Frank (his round hasn\'t come) lists the stamps', 'deny', () => getDocs(collection(F, 'jamiyas/pr1/paymentReminders')));
+  await t('Payment reminder: Frank reads the stamp Alice wrote', 'deny', () => getDoc(doc(F, 'jamiyas/pr1/paymentReminders/bob')));
+  await t('Payment reminder: Alice deletes a stamp to remind again', 'deny', () => import('firebase/firestore').then(m => m.deleteDoc(doc(A, 'jamiyas/pr1/paymentReminders/bob'))));
+  await t('Payment reminder: Bob is owed after the last round', 'allow', () => pay(B, 'prDone', 'frank', 'bob', { round: 1 }));
+  await t('Payment reminder: Alice reminds before the start', 'deny', () => pay(A, 'prWait', 'bob', 'alice', { round: 1 }));
+  const plain = (ctx, sender, id, extra = {}) => setDoc(doc(ctx, `users/bob/notifications/${id}`),
+    { kind: 'reminder', module: 'jamiya', title: 'Your payment is late', body: '', groupId: 'pr1', isRead: false, fromUserId: sender, createdAt: serverTimestamp(), ...extra });
+  await t('Automatic late notice from any member still goes out without a stamp', 'allow', () => plain(F, 'frank', 'auto1', { event: 'paymentLate' }));
+  await t('An older app still sends the host\'s reminder without a stamp', 'allow', () => plain(A, 'alice', 'old1', { event: 'paymentReminder' }));
+}
 // Devices (push tokens): only the owner
 await t('Alice registers her device', 'allow', () => setDoc(doc(A, 'users/alice/devices/d1'), { id: 'd1', platform: 'ios', pushToken: null, notificationsAllowed: true }));
 await t('Bob reads Alice\'s devices', 'deny', () => getDocs(collection(B, 'users/alice/devices')));
@@ -416,7 +480,8 @@ await env.withSecurityRulesDisabled(async (ctx) => {
 });
 await t('A fully paid split closes without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl1'), { status: 'closed' }));
 await t('Fully paid, where Carol owes nothing, closes too', 'allow', () => updateDoc(doc(A, 'qattahs/cl2'), { status: 'closed' }));
-await t('Alice ends a collection Bob gave to', 'deny', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
+await t('Bob ends a flexible collection', 'deny', () => updateDoc(doc(B, 'qattahs/cl3'), { status: 'closed' }));
+await t('Alice ends a flexible collection Bob gave to, without asking', 'allow', () => updateDoc(doc(A, 'qattahs/cl3'), { status: 'closed' }));
 await t('Alice closes a split nobody else paid', 'allow', () => updateDoc(doc(A, 'qattahs/cl4'), { status: 'closed' }));
 await t('Alice (host) closes it and tells Bob', 'allow', () => updateDoc(doc(A, 'qattahs/c1'), { status: 'closed' }).then(() => setDoc(doc(A, 'users/bob/notifications/cl1'), { title: 'Closed', isRead: false, kind: 'general', module: 'qattah', groupId: 'c1', fromUserId: 'alice' })));
 

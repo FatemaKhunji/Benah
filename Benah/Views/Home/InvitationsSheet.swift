@@ -14,6 +14,9 @@ struct InvitationsButton: View {
 
     let count: Int
     var style: Style = .tinted
+    /// The Jam'iya tab uses its own purple.
+    var tint = Color.benah.brandNavy
+    var fill = Color.benah.brandNavyTint
     let action: () -> Void
 
     var body: some View {
@@ -47,9 +50,9 @@ struct InvitationsButton: View {
     private var tintedLabel: some View {
             Image(systemName: count == 0 ? "envelope.open" : "envelope.open.fill")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.benah.brandNavy)
+                .foregroundStyle(tint)
                 .frame(width: 36, height: 36)
-                .background(Color.benah.brandNavyTint, in: Circle())
+                .background(fill, in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if count > 0 {
                         Text("\(count)")

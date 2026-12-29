@@ -30,7 +30,7 @@ struct PreferencesView: View {
                     }
                 }
                 .padding(Space.s20)
-                .padding(.bottom, 80)
+                .padding(.bottom, showsMemberNotifications ? 0 : 80) // room for the admin's tab bar
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }

@@ -24,10 +24,6 @@ import SwiftUI
 
 struct HomeView: View {
     @Binding var selectedTab: AppTab
-    /// Goes up by one each time the Home tab is tapped while Home is open (MainTabView).
-    /// Something opened from Home slides back to Home, like pressing Back; on Home itself
-    /// the page scrolls back to the top.
-    var popToRoot: Int = 0
 
     @Environment(AppSession.self) private var session
     /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
@@ -45,13 +41,11 @@ struct HomeView: View {
     @State private var showAllActivities = false
     @State private var showAllCompleted = false
     @State private var showAllNeedsYou = false
-    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s20) {
                 if let viewModel {
-                    header(viewModel)
                     // An administrator's announcement (Manage tab, task X5), if one is showing.
                     AnnouncementBanner()
                     if let error = viewModel.errorMessage {
@@ -71,31 +65,18 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, Space.s20)
-            .padding(.top, Space.s4)
+            .padding(.top, Space.s16)
             .padding(.bottom, 120) // room for the floating tab bar
             .frame(maxWidth: 700)  // stays readable on iPad
             .modifier(FitsScreenWidth())
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollsToTopOnReselect()
+        .fixedTabHeader {
+            if let viewModel { header(viewModel).frame(maxWidth: 660) }
+        }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
-        .scrollPosition($scrollPosition)
-        .onChange(of: popToRoot) {
-            let somethingOpen = showNotifications || openJamiyaId != nil || openGroupId != nil || showAllGroups
-                || showAllActivities || showAllCompleted || showAllNeedsYou
-            if somethingOpen {
-                // Clearing what's open pops it with the normal slide to the right.
-                showNotifications = false
-                openJamiyaId = nil
-                openGroupId = nil
-                showAllGroups = false
-                showAllActivities = false
-                showAllCompleted = false
-                showAllNeedsYou = false
-            } else {
-                withAnimation { scrollPosition.scrollTo(edge: .top) }
-            }
-        }
         .navigationDestination(isPresented: $showNotifications) {
             NotificationsView { module in
                 // Tapping a notification opens its module's tab.
@@ -171,7 +152,6 @@ struct HomeView: View {
                 }
             }
         }
-        .padding(.top, Space.s12)
     }
 
     // MARK: - Your activities
@@ -371,12 +351,11 @@ private struct AllActivitiesView: View {
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
-            .padding(.bottom, 120)
+            .padding(.bottom, Space.s24)
         }
         .benahScreenBackground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
-        .hidesBenahTabBar()
     }
 }
 

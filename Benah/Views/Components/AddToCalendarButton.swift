@@ -12,6 +12,8 @@ import SwiftUI
 
 struct AddToCalendarButton: View {
     let choices: [CalendarChoice]
+    /// A round shortcut with its name below (inside a Jam'iya), instead of only an icon.
+    var isShortcut = false
 
     @State private var isAdding = false
     @State private var changes = 0
@@ -20,8 +22,9 @@ struct AddToCalendarButton: View {
 
     private let log = CalendarAddedLog()
 
-    init(choices: [CalendarChoice]) {
+    init(choices: [CalendarChoice], isShortcut: Bool = false) {
         self.choices = choices
+        self.isShortcut = isShortcut
     }
 
     init(draft: CalendarEventDraft) {
@@ -74,9 +77,13 @@ struct AddToCalendarButton: View {
         return "\(choice.title) (\(log.notYetAdded(choice.drafts).count))"
     }
 
-    private var icon: some View {
+    @ViewBuilder private var icon: some View {
         let _ = changes
-        return Image(systemName: everythingAdded ? "calendar.badge.checkmark" : "calendar.badge.plus")
+        if isShortcut {
+            JamiyaShortcutLabel(title: "Calendar", systemImage: everythingAdded ? "calendar.badge.checkmark" : "calendar")
+        } else {
+            Image(systemName: everythingAdded ? "calendar.badge.checkmark" : "calendar.badge.plus")
+        }
     }
 
     private func add(_ choice: CalendarChoice) async {

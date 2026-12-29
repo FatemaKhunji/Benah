@@ -58,7 +58,8 @@ struct MoneyKeypadField: UIViewRepresentable {
     var content = Content.money
     var placeholder = "0.000"
     var style: BenahTextStyle = .bodyM
-    var alignment: NSTextAlignment = .natural
+    /// Not .natural: with an Arabic keyboard on the device, that moves the number to the right.
+    var alignment: NSTextAlignment = .left
     /// Only as wide as the number (the big amount on the pay page).
     var hugsText = false
     /// The keypad opens as soon as the field is on screen.
@@ -78,8 +79,10 @@ struct MoneyKeypadField: UIViewRepresentable {
         field.textAlignment = alignment
         field.autocorrectionType = .no
         field.accessibilityLabel = label
-        // A connected keyboard still gets number-like behaviour.
-        field.keyboardType = content == .money ? .decimalPad : .phonePad
+        // Not .decimalPad or .phonePad: for those the iPad also opens its own floating pad, on
+        // top of ours, and greys ours out. What's typed is cleaned below, so letters stay out.
+        field.keyboardType = .default
+        field.spellCheckingType = .no
         // No shortcuts bar above the keypad on iPad.
         field.inputAssistantItem.leadingBarButtonGroups = []
         field.inputAssistantItem.trailingBarButtonGroups = []

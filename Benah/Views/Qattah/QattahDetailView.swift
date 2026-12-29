@@ -48,8 +48,6 @@ struct QattahDetailView: View {
         // Solid bar so the page doesn't scroll under the title (like the Jam'iya page).
         .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        // The buttons are pinned to the bottom, where the tab bar would be.
-        .hidesBenahTabBar()
         .toolbar {
             if viewModel?.qattah != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -436,7 +434,7 @@ private struct QattahDetailContent: View {
         if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
             note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
         }
-        if qattah.closeRequestedAt != nil {
+        if qattah.closeRequestedAt != nil, qattah.kind != .flexible {
             note(qattah.stillToAgree.isEmpty ? "Everyone who paid agreed. You can close it."
                                              : "Waiting for \(viewModel.stillToAgreeNames) to agree to close it.")
         }

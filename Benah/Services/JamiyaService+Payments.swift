@@ -191,9 +191,14 @@ extension JamiyaService {
     /// False if it couldn't be sent.
     @discardableResult
     func remindDebt(_ share: JamiyaShare, in jamiya: Jamiya) async -> Bool {
-        await notify([share.memberId], kind: .reminder, title: "Reminder: you still owe \(await firstName(of: share.creditorId))",
-                     body: "\(jamiya.name), round \(share.round)", jamiya: jamiya, referenceId: Self.moneyOwedReference,
-                     event: .debtReminder)
+        let text = await debtReminder(share, in: jamiya)
+        return await notify([share.memberId], kind: .reminder, title: text.title, body: text.body, jamiya: jamiya,
+                            referenceId: text.referenceId, event: text.event)
+    }
+
+    func debtReminder(_ share: JamiyaShare, in jamiya: Jamiya) async -> ReminderText {
+        ReminderText(title: "Reminder: you still owe \(await firstName(of: share.creditorId))",
+                     body: "\(jamiya.name), round \(share.round)", event: .debtReminder, referenceId: Self.moneyOwedReference)
     }
 
     // MARK: - Moving on by date
@@ -360,5 +365,20 @@ extension Jamiya {
             return joinedIds.contains { needsToPay($0, now: now) }
         default: return false
         }
+    }
+}
+
+/// What a "Remind" says.
+struct ReminderText {
+    let title: String
+    let body: String
+    let event: JamiyaEvent
+    var referenceId: String? = nil
+}
+
+extension AppNotification {
+    static func reminder(_ text: ReminderText, id: String, in jamiya: Jamiya, from senderId: String) -> AppNotification {
+        AppNotification(id: id, kind: .reminder, module: .jamiya, title: text.title, body: text.body, groupId: jamiya.id,
+                        referenceId: text.referenceId, fromUserId: senderId, event: text.event.rawValue)
     }
 }

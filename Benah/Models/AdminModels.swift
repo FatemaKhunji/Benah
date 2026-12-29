@@ -25,6 +25,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case remindHost
         /// A running group with a problem: nobody new can join while an admin looks at it.
         case startReview, endReview
+        /// An admin decided a member's appeal against their restriction.
+        case decideAppeal
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -325,6 +327,7 @@ extension AdminAction {
         case .closeGroup: "Closed a group"
         case .deleteGroup: "Deleted a group"
         case .resolveReport: "Resolved a report"
+        case .decideAppeal: "Looked at an appeal"
         case .warn: "Sent a warning"
         case .pauseFeature: "Paused a feature"
         case .resumeFeature: "Turned a feature back on"

@@ -761,7 +761,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
     init(_ kind: AdminAction.Kind) {
         switch kind {
         case .restrict, .unrestrict, .warn: self = .people
-        case .resolveReport, .answerQuestion, .remindHost, .decidePayment: self = .reports
+        case .resolveReport, .decideAppeal, .answerQuestion, .remindHost, .decidePayment: self = .reports
         case .removeMember, .closeGroup, .deleteGroup, .startReview, .endReview: self = .groups
         case .pauseFeature, .resumeFeature, .announce, .endAnnouncement: self = .app
         case .deactivateAdmin, .reactivateAdmin: self = .admins
@@ -812,6 +812,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .unrestrict: ("checkmark.circle", Color.benah.success, Color.benah.successTint)
         case .warn: ("exclamationmark.triangle", Color.benah.warning, Color.benah.warningTint)
         case .resolveReport: ("checkmark.seal", Color.benah.brandNavy, Color.benah.brandNavyTint)
+        case .decideAppeal: ("arrow.uturn.backward.circle", Color.benah.brandNavy, Color.benah.brandNavyTint)
         case .answerQuestion: ("bubble.left", Color.benah.brandNavy, Color.benah.brandNavyTint)
         case .remindHost: ("bell", Color.benah.warning, Color.benah.brandSaffronTint)
         case .decidePayment: ("banknote", Color.benah.brandNavy, Color.benah.brandNavyTint)

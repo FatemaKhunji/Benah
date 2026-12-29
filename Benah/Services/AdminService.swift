@@ -355,7 +355,7 @@ final class AdminService {
         // A report from a group sends no notification (28 Dec, Sarah): the member sees its
         // progress, and the bank + 992 advice, when they open Report a problem in that group.
         // Fewer repeated notifications, and no reason to send the same report again.
-        await log(.resolveReport, target: .report, id: report.id, name: report.reason,
+        await log(report.isAppeal ? .decideAppeal : .resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }

@@ -61,12 +61,12 @@ struct LammahAddPlaceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    Text(isSuggestion ? "Suggest a place" : "Add a place")
+                    Text(isSuggestion ? "Suggest a location" : "Add a location")
                         .benahFont(.title1)
                         .foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                     Text(isSuggestion
-                         ? "The host will see your suggestion and can add it to the vote."
+                         ? "Your suggestion will be one of the options in the vote."
                          : "Everyone will be able to vote on the places you add.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
@@ -117,7 +117,7 @@ struct LammahAddPlaceSheet: View {
                         if isSaving {
                             ProgressView().tint(Color.benah.textOnBrand)
                         } else {
-                            Text(isSuggestion ? "Suggest place" : "Add place")
+                            Text(isSuggestion ? "Suggest a location" : "Add a location")
                         }
                     }
                     .buttonStyle(.benah(.primary))

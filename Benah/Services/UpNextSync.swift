@@ -184,7 +184,7 @@ enum UpNextBuilder {
             return UpNextItem(id: id, module: .lammah, step: .lammahDateVote,
                               title: lammah.title, detail: "vote on a date",
                               progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnDate($0) }))
-        case .venueVote where !lammah.hasVotedOnVenue(uid):
+        case .venueVote where !lammah.hasVotedOnVenue(uid) && !lammah.skipped.contains(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahVenueVote,
                               title: lammah.title, detail: "vote on a place",
                               progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }))

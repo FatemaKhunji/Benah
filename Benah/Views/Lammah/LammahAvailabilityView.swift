@@ -266,7 +266,7 @@ struct LammahAvailabilityView: View {
                 Button { showAddDates = true } label: {
                     HStack(spacing: 6) {
                         BenahIconView(.calendar, size: 14)
-                        Text("Edit").benahFont(.labelM)
+                        Text("Edit free days").benahFont(.labelM).lineLimit(1)
                     }
                     .foregroundStyle(Color.benah.brandNavy)
                     .padding(.horizontal, Space.s12)
@@ -448,7 +448,7 @@ struct LammahAvailabilityView: View {
             Button("Open a vote") { Task { await startTimeVote() } }
                 .buttonStyle(.benah(.primary))
                 .disabled(isSaving)
-            Button("Choose the time myself") {
+            Button("Choose") {
                 timePick = nil
                 isPickingTime = true
             }
@@ -626,7 +626,7 @@ struct LammahAvailabilityView: View {
             }
         } else if needsDecision {
             BottomActionBar {
-                Button("Choose what to do") { showDecision = true }
+                Button("Choose") { showDecision = true }
                     .buttonStyle(.benah(.primary))
             }
         } else if isHost && lammah.canSelectAgreedDate {

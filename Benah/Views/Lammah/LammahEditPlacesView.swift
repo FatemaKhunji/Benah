@@ -31,7 +31,7 @@ struct LammahEditPlacesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("Change the places")
+                        Text("Edit locations")
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
@@ -45,7 +45,7 @@ struct LammahEditPlacesView: View {
                     Button { showAdd = true } label: {
                         HStack(spacing: Space.s8) {
                             BenahIconView(.plus, size: 16)
-                            Text("Add a place")
+                            Text("Add a location")
                         }
                     }
                     .buttonStyle(.benah(.secondary))
@@ -74,7 +74,7 @@ struct LammahEditPlacesView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(places.count == 1 ? "Go with this place" : "Start the vote again") }
+                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(places.count == 1 ? "Submit" : "Open a vote") }
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(isUnchanged || !(1...8).contains(places.count) || isSaving)

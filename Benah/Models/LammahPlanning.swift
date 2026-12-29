@@ -37,6 +37,9 @@ extension Lammah {
     var unavailable: [String] { unavailableIds ?? [] }
     var skipped: [String] { skippedIds ?? [] }
     var venueSkipped: [String] { venueSkippedIds ?? [] }
+    var areVenuesSubmitted: Bool { venuesSubmitted ?? isVenueVoteOpen }
+    /// Members who take part in votes. "Not sure yet" people only wait to hear what was decided.
+    var askedToVoteIds: [String] { memberIds.filter { !skipped.contains($0) } }
     /// Picked a place, or said they have no preference.
     func hasVotedOnVenue(_ userId: String) -> Bool { venueVotes[userId] != nil || venueSkipped.contains(userId) }
     /// Invited people the group is still waiting for before anything is decided.
@@ -117,13 +120,17 @@ extension Lammah {
 
     // MARK: Voting on the time (everyone is free that day, at different times)
 
-    /// The times people picked for the day being voted on.
+    /// The times people actually added for the day being sorted out. Someone who added no time
+    /// is free all the time, so they don't add options.
     var timeOptions: [DayPart] {
         guard let day = timeVoteDay ?? timeClashDay else { return [] }
-        let parts = availableMembers(on: day).flatMap { id -> [DayPart] in
-            (availability[id] ?? []).first { BenahTime.startOfDay($0.day) == BenahTime.startOfDay(day) }?.parts ?? []
+        let offered = Set(offeredParts(on: day))
+        let picks = availableMembers(on: day).map { id -> Set<DayPart> in
+            let mine = (availability[id] ?? []).first { BenahTime.startOfDay($0.day) == BenahTime.startOfDay(day) }
+            return Set(mine?.parts ?? []).intersection(offered)
         }
-        return Set(parts).sorted()
+        let added = picks.filter { $0 != offered }
+        return (added.isEmpty ? offered : added.reduce(into: Set<DayPart>()) { $0.formUnion($1) }).sorted()
     }
 
     /// The day the host has to sort out the time for, while free days are being collected.
@@ -267,7 +274,7 @@ extension Lammah {
     }
 
     /// Members who haven't voted on a place yet.
-    var waitingForVenueVote: [String] { memberIds.filter { !hasVotedOnVenue($0) || needsRevote($0) } }
+    var waitingForVenueVote: [String] { askedToVoteIds.filter { !hasVotedOnVenue($0) || needsRevote($0) } }
 
     var everyoneVotedOnDate: Bool { !votingMemberIds.isEmpty && waitingForDateVote.isEmpty }
 
@@ -564,12 +571,13 @@ extension Lammah {
         return counts[0].venue.id
     }
 
-    /// My vote would be the last and leave two or more places level.
-    func wouldCauseVenueTie(_ userId: String, voting venueId: String) -> Bool {
+    /// My answer would be the last and leave two or more places level. nil = no preference.
+    func wouldCauseVenueTie(_ userId: String, voting venueId: String?) -> Bool {
         guard stage == .venueVote, isVenueVoteOpen, awaitedInvitedIds.isEmpty,
               waitingForVenueVote == [userId] else { return false }
         var after = self
         after.venueVotes[userId] = venueId
+        if venueId == nil { after.venueSkippedIds = venueSkipped + [userId] }
         let counts = after.venueVoteCounts
         guard let top = counts.first?.voterIds.count else { return false }
         return counts.filter { $0.voterIds.count == top }.count > 1

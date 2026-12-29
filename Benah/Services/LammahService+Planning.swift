@@ -388,7 +388,7 @@ extension LammahService {
         if let day = lammah.confirmedDate {
             await notifyDateSet(day, lammah: lammah)
         } else {
-            await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
+            await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
                          body: "\(lammah.candidateDates.count) days to choose from.", lammah: lammah)
         }
     }
@@ -426,7 +426,7 @@ extension LammahService {
             lammah.dateVoteClosed = nil
             lammah.stage = .dateVote
         }
-        await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a time for \(lammah.title)",
+        await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "Vote on a time for \(lammah.title)",
                      body: "The day works for everyone. Pick the time you prefer.", lammah: lammah)
     }
 
@@ -438,13 +438,15 @@ extension LammahService {
             }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
             guard lammah.timeOptions.contains(part) else { throw LammahError.invalid("That time isn't one of the options") }
+            guard !lammah.skipped.contains(myId) else {
+                throw LammahError.invalid("You chose Not sure yet, so you're waiting for the result")
+            }
             guard !lammah.wouldCauseTimeTie(myId, voting: part) else {
                 throw LammahError.invalid("You can't cause a tie. Please choose another option.")
             }
             var votes = lammah.timeVotes ?? [:]
             votes[myId] = part.rawValue
             lammah.timeVotes = votes
-            lammah.skippedIds?.removeAll { $0 == myId }
             lammah.settleDateVote()
         }
         if let day = lammah.confirmedDate, lammah.stage != .dateVote {
@@ -575,7 +577,7 @@ extension LammahService {
             lammah.timeVotes = nil
             lammah.dateVoteClosed = nil
         }
-        await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
+        await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "Vote on a date for \(lammah.title)",
                      body: "\(days.count) \(days.count == 1 ? "day" : "days") to choose from.", lammah: lammah)
     }
 
@@ -590,6 +592,9 @@ extension LammahService {
             guard lammah.candidateDates.map(BenahTime.startOfDay).contains(day) else {
                 throw LammahError.invalid("That day isn't one of the options")
             }
+            guard !lammah.skipped.contains(myId) else {
+                throw LammahError.invalid("You chose Not sure yet, so you're waiting for the result")
+            }
             guard !lammah.wouldCauseTie(myId, voting: day) else {
                 throw LammahError.invalid("You can't cause a tie. Please choose another option.")
             }
@@ -601,7 +606,6 @@ extension LammahService {
                 lammah.revoteIds?.removeAll { $0 == myId }
             }
             lammah.dateVotes[myId] = day
-            lammah.skippedIds?.removeAll { $0 == myId }
             // Everyone has voted: the vote closes by itself and a clear winner is confirmed.
             lammah.settleDateVote()
         }
@@ -650,8 +654,11 @@ extension LammahService {
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
             if lammah.hostId != myId {
                 guard lammah.approach == .dateFirst, lammah.memberIds.contains(myId) else { throw LammahError.notHost }
-                guard lammah.venues.contains(where: { $0.suggestedBy == lammah.hostId }) else {
-                    throw LammahError.invalid("Wait for the host to add a place first")
+                guard lammah.areVenuesSubmitted else {
+                    throw LammahError.invalid("Wait for the host to submit their locations")
+                }
+                guard !lammah.skipped.contains(myId) else {
+                    throw LammahError.invalid("You chose Not sure yet, so you're waiting for the result")
                 }
                 guard !lammah.isVenueVoteOpen else {
                     throw LammahError.invalid("The vote has started, so places can't be added")
@@ -664,7 +671,7 @@ extension LammahService {
             if lammah.isVenueVoteOpen { lammah.venueVotes = [:]; lammah.venueSkippedIds = nil }
         }
         if lammah.isVenueVoteOpen {
-            await notify(lammah.memberIds, kind: .voteOpen, title: "A new place for \(lammah.title)",
+            await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "A new place for \(lammah.title)",
                          body: "\(newVenue.name) was added. Vote again.", lammah: lammah)
         } else if lammah.hostId != myId {
             await notify([lammah.hostId], kind: .general, title: "\(me.firstName) suggested a place",
@@ -691,6 +698,7 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
             lammah.venues = venues
+            lammah.venuesSubmitted = true
             lammah.clearRevote()
             lammah.venueVotes = [:]
             lammah.venueSkippedIds = nil
@@ -705,7 +713,7 @@ extension LammahService {
                          body: "\(lammah.confirmedWhenText ?? "Date set") at \(place.name). Add any children you're bringing.", lammah: lammah)
             return
         }
-        await notify(lammah.memberIds, kind: .voteOpen, title: "The places changed for \(lammah.title)",
+        await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "The places changed for \(lammah.title)",
                      body: "Vote again: \(venues.count) places to choose from.", lammah: lammah)
     }
 
@@ -747,19 +755,35 @@ extension LammahService {
         }
     }
 
+    /// Host: these are my locations. Members can now suggest theirs.
+    func submitVenues(_ lammahId: String) async throws {
+        let myId = me.id
+        let lammah = try await change(lammahId) { lammah in
+            guard lammah.hostId == myId else { throw LammahError.notHost }
+            guard lammah.stage == .venueVote, !lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
+            guard !lammah.venues.isEmpty else { throw LammahError.invalid("Add a location first") }
+            lammah.venuesSubmitted = true
+        }
+        guard lammah.approach == .dateFirst else { return }
+        await notify(lammah.askedToVoteIds.filter { $0 != myId }, kind: .general,
+                     title: "Locations are in for \(lammah.title)",
+                     body: "Suggest a location before the vote opens.", lammah: lammah)
+    }
+
     /// Host: members can now vote on the places.
     func openVenueVote(_ lammahId: String) async throws {
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
+            guard lammah.areVenuesSubmitted else { throw LammahError.invalid("Submit your locations first") }
             guard lammah.venues.count >= 2 else { throw LammahError.invalid("Add at least two places to vote on") }
             lammah.venueVoteOpen = true
             lammah.clearRevote()
             lammah.venueVotes = [:]
             lammah.venueSkippedIds = nil
         }
-        await notify(lammah.memberIds, kind: .voteOpen, title: "Vote on a place for \(lammah.title)",
+        await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "Vote on a place for \(lammah.title)",
                      body: "\(lammah.venues.count) places to choose from.", lammah: lammah)
     }
 
@@ -769,11 +793,14 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
+            guard !lammah.skipped.contains(myId) else {
+                throw LammahError.invalid("You chose Not sure yet, so you're waiting for the result")
+            }
             if let venueId {
                 guard lammah.venues.contains(where: { $0.id == venueId }) else { throw LammahError.invalid("That place was removed") }
-                guard !lammah.wouldCauseVenueTie(myId, voting: venueId) else {
-                    throw LammahError.invalid("You can't cause a tie. Please choose another option.")
-                }
+            }
+            guard !lammah.wouldCauseVenueTie(myId, voting: venueId) else {
+                throw LammahError.invalid("You can't cause a tie. Please choose another option.")
             }
             // A tie closes the vote, as with dates: it is the host's turn.
             guard lammah.venueTie.isEmpty else { throw LammahError.invalid("Voting is over. The host is choosing.") }

@@ -218,6 +218,17 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.confirmedParts, [.morning])
     }
 
+    func testOnlyTheTimesPeopleAddedAreOptions() {
+        var answers: [String: [DayTimes]] = [:]
+        for person in ["a", "b", "c", "d", "e"] { answers[person] = times([1], DayPart.allCases) }
+        answers["f"] = times([1], [.asr])
+        answers["g"] = times([1], [.isha])
+        var l = lammah(candidates: [1], answers: answers)
+        l.stage = .dateVote
+        l.timeVoteDay = day(1)
+        XCTAssertEqual(l.timeOptions, [.asr, .isha])
+    }
+
     func testTheLastVoterCannotTieTheTime() {
         let l = timeVote(votes: ["a": .morning], people: ["a", "b"])
         XCTAssertTrue(l.wouldCauseTimeTie("b", voting: .isha))
@@ -491,6 +502,20 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertNil(l.venueSelectedBeforeLastVote)
         let leading = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2"])
         XCTAssertTrue(leading.wouldCauseVenueTie("d", voting: "v2"))
+    }
+
+    func testTheLastAnswerCannotBeNoPreferenceWhenThatLeavesATie() {
+        var l = venueVote(votes: [:])
+        l.venueSkippedIds = ["a", "b", "c"]
+        XCTAssertTrue(l.wouldCauseVenueTie("d", voting: nil))
+        XCTAssertFalse(l.wouldCauseVenueTie("d", voting: "v1"))
+    }
+
+    func testSomeoneNotSureIsNotAskedToVoteOnThePlace() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1"])
+        l.skippedIds = ["d"]
+        XCTAssertEqual(l.askedToVoteIds, ["a", "b", "c"])
+        XCTAssertTrue(l.waitingForVenueVote.isEmpty)
     }
 
     func testSomeoneWithNoPreferenceIsNotWaitedFor() {

@@ -160,7 +160,7 @@ struct LammahAnswerOptions: View {
                 }
             }
             if notSure {
-                Text("You won't be counted and nobody will wait for you.")
+                Text("You won't vote. You'll be told what's decided.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }

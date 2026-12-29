@@ -361,7 +361,7 @@ struct HomeActivity: Identifiable, Hashable {
             subtitle = "\(day)Place vote · \(lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = !lammah.hasVotedOnVenue(uid) || lammah.needsRevote(uid)
+            needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnVenue(uid) || lammah.needsRevote(uid))
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"

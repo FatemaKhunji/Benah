@@ -49,7 +49,7 @@ struct LammahEditDatesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("Change the dates")
+                        Text("Edit free days")
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
@@ -91,7 +91,7 @@ struct LammahEditDatesView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(isCollecting ? "Save the new dates" : "Start the vote again") }
+                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(isCollecting ? "Save the new dates" : "Open a vote") }
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(picked == original || !(minimumDays...10).contains(picked.count) || isSaving)

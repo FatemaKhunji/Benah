@@ -93,6 +93,8 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var timeVotes: [String: String]?
     /// The host chose to decide without the people who haven't accepted yet. They can still join.
     var goingWithoutInvited: Bool?
+    /// true once the host has submitted their locations. Members can suggest their own from then on.
+    var venuesSubmitted: Bool?
     /// People who chose "no preference" in the place vote. Nobody waits for them.
     var venueSkippedIds: [String]?
     /// userId → true once they have said how many children they're bringing.

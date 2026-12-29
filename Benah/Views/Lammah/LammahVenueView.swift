@@ -5,9 +5,9 @@
 //
 // The "choose the place" step of a people-first Lammah (stage .venueVote). It works like the date
 // vote (LammahDateVoteView):
-//   Before the vote opens: the host adds or removes places, then goes with one or opens the vote.
-//                          Members wait. Once the host has added a place they can suggest their
-//                          own, and see only their own suggestions until the vote opens.
+//   Before the vote opens: the host adds or removes locations and taps Submit (one location is
+//                          simply chosen). Members wait; after Submit they can suggest their own,
+//                          and see only their own until the host taps "Open a vote".
 //   Vote open:             everyone picks one place, with the votes shown next to each. You stay
 //                          on the page after submitting and can change your vote.
 //                          The host also sees who has voted and can remind the rest.
@@ -46,6 +46,8 @@ struct LammahVenueView: View {
     @State private var showEditPlaces = false
     /// My choice would cause a tie (last voter).
     @State private var showWouldTie = false
+    /// Submitting a single location chooses it, so it's confirmed first.
+    @State private var showSingleSubmit = false
 
     /// Stands for "No preference" in the vote list.
     private static let noVote = "no-preference"
@@ -60,6 +62,8 @@ struct LammahVenueView: View {
     /// The vote closed with nobody choosing a place.
     private var nobodyPicked: Bool { lammah.venueVotes.isEmpty }
     private var tied: [Venue] { lammah.venueTie }
+    /// I said "Not sure yet": no voting, I wait for the result.
+    private var iSkipped: Bool { myId.map { lammah.skipped.contains($0) } ?? false }
     /// Members who voted outside the tie and can still be asked.
     private var outsiders: [String] { lammah.venueTieOutsiders }
     private var iMustRevote: Bool { lammah.stage == .venueVote && (myId.map(lammah.needsRevote) ?? false) }
@@ -120,8 +124,15 @@ struct LammahVenueView: View {
         .lammahPopup(isPresented: $showWouldTie) {
             LammahPopupHeader(title: "Please choose another option",
                               message: "You're the last to vote, and this choice would cause a tie.")
-            Button("Choose again") { showWouldTie = false }
+            Button("OK") { showWouldTie = false }
                 .buttonStyle(.benah(.primary))
+        }
+        .alert("Submit \(lammah.venues.first?.name ?? "this location")?", isPresented: $showSingleSubmit,
+               presenting: lammah.venues.first) { venue in
+            Button("Submit") { Task { await goWith(venue) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("With one location there's no vote. It will be the location.")
         }
         .task(id: tied.map(\.id)) {
             declinedRevote = false
@@ -146,13 +157,13 @@ struct LammahVenueView: View {
                 ForEach(lammah.venues) { venue in placeCard(venue) }
                 // Below the options, not above them.
                 addPlaceButton
-                if lammah.venues.count < 2 {
-                    Text(lammah.venues.isEmpty
-                         ? "Add one place to go with it, or two or more to vote."
-                         : "Go with this place, or add another to hold a vote.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
+                Text(lammah.areVenuesSubmitted && lammah.venues.count >= 2
+                     ? (lammah.approach == .dateFirst
+                        ? "Members can suggest locations now. Open a vote when you're ready."
+                        : "Open a vote when you're ready.")
+                     : "Add all your locations, then tap Submit.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
         } else {
             waitingRoom
@@ -162,14 +173,14 @@ struct LammahVenueView: View {
     /// Members don't see the places until the vote opens.
     private var waitingRoom: some View {
         let mine = lammah.venues.filter { $0.suggestedBy == myId }
-        let hostHasAdded = lammah.venues.contains { $0.suggestedBy == lammah.hostId }
         return VStack(spacing: Space.s16) {
             VStack(spacing: Space.s12) {
                 LammahIconTile(icon: .pin, size: 64)
-                Text("Waiting for location voting to start")
+                Text(iSkipped ? "Waiting for the location" : "Waiting for location voting to start")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
-                Text("You'll see all the places when \(names.firstName(lammah.hostId)) opens the vote.")
+                Text(iSkipped ? "You're not voting. You'll be told when it's decided."
+                              : "You'll see all the locations when \(names.firstName(lammah.hostId)) opens a vote.")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -199,7 +210,7 @@ struct LammahVenueView: View {
                 .benahCard()
             }
 
-            if hostHasAdded { addPlaceButton }
+            if lammah.areVenuesSubmitted && !iSkipped { addPlaceButton }
         }
     }
 
@@ -207,7 +218,7 @@ struct LammahVenueView: View {
         Button { showAdd = true } label: {
             HStack(spacing: Space.s8) {
                 BenahIconView(.plus, size: 16)
-                Text(isHost ? "Add a place" : "Suggest a place")
+                Text(isHost ? "Add a location" : "Suggest a location")
             }
         }
         .buttonStyle(.benah(.secondary))
@@ -268,9 +279,18 @@ struct LammahVenueView: View {
 
     private var voteSection: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            VStack(spacing: Space.s12) {
-                ForEach(options) { venue in voteRow(venue) }
-                noPreferenceRow
+            if iSkipped {
+                LammahPlanBanner(title: "You're not voting",
+                                 message: "You'll be told when the location is decided.")
+            } else {
+                // Not one of the locations, so it sits on top as its own button.
+                HStack {
+                    Spacer(minLength: 0)
+                    noPreferenceButton
+                }
+                VStack(spacing: Space.s12) {
+                    ForEach(options) { venue in voteRow(venue) }
+                }
             }
             // Who has voted is for the host. Everyone else just sees the votes next to each place.
             if isHost { progressCard }
@@ -279,19 +299,20 @@ struct LammahVenueView: View {
 
     /// Host: who has voted, and a reminder for the ones who haven't.
     private var progressCard: some View {
-        let done = lammah.memberCount - lammah.waitingForVenueVote.count
+        let voterCount = lammah.askedToVoteIds.count
+        let done = voterCount - lammah.waitingForVenueVote.count
         let waitingOthers = lammah.waitingForVenueVote.filter { $0 != myId }
         return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("\(done) of \(lammah.memberCount) voted")
+            Text("\(done) of \(voterCount) voted")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
-            ProgressView(value: Double(done), total: Double(max(lammah.memberCount, 1)))
+            ProgressView(value: Double(done), total: Double(max(voterCount, 1)))
                 .tint(Color.benah.lammahSolid)
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 ForEach(Array(lammah.memberIds.enumerated()), id: \.element) { index, id in
                     let voted = !lammah.waitingForVenueVote.contains(id)
-                    let skipped = lammah.venueSkipped.contains(id)
+                    let skipped = lammah.venueSkipped.contains(id) || lammah.skipped.contains(id)
                     LammahPlanMemberRow(userId: id, myId: myId,
                                         badge: skipped ? "Not voting" : (voted ? "Voted" : "Waiting"),
                                         tone: skipped ? .neutral : (voted ? .success : .warning))
@@ -358,24 +379,23 @@ struct LammahVenueView: View {
         }
     }
 
-    private var noPreferenceRow: some View {
+    private var noPreferenceButton: some View {
         let isSelected = selectedId == Self.noVote
         return Button { selectedId = Self.noVote } label: {
-            HStack(spacing: Space.s12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("No preference").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text("I won't vote").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer(minLength: Space.s8)
-                RadioView(isSelected: isSelected)
+            HStack(spacing: 6) {
+                if isSelected { BenahIconView(.check, size: 14) }
+                Text("No preference").benahFont(.labelM)
             }
-            .padding(Space.s16)
-            .background(isSelected ? Color.benah.lammahTint : Color.benah.bgSurface,
-                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .foregroundStyle(isSelected ? Color.benah.textOnBrand : Color.benah.textPrimary)
+            .padding(.horizontal, Space.s16)
+            .frame(height: 36)
+            .background(isSelected ? Color.benah.brandNavySolid : Color.benah.bgSurface, in: Capsule())
+            .overlay { Capsule().strokeBorder(isSelected ? Color.clear : Color.benah.borderStrong, lineWidth: 1) }
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .accessibilityHint("I won't vote on the location")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -414,7 +434,7 @@ struct LammahVenueView: View {
         }
         .buttonStyle(.benah(.primary))
         .disabled(isWorking)
-        Button("No, I'll decide") { declinedRevote = true }
+        Button("Choose") { declinedRevote = true }
             .buttonStyle(.benah(.secondary))
             .disabled(isWorking)
     }
@@ -468,7 +488,7 @@ struct LammahVenueView: View {
     @ViewBuilder
     private var tiePopup: some View {
         LammahPopupHeader(title: nobodyPicked ? "Nobody picked a place" : "It's a tie",
-                          message: "Go with one of these places, or change the places.")
+                          message: "Choose one of these locations, or edit the locations.")
         ForEach(tied) { venue in
             Button { tiePick = venue.id } label: {
                 HStack(spacing: Space.s12) {
@@ -497,11 +517,11 @@ struct LammahVenueView: View {
             Task { await confirm() }
         } label: {
             if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
-            else { Text("Go with this place") }
+            else { Text("Choose") }
         }
         .buttonStyle(.benah(.primary))
         .disabled(tiePick == nil || isWorking)
-        Button("Change the places") {
+        Button("Edit locations") {
             showPopup = false
             showEditPlaces = true
         }
@@ -517,14 +537,14 @@ struct LammahVenueView: View {
             // The pop-up was closed: open it again.
             if isHost {
                 BottomActionBar {
-                    Button("Choose what to do") { showPopup = true }
+                    Button("Choose") { showPopup = true }
                         .buttonStyle(.benah(.primary))
                 }
             }
         } else if lammah.isVenueVoteOpen && waitingForRevote {
             if isHost {
                 BottomActionBar {
-                    Button("Stop waiting and choose") {
+                    Button("Choose") {
                         Task { await run { try await $0.stopWaitingForRevote(lammah.id) } }
                     }
                     .buttonStyle(.benah(.secondary))
@@ -532,7 +552,7 @@ struct LammahVenueView: View {
                 }
             }
         } else if lammah.isVenueVoteOpen {
-            BottomActionBar {
+            if !iSkipped { BottomActionBar {
                 Button {
                     Task { await vote() }
                 } label: {
@@ -541,30 +561,24 @@ struct LammahVenueView: View {
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(selectedId == nil || selectedId == myVote || isWorking)
-            }
-        } else if isHost && lammah.venues.count >= 2 {
+            } }
+        } else if isHost && lammah.areVenuesSubmitted && lammah.venues.count >= 2 {
             BottomActionBar {
                 Button {
                     Task { await openVote() }
                 } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Open the vote") }
+                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Open a vote") }
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(isWorking)
-                let mine = lammah.venues.filter { $0.suggestedBy == lammah.hostId }
-                if mine.count == 1, let own = mine.first {
-                    Button("Go with \(own.name) without a vote") { Task { await goWith(own) } }
-                        .buttonStyle(.benah(.tertiary))
-                        .disabled(isWorking)
-                }
             }
-        } else if isHost, let only = lammah.venues.first {
-            // One place needs no vote.
+        } else if isHost && !lammah.venues.isEmpty {
             BottomActionBar {
                 Button {
-                    Task { await goWith(only) }
+                    if lammah.venues.count == 1 { showSingleSubmit = true }
+                    else { Task { await run { try await $0.submitVenues(lammah.id) } } }
                 } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Go with this place") }
+                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Submit") }
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(isWorking)

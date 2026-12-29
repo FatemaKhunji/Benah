@@ -38,7 +38,7 @@ struct LammahAddDatesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("Add free days")
+                        Text("Edit free days")
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)

@@ -340,9 +340,8 @@ struct AdminReportDetailView: View {
         }
         if person?.isLimited == true {
             Section {
-                TextField("e.g. Thank you for explaining. Please pay on time from now on.",
-                          text: $note, axis: .vertical)
-                    .lineLimit(2...4)
+                NoteField(placeholder: "e.g. Thank you for explaining. Please pay on time from now on.",
+                          text: $note, icon: "envelope")
             } header: {
                 Text("Message to \(report.reporterName) (optional)")
             } footer: {
@@ -461,18 +460,17 @@ struct AdminReportDetailView: View {
         }
 
         if chosen == .restrict {
-            Section("How long") {
-                Picker("How long", selection: $length) {
-                    ForEach(RestrictionLength.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+            Section("How long?") {
+                RestrictionLengthPicker(length: $length)
+                    .adminCardRow()
             }
         }
 
         Section {
-            TextField(outcome == .noAction ? "e.g. Sorted out with the host" : "What happened, e.g. rude messages to other members",
-                      text: $note, axis: .vertical)
-                .lineLimit(2...4)
+            NoteField(placeholder: outcome == .noAction ? "e.g. Sorted out with the host" : "What happened, e.g. rude messages to other members",
+                      text: $note,
+                      color: chosen == .warning ? Color.benah.warning : chosen == .restrict ? Color.benah.danger : Color.benah.brandNavy,
+                      tint: chosen == .warning ? Color.benah.warningTint : chosen == .restrict ? Color.benah.dangerTint : Color.benah.brandNavyTint)
             // Ready-made reasons (29 Dec, Sarah): the message already says "Please follow the
             // group's rules", so the note says what they did. The admin can still edit it.
             if outcome != .noAction {
@@ -564,8 +562,7 @@ struct AdminReportDetailView: View {
             } label: {
                 Label("Use a saved reply", systemImage: "text.bubble")
             }
-            TextField("Write your reply", text: $replyText, axis: .vertical)
-                .lineLimit(3...8)
+            NoteField(placeholder: "Write your reply", text: $replyText, icon: "arrowshape.turn.up.left")
         } header: {
             Text("Reply")
         } footer: {

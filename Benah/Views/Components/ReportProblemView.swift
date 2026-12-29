@@ -67,6 +67,9 @@ struct ReportProblemView: View {
     enum Target: Hashable { case group, person }
     @State private var target: Target?
     @State private var isWaiting = false
+    /// The host made the group, so they report people in it, not the group (29 Dec, Sarah).
+    @State private var hostId: String?
+    private var iAmHost: Bool { hostId != nil && hostId == session.currentUser?.id }
 
     /// Payments only come up where money moves now: a running Jam'iya, or a Qattah.
     private var hasMoney: Bool {
@@ -127,9 +130,21 @@ struct ReportProblemView: View {
             .task {
                 await names.load(memberIds, from: session.store)
                 await loadMine()
-                if module == .jamiya, payment == nil,
-                   let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
-                    isWaiting = j.status == .waiting
+                if payment == nil {
+                    switch module {
+                    case .jamiya:
+                        if let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
+                            isWaiting = j.status == .waiting
+                            hostId = j.hostId
+                        }
+                    case .lammah:
+                        hostId = (try? await session.store.get(Lammah.self, at: "\(FirestorePath.lammahs)/\(groupId)"))?.hostId
+                    case .qattah:
+                        hostId = (try? await session.store.get(Qattah.self, at: "\(FirestorePath.qattahs)/\(groupId)"))?.hostId
+                    case nil:
+                        break
+                    }
+                    if iAmHost { target = .person }
                 }
             }
         }
@@ -143,18 +158,23 @@ struct ReportProblemView: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                if payment == nil {
+                // Two buttons with icons (29 Dec, Sarah). A host only reports people.
+                if payment == nil, !iAmHost {
                     Section {
-                        choiceRow("The group", isOn: target == .group,
-                                  note: groupIsReported ? "Already reported" : nil) {
-                            if target != .group { target = .group; reason = ""; aboutId = nil }
-                        }
-                        if !others.isEmpty {
-                            choiceRow("A person in it", isOn: target == .person,
-                                      note: reportable.isEmpty ? "Everyone is already reported" : nil) {
-                                if target != .person { target = .person; reason = ""; aboutId = nil }
+                        HStack(spacing: Space.s12) {
+                            choiceCard("The group", icon: "person.3", isOn: target == .group,
+                                       note: groupIsReported ? "Already reported" : nil) {
+                                if target != .group { target = .group; reason = ""; aboutId = nil }
+                            }
+                            if !others.isEmpty {
+                                choiceCard("A person in it", icon: "person", isOn: target == .person,
+                                           note: reportable.isEmpty ? "All reported" : nil) {
+                                    if target != .person { target = .person; reason = ""; aboutId = nil }
+                                }
                             }
                         }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
                     } header: {
                         Text(mine.contains { $0.status == .open } ? "Report something else" : "What's it about?")
                     }
@@ -227,9 +247,8 @@ struct ReportProblemView: View {
             }
 
             Section {
-                TextField(item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
-                          text: $details, axis: .vertical)
-                    .lineLimit(3...8)
+                NoteField(placeholder: item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
+                          text: $details)
                 // The same words the admin uses in a warning (29 Dec, Sarah). Still editable.
                 let suggestions = AdminNoteTemplates.forMember(reason: item)
                 if !suggestions.isEmpty {
@@ -280,20 +299,35 @@ struct ReportProblemView: View {
                   .sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// A choice; with a note ("Already reported") it can't be chosen.
-    private func choiceRow(_ title: String, isOn: Bool, note: String? = nil,
-                           action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Space.s12) {
-                RadioMark(isOn: isOn && note == nil)
-                Text(title).foregroundStyle(note == nil ? Color.benah.textPrimary : Color.benah.textTertiary)
-                Spacer()
+    /// "The group" / "A person in it" as a card button with an icon. With a note
+    /// ("Already reported") it can't be chosen.
+    private func choiceCard(_ title: String, icon: String, isOn: Bool, note: String? = nil,
+                            action: @escaping () -> Void) -> some View {
+        let off = note != nil
+        return Button(action: action) {
+            VStack(spacing: Space.s8) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(off ? Color.benah.textTertiary : isOn ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                    .frame(width: 48, height: 48)
+                    .background(off ? Color.benah.bgSunken : isOn ? Color.benah.brandNavy : Color.benah.brandNavyTint,
+                                in: Circle())
+                Text(title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(off ? Color.benah.textTertiary : Color.benah.textPrimary)
                 if let note { StatusBadge(note, tone: .warning, showsDot: false) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Space.s16)
+            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isOn && !off ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: isOn && !off ? 2 : 1)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(note != nil)
+        .disabled(off)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 

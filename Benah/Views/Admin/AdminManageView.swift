@@ -377,7 +377,7 @@ struct AdminPauseSheet: View {
                 ForEach(PauseLength.choices(superAdmin: isSuperAdmin)) { Text($0.title).tag($0) }
             }
         } header: {
-            Text("How long")
+            Text("How long?")
         } footer: {
             Text(isSuperAdmin ? "It ends by itself at its time. You can end it sooner."
                               : "You can pause for 1 hour. For longer, ask the super admin.")

@@ -433,3 +433,34 @@ struct AdminReasonMenu: View {
         }
     }
 }
+
+/// "How long?": 7 days · 30 days · Until lifted as three buttons. Until lifted turns red when
+/// chosen, because it's the strongest (29 Dec, Sarah).
+struct RestrictionLengthPicker: View {
+    @Binding var length: RestrictionLength
+
+    var body: some View {
+        HStack(spacing: Space.s8) {
+            ForEach(RestrictionLength.allCases) { option in
+                let isOn = option == length
+                let color = option == .untilLifted ? Color.benah.danger : Color.benah.brandNavy
+                Button { length = option } label: {
+                    Label(option.title, systemImage: option == .untilLifted ? "lock" : "clock")
+                        .benahFont(.labelM)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
+                        .background(isOn ? color : Color.benah.bgSurface,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(isOn ? Color.clear : Color.benah.borderDefault, lineWidth: 1)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+    }
+}

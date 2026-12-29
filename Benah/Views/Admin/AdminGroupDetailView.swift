@@ -384,8 +384,8 @@ struct AdminRemoveMemberSheet: View {
                 }
 
                 Section("Reason (optional)") {
-                    TextField("e.g. Joined with a fake name", text: $note, axis: .vertical)
-                        .lineLimit(2...4)
+                    NoteField(placeholder: "e.g. Joined with a fake name", text: $note,
+                              color: Color.benah.danger, tint: Color.benah.dangerTint)
                     AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.removeMember)
                 }
             }

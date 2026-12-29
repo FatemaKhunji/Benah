@@ -402,7 +402,7 @@ struct AdminRestrictSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("How long") {
+                Section("How long?") {
                     ForEach(RestrictionLength.allCases) { option in
                         let isOn = option == length
                         Button { length = option } label: {
@@ -441,8 +441,8 @@ struct AdminRestrictSheet: View {
                 }
 
                 Section {
-                    TextField("What happened, e.g. not paying on time", text: $note, axis: .vertical)
-                        .lineLimit(2...4)
+                    NoteField(placeholder: "What happened, e.g. not paying on time", text: $note,
+                              color: Color.benah.danger, tint: Color.benah.dangerTint)
                     AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.behaviour)
                 } header: {
                     Text("Reason (optional)")

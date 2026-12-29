@@ -450,6 +450,8 @@ extension QattahRow.Badge {
     var text: String {
         switch self {
         case .actionNeeded: "Action needed"
+        case .sent: "Sent"
+        case .toCheck: "To check"
         case .unpaid: "Unpaid"
         case .paid: "Paid"
         case .notYet: "Not paid yet"
@@ -463,8 +465,8 @@ extension QattahRow.Badge {
 
     var tone: BadgeTone {
         switch self {
-        case .actionNeeded, .voteNow: .warning
-        case .unpaid: .danger
+        case .actionNeeded, .voteNow, .toCheck, .unpaid: .warning
+        case .sent: .info
         case .paid, .open: .success
         case .notYet: .neutral
         case .voting: .info

@@ -139,6 +139,10 @@ struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
     /// Cash only: the host who recorded it (the payer is the member who paid them).
     var recordedBy: String? = nil
+    /// Paid outside Benah: the BenefitPay or bank reference the payer typed.
+    var reference: String? = nil
+    /// A small photo of the payment (base64 JPEG), kept with the record.
+    var screenshotBase64: String? = nil
 }
 
 /// "Report a problem" from the group menu, handled by an administrator.

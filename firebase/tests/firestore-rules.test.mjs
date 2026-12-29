@@ -742,6 +742,77 @@ await t('Bob tells the host about his swap with Carol', 'allow', () => setDoc(do
 await t('Bob tells the host as if he were Carol', 'deny', () => setDoc(doc(B, 'users/alice/notifications/swapHost2'), swapNote('carol')));
 await t('Erin (not a member) tells the host about a swap', 'deny', () => setDoc(doc(db('erin'), 'users/alice/notifications/swapHost3'), swapNote('erin')));
 
+// ---------- Qattah payments the host checks ----------
+const qpay = (id, o = {}) => ({ id, payerId: 'bob', amount: 10000, method: 'cash', status: 'sent', sentAt: Timestamp.now(), hasProof: false, ...o });
+const qsend = (d, qid, p) => updateDoc(doc(d, `qattahs/${qid}`), { [`payments.${p.id}`]: p, paymentEdited: p.id });
+const qsendProof = (d, qid, p, proof = {}) => {
+  const b = writeBatch(d);
+  b.update(doc(d, `qattahs/${qid}`), { [`payments.${p.id}`]: p, paymentEdited: p.id });
+  b.set(doc(d, `qattahs/${qid}/paymentProofs/${p.id}`), { id: p.id, payerId: p.payerId, reference: 'BP-1', imageBase64: 'abc', createdAt: serverTimestamp(), ...proof });
+  return b.commit();
+};
+// The host answers: confirmed raises `paid` and saves the receipt in the same write.
+const qconfirm = (d, qid, id, payer, amount, newPaid, by = 'alice', receiptOver = {}) => {
+  const b = writeBatch(d);
+  b.update(doc(d, `qattahs/${qid}`), { [`payments.${id}.status`]: 'confirmed', [`payments.${id}.answeredBy`]: by,
+    [`payments.${id}.answeredAt`]: Timestamp.now(), paymentEdited: id, [`paid.${payer}`]: newPaid, lastPaymentId: id });
+  b.set(doc(d, `payments/${id}`), { payerId: payer, amount, method: 'benefitPay', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: by, ...receiptOver });
+  return b.commit();
+};
+const qreject = (d, qid, id, by = 'alice') => updateDoc(doc(d, `qattahs/${qid}`),
+  { [`payments.${id}.status`]: 'rejected', [`payments.${id}.answeredBy`]: by, [`payments.${id}.answeredAt`]: Timestamp.now(), paymentEdited: id });
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  await setDoc(doc(f, 'qattahs/w1'), { ...qat });
+  await setDoc(doc(f, 'qattahs/w2'), { ...qat, kind: 'target', total: 0, target: 50000, shares: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/w3'), { ...qat, status: 'closed' });
+  await setDoc(doc(f, 'qattahs/w4'), { ...qat, kind: 'itemised', shares: {}, picks: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/w5'), { ...qat, kind: 'target', total: 0, target: 50000, shares: {}, paid: {}, status: 'closed',
+    payments: { late: qpay('late', { amount: 3000 }) } });
+});
+await t('Bob records a cash payment for the host to check', 'allow', () => qsend(B, 'w1', qpay('wp1')));
+await t('Bob records a BenefitPay payment with its proof', 'allow', () => qsendProof(B, 'w1', qpay('wp2', { method: 'benefitPay', hasProof: true })));
+await t('Bob records a bank transfer without its proof', 'deny', () => qsend(B, 'w1', qpay('wp3', { method: 'bankTransfer', hasProof: true })));
+await t('Bob saves a BenefitPay proof with no screenshot', 'deny', () => qsendProof(B, 'w1', qpay('wp4', { method: 'benefitPay', hasProof: true }), { imageBase64: null }));
+await t('Bob saves a screenshot that is too big', 'deny', () => qsendProof(B, 'w1', qpay('wp5', { method: 'benefitPay', hasProof: true }), { imageBase64: 'a'.repeat(700001) }));
+await t('Bob records a payment already confirmed', 'deny', () => qsend(B, 'w1', qpay('wp6', { status: 'confirmed' })));
+await t('Bob records a payment in Carol\'s name', 'deny', () => qsend(B, 'w1', qpay('wp7', { payerId: 'carol' })));
+await t('Bob records more than his share', 'deny', () => qsend(B, 'w1', qpay('wp8', { amount: 20000 })));
+await t('Bob records a payment of 0', 'deny', () => qsend(B, 'w1', qpay('wp9', { amount: 0 })));
+await t('Bob backdates a payment', 'deny', () => qsend(B, 'w1', qpay('wp10', { sentAt: ago(3) })));
+await t('Bob records a payment and marks himself paid too', 'deny', () => updateDoc(doc(B, 'qattahs/w1'), { 'payments.wp11': qpay('wp11'), paymentEdited: 'wp11', 'paid.bob': 10000 }));
+await t('Bob changes another payment while recording his', 'deny', () => updateDoc(doc(B, 'qattahs/w1'), { 'payments.wp12': qpay('wp12'), 'payments.wp1.status': 'confirmed', paymentEdited: 'wp12' }));
+await t('Dave (not in it) records a payment', 'deny', () => qsend(D, 'w1', qpay('wp13', { payerId: 'dave' })));
+await t('Bob records a payment in a closed Qattah', 'deny', () => qsend(B, 'w3', qpay('wp14')));
+await t('Bob records a payment in a receipt split', 'deny', () => qsend(B, 'w4', qpay('wp15')));
+await t('Bob records a payment for the items he chose (receipt)', 'allow', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp18': qpay('wp18', { amount: 2500 }), paymentEdited: 'wp18', 'picks.bob': { i1: 100 }, 'shares.bob': 2500 }));
+await t('Bob records a receipt payment that is not what his items cost', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp19': qpay('wp19', { amount: 1000 }), paymentEdited: 'wp19', 'picks.bob': { i1: 100 }, 'shares.bob': 2500 }));
+await t('Bob records a receipt payment and marks it paid too', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp20': qpay('wp20', { amount: 2500 }), paymentEdited: 'wp20', 'picks.bob': { i1: 100 }, 'shares.bob': 2500, 'paid.bob': 2500 }));
+await t('Bob records a receipt payment and changes Carol\'s items', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp21': qpay('wp21', { amount: 2500 }), paymentEdited: 'wp21', 'picks.bob': { i1: 100 }, 'shares.bob': 2500, 'picks.carol': { i2: 100 } }));
+await t('Bob records a receipt payment without choosing any items', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp22': qpay('wp22', { amount: 2500 }), paymentEdited: 'wp22', 'picks.bob': {}, 'shares.bob': 2500 }));
+await t('Alice (host) records a payment for herself', 'deny', () => qsend(A, 'w1', qpay('wp16', { payerId: 'alice' })));
+await t('Bob contributes to a target collection for the host to check', 'allow', () => qsend(B, 'w2', qpay('wp17', { amount: 3000 })));
+await t('Bob reads his own proof', 'allow', () => getDoc(doc(B, 'qattahs/w1/paymentProofs/wp2')));
+await t('Alice (host) reads the proof', 'allow', () => getDoc(doc(A, 'qattahs/w1/paymentProofs/wp2')));
+await t('Carol reads Bob\'s proof', 'deny', () => getDoc(doc(C, 'qattahs/w1/paymentProofs/wp2')));
+await t('Bob confirms his own payment', 'deny', () => qconfirm(B, 'w1', 'wp1', 'bob', 10000, 10000, 'bob'));
+await t('Carol confirms Bob\'s payment', 'deny', () => qconfirm(C, 'w1', 'wp1', 'bob', 10000, 10000, 'carol'));
+await t('Alice confirms it but says Bob answered', 'deny', () => qconfirm(A, 'w1', 'wp1', 'bob', 10000, 10000, 'bob'));
+await t('Alice confirms it without the receipt', 'deny', () => updateDoc(doc(A, 'qattahs/w1'), { 'payments.wp1.status': 'confirmed', 'payments.wp1.answeredBy': 'alice', 'payments.wp1.answeredAt': Timestamp.now(), paymentEdited: 'wp1', 'paid.bob': 10000, lastPaymentId: 'wp1' }));
+await t('Alice confirms but raises Bob\'s paid by too much', 'deny', () => qconfirm(A, 'w1', 'wp1', 'bob', 10000, 20000));
+await t('Alice confirms with a receipt for the wrong amount', 'deny', () => qconfirm(A, 'w1', 'wp1', 'bob', 5000, 10000));
+await t('Alice confirms she received it', 'allow', () => qconfirm(A, 'w1', 'wp1', 'bob', 10000, 10000));
+await t('Alice answers the same payment again', 'deny', () => qreject(A, 'w1', 'wp1'));
+await t('Alice says she did not receive the other one', 'allow', () => qreject(A, 'w1', 'wp2'));
+await t('Bob reads his receipt', 'allow', () => getDoc(doc(B, 'payments/wp1')));
+await t('Bob says his own payment was not received', 'deny', () => qreject(B, 'w1', 'wp17', 'bob'));
+await t('Alice confirms a payment after the target closed', 'allow', () => qconfirm(A, 'w5', 'late', 'bob', 3000, 3000));
+
 // Collections: people are invited and answer first
 const inv = { ...qat, kind: 'flexible', total: 0, shares: {}, paid: {}, participantIds: ['alice', 'bob', 'carol'], invitedIds: ['bob', 'carol'] };
 await t('Alice creates a collection and invites Bob and Carol', 'allow', () => setDoc(doc(A, 'qattahs/in1'), inv));

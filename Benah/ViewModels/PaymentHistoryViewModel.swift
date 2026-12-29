@@ -70,6 +70,7 @@ final class PaymentHistoryViewModel {
             errorMessage = "Couldn't load your payments. Check your connection and try again."
         }
         isLoading = false
+        await SpendingLimitAlert.check(history: history, session: session)
     }
     
     /// Jam'iya payments live on the Jam'iya itself, so the history always shows their latest answer.

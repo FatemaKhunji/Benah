@@ -94,6 +94,9 @@ private struct QattahDetailContent: View {
     @State private var confirmAsk = false
     /// Opens the simulated payment sheet (P1): a fixed share, or a contribution (amount typed).
     @State private var paying: PayKind?
+    /// A payment the host is checking (opens the "Confirm payment" screen).
+    @State private var checking: QattahPayment?
+    @State private var showMyPayment = false
 
     private enum PayKind: String, Identifiable {
         case share, contribution, choice
@@ -118,6 +121,8 @@ private struct QattahDetailContent: View {
                 }
                 if qattah.mustAnswerClose(viewModel.uid) { closeRequestCard }
                 summaryCard
+                if !viewModel.paymentsToCheck.isEmpty { paymentsToCheckCard }
+                if viewModel.myWaitingPayment != nil || viewModel.myRefusedPayment != nil { myPaymentCard }
                 if qattah.kind == .itemised {
                     itemsCard
                 }
@@ -168,18 +173,40 @@ private struct QattahDetailContent: View {
             Text("\(viewModel.stillToAgreeNames) paid, so they need to agree before you can close it.")
         }
         .sheet(item: $paying) { kind in
+            if kind == .contribution && viewModel.isHost {
+                // The host holds the money: no method, no proof, nobody to confirm it.
+                QattahHostAddSheet(qattah: qattah, stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil) { amount in
+                    try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: .cash)
+                }
+            } else {
             SimulatedPaySheet(
-                title: kind == .share ? "Pay your share" : kind == .choice ? "Pay for your items" : "Contribute",
+                title: kind == .contribution ? "Contribute" : "Record payment",
                 paidTo: "\(viewModel.hostName == "yourself" ? "You" : viewModel.hostName) · \(qattah.title)",
                 amount: kind == .share ? viewModel.myAmountDue : kind == .choice ? viewModel.myChoiceCost.due : nil,
                 amountNote: qattah.kind == .target && viewModel.leftToTarget > .zero
                     ? "\(viewModel.leftToTarget.formatted()) still needed. Give any amount you like."
                     : "Give any amount you like.",
-                stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil
-            ) { amount, method in
-                if kind == .choice { return try await viewModel.payForChoice(amount, method: method) }
-                return try await QattahPaymentService(session: viewModel.session).pay(amount, into: qattah.id, method: method)
+                stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil,
+                hostFirstName: viewModel.isHost ? nil : viewModel.hostName.split(separator: " ").first.map(String.init)
+            ) { amount, method, reference, screenshot in
+                // A receipt: what I had is saved with the payment, and the host confirms it.
+                // (The host's own items are confirmed with "Chosen", not paid.)
+                if kind == .choice {
+                    return try await viewModel.recordPayment(amount, method: method, for: viewModel.myChoice,
+                                                             reference: reference, screenshot: screenshot)
+                }
+                // A member's payment waits for the host to confirm it. The host has nobody to
+                // confirm for them, so what the host gives into their own collection counts at once.
+                if !viewModel.isHost {
+                    return try await viewModel.recordPayment(amount, method: method, reference: reference, screenshot: screenshot)
+                }
+                return try await QattahPaymentService(session: viewModel.session)
+                    .pay(amount, into: qattah.id, method: method, reference: reference, screenshotBase64: screenshot)
             }
+            }
+        }
+        .sheet(item: $checking) { payment in
+            QattahPaymentCheckView(viewModel: viewModel, payment: payment) { checking = nil }
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -241,6 +268,87 @@ private struct QattahDetailContent: View {
         Task {
             if await viewModel.answerClose(agrees) {
                 toasts.show(agrees ? "You agreed to close it" : "It stays open")
+            }
+        }
+    }
+
+    /// Host: payments members recorded, waiting for the host to say if the money arrived.
+    private var paymentsToCheckCard: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            QattahCardTitle(title: "Payments to check", count: viewModel.paymentsToCheck.count)
+            ForEach(viewModel.paymentsToCheck) { payment in
+                Button { checking = payment } label: {
+                    HStack(spacing: Space.s12) {
+                        PaymentMethodIcon(method: payment.method)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(viewModel.name(for: payment.payerId))
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("\(payment.amount.formatted()) · \(payment.method.title)")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer()
+                        StatusBadge("To check", tone: .warning)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the payment to confirm it")
+            }
+            note("A payment only counts once you confirm you received it.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
+    }
+
+    /// Member: my payment is waiting for the host, or the host said it didn't arrive.
+    /// Looks like a Jam'iya debt: who I owe, the amount, and a small sheet when I tap it.
+    private var myPaymentCard: some View {
+        let payment = viewModel.myWaitingPayment ?? viewModel.myRefusedPayment
+        return Group {
+            if let payment {
+                let refused = viewModel.myWaitingPayment == nil
+                Button { showMyPayment = true } label: {
+                    VStack(alignment: .leading, spacing: Space.s12) {
+                        Text(refused ? "\(viewModel.hostName) didn't receive it"
+                                     : "Waiting for \(viewModel.hostName) to confirm")
+                            .benahFont(.title3)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: viewModel.hostName.initials)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                                    Text(viewModel.hostName).multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
+                                    Text(payment.amount.formatted()).lineLimit(1).fixedSize()
+                                }
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                Text("\(qattah.title) · \(refused ? "not received" : "sent")")
+                                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                            }
+                            RowArrow()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens your payment")
+                .benahCard()
+                .sheet(isPresented: $showMyPayment) {
+                    QattahMyPaymentSheet(payment: payment, hostName: viewModel.hostName,
+                                         qattahTitle: qattah.title, refused: refused) {
+                        showMyPayment = false
+                        // The pay sheet opens once this one has closed.
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(450))
+                            paying = qattah.isPicking ? .choice : .share
+                        }
+                    }
+                }
             }
         }
     }
@@ -316,7 +424,7 @@ private struct QattahDetailContent: View {
         } else {
             Button(cost.due > .zero ? "Pay \(cost.due.formatted())" : "Pay") { paying = .choice }
                 .buttonStyle(.benah(.primary))
-                .disabled(!(cost.due > .zero))
+                .disabled(!(cost.due > .zero) || viewModel.myWaitingPayment != nil)
         }
     }
 
@@ -536,17 +644,42 @@ private struct QattahDetailContent: View {
                 StatusBadge("Invited", tone: .info)
             } else if isPicking {
                 let hasChosen = qattah.shares[id] != nil
-                StatusBadge(!hasChosen ? "Not yet" : id == qattah.hostId ? "Chosen" : "Paid",
-                            tone: hasChosen ? .success : .neutral)
+                if id == qattah.hostId {
+                    StatusBadge(hasChosen ? "Chosen" : "Not yet", tone: hasChosen ? .success : .neutral)
+                } else if qattah.waitingPayment(of: id) != nil {
+                    waitingBadge
+                } else if qattah.hasPaid(id) {
+                    StatusBadge("Paid", tone: .success)
+                } else if hasChosen {
+                    // Chose items but the payment isn't confirmed (not sent yet, or not received).
+                    StatusBadge("Unpaid", tone: .warning)
+                } else {
+                    StatusBadge("Not yet", tone: .neutral)
+                }
             } else if isSplit {
-                StatusBadge(qattah.hasPaid(id) ? "Paid" : "Unpaid",
-                            tone: qattah.hasPaid(id) ? .success : .danger)
+                if qattah.hasPaid(id) {
+                    StatusBadge("Paid", tone: .success)
+                } else if qattah.waitingPayment(of: id) != nil {
+                    waitingBadge
+                } else {
+                    StatusBadge("Unpaid", tone: .warning)
+                }
             } else if showsAmounts || id == viewModel.uid {
-                StatusBadge(paid > .zero ? "Gave" : "Not yet",
-                            tone: paid > .zero ? .success : .neutral)
+                if paid == .zero, qattah.waitingPayment(of: id) != nil {
+                    waitingBadge
+                } else {
+                    StatusBadge(paid > .zero ? "Gave" : "Not yet",
+                                tone: paid > .zero ? .success : .neutral)
+                }
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// A payment is waiting for the host: the host sees "To check", everyone else "Sent".
+    @ViewBuilder
+    private var waitingBadge: some View {
+        if viewModel.isHost { StatusBadge("To check", tone: .warning) } else { StatusBadge("Sent", tone: .info) }
     }
 
     private var errorBinding: Binding<Bool> {

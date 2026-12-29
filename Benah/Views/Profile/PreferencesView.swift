@@ -4,9 +4,11 @@
 // Appearance is saved on this phone. Changes apply straight away, like iOS Settings.
 
 import SwiftUI
+import UIKit
 
 struct PreferencesView: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: PreferencesViewModel?
     /// false for administrators (task X4): no payment, turn or Lammah alerts to switch.
@@ -40,6 +42,16 @@ struct PreferencesView: View {
         .onAppear {
             if viewModel == nil { viewModel = PreferencesViewModel(session: session) }
         }
+        // Asked again when the person comes back from the iPhone's Settings.
+        .task { await refreshPermission() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await refreshPermission() } }
+        }
+    }
+
+    private func refreshPermission() async {
+        if viewModel == nil { viewModel = PreferencesViewModel(session: session) }
+        await viewModel?.refreshPermission()
     }
 
     // MARK: Sections
@@ -72,23 +84,60 @@ struct PreferencesView: View {
     }
     
     private func notificationsSection(_ viewModel: PreferencesViewModel) -> some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
+        // Grey until the iPhone allows notifications for Benah (and again if it is turned off there).
+        let allowed = viewModel.permission == .allowed
+        return VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("Notifications")
-            card {
-                toggleRow(icon: "bell", title: "All notifications", subtitle: nil,
-                          isOn: Binding(get: { viewModel.allNotificationsOn },
-                                        set: { on in Task { await viewModel.setAllNotifications(on) } }))
-            }
-            card {
-                ForEach(Array(NotificationTopic.allCases.enumerated()), id: \.element.id) { index, topic in
-                    if index > 0 { Divider() }
-                    toggleRow(icon: icon(for: topic), title: topic.title, subtitle: topic.subtitle,
-                              isOn: topicBinding(viewModel, topic))
+            permissionNote(viewModel)
+            VStack(alignment: .leading, spacing: Space.s8) {
+                card {
+                    toggleRow(icon: "bell", title: "All notifications", subtitle: nil,
+                              isOn: Binding(get: { viewModel.allNotificationsOn },
+                                            set: { on in Task { await viewModel.setAllNotifications(on) } }))
+                }
+                card {
+                    ForEach(Array(NotificationTopic.allCases.enumerated()), id: \.element.id) { index, topic in
+                        if index > 0 { Divider() }
+                        toggleRow(icon: icon(for: topic), title: topic.title, subtitle: topic.subtitle,
+                                  isOn: topicBinding(viewModel, topic))
+                    }
                 }
             }
-            .disabled(!viewModel.allNotificationsOn)
-            .opacity(viewModel.allNotificationsOn ? 1 : 0.5)
+            .disabled(!allowed)
+            .opacity(allowed ? 1 : 0.5)
         }
+    }
+
+    /// Why the switches are grey, and the button that fixes it.
+    @ViewBuilder
+    private func permissionNote(_ viewModel: PreferencesViewModel) -> some View {
+        switch viewModel.permission {
+        case .notAsked:
+            noteCard("Allow notifications so Benah can tell you about invitations and payments.",
+                     button: "Allow notifications") { Task { await viewModel.allowNotifications() } }
+        case .denied:
+            noteCard("Notifications are turned off for Benah in your iPhone Settings.",
+                     button: "Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+        case .unknown, .allowed:
+            EmptyView()
+        }
+    }
+
+    private func noteCard(_ text: String, button: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text(text)
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+            Button(button, action: action)
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.brandNavy)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Space.s16)
+        .background(Color.benah.bgSurface,
+                    in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
     // MARK: Pieces

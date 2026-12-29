@@ -156,7 +156,12 @@ final class MemberNames {
         guard let number = phones[id], !number.isEmpty else { return nil }
         return PhoneFormat.display(number)
     }
-    func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
+    /// Shown for someone who deleted their account.
+    static let deleted = "Deleted member"
+
+    func firstName(_ id: String) -> String {
+        name(id) == Self.deleted ? Self.deleted : (name(id).split(separator: " ").first.map(String.init) ?? "Member")
+    }
 
     /// In lists of payments: just "You" for me, so it never wraps.
     func you(_ id: String, me: String?) -> String { id == me ? "You" : name(id) }
@@ -177,9 +182,17 @@ final class MemberNames {
     func load(_ ids: [String], from store: DataStore) async {
         for id in ids where (names[id] == nil || phones[id] == nil) && !loading.contains(id) {
             loading.insert(id)
-            if let user = try? await store.get(AppUser.self, at: FirestorePath.user(id)) {
-                names[id] = user.fullName
-                phones[id] = user.phone
+            do {
+                if let user = try await store.get(AppUser.self, at: FirestorePath.user(id)) {
+                    names[id] = user.fullName
+                    phones[id] = user.phone
+                } else {
+                    // The profile is gone: that person deleted their account.
+                    names[id] = Self.deleted
+                    phones[id] = ""
+                }
+            } catch {
+                // Offline or refused: no name for now, tried again next time.
             }
             loading.remove(id)
         }

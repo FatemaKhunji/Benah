@@ -540,6 +540,12 @@ struct AdminActionLogView: View {
                             title: "Action log")
                     .adminListHeaderRow()
             }
+            // Under the title, like Accounts and Groups; it scrolls with the page.
+            Section {
+                AdminSearchField(text: $search, prompt: "Actions, names or groups")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
@@ -623,8 +629,6 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search actions, names or groups")
     }
 
     private var shown: [AdminAction] {
@@ -674,7 +678,7 @@ struct AdminActionLogView: View {
         return Button { onlyAdminId = id } label: {
             HStack(spacing: Space.s8) {
                 if id != nil { AvatarView(initials: name.initials, size: .small) }
-                Text(name.components(separatedBy: " ").first ?? name)
+                Text(chipName(name))
                     .benahFont(.labelM)
             }
             .padding(.horizontal, 12)
@@ -700,6 +704,15 @@ struct AdminActionLogView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// "Fatima", or "Fatima A." when two admins share a first name.
+    private func chipName(_ name: String) -> String {
+        let parts = name.split(separator: " ")
+        guard let first = parts.first else { return name }
+        let clash = admins.filter { $0.name.split(separator: " ").first == first }.count > 1
+        guard clash, parts.count > 1, let initial = parts.last?.first else { return String(first) }
+        return "\(first) \(initial)."
     }
 
     /// Each admin once, with the newest name they used (entries are newest first).

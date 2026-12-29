@@ -21,6 +21,8 @@ struct MainTabView: View {
     @State private var selection: AppTab = .home
     /// Goes up by one when the open tab is tapped again: its first screen scrolls to the top.
     @State private var reselects: [AppTab: Int] = [:]
+    /// The Jam'iya cards opening and closing like Apple Wallet.
+    @State private var wallet = JamiyaWallet()
     /// The pill in the tab bar, shared by every tab's copy of the bar.
     @State private var tabBarMotion = TabBarMotion()
 
@@ -101,6 +103,8 @@ struct MainTabView: View {
                     .ignoresSafeArea(.keyboard)
                     .environment(\.tabReselects, reselects[tab, default: 0])
                 }
+                .overlay { if tab == .jamiya { JamiyaWalletOverlay() } }
+                .environment(tab == .jamiya ? wallet : nil)
                 .tag(tab)
                 .toolbar(.hidden, for: .tabBar)
             }

@@ -253,35 +253,6 @@ struct BottomActionBar<Content: View>: View {
     }
 }
 
-/// Big screen title with an optional badge on the right, e.g. "Family Circle   • Active".
-struct JamiyaTitle: View {
-    let title: String
-    var subtitle: String? = nil
-    /// Under the title, and only when it says something the page doesn't show already.
-    var badge: String? = nil
-    var badgeTone: BadgeTone = .neutral
-    /// For VoiceOver, when there is no badge.
-    var spokenState: String? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            Text(title)
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityValue(spokenState ?? "")
-            if let subtitle {
-                Text(subtitle)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            if let badge { StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 /// At least 44 × 44, around the middle of whatever it's put on.
 private struct LargeTapArea: Shape {
     func path(in rect: CGRect) -> Path {

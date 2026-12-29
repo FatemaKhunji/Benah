@@ -146,16 +146,65 @@ enum JamiyaListGroup: Equatable, Sendable {
 
 /// The filter button on the Jam'iya tab, with the same names as its sections.
 enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
-    case all = "All", waiting = "Waiting to start", active = "In progress", completed = "Completed"
+    case all = "All", needsAction = "Needs action", waiting = "Waiting to start"
     var id: Self { self }
 
     /// Shown when nothing matches.
     var emptyText: String {
         switch self {
         case .all: "No Jam'iyas yet"
-        case .waiting: "No Jam'iyas waiting to start"
-        case .active: "No Jam'iyas in progress"
-        case .completed: "No completed Jam'iyas yet"
+        case .needsAction: "Nothing for you to do"
+        case .waiting: "Nothing waiting to start"
+        }
+    }
+
+    /// `swaps`: the Jam'iya's swap requests, once they're loaded.
+    func keeps(_ jamiya: Jamiya, for uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Bool {
+        switch self {
+        case .all: true
+        // Also when someone still owes me: I may have to remind them.
+        case .needsAction: jamiya.needsAction(from: uid, swaps: swaps, now: now) || jamiya.hasMoneyOwed(for: uid, now: now)
+        case .waiting: jamiya.status == .waiting || jamiya.hasNotStartedYet(now: now)
+        }
+    }
+}
+
+extension Jamiya {
+    /// I have to pay (again, when it was refused), repay, check a payment, choose a turn or answer a swap.
+    func needsAction(from uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Bool {
+        if swaps.needsMe(uid, in: self) { return true }
+        guard status != .waiting else { return mustChooseTurn(uid) }
+        return !paymentsToAnswer(by: uid).isEmpty || mustRepay(uid, now: now)
+            || needsToPay(uid, now: now) && !hasNotStartedYet(now: now)
+    }
+
+    /// I've joined, and it hasn't started: any free turn can be mine.
+    func mustChooseTurn(_ uid: String) -> Bool {
+        status == .waiting && joinedIds.contains(uid) && turns[uid] == nil && !freeTurns.isEmpty
+    }
+
+    /// My turn can still be swapped with someone's, so there can be swap requests.
+    func canHaveSwaps(_ uid: String) -> Bool {
+        guard let mine = turns[uid], canSwap(round: mine) else { return false }
+        return turns.contains { $0.key != uid && canSwap(round: $0.value) }
+    }
+
+    /// A debt I haven't sent a repayment for yet.
+    func mustRepay(_ uid: String, now: Date = .now) -> Bool {
+        ledger(now: now).debts(of: uid).contains(where: \.needsPayment)
+    }
+
+    /// An open debt, whether I owe it or am owed it. Finished Jam'iyas count too.
+    func hasMoneyOwed(for uid: String, now: Date = .now) -> Bool {
+        let ledger = ledger(now: now)
+        return !ledger.debts(of: uid).isEmpty || !ledger.debts(owedTo: uid).isEmpty
+    }
+
+    /// Finished, and nothing is left for me: it moves from the cards to the "Completed" row.
+    func isPutAway(for uid: String, now: Date = .now) -> Bool {
+        guard status == .completed, !hasMoneyOwed(for: uid, now: now) else { return false }
+        return !(payments ?? [:]).values.contains {
+            $0.status == .sent && [$0.memberId, $0.payerId, $0.receiverId].contains(uid)
         }
     }
 }

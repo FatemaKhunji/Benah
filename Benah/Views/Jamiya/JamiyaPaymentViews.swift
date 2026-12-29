@@ -599,9 +599,11 @@ struct MoneyOwedView: View {
                     .padding(.top, 120)
             } else {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    total(summary)
-                    section(bothWays ? "Owed to you" : nil, summary.owedToMe)
-                    section(bothWays ? "You owe" : nil, summary.iOwe)
+                    // One debt: its row has the amount already.
+                    let isOne = summary.owedToMe.count + summary.iOwe.count == 1
+                    if !isOne { total(summary) }
+                    section(bothWays || isOne ? "Owed to you" : nil, summary.owedToMe)
+                    section(bothWays || isOne ? "You owe" : nil, summary.iOwe)
                 }
                 .padding(Space.s20)
             }
@@ -655,9 +657,8 @@ struct MoneyOwedView: View {
                     Text(title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                 }
-                VStack(spacing: Space.s12) {
+                VStack(spacing: Space.s16) {
                     ForEach(debts) { debt in
-                        if debt != debts.first { Divider() }
                         DebtRow(debt: debt, myId: myId) { openDebt = debt }
                     }
                 }
@@ -677,7 +678,8 @@ struct DebtRow: View {
 
     var body: some View {
         let share = debt.share
-        let person = MemberNames.shared.name(share.memberId == myId ? share.creditorId : share.memberId)
+        let iOwe = share.memberId == myId
+        let person = MemberNames.shared.name(iOwe ? share.creditorId : share.memberId)
         let waiting = share.waitingPayment.map { $0.receiverId == myId ? " · to check" : " · sent" } ?? ""
         Button(action: open) {
             HStack(spacing: Space.s12) {
@@ -687,7 +689,8 @@ struct DebtRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
                         Text(person).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        Text(debt.amount.formatted()).lineLimit(1).fixedSize()
+                        Text(debt.amount.short).lineLimit(1).fixedSize()
+                            .foregroundStyle(iOwe ? Color.benah.danger : Color.benah.textPrimary)
                     }
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
@@ -701,6 +704,7 @@ struct DebtRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(iOwe ? "You owe this" : "Owed to you")
         .accessibilityHint("Opens this debt")
     }
 }
@@ -816,6 +820,7 @@ private struct CoverSheet: View {
             }
             .disabled(busy)
         }
+        .followsReminders(of: jamiya.id, isOn: jamiya.isHost(myId))
         .jamiyaPaymentSheets(jamiya, sheet: $form)
         // Covered or paid meanwhile: close, but never under an open form.
         .onChange(of: current == nil && form == nil, initial: true) { _, done in if done { dismiss() } }
@@ -826,8 +831,7 @@ private struct CoverSheet: View {
         busy = true
         defer { busy = false }
         // The usual reminder is about this round; a debt names its own round and who is owed.
-        problem = await JamiyaService(store: session.store, me: me).remindToPay([share], in: jamiya).isEmpty
-            ? "Couldn't send the reminder. Check your connection and try again." : nil
+        problem = JamiyaRemindLimit.problem(await JamiyaService(store: session.store, me: me).remindToPay([share], in: jamiya))
         if problem == nil { AccessibilityNotification.Announcement("Reminder sent").post() }
     }
 }
@@ -966,6 +970,7 @@ private struct DebtSheet: View {
             }
             .disabled(busy)
         }
+        .followsReminders(of: jamiya.id, isOn: !iOwe)
         .jamiyaPaymentSheets(jamiya, sheet: $form)
         .alert("Forgive this debt?", isPresented: $confirmForgive) {
             Button("Forgive", role: .destructive) { Task { await forgive(share) } }
@@ -1021,8 +1026,7 @@ private struct DebtSheet: View {
         guard let service, !busy else { return }
         busy = true
         defer { busy = false }
-        problem = await service.remindToPay([share], in: jamiya).isEmpty
-            ? "Couldn't send the reminder. Check your connection and try again." : nil
+        problem = JamiyaRemindLimit.problem(await service.remindToPay([share], in: jamiya))
         if problem == nil { AccessibilityNotification.Announcement("Reminder sent").post() }
     }
 

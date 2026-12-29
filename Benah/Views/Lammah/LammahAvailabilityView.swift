@@ -253,44 +253,48 @@ struct LammahAvailabilityView: View {
 
     private var waitingHeader: some View {
         HStack(alignment: .top, spacing: Space.s12) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Space.s4) {
                 heading(isHost && !lammah.waitingForAvailabilityIncludingInvited.isEmpty
                         ? "Waiting for replies" : "Your answer is in", isSection: true)
                 Text(isHost ? "You'll be told if there's something to decide."
                             : "You'll be told when the date is set.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: Space.s8)
-            // Adds more days for everyone: a small control, not a page-wide button.
+            Spacer(minLength: Space.s4)
+            // Adds more days for everyone: a small control level with the heading.
             if isHost {
                 Button { showAddDates = true } label: {
                     HStack(spacing: 6) {
                         BenahIconView(.calendar, size: 14)
                         Text("Edit free days").benahFont(.labelM).lineLimit(1)
                     }
+                    .fixedSize()
                     .foregroundStyle(Color.benah.brandNavy)
                     .padding(.horizontal, Space.s12)
-                    .frame(height: 36)
-                    .background(Color.benah.brandNavyTint, in: Capsule())
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 32)
+                    .background(Color.benah.brandNavyTint,
+                                in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                    // A 44-point tap area around the smaller shape.
+                    .padding(.vertical, 6)
                     .contentShape(Rectangle())
+                    .padding(.vertical, -6)
                 }
                 .buttonStyle(.plain)
                 .disabled(isSaving)
-                .accessibilityLabel("Edit free days")
             }
         }
     }
 
-    /// Every offered day with how many picked it, and a tick on the ones I picked.
+    /// Every offered day, earliest first: a date tile, whether I picked it, and how many did.
     private var daysCard: some View {
         let total = max(lammah.memberCount, 1)
         let mine = Dictionary(uniqueKeysWithValues: myAvailability.map { (BenahTime.startOfDay($0.day), $0.parts) })
         let list = lammah.candidateDates.map(BenahTime.startOfDay).sorted()
-        return VStack(alignment: .leading, spacing: Space.s4) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Days")
+                Text("Proposed days")
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
@@ -310,33 +314,39 @@ struct LammahAvailabilityView: View {
                     .overlay(alignment: .bottom) { if index < list.count - 1 { Divider() } }
             }
         }
-        .benahCard()
+        .padding(.horizontal, Space.s16)
+        .padding(.top, Space.s4)
+        .padding(.bottom, Space.s4)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .elevation(.card)
     }
 
     private func dayRow(_ day: Date, parts: [DayPart]?, total: Int) -> some View {
         let count = lammah.availableMembers(on: day).count
+        let isMine = parts != nil
+        let time = parts.flatMap { $0.isTimeSet ? $0.summary : nil }
         return HStack(spacing: Space.s12) {
-            ZStack {
-                if parts != nil {
-                    Circle().fill(Color.benah.lammahSolid)
-                    BenahIconView(.check, size: 12).foregroundStyle(Color.benah.textOnBrand)
-                } else {
-                    Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1.5)
-                }
-            }
-            .frame(width: 22, height: 22)
+            dayTile(day, isMine: isMine)
             VStack(alignment: .leading, spacing: 2) {
-                Text(day.lammahShortDay)
+                Text(day.formatted(Date.FormatStyle.dateTime.weekday(.wide).inBahrain))
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
-                if let parts, parts.isTimeSet {
-                    Text(parts.summary)
+                if isMine {
+                    HStack(spacing: Space.s4) {
+                        BenahIconView(.check, size: 11)
+                            .foregroundStyle(Color.benah.lammah)
+                        Text(["Your pick", time].compactMap { $0 }.joined(separator: " · "))
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                } else {
+                    Text("Not selected")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
             }
             Spacer(minLength: Space.s8)
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: Space.s4) {
                 Text("\(count) of \(total)")
                     .benahFont(.captionStrong)
                     .foregroundStyle(Color.benah.textSecondary)
@@ -348,7 +358,24 @@ struct LammahAvailabilityView: View {
         }
         .padding(.vertical, Space.s8)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(parts != nil ? "You picked this day" : "")
+    }
+
+    /// "DEC / 29" in a small rounded square, terracotta tint when I picked it.
+    private func dayTile(_ day: Date, isMine: Bool) -> some View {
+        VStack(spacing: 0) {
+            Text(day.formatted(Date.FormatStyle.dateTime.month(.abbreviated).inBahrain).uppercased())
+                .benahFont(.labelS)
+                .foregroundStyle(isMine ? Color.benah.lammah : Color.benah.textSecondary)
+            Text(day.formatted(Date.FormatStyle.dateTime.day().inBahrain))
+                .benahFont(.title3)
+                .foregroundStyle(isMine ? Color.benah.lammah : Color.benah.textPrimary)
+        }
+        .frame(minWidth: 44, minHeight: 46)
+        .background(isMine ? Color.benah.lammahTint : Color.benah.bgSunken,
+                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        // "Wednesday" alone doesn't say which one.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(day.lammahShortDay)
     }
 
     private var saveTitle: String {
@@ -540,10 +567,13 @@ struct LammahAvailabilityView: View {
                     Button { showInvite = true } label: {
                         HStack(spacing: Space.s4) {
                             BenahIconView(.plus, size: 14)
-                            Text("Add")
+                            Text("Add").benahFont(.labelM)
                         }
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.benah(.secondary, size: .small))
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Invite more people")
                 }
             }
@@ -557,14 +587,32 @@ struct LammahAvailabilityView: View {
                 }
             }
             if !waitingPeople.isEmpty {
-                Button("Send a reminder") { showReminder = true }
-                    .buttonStyle(.benah(.secondary, size: .small))
-                    .disabled(isSaving)
+                Button { showReminder = true } label: {
+                    HStack(spacing: Space.s8) {
+                        BenahIconView(.bell, size: 16)
+                        Text("Send a reminder")
+                    }
+                }
+                .buttonStyle(.benah(.secondary))
+                .disabled(isSaving)
             }
+            // Quieter than the reminder: a plain row of text.
             if !lammah.awaitedInvitedIds.isEmpty && lammah.waitingForAvailability.isEmpty {
-                Button("Decide without those who haven't joined") { Task { await goAheadWithoutInvited() } }
-                    .buttonStyle(.benah(.tertiary, size: .small))
-                    .disabled(isSaving)
+                Button { Task { await goAheadWithoutInvited() } } label: {
+                    HStack(spacing: Space.s8) {
+                        Text("Decide without those who haven't joined")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: Space.s8)
+                        BenahIconView(.chevron, size: 12)
+                            .foregroundStyle(Color.benah.textTertiary)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isSaving)
             }
         }
         .benahCard()
@@ -586,7 +634,7 @@ struct LammahAvailabilityView: View {
         let tone: BadgeTone = isUnavailable || isSkipping ? .neutral
             : (shared ? .success : (isInvited ? .neutral : .warning))
         return LammahPlanMemberRow(userId: id, myId: myId, badge: badge, tone: tone)
-            .padding(.vertical, Space.s8)
+            .padding(.vertical, Space.s4)
     }
 
     // MARK: - Bottom bar

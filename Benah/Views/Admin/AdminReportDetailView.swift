@@ -28,6 +28,16 @@ struct AdminReportDetailView: View {
     private var outcome: Report.Outcome { chosen ?? .noAction }
     @State private var length: RestrictionLength = .week
     @State private var note = ""
+    /// Reasons an admin can pick for a warning or a restriction, then edit.
+    static let noteTemplates = [
+        "Rude or hurtful messages to other members",
+        "Not paying on time",
+        "Not paying their share",
+        "Recording payments that weren't made",
+        "Sharing other members' details",
+        "Fake or misleading information",
+        "Spam or unwanted invitations",
+    ]
     @State private var confirm = false
     @State private var isWorking = false
     @State private var error: String?
@@ -414,15 +424,28 @@ struct AdminReportDetailView: View {
         }
 
         Section {
-            TextField(outcome == .noAction ? "e.g. Sorted out with the host" : "e.g. Didn't pay for two months",
+            TextField(outcome == .noAction ? "e.g. Sorted out with the host" : "What happened, e.g. rude messages to other members",
                       text: $note, axis: .vertical)
                 .lineLimit(2...4)
+            // Ready-made reasons (29 Dec, Sarah): the message already says "Please follow the
+            // group's rules", so the note says what they did. The admin can still edit it.
+            if outcome != .noAction {
+                Menu {
+                    ForEach(Self.noteTemplates, id: \.self) { text in
+                        Button(text) { note = text }
+                    }
+                } label: {
+                    Label("Use a ready reason", systemImage: "text.badge.plus")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.brandNavy)
+                }
+            }
         } header: {
             Text("Note (optional)")
         } footer: {
             Text(outcome == .noAction
                  ? "Only admins see the note. The reporter sees it was dealt with in Report a problem."
-                 : "The member sees the note in their notification. The reporter only sees it was dealt with.")
+                 : "Write what they did. The message already asks them to follow the group's rules. The reporter only sees it was dealt with.")
         }
 
         Section {

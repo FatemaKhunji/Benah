@@ -60,8 +60,8 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     var noticeKey: String? = nil
     /// The week whose "you still owe" reminders were sent.
     var debtNoticeWeek: Int? = nil
-    /// Payments the host was already asked to decide on.
-    var hostAskedIds: [String]? = nil
+    /// The last reminder sent to answer a payment: payment id → which day's (1 to 3).
+    var answerReminders: [String: Int]? = nil
 
     /// The pot one member receives each month.
     var payout: Money { monthlyContribution * memberCount }

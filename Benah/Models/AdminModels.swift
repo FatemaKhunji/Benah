@@ -17,6 +17,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
         /// The super admin turned another admin's access off or back on.
         case deactivateAdmin, reactivateAdmin
+        /// Answered a Jam'iya payment its receiver didn't (from a report).
+        case decidePayment
         /// A member's question was answered (only by the admin who took it).
         case answerQuestion
         /// A payment report: the host was asked to check the payment.
@@ -296,6 +298,14 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     }
 
     var canRemoveMembers: Bool { !removableIds.isEmpty }
+    /// Payments come up: a Jam'iya that started, or a Qattah (it collects from the start).
+    var hasMoney: Bool {
+        switch source {
+        case .jamiya(let j): j.status != .waiting
+        case .qattah: true
+        case .lammah: false
+        }
+    }
     var canClose: Bool { closeBlockedReason == nil }
     var canDelete: Bool { deleteBlockedReason == nil }
 
@@ -322,6 +332,7 @@ extension AdminAction {
         case .endAnnouncement: "Ended an announcement"
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
+        case .decidePayment: "Decided on a payment"
         case .answerQuestion: "Answered a question"
         case .remindHost: "Asked a host to check a payment"
         case .startReview: "Put a group under review"
@@ -339,11 +350,16 @@ extension Report.Outcome {
         }
     }
 
-    var detail: String {
+    var detail: String { detail(hasMoney: false) }
+
+    /// `hasMoney`: the group is a running Jam'iya or a Qattah, so payments come up.
+    func detail(hasMoney: Bool) -> String {
         switch self {
-        case .noAction: "Nothing was wrong, or it's already sorted. The reporter is told."
+        case .noAction: "Nothing was wrong, or it's already sorted. The reporter sees it in Report a problem."
         case .warning: "The member gets a warning notification. Nothing else changes."
-        case .restrict: "The member can't create or join groups for a while."
+        case .restrict: hasMoney
+            ? "The member can't create, join or accept new groups for a while. Their current groups keep running and they still pay what they owe."
+            : "The member can't create, join or accept new groups for a while. Their current groups keep working."
         }
     }
 
@@ -379,6 +395,166 @@ struct FeatureStatus: Codable, Hashable, Sendable {
     }
 
     var anyPaused: Bool { Module.allCases.contains(where: isPaused) }
+
+    // MARK: Emergency controls (28 Dec): what's paused, for whom, why, until when
+
+    /// The newer, finer pause for each feature (nil: nothing paused that way). Saved as
+    /// "jamiyaPause", "lammahPause", "qattahPause"; the rules read the same names.
+    var jamiyaPause: ModulePause? = nil
+    var lammahPause: ModulePause? = nil
+    var qattahPause: ModulePause? = nil
+
+    func pause(_ module: Module) -> ModulePause? {
+        switch module {
+        case .jamiya: jamiyaPause
+        case .lammah: lammahPause
+        case .qattah: qattahPause
+        }
+    }
+
+    mutating func setPause(_ module: Module, _ pause: ModulePause?) {
+        switch module {
+        case .jamiya: jamiyaPause = pause
+        case .lammah: lammahPause = pause
+        case .qattah: qattahPause = pause
+        }
+        set(module, paused: false)   // the old all-or-nothing switch isn't used any more
+    }
+
+    /// Is this action stopped for this member right now? `accountCreatedAt`: when their
+    /// account was made (a security pause only stops accounts newer than 7 days).
+    func blocks(_ module: Module, _ action: PauseAction, accountCreatedAt: Date?, now: Date = .now) -> Bool {
+        if isPaused(module) { return true }   // an old full pause, made before 28 Dec
+        guard let pause = pause(module), pause.isActive(at: now), pause.covers(action) else { return false }
+        return pause.appliesTo(accountCreatedAt: accountCreatedAt, now: now)
+    }
+}
+
+/// What a pause stops.
+enum PauseAction: String, Codable, Sendable { case create, join }
+
+/// Why a feature is paused. It decides who is stopped (see ModulePause.scope).
+enum PauseReason: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Scams, spam or fake groups: these come from new accounts, so only they're stopped.
+    case security
+    /// A bug: it affects everyone, so everyone is stopped.
+    case technical
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .security: "Security (scams, spam, fake groups)"
+        case .technical: "Technical problem (a bug)"
+        }
+    }
+    var whoIsStopped: String {
+        switch self {
+        case .security: "Only accounts newer than 7 days"
+        case .technical: "Everyone"
+        }
+    }
+    /// What members read when no note was written.
+    var defaultNote: String {
+        switch self {
+        case .security: "We're checking some suspicious activity."
+        case .technical: "We're fixing a problem."
+        }
+    }
+}
+
+/// How long a pause lasts. Normal admins: 1 hour at most; longer needs the super admin.
+enum PauseLength: String, CaseIterable, Identifiable, Sendable {
+    case hour, day, untilEnded
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .hour: "1 hour"
+        case .day: "1 day"
+        case .untilEnded: "Until I end it"
+        }
+    }
+    func end(from now: Date) -> Date? {
+        switch self {
+        case .hour: now.addingTimeInterval(3600)
+        case .day: now.addingTimeInterval(24 * 3600)
+        case .untilEnded: nil
+        }
+    }
+    /// What this admin may choose.
+    static func choices(superAdmin: Bool) -> [PauseLength] { superAdmin ? allCases : [.hour] }
+}
+
+/// One feature's pause. It ends by itself at `until` (the app and the rules both compare
+/// it with the time now), so a forgotten pause can't stay on.
+struct ModulePause: Codable, Hashable, Sendable {
+    var create = false
+    var join = false
+    var until: Date?
+    var reason: PauseReason = .technical
+    /// "newAccounts" for a security pause, "everyone" for a technical one (the rules read it).
+    var scope = "everyone"
+    var note: String?
+    var byName: String?
+    var startedAt: Date?
+    /// When it was ended (or ran out): Needs you watches for new reports for 24 hours after.
+    var endedAt: Date?
+
+    static let newAccountDays: Double = 7
+
+    init(create: Bool, join: Bool, until: Date?, reason: PauseReason, note: String?, byName: String?,
+         startedAt: Date?) {
+        self.create = create
+        self.join = join
+        self.until = until
+        self.reason = reason
+        self.scope = reason == .security ? "newAccounts" : "everyone"
+        self.note = note
+        self.byName = byName
+        self.startedAt = startedAt
+    }
+
+    /// Missing fields (an older document) count as "not set".
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        create = try c.decodeIfPresent(Bool.self, forKey: .create) ?? false
+        join = try c.decodeIfPresent(Bool.self, forKey: .join) ?? false
+        until = try c.decodeIfPresent(Date.self, forKey: .until)
+        reason = (try? c.decodeIfPresent(PauseReason.self, forKey: .reason)) ?? .technical
+        scope = try c.decodeIfPresent(String.self, forKey: .scope) ?? "everyone"
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        byName = try c.decodeIfPresent(String.self, forKey: .byName)
+        startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
+    }
+
+    var onlyNewAccounts: Bool { scope == "newAccounts" }
+
+    func isActive(at now: Date = .now) -> Bool {
+        (create || join) && (until.map { now < $0 } ?? true)
+    }
+
+    func covers(_ action: PauseAction) -> Bool { action == .create ? create : join }
+
+    func appliesTo(accountCreatedAt: Date?, now: Date = .now) -> Bool {
+        guard onlyNewAccounts else { return true }
+        guard let made = accountCreatedAt else { return false }
+        return now.timeIntervalSince(made) < Self.newAccountDays * 24 * 3600
+    }
+
+    /// When it stopped: ended by an admin, or its time ran out.
+    func finishedAt(now: Date = .now) -> Date? {
+        if let endedAt { return endedAt }
+        if let until, until <= now, create || join { return until }
+        return nil
+    }
+
+    /// "new groups and joining", "new groups", "joining".
+    func whatText(_ module: Module) -> String {
+        switch (create, join) {
+        case (true, true): "new \(module.pluralName) and joining"
+        case (true, false): "new \(module.pluralName)"
+        default: "joining \(module.pluralName)"
+        }
+    }
 }
 
 /// Manage → Announcements (task X5): one short message at the top of every member's Home.

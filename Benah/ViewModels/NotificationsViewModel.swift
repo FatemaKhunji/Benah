@@ -43,6 +43,9 @@ final class NotificationsViewModel {
         do {
             for try await items in session.notifications.listen(for: uid) {
                 state = .from(items) // NotificationService already sorts newest first
+                // Full names for the initials in the rows.
+                let senders = Set(items.filter(\.isAboutAPerson).compactMap(\.fromUserId))
+                if !senders.isEmpty { Task { await MemberNames.shared.load(Array(senders), from: session.store) } }
             }
         } catch {
             state = .failed(error.localizedDescription)
@@ -126,5 +129,26 @@ final class NotificationsViewModel {
             session.lastError = error.localizedDescription
             return false
         }
+    }
+}
+
+// MARK: - Whose initials a row shows
+
+extension AppNotification {
+    /// Someone joined or paid. Never a decision from Benah's team, which was sent by an admin.
+    var isAboutAPerson: Bool {
+        [.joinRequest, .paymentReceived].contains(kind)
+            && !AdminService.isBenahTeamMessage(self) && !title.hasPrefix("Benah's team")
+    }
+
+    /// The sender's full name. Until it's loaded, or in old notifications without a sender: the
+    /// full name some titles start with. nil shows the module's icon.
+    func personName(in names: [String: String]) -> String? {
+        guard isAboutAPerson else { return nil }
+        if let fromUserId, let name = names[fromUserId] { return name }
+        // "Sara recorded a payment" has only a first name, so it's not in this list.
+        return [" wants to join ", " paid for ", " marked you as paid "].lazy
+            .compactMap { title.range(of: $0) }.first
+            .map { String(title[..<$0.lowerBound]) }
     }
 }

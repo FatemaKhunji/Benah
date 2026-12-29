@@ -78,6 +78,7 @@ private struct QattahDetailContent: View {
 
     @Environment(ToastCenter.self) private var toasts
     @State private var confirmClose = false
+    @State private var confirmAsk = false
     /// Opens the simulated payment sheet (P1): a fixed share, or a contribution (amount typed).
     @State private var paying: PayKind?
 
@@ -102,6 +103,7 @@ private struct QattahDetailContent: View {
                         .foregroundStyle(Color.benah.textSecondary)
                         .benahCard()
                 }
+                if qattah.mustAnswerClose(viewModel.uid) { closeRequestCard }
                 summaryCard
                 if qattah.kind == .itemised {
                     itemsCard
@@ -135,13 +137,22 @@ private struct QattahDetailContent: View {
         .alert(closeTitle, isPresented: $confirmClose) {
             Button(isSplit ? "Close Qattah" : "End collection", role: .destructive) {
                 Task {
-                    await viewModel.close()
-                    toasts.show(isSplit ? "Qattah closed" : "Collection ended")
+                    if await viewModel.close() {
+                        toasts.show(isSplit ? "Qattah closed" : "Collection ended")
+                    }
                 }
             }
             Button(viewModel.leftToTarget > .zero ? "Continue collection" : "Cancel", role: .cancel) {}
         } message: {
             Text(closeMessage)
+        }
+        .alert("Ask to close?", isPresented: $confirmAsk) {
+            Button("Ask") {
+                Task { if let text = await viewModel.askToClose() { toasts.show(text) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(viewModel.stillToAgreeNames) paid, so they need to agree before you can close it.")
         }
         .sheet(item: $paying) { kind in
             SimulatedPaySheet(
@@ -196,6 +207,32 @@ private struct QattahDetailContent: View {
                           subtitle: "\(viewModel.isHost ? "You organise" : "From \(viewModel.hostName)") · \(qattah.kind.title)",
                           color: isLinked ? Color.benah.lammah : Color.benah.qattah,
                           tint: isLinked ? Color.benah.lammahTint : Color.benah.qattahTint)
+    }
+
+    /// Someone who paid: the host asks to close it.
+    private var closeRequestCard: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text("\(viewModel.hostName) wants to close this")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+            note("You've paid, so it only closes if you agree. After that nobody can pay any more.")
+            HStack(spacing: Space.s8) {
+                Button("Keep it open") { answerClose(false) }
+                    .buttonStyle(.benah(.secondary))
+                Button("Agree") { answerClose(true) }
+                    .buttonStyle(.benah(.primary))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
+    }
+
+    private func answerClose(_ agrees: Bool) {
+        Task {
+            if await viewModel.answerClose(agrees) {
+                toasts.show(agrees ? "You agreed to close it" : "It stays open")
+            }
+        }
     }
 
     /// How much is in. Who paid is in the participants list.
@@ -279,6 +316,10 @@ private struct QattahDetailContent: View {
         if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
             note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
         }
+        if qattah.closeRequestedAt != nil {
+            note(qattah.stillToAgree.isEmpty ? "Everyone who paid agreed. You can close it."
+                                             : "Waiting for \(viewModel.stillToAgreeNames) to agree to close it.")
+        }
         HStack(spacing: Space.s8) {
             if isSplit {
                 let count = viewModel.unpaidIds.count
@@ -291,8 +332,15 @@ private struct QattahDetailContent: View {
                 .disabled(count == 0 || viewModel.nextReminder != nil)
                 .accessibilityLabel(isPicking ? "Remind \(count) who haven't chosen" : "Remind \(count) who haven't paid")
             }
-            Button(isSplit ? "Close Qattah" : "End collection") { confirmClose = true }
-                .buttonStyle(.benah(.destructive))
+            if qattah.stillToAgree.isEmpty {
+                Button(isSplit ? "Close Qattah" : "End collection") { confirmClose = true }
+                    .buttonStyle(.benah(.destructive))
+            } else {
+                // Someone paid: it only closes when they agree.
+                Button(qattah.closeRequestedAt == nil ? "Ask to close" : "Ask again") { confirmAsk = true }
+                    .buttonStyle(.benah(.destructive))
+                    .disabled(qattah.nextCloseRequest() != nil)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)

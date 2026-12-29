@@ -196,11 +196,13 @@ private struct PaymentRow: View {
     let groupName: String?
     var body: some View {
         HStack(spacing: Space.s12) {
+            PaymentMethodIcon(method: record.method)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Text(detailText)
+                    .accessibilityLabel("\(detailText), \(record.method.title)")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }

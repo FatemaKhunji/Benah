@@ -4,8 +4,8 @@
 //   • Q3 custom split:         an amount per person that must add up to the total
 //   • Q4 target collection:    collect towards a goal
 //   • Q5 flexible collection:  no target, people give what they want
-//   • R1–R4 scanned receipt:   part of the two splits. A scan fills the bill total, and the
-//                              host can let everyone choose (and pay for) their own items
+//   • R1–R4 scanned receipt:   part of the two splits. A scan fills the bill total. In a
+//                              custom split everyone then chooses (and pays for) their items
 //
 // The host is always included. Members are picked with the shared PeoplePicker (the
 // phone's contacts that are on Benah), the same one Jam'iya uses.
@@ -18,8 +18,9 @@ import Observation
 final class QattahSetupViewModel {
     /// The type picked in "New Qattah".
     let kind: Qattah.Kind
-    /// Splits with a scanned receipt: everyone chooses the items they had.
-    var byItems = false
+    /// Custom split with a scanned receipt: everyone chooses the items they had. The type
+    /// picked decides it (an equal split only takes the total), so there is no switch.
+    private(set) var byItems = false
     /// What is saved: a split by items is stored as `itemised`.
     var savedKind: Qattah.Kind { byItems ? .itemised : kind }
 
@@ -114,13 +115,6 @@ final class QattahSetupViewModel {
         return Dictionary(uniqueKeysWithValues: zip(participantIds, parts))
     }
 
-    /// "BHD 5.000", or "BHD 3.333 – 3.334" when it doesn't divide evenly.
-    var shareText: String {
-        let shares = equalShares.values
-        guard let low = shares.min(), let high = shares.max() else { return Money.zero.formatted() }
-        return low == high ? low.formatted() : "\(low.formatted()) – \(high.plainText)"
-    }
-
     /// Custom split: what has been typed for each person (blank counts as zero).
     var customShares: [String: Money] {
         var shares: [String: Money] = [:]
@@ -187,8 +181,8 @@ final class QattahSetupViewModel {
         vatNeedsCheck = parsed.vatUncertain
         scannedTotal = parsed.total
         amountText = (parsed.total ?? receiptTotal).plainText
-        // Different amounts from a receipt: usually what each person had.
-        if items.isEmpty { byItems = false } else if kind == .custom { byItems = true }
+        // An equal split stays equal. Different amounts: everyone picks what they had.
+        byItems = kind == .custom && !items.isEmpty
         return true
     }
 
@@ -341,6 +335,9 @@ final class QattahSetupViewModel {
         }
 
         do {
+            if let me = session.currentUser {   // Manage → Emergency controls (task X5)
+                try await PauseCheck.ensureAllowed(.qattah, .create, me: me, store: session.store)
+            }
             try await session.store.create(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)")
             let hostName = session.currentUser?.fullName ?? "Someone"
             let body: String = switch savedKind {

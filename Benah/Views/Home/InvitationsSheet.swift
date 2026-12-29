@@ -71,8 +71,8 @@ struct InvitationsButton: View {
 struct InvitationsSheet: View {
     var jamiyas: [Jamiya] = []
     var lammahs: [Lammah] = []
-    /// The icon and tag that say which module an invitation is from.
-    /// Off in the Jam'iya tab, where they would be the same on every card.
+    /// The coloured icon that says which module an invitation is from.
+    /// Off in the Jam'iya and Lammah tabs, where it would be the same on every card.
     var showsModule = true
     let hostName: (String) -> String
 
@@ -91,10 +91,6 @@ struct InvitationsSheet: View {
                             Text("No invitations right now")
                                 .benahFont(.bodyMStrong)
                                 .foregroundStyle(Color.benah.textPrimary)
-                            Text("When someone invites you, it shows up here.")
-                                .benahFont(.bodyM)
-                                .foregroundStyle(Color.benah.textSecondary)
-                                .multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, Space.s32)
@@ -104,7 +100,8 @@ struct InvitationsSheet: View {
                                              showsModule: showsModule)
                     }
                     ForEach(lammahs) { lammah in
-                        LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId))
+                        LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId),
+                                             showsModule: showsModule)
                     }
                 }
                 .padding(Space.s20)
@@ -127,7 +124,7 @@ struct InvitationsSheet: View {
 
 // MARK: - Cards
 
-/// Icon tile, name and badge, the detail lines, then Decline · Accept.
+/// Icon tile, name, the detail lines, then Decline · Accept.
 private struct InvitationCardLayout: View {
     let module: Module
     let title: String
@@ -143,18 +140,15 @@ private struct InvitationCardLayout: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
-                if showsModule { ModuleIconTile(module: module) }
+                if showsModule {
+                    ModuleIconTile(module: module)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(module.displayName)
+                }
                 VStack(alignment: .leading, spacing: 2) {
-                    // Only the name shares its row with the badge.
-                    HStack(alignment: .top, spacing: Space.s8) {
-                        Text(title)
-                            .benahFont(.title3)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        Spacer(minLength: 0)
-                        if showsModule {
-                            StatusBadge(module.displayName, tone: module.badgeTone).fixedSize()
-                        }
-                    }
+                    Text(title)
+                        .benahFont(.title3)
+                        .foregroundStyle(Color.benah.textPrimary)
                     ForEach(details, id: \.self) { line in
                         Text(line)
                             .benahFont(.caption)
@@ -162,6 +156,7 @@ private struct InvitationCardLayout: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !about.isEmpty {
                 Text(about)
@@ -171,7 +166,7 @@ private struct InvitationCardLayout: View {
             }
             HStack(spacing: Space.s8) {
                 Button("Decline", action: onDecline)
-                    .buttonStyle(.benah(.secondary))
+                    .buttonStyle(.benah(.destructive))
                 Button("Accept", action: onAccept)
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
@@ -208,6 +203,13 @@ private struct JamiyaInvitationCard: View {
                              busy: busy,
                              onDecline: { confirmDecline = true },
                              onAccept: {
+                                 // Paused for me? Say so now, not after the 5 rule pages.
+                                 if FeatureFlags.shared.blocks(.jamiya, .join) {
+                                     toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya),
+                                                                    module: .jamiya, action: .join),
+                                                 tone: .danger, reduceMotion: reduceMotion)
+                                     return
+                                 }
                                  // The rules are accepted for each Jam'iya.
                                  showAgreement = true
                              })
@@ -252,6 +254,7 @@ private struct JamiyaInvitationCard: View {
 private struct LammahInvitationCard: View {
     let lammah: Lammah
     let hostName: String
+    let showsModule: Bool
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -261,8 +264,8 @@ private struct LammahInvitationCard: View {
 
     var body: some View {
         InvitationCardLayout(module: .lammah, title: lammah.title,
-                             details: [([lammah.dateRangeText].compactMap { $0 } + ["hosted by \(hostName)"])
-                                 .joined(separator: " · ")],
+                             details: [lammah.dateRangeText, "Hosted by \(hostName)"].compactMap { $0 },
+                             showsModule: showsModule,
                              about: lammah.description,
                              busy: busy,
                              onDecline: { confirmDecline = true },
@@ -296,6 +299,90 @@ private struct LammahInvitationCard: View {
             toasts.show("Invitation declined", tone: .info, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+}
+
+// MARK: - Opened invitation
+
+/// One invitation on its own screen, the same for Jam'iya and Lammah: who it is from,
+/// what it is about, then Accept and Decline at the bottom.
+struct InvitationDetailLayout: View {
+    struct Row { let icon: BenahIcon; let text: String }
+
+    let module: Module
+    let title: String
+    let hostName: String
+    let description: String
+    let rows: [Row]
+    let busy: Bool
+    let onDecline: () -> Void
+    let onAccept: () -> Void
+
+    @Environment(AppSession.self) private var session
+    @State private var confirmDecline = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                ModuleIconTile(module: module, size: 56)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text("You're invited")
+                        .benahFont(.overline)
+                        .foregroundStyle(module.color)
+                    Text(title)
+                        .benahFont(.title1)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Hosted by \(hostName)")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                if !description.isEmpty {
+                    Text(description)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                }
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    ForEach(rows, id: \.text) { row in
+                        HStack(alignment: .top, spacing: Space.s12) {
+                            BenahIconView(row.icon, size: 18)
+                                .foregroundStyle(module.color)
+                                .frame(width: 24)
+                            Text(row.text)
+                                .benahFont(.bodyM)
+                                .foregroundStyle(Color.benah.textPrimary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .benahCard()
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s16)
+            .padding(.bottom, Space.s24)
+        }
+        .safeAreaInset(edge: .bottom) {
+            BottomActionBar {
+                if session.isLimited {
+                    Text("Your account is restricted, so you can't accept invitations for now.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
+                }
+                Button("Accept invitation", action: onAccept)
+                    .buttonStyle(.benah(.primary))
+                    .needsConnection()
+                    .disabled(busy || session.isLimited)
+                Button("Decline") { confirmDecline = true }
+                    .buttonStyle(.benah(.destructive))
+                    .disabled(busy)
+            }
+        }
+        .alert("Decline the invitation?", isPresented: $confirmDecline) {
+            Button("Decline", role: .destructive, action: onDecline)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(hostName) will be notified.")
         }
     }
 }

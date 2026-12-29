@@ -81,7 +81,7 @@ struct JamiyaRoundView: View {
     private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
         switch action {
         case .payment(let payment): sheet = .payment(payment)
-        case .debt, .cover: openDebt = JamiyaDebt(share, in: jamiya)
+        case .debt, .cover, .receive: openDebt = JamiyaDebt(share, in: jamiya)
         case nil: break
         }
     }
@@ -124,6 +124,8 @@ struct ShareLine: Equatable {
     var badge: String
     var tone: BadgeTone
     var spoken: String? = nil
+    /// How it was paid, when `detail` says so.
+    var method: JamiyaPayment.Method? = nil
 
     /// `isPast`: the round is over, so a paid row says when and how.
     init(_ share: JamiyaShare, in jamiya: Jamiya, me: String?, isPast: Bool, name: (String) -> String) {
@@ -138,6 +140,7 @@ struct ShareLine: Equatable {
         case .paid:
             let paid = isPast ? share.paidBy.map { "\($0.sentAt.benahDayMonth) · \($0.method.title)" } : nil
             (detail, badge, tone) = (paid ?? amount, "Paid", .success)
+            method = isPast ? share.paidBy?.method : nil
         case .forgiven:
             (detail, badge, tone) = (isPast ? "Forgiven" : "Forgiven by \(first(share.creditorId))", "Settled", .success)
         case .cancelled:
@@ -147,7 +150,7 @@ struct ShareLine: Equatable {
             let covering = payment.kind == .cover ? "Covered by \(payment.payerId == me ? "you" : first(payment.payerId))" : nil
             // "To check" already says that I haven't confirmed it.
             detail = payment.receiverId == me ? covering ?? amount
-                : [covering, "\(first(payment.receiverId)) hasn't confirmed it yet"].compactMap(\.self).joined(separator: ". ")
+                : [covering, jamiya.waitingText(for: payment, me: me, receiver: first(payment.receiverId))].compactMap(\.self).joined(separator: ". ")
             (badge, tone) = toCheck ? ("To check", .warning) : ("Sent", .info)
         case .owed:
             detail = amount
@@ -187,6 +190,7 @@ struct ShareRow: View {
         case .payment: "Opens the payment"
         case .debt: "Opens this debt"
         case .cover: "Opens covering this payment"
+        case .receive: "Opens this payment, to say you got it in cash"
         case nil: ""
         }
     }
@@ -196,7 +200,7 @@ struct ShareRow: View {
         let line = ShareLine(share, in: jamiya, me: myId, isPast: isPast, name: names.name)
         let row = HStack(spacing: Space.s8) {
             MemberRow(name: names.you(share.memberId, me: myId), detail: line.detail, badge: line.badge, badgeTone: line.tone,
-                      badgeSpoken: line.spoken, avatarName: names.name(share.memberId))
+                      badgeSpoken: line.spoken, avatarName: names.name(share.memberId), detailMethod: line.method)
                 .padding(.vertical, 2)
             if action != nil || keepsArrowSpace { RowArrow().opacity(action == nil ? 0 : 1) }
         }
@@ -256,12 +260,17 @@ struct RoundRow: View {
 
     private var badge: (text: String, tone: BadgeTone) {
         let unpaid = jamiya.unpaidCount(inRound: round)
-        let count: (String, BadgeTone) = unpaid == 0 ? ("Settled", .success) : ("\(unpaid) unpaid", .warning)
+        let unanswered = jamiya.unansweredCount(inRound: round)
+        let count: (String, BadgeTone) = unpaid > 0 ? ("\(unpaid) unpaid", .warning)
+            : unanswered > 0 ? ("\(unanswered) not confirmed", .info) : ("Settled", .success)
         let earlier = jamiya.earlierRounds(for: myId)
         guard showsMyDebts else {
-            // Only what isn't above: the host answering for someone else.
-            let forOthers = earlier.items.contains { $0.round == round && $0.opensPayment && $0.receiverId != myId }
-            return forOthers ? ("To check", .warning) : count
+            // Only what isn't above: a payment that waits for its answer, but isn't a debt of mine or to me.
+            let waiting = earlier.items.filter { item in
+                item.round == round && !(item.share.isOpenDebt && [item.share.memberId, item.share.creditorId].contains(myId))
+            }
+            if waiting.contains(where: \.opensPayment) { return ("To check", .warning) }
+            return waiting.isEmpty ? count : ("Sent", .info)
         }
         switch earlier.status(ofRound: round) {
         case .toCheck: return ("To check", .warning)

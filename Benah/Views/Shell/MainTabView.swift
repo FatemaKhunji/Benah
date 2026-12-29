@@ -50,8 +50,12 @@ struct MainTabView: View {
             guard let uid = session.userId else { return }
             // Paused features and announcements from the admin's Manage tab (task X5).
             FeatureFlags.shared.start(store: session.store)
+            FeatureFlags.shared.accountCreatedAt = session.currentUser?.createdAt
             LocalNotifier.shared.isMuted = { [session] groupId in
                 session.currentUser?.hasMuted(groupId) ?? false
+            }
+            LocalNotifier.shared.allows = { [session] event in
+                !event.isReminder || session.currentUser?.wantsNotifications(about: .paymentReminders) ?? true
             }
             LocalNotifier.shared.start(userId: uid, notifications: session.notifications)
             // First log in on a new phone (no sign-up here, so the permissions screen never

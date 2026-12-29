@@ -1,6 +1,6 @@
 // JamiyaTermsView.swift
 // The terms sheet shown before creating or joining a Jam'iya:
-// 4 key points with icons, then the rules that matter most with "Agree and …" and "Decline".
+// one or two key points with icons, then the rules that matter most with "Agree and …" and "Decline".
 // JamiyaRulesView has all the rules (also in the ⋯ menu of a running Jam'iya).
 // Draft text, reviewed by the team (see the "Jam'iya: ila Bank analysis" doc).
 
@@ -9,18 +9,14 @@ import SwiftUI
 enum JamiyaTerms {
     enum Purpose { case create, join }
 
+    /// Only what the last card (`mustKnow`) doesn't say.
     static func keyPoints(for purpose: Purpose) -> [(icon: BenahIcon, title: String, text: String)] {
         switch purpose {
         case .create:
             [(.users, "You're the host", "You manage it and invite only people you trust."),
-             (.calendar, "Everyone pays monthly", "Everyone pays on time every month until the last payout."),
-             (.bank, "Benah isn't a bank", "Benah helps you organise the Jam'iya, but it doesn't hold money or guarantee that members pay."),
-             (.lock, "It runs to the end", "Once it starts, it runs until everyone is paid.")]
+             (.calendar, "Everyone pays monthly", "Everyone pays on time every month until the last payout.")]
         case .join:
-            [(.calendar, "You pay every month", "You'll pay on time every month until the last payout."),
-             (.users, "Members can miss payments", "Another member may not pay; you accept that risk."),
-             (.bank, "Benah isn't a bank", "Benah helps you organise the Jam'iya, but it doesn't hold money or guarantee that members pay."),
-             (.lock, "Leaving", "You can leave before it starts, not after.")]
+            [(.calendar, "You pay every month", "You'll pay on time every month until the last payout.")]
         }
     }
 
@@ -29,15 +25,16 @@ enum JamiyaTerms {
         "Benah doesn't move any money. You pay outside the app and only record it here.",
         "If you're more than 3 days late, the payment becomes a debt.",
         "You can't leave or be replaced after it starts.",
-        "Benah can remind people, but can't make them pay.",
+        "Benah can remind people, but can't make them pay. You accept that risk.",
     ]
 
     static let rules: [(icon: BenahIcon, title: String, rules: [String])] = [
         (.card, "Paying", [
             "Benah doesn't move any money. You pay outside the app, then record it here.",
-            "Each round, everyone else pays the receiver one full payment.",
+            "Each round, everyone else pays the receiver the full amount once, in one payment. No part payments.",
             "Record it with a reference and screenshot. For cash, both are optional.",
-            "Receivers: check your bank or BenefitPay before you confirm. If you don't answer in 3 days, the host decides.",
+            "Receivers: check your bank or BenefitPay, then confirm. You'll get reminders.",
+            "No answer after 3 days? The payer can report it. Benah's team checks the screenshot and decides.",
         ]),
         (.clock, "Missing a payment", [
             "You have 3 days after the due date, with reminders.",
@@ -133,7 +130,7 @@ struct JamiyaTermsSheet: View {
                     }
                     .buttonStyle(.benah(.primary))
                     if isLast {
-                        Button("Decline") { dismiss() }.buttonStyle(.benah(.secondary))
+                        Button("Decline") { dismiss() }.buttonStyle(.benah(.destructive))
                     }
                     Button("Read all the rules") { showFullTerms = true }
                         .buttonStyle(.benah(.tertiary))

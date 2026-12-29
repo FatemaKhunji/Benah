@@ -10,6 +10,8 @@ enum ReportReason {
     static let notPaying = "Someone isn't paying"
     static let wrongAmount = "Wrong amount or share"
     static let fakeProof = "Scam or fake proof"
+    // About the group itself
+    static let fakeGroup = "Fake or scam group"
     // Everything else
     static let behaviour = "A member is behaving badly"
     static let wrongInfo = "Wrong information in the group"
@@ -37,6 +39,19 @@ enum ReportReason {
     /// Reports that can't be sent without choosing the member.
     static func needsPerson(_ reason: String) -> Bool {
         [notPaying, behaviour].contains(reason)
+    }
+
+    /// The host can check these: the payments, or the group's own details.
+    static func hostCanCheck(_ reason: String) -> Bool { isPayment(reason) || reason == wrongInfo }
+
+    /// Report a problem asks first: the group itself, or a person in it (28 Dec, Sarah).
+    /// `hasMoney`: a running Jam'iya, or a Qattah (it collects from the start). Never a
+    /// Lammah, never a Jam'iya still waiting for members: then nothing mentions payments.
+    static func groupReasons(hasMoney: Bool) -> [String] {
+        hasMoney ? [fakeGroup, wrongAmount, wrongInfo, other] : [fakeGroup, wrongInfo, other]
+    }
+    static func personReasons(hasMoney: Bool) -> [String] {
+        hasMoney ? [fakeProof, notPaying, behaviour, other] : [behaviour, other]
     }
 
     static func isPayment(_ reason: String) -> Bool {
@@ -69,6 +84,8 @@ enum ReportTab: String, CaseIterable, Identifiable, Sendable {
 
 /// Reports screen, on top: what kind of thing members sent.
 enum ReportKind: String, CaseIterable, Identifiable, Sendable {
+    /// Everything members sent: reports, appeals and questions together.
+    case all
     /// Problems from "Report a problem" in a group.
     case reports
     /// Restricted members asking to lift their restriction.
@@ -78,6 +95,7 @@ enum ReportKind: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .all: "All"
         case .reports: "Reports"
         case .appeals: "Appeals"
         case .questions: "Questions"
@@ -86,6 +104,7 @@ enum ReportKind: String, CaseIterable, Identifiable, Sendable {
 
     func matches(_ report: Report) -> Bool {
         switch self {
+        case .all: true
         case .reports: !report.isAppeal && !report.isAsk
         case .appeals: report.isAppeal
         case .questions: report.isAsk

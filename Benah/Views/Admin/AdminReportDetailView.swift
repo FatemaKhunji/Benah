@@ -3,6 +3,7 @@
 //
 //   What was reported · in which group (opens the group page) · by whom · when
 //   Who it's about: picked from the group's members (the reporter doesn't name anyone)
+//   The payment, if it was reported from one (ReportedPaymentSection)
 //   Outcome: No action needed · Send a warning · Restrict the account (7 / 30 days / until lifted)
 //   Note (optional) → Resolve: Face ID, then the people involved are told and it's logged.
 //
@@ -17,9 +18,14 @@ struct AdminReportDetailView: View {
     @State private var group: AdminGroup?
     /// The report names a group that doesn't exist any more (the host or an admin deleted it).
     @State private var groupGone = false
+    /// The group's review, for "Put the group under review" on a report about the group.
+    @State private var review: GroupReview?
     @State private var members: [AppUser] = []
     @State private var aboutId: String?
-    @State private var outcome: Report.Outcome = .noAction
+    /// Nothing is chosen when the report opens: the admin picks one, then Resolve works.
+    @State private var chosen: Report.Outcome?
+    @State private var confirmCloseQuestion = false
+    private var outcome: Report.Outcome { chosen ?? .noAction }
     @State private var length: RestrictionLength = .week
     @State private var note = ""
     @State private var confirm = false
@@ -98,15 +104,34 @@ struct AdminReportDetailView: View {
             .padding(.vertical, Space.s4)
 
             if let group {
+                // Just a way in: the group's page shows its host, dates and status.
                 NavigationLink {
                     AdminGroupDetailView(group: group,
-                                         people: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+                                         people: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }),
+                                         showsControls: false)
                 } label: {
-                    AdminGroupRow(group: group, hostName: members.first { $0.id == group.hostId }?.fullName,
-                                  openReports: 0)
+                    HStack(spacing: Space.s12) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(group.module.tint)
+                            .frame(width: 36, height: 36)
+                            .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.color) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.name)
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("Open the group")
+                                .benahFont(.caption)
+                                .foregroundStyle(group.module.color)
+                        }
+                    }
                 }
             } else if let name = report.groupName {
-                LabeledContent("Group", value: "\(name) (no longer exists)")
+                Label("\(name) was deleted", systemImage: "trash")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.benah.bgSunken, in: Capsule())
             }
         }
     }
@@ -119,15 +144,17 @@ struct AdminReportDetailView: View {
         Section {
             if let handler = report.handlerId {
                 if handler == myId {
-                    Label("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark")
-                        .foregroundStyle(Color.benah.brandNavy)
-                    Button("Give it back") { Task { await release() } }
+                    statusBanner("You're handling this \(report.noun)", systemImage: "person.crop.circle.badge.checkmark",
+                                 color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                    Button { Task { await release() } } label: {
+                        Label("Give it back", systemImage: "arrow.uturn.backward")
+                    }
                         .adminActionButton(.secondary)
                         .disabled(isWorking)
                 } else {
-                    Label("\(report.handlerName ?? "Another admin") is handling this \(report.noun)",
-                          systemImage: "person.crop.circle")
-                        .foregroundStyle(Color.benah.textSecondary)
+                    statusBanner("\(report.handlerName ?? "Another admin") is handling this \(report.noun)",
+                                 systemImage: "person.crop.circle",
+                                 color: Color.benah.textSecondary, tint: Color.benah.bgSunken)
                 }
             } else {
                 Button { Task { await take() } } label: {
@@ -148,40 +175,107 @@ struct AdminReportDetailView: View {
         }
     }
 
+    /// A report about the group itself (not a person): the admin can stop new people joining
+    /// while they look into it, right here, without going to the group's page.
+    @ViewBuilder private var groupReviewSection: some View {
+        if let group, report.aboutUserId == nil, !AdminService.mattersWithoutGroup(report) || report.reason == ReportReason.fakeGroup {
+            Section {
+                // Opens the review page: the button and what's happening in the group.
+                // The card draws its own arrow, so the list's arrow is hidden (an invisible
+                // link behind the card); otherwise there would be two.
+                ZStack {
+                    NavigationLink {
+                        AdminGroupReviewView(group: group,
+                                             names: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+                    } label: { EmptyView() }
+                    .opacity(0)
+                    AdminControlCard(title: review == nil ? "Put the group under review" : "Under review",
+                                     detail: review.map { "Since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). See what's happening, or end it." }
+                                        ?? "See what's happening in the group, and stop new people joining while you look.",
+                                     icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
+                                     showsChevron: true)
+                        .allowsHitTesting(false)
+                }
+                .adminCardRow()
+            } header: {
+                Text("The group")
+            }
+            .task(id: group.id) {
+                do {
+                    for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
+                        review = item
+                    }
+                } catch {}
+            }
+        }
+    }
+
+    /// A coloured strip with an icon, instead of a line of text.
+    private func statusBanner(_ text: String, systemImage: String, color: Color, tint: Color) -> some View {
+        Label {
+            Text(text).benahFont(.bodyMStrong).foregroundStyle(color)
+        } icon: {
+            Image(systemName: systemImage).foregroundStyle(color)
+        }
+        .padding(Space.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .adminCardRow()
+    }
+
     /// Only the admin who took the report can resolve it.
     @ViewBuilder private var decision: some View {
         handling
         if groupGone {
             Section {
-                Label("This group was deleted, so there's nothing left to act on in it. Take the report and close it with No action needed; the reporter is told.",
+                Label(AdminService.mattersWithoutGroup(report)
+                        ? "This group was deleted, but \(report.aboutName ?? "the person it's about") is still on Benah. You can still warn or restrict them."
+                        : "This group was deleted, so this report was closed by itself.",
                       systemImage: "trash")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
         }
         if report.handlerId != nil, report.handlerId == myId {
-            if report.isAppeal { appealDecision } else { remindHostSection; outcomeSections }
+            ReportedPaymentSection(report: report, group: $group)
+            if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
+        } else if report.handlerId == nil, report.paymentId != nil {
+            Text("Take this report to see the payment.").foregroundStyle(Color.benah.textSecondary)
         }
     }
 
     /// A payment report: before deciding, the admin can ask the host to check the payment.
     @ViewBuilder private var remindHostSection: some View {
-        if let group, ReportReason.isPayment(report.reason), group.hostId != report.reporterId {
+        if let group, ReportReason.hostCanCheck(report.reason), group.hostId != report.reporterId {
             Section {
                 if let when = report.hostRemindedAt {
-                    Label("Host reminded \(when.formatted(.relative(presentation: .named)))", systemImage: "bell.badge")
-                        .foregroundStyle(Color.benah.textSecondary)
+                    // One saffron card: what happened, then what to do next.
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        Label("Host reminded \(when.formatted(.relative(presentation: .named)))", systemImage: "bell.badge")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.warning)
+                        Text("When they've had time to check, choose below: No action needed if they fixed it, a warning or a restriction if not.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    }
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.benah.brandSaffronTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .adminCardRow()
                 } else {
                     Button { Task { await remindHost(group) } } label: {
-                        if isWorking { ProgressView() } else { Text("Remind the host") }
+                        if isWorking { ProgressView() } else { Label("Remind the host", systemImage: "bell") }
                     }
-                    .adminActionButton(.secondary)
+                    // Saffron, so it isn't mistaken for "Give it back" (navy).
+                    .adminColorButton(Color.benah.warning, tint: Color.benah.brandSaffronTint)
                     .disabled(isWorking)
                 }
             } header: {
                 Text("Ask the host to check")
             } footer: {
-                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check their payments and confirm any they received. It doesn't say who reported it. Admins never touch money.")
+                if report.hostRemindedAt == nil {
+                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
+                }
             }
         }
     }
@@ -194,7 +288,7 @@ struct AdminReportDetailView: View {
             let now = Date.now
             try await service.remindHost(about: report, host: group.hostId, groupName: group.name, now: now)
             report.hostRemindedAt = now
-            done = "The host was asked to check the payment."
+            done = ReportReason.isPayment(report.reason) ? "The host was asked to check the payment." : "The host was asked to check the group's details."
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -241,29 +335,45 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var outcomeSections: some View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
-                Button { outcome = option } label: {
-                    HStack {
+                let isOn = option == chosen
+                Button { chosen = option } label: {
+                    HStack(alignment: .top, spacing: Space.s12) {
+                        RadioMark(isOn: isOn)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(outcomeTint(option))
+                            .frame(width: 40, height: 40)
+                            .overlay { BenahIconView(outcomeIcon(option), size: 18).foregroundStyle(outcomeColor(option)) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(option.title)
                                 .benahFont(.bodyMStrong)
                                 .foregroundStyle(Color.benah.textPrimary)
-                            Text(option.detail)
+                            Text(option.detail(hasMoney: group?.hasMoney ?? false))
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
+                                .multilineTextAlignment(.leading)
                         }
-                        Spacer()
-                        if option == outcome {
-                            BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                        }
+                        Spacer(minLength: 0)
                     }
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // The chosen card takes its colour: yellow warning, red restriction.
+                    .background(isOn ? outcomeTint(option) : Color.benah.bgSurface,
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(isOn ? outcomeColor(option) : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .accessibilityAddTraits(option == outcome ? .isSelected : [])
+                .buttonStyle(.plain)
+                .adminCardRow()
+                .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         } header: {
             Text("What should happen?")
         }
 
-        if outcome.needsPerson {
+        if chosen?.needsPerson == true {
             Section {
                 if members.isEmpty {
                     Text(report.groupId == nil ? "This report isn't about a group." : "Loading the members…")
@@ -272,16 +382,16 @@ struct AdminReportDetailView: View {
                     ForEach(members.filter { $0.id != report.reporterId && $0.role != .admin }) { member in
                         Button { aboutId = member.id } label: {
                             HStack(spacing: Space.s12) {
+                                RadioMark(isOn: member.id == aboutId)
                                 AvatarView(initials: member.initials)
                                 Text(member.fullName)
                                     .benahFont(.bodyMStrong)
                                     .foregroundStyle(Color.benah.textPrimary)
                                 Spacer()
-                                if member.id == aboutId {
-                                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                                }
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
                     }
                 }
@@ -292,7 +402,7 @@ struct AdminReportDetailView: View {
             }
         }
 
-        if outcome == .restrict {
+        if chosen == .restrict {
             Section("How long") {
                 Picker("How long", selection: $length) {
                     ForEach(RestrictionLength.allCases) { Text($0.title).tag($0) }
@@ -309,8 +419,8 @@ struct AdminReportDetailView: View {
             Text("Note (optional)")
         } footer: {
             Text(outcome == .noAction
-                 ? "Only admins see the note. The reporter is told it was dealt with."
-                 : "The member sees the note in their notification. The reporter is only told it was dealt with.")
+                 ? "Only admins see the note. The reporter sees it was dealt with in Report a problem."
+                 : "The member sees the note in their notification. The reporter only sees it was dealt with.")
         }
 
         Section {
@@ -318,10 +428,23 @@ struct AdminReportDetailView: View {
                 if isWorking { ProgressView() } else { Text("Resolve report") }
             }
             .adminActionButton()
-            .disabled(isWorking || (outcome.needsPerson && person == nil))
+            .disabled(isWorking || chosen == nil || (outcome.needsPerson && person == nil) || waitsForDecision)
         } footer: {
-            Text("Asks for Face ID and is saved in the action log.")
+            Text(waitsForDecision ? "Decide on the payment first."
+                 : chosen == nil ? "Choose what should happen first."
+                 : "Asks for Face ID and is saved in the action log.")
         }
+    }
+
+    // Yellow warning, red restriction (like the Restricted card on the Overview).
+    private func outcomeIcon(_ o: Report.Outcome) -> BenahIcon {
+        switch o { case .noAction: .check; case .warning: .alert; case .restrict: .ban }
+    }
+    private func outcomeColor(_ o: Report.Outcome) -> Color {
+        switch o { case .noAction: Color.benah.brandNavy; case .warning: Color.benah.warning; case .restrict: Color.benah.danger }
+    }
+    private func outcomeTint(_ o: Report.Outcome) -> Color {
+        switch o { case .noAction: Color.benah.brandNavyTint; case .warning: Color.benah.warningTint; case .restrict: Color.benah.dangerTint }
     }
     
     // MARK: A question from a member (Profile → Q&A → Ask a question)
@@ -329,14 +452,27 @@ struct AdminReportDetailView: View {
     /// Like a report: take it first, then only you can answer it.
     @ViewBuilder private var questionSection: some View {
         if let reply = report.reply {
-            Section("Reply") {
-                Text(reply).benahFont(.bodyM)
-                if let by = report.resolvedByName {
-                    LabeledContent("Answered by", value: by)
+            let closed = reply == AdminService.closedQuestionText
+            Section(closed ? "Closed" : "Reply") {
+                // The answer as a message bubble, or a grey note when it was closed.
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    Label(closed ? "Closed without a reply" : "Benah Team replied",
+                          systemImage: closed ? "xmark.bin" : "bubble.left.fill")
+                        .benahFont(.labelM)
+                        .foregroundStyle(closed ? Color.benah.textSecondary : Color.benah.brandNavy)
+                    if !closed {
+                        Text(reply).benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
+                    }
+                    Text([report.resolvedByName, report.repliedAt?.formatted(.dateTime.day().month(.abbreviated).hour().minute())]
+                            .compactMap { $0 }.joined(separator: " · "))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
                 }
-                if let date = report.repliedAt {
-                    LabeledContent("Sent", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
-                }
+                .padding(Space.s12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(closed ? Color.benah.bgSunken : Color.benah.brandNavyTint,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .adminCardRow()
             }
         } else if isOpen {
             handling
@@ -350,12 +486,19 @@ struct AdminReportDetailView: View {
 
     @ViewBuilder private var replyForm: some View {
         Section {
+            Menu {
+                ForEach(AdminService.savedReplies, id: \.title) { saved in
+                    Button(saved.title) { replyText = saved.text }
+                }
+            } label: {
+                Label("Use a saved reply", systemImage: "text.bubble")
+            }
             TextField("Write your reply", text: $replyText, axis: .vertical)
                 .lineLimit(3...8)
         } header: {
             Text("Reply")
         } footer: {
-            Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A.")
+            Text("\(report.reporterName) gets your reply in a notification and in Profile, under Q&A. You can change a saved reply before sending it.")
         }
         Section {
             Button { Task { await sendReply() } } label: {
@@ -363,25 +506,78 @@ struct AdminReportDetailView: View {
             }
             .adminActionButton()
             .disabled(isWorking || replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button { confirmCloseQuestion = true } label: {
+                Text("Close without replying")
+            }
+            .adminActionButton(.secondary)
+            .disabled(isWorking)
+        } footer: {
+            Text("For spam, a test, or a question asked twice. It isn't deleted, and no notification is sent.")
+        }
+        .alert("Close this question?", isPresented: $confirmCloseQuestion) {
+            Button("Close", role: .destructive) { Task { await closeQuestion() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(report.reporterName) sees it was closed in Profile → Q&A. Nothing is deleted.")
+        }
+    }
+
+    private func closeQuestion() async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let now = Date.now
+            try await service.closeQuestion(report, now: now)
+            report.reply = AdminService.closedQuestionText
+            report.repliedAt = now
+            report.status = .resolved
+            report.outcome = .noAction
+            report.resolvedAt = now
+            report.resolvedById = myId
+            report.resolvedByName = session.currentUser?.fullName
+            done = nil   // the Closed card below says it
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 
     // MARK: Already resolved
 
+    /// The outcome as a coloured card (its own colour: navy, yellow warning, red restriction),
+    /// then who, about whom, the note and when, each with an icon.
     private var result: some View {
-        Section("How it was resolved") {
-            LabeledContent("Outcome", value: report.outcome?.title ?? "Resolved")
-            if let by = report.resolvedByName { LabeledContent("Resolved by", value: by) }
-            if let handler = report.handlerName, handler != report.resolvedByName {
-                LabeledContent("Handled by", value: handler)
+        let o = report.outcome ?? .noAction
+        return Section("How it was resolved") {
+            HStack(spacing: Space.s12) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.benah.bgSurface)
+                    .frame(width: 40, height: 40)
+                    .overlay { BenahIconView(outcomeIcon(o), size: 18).foregroundStyle(outcomeColor(o)) }
+                Text(o.title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(outcomeColor(o))
+                Spacer()
             }
-            if let about = report.aboutName { LabeledContent("About", value: about) }
-            if let note = report.adminNote, !note.isEmpty { LabeledContent("Note", value: note) }
+            .padding(Space.s12)
+            .background(outcomeTint(o), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .adminCardRow()
+            if let by = report.resolvedByName { AdminIconRow(icon: "person.crop.circle.badge.checkmark", label: "Resolved by", value: by) }
+            if let handler = report.handlerName, handler != report.resolvedByName {
+                AdminIconRow(icon: "person.crop.circle", label: "Handled by", value: handler)
+            }
+            if let about = report.aboutName {
+                AdminIconRow(icon: "person", label: "About", value: about, color: Color.benah.warning, tint: Color.benah.warningTint)
+            }
+            if let note = report.adminNote, !note.isEmpty {
+                AdminIconRow(icon: "note.text", label: "Note", value: note)
+            }
             if let date = report.resolvedAt {
-                LabeledContent("When", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                AdminIconRow(icon: "clock", label: "When", value: date.formatted(.dateTime.day().month(.abbreviated).hour().minute()),
+                             color: Color.benah.textSecondary, tint: Color.benah.bgSunken)
             }
         }
-        .benahFont(.bodyM)
     }
 
     // MARK: Actions
@@ -396,9 +592,9 @@ struct AdminReportDetailView: View {
 
     private var confirmMessage: String {
         switch outcome {
-        case .noAction: "\(report.reporterName) is told the report was dealt with."
-        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) is told it was dealt with."
-        case .restrict: "\(person?.firstName ?? "They") can't create or join groups and are told by a notification. \(report.reporterName) is told it was dealt with."
+        case .noAction: "\(report.reporterName) sees it was dealt with in Report a problem."
+        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) sees it was dealt with."
+        case .restrict: "\(person?.firstName ?? "They") can't create, join or accept new groups and get a notification. \(report.reporterName) sees it was dealt with."
         }
     }
 
@@ -438,6 +634,8 @@ struct AdminReportDetailView: View {
     }
 
     private var myId: String? { session.currentUser?.id }
+    /// The reported payment has no answer yet, and it's mine to decide.
+    private var waitsForDecision: Bool { ReportedPaymentSection.canDecide(report, in: group, admin: myId) }
 
     private func take() async {
         guard let service = session.adminService else { return }
@@ -445,8 +643,10 @@ struct AdminReportDetailView: View {
         defer { isWorking = false }
         do {
             report = try await service.take(report)
+            // The payment may have been answered since this page opened.
+            if report.paymentId != nil, let latest = await service.group(for: report) { group = latest }
             error = nil
-            done = "It's yours. You'll find it under Mine."
+            done = nil   // the "You're handling this report" banner already says it
         } catch {
             self.error = error.localizedDescription
         }
@@ -503,7 +703,7 @@ struct AdminReportDetailView: View {
             try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
             AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now,
                                    by: myId, name: session.currentUser?.fullName)
-            done = "Resolved: \(outcome.title.lowercased()). \(report.reporterName) was told."
+            done = "Resolved: \(outcome.title.lowercased())."
             error = nil
         } catch {
             self.error = error.localizedDescription

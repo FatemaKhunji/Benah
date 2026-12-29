@@ -19,6 +19,8 @@ enum ReportFilter: String, CaseIterable, Identifiable {
 
 struct AdminReportsView: View {
     @Environment(AppSession.self) private var session
+    /// Reports already checked for a deleted group (once each while the tab is open).
+    @State private var checkedForDeletedGroup: Set<String> = []
     @State private var reports: [Report] = []
     @State private var isLoading = true
     @State private var error: String?
@@ -114,11 +116,23 @@ struct AdminReportsView: View {
                     reports = items
                     isLoading = false
                     error = nil
+                    await closeReportsOfDeletedGroups(items)
                 }
             } catch {
                 self.error = "Couldn't load reports. Check the connection and open the tab again."
                 isLoading = false
             }
+        }
+    }
+
+    /// Reports whose group was deleted (by its host) and that aren't about a person close by
+    /// themselves, so admins never see something they can't act on. Each is checked once.
+    private func closeReportsOfDeletedGroups(_ items: [Report]) async {
+        guard let service = session.adminService else { return }
+        for report in items where report.status == .open && report.groupId != nil
+                                  && !checkedForDeletedGroup.contains(report.id) {
+            checkedForDeletedGroup.insert(report.id)
+            _ = await service.closeIfGroupGone(report)
         }
     }
 
@@ -143,10 +157,11 @@ struct AdminReportsView: View {
 
     nonisolated static func emptyText(tab: ReportTab, topic: ReportTopic, kind: ReportKind = .reports) -> String {
         if topic != .any { return "Nothing here for \(topic.title)." }
-        let noun = kind == .reports ? "reports" : kind == .appeals ? "appeals" : "questions"
+        let noun = kind == .all ? "reports, appeals or questions" : kind == .reports ? "reports" : kind == .appeals ? "appeals" : "questions"
         switch tab {
         case .new:
             switch kind {
+            case .all: return "Nothing new. Reports, appeals and questions from members show here."
             case .reports: return "No new reports. When someone uses \"Report a problem\" in a group, it shows here."
             case .appeals: return "No new appeals. A restricted member can make one from their account page."
             case .questions: return "No new questions. Members ask from Profile → Q&A."

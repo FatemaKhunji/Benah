@@ -26,16 +26,13 @@ struct ActiveJamiyaView: View {
     @State private var openRound: Int?
     @State private var busy = false
     @State private var showSchedule = false
-    #if DEBUG
-    @State private var showTestDates = false
-    #endif
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
     private var isHost: Bool { jamiya.isHost(myId) }
     private var round: Int { jamiya.currentRound }
     private var recipient: String? { jamiya.recipient(ofRound: round) }
-    private var shares: [JamiyaShare] { jamiya.ledger().shares(inRound: round) }
+    private var shares: [JamiyaShare] { jamiya.ledger().shares(inRound: round).unpaidFirst }
     private var myShare: JamiyaShare? { myId.flatMap { jamiya.currentShare(of: $0) } }
     private var iNeedToPay: Bool { myId.map { jamiya.needsToPay($0) } ?? false }
     private var amount: String { jamiya.monthlyContribution.formatted() }
@@ -54,11 +51,6 @@ struct ActiveJamiyaView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 JamiyaTitle(title: jamiya.name,
                             spokenState: jamiya.hasNotStartedYet ? jamiya.startsInText : "Active")
-                    #if DEBUG
-                    // Test builds only, host only: press and hold the name to move the dates.
-                    .onLongPressGesture(minimumDuration: 0.8) { if isHost { showTestDates = true } }
-                    .confirmationDialog("Test dates", isPresented: $showTestDates, titleVisibility: .visible) { testDates }
-                    #endif
                 if jamiya.hasNotStartedYet {
                     NoticeCard(icon: .calendar,
                                title: "\(jamiya.startsInText) · \(jamiya.firstPayoutDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))",
@@ -101,6 +93,7 @@ struct ActiveJamiyaView: View {
             showMoneyOwed = true
         }
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
+        .opensNotifiedPayment(in: jamiya, myId: myId, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya], myId: myId)
         .toolbar {
             let calendarChoices = CalendarChoice.jamiya(jamiya, round: round, iHavePaid: !iNeedToPay)
@@ -195,20 +188,28 @@ struct ActiveJamiyaView: View {
     /// What this round means for me, only when it needs saying: not received, late, or cancelled out.
     @ViewBuilder private var myNotice: some View {
         if let share = myShare {
-            if share.rejected != nil, share.coveredBy == nil {
-                NoticeCard(icon: .alert, title: "\(names.firstName(share.rejected?.receiverId ?? share.receiverId)) didn't receive your payment",
-                           message: "Check it with them, then record it again.", tone: .danger)
-            }
+            let refusedBy = share.coveredBy == nil ? share.rejected.map { names.firstName($0.receiverId) } : nil
             switch share.state {
             case .late(let daysLeft):
-                NoticeCard(icon: .clock, title: "Your payment is late, \(daysText(daysLeft)) left",
-                           message: "Pay by \(shortDay(jamiya.graceEnd(ofRound: round))). After that, you'll owe \(recipientName) \(amount).",
-                           tone: .danger)
+                let payBy = shortDay(jamiya.graceEnd(ofRound: round))
+                if let refusedBy {
+                    NoticeCard(icon: .alert, title: "\(refusedBy) didn't receive your payment",
+                               message: "Check it with them, then record it again by \(payBy) (\(daysText(daysLeft)) left). After that, you'll owe \(recipientName) \(amount).",
+                               tone: .danger)
+                } else {
+                    NoticeCard(icon: .clock, title: "Your payment is late, \(daysText(daysLeft)) left",
+                               message: "Pay by \(payBy). After that, you'll owe \(recipientName) \(amount).",
+                               tone: .danger)
+                }
             case .cancelled(let other):
                 NoticeCard(icon: .check, title: "You don't need to pay this round",
                            message: "\(names.firstName(share.creditorId)) owed you \(amount) from round \(other). The two payments cancel, so you're both settled.",
                            tone: .success)
-            default: EmptyView()
+            default:
+                if let refusedBy {
+                    NoticeCard(icon: .alert, title: "\(refusedBy) didn't receive your payment",
+                               message: "Check it with them, then record it again.", tone: .danger)
+                }
             }
         }
     }
@@ -224,7 +225,7 @@ struct ActiveJamiyaView: View {
     private func paymentActions(for share: JamiyaShare) -> [SwipeAction] {
         guard isHost, share.memberId != myId, share.needsPayment, share.coveredBy == nil else { return [] }
         return [SwipeAction(title: "Remind", icon: .bell, tint: Color.benah.warning) {
-            Task { await remind([share.memberId]) }
+            Task { await remind([share]) }
         }]
     }
 
@@ -245,13 +246,22 @@ struct ActiveJamiyaView: View {
             ForEach(otherChecks) { payment in
                 PaymentToCheckRow(jamiya: jamiya, payment: payment, myId: myId) { sheet = .payment(payment) }
             }
-            let others = shares.filter { !paymentActions(for: $0).isEmpty }.map(\.memberId)
+            let others = shares.filter { !paymentActions(for: $0).isEmpty }
             if !others.isEmpty {
-                Button("Remind \(others.count) unpaid member\(others.count == 1 ? "" : "s")") {
-                    Task { await remind(others) }
+                // Each member once an hour at most, so nobody is flooded.
+                let ready = others.filter { nextReminder($0) == nil }
+                let count = ready.isEmpty ? others.count : ready.count
+                if ready.isEmpty, let next = others.compactMap(nextReminder).min() {
+                    Text(JamiyaRemindLimit.note(next))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Button("Remind \(count) unpaid member\(count == 1 ? "" : "s")") {
+                    Task { await remind(ready) }
                 }
                 .buttonStyle(.benah(.secondary))
-                .disabled(busy)
+                .disabled(busy || ready.isEmpty)
+                .needsConnection()
             }
         }
         .benahCard()
@@ -272,30 +282,10 @@ struct ActiveJamiyaView: View {
     private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
         switch action {
         case .payment(let payment): sheet = .payment(payment)
-        case .debt, .cover: openDebt = JamiyaDebt(share, in: jamiya)
+        case .debt, .cover, .receive: openDebt = JamiyaDebt(share, in: jamiya)
         case nil: break
         }
     }
-
-    #if DEBUG
-    /// Test builds only: move the start date back to see late payments, debts and the next round.
-    @ViewBuilder private var testDates: some View {
-        Button("Move 1 day ahead") { moveDates(.day, 1) }
-        Button("Move 4 days ahead (late becomes a debt)") { moveDates(.day, 4) }
-        Button("Move 1 month ahead (next round)") { moveDates(.month, 1) }
-    }
-
-    private func moveDates(_ component: Calendar.Component, _ value: Int) {
-        Task {
-            do {
-                try await service?.moveDatesEarlier(jamiya.id, by: component, value)
-                await service?.sendAutomaticNotices(jamiya.id)
-            } catch {
-                toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-            }
-        }
-    }
-    #endif
 
     // MARK: - Actions
 
@@ -312,11 +302,23 @@ struct ActiveJamiyaView: View {
         await service.sendAutomaticNotices(jamiya.id)
     }
 
-    private func remind(_ ids: [String]) async {
-        guard let service else { return }
+    private func nextReminder(_ share: JamiyaShare) -> Date? {
+        JamiyaRemindLimit.shared.next(share.memberId, in: jamiya.id, by: myId)
+    }
+
+    private func remind(_ shares: [JamiyaShare]) async {
+        guard let service, !busy else { return }
+        if let next = shares.compactMap(nextReminder).min(), shares.allSatisfy({ nextReminder($0) != nil }) {
+            toasts.show(JamiyaRemindLimit.note(next), tone: .info, reduceMotion: reduceMotion)
+            return
+        }
         busy = true
         defer { busy = false }
-        await service.remind(ids, in: jamiya)
-        toasts.show("Reminder sent to \(names.list(ids))", tone: .success, reduceMotion: reduceMotion)
+        let reminded = await service.remindToPay(shares, in: jamiya)
+        if reminded.isEmpty {
+            toasts.show("Couldn't send the reminder. Check your connection and try again.", tone: .danger, reduceMotion: reduceMotion)
+        } else {
+            toasts.show("Reminder sent to \(names.list(reminded))", tone: .success, reduceMotion: reduceMotion)
+        }
     }
 }

@@ -1,6 +1,7 @@
 // QattahDetailViewModel.swift
 // Tasks Q2–Q5 (Ghufran Shehab): one Qattah, for the host and for members.
 //   • Equal / custom split: who paid, pay my share, host marks paid (with undo) and reminds unpaid
+//   • Closing: once someone has paid, the host asks and they must agree first
 //   • Target / flexible collection: progress, contribute any amount, host ends the collection
 //
 // 💳 Paying is SIMULATED (no real money): SimulatedPaySheet + QattahPaymentService save a
@@ -219,22 +220,68 @@ final class QattahDetailViewModel {
     /// Only the reminder time, written into the Qattah without touching anything else.
     private struct ReminderStamp: Encodable { let lastRemindedAt: Date }
 
+    /// Host: ask everyone who paid if it can be closed. Returns the toast text.
+    func askToClose() async -> String? {
+        guard let qattah, isHost else { return nil }
+        let ids = qattah.stillToAgree
+        guard !ids.isEmpty, qattah.nextCloseRequest() == nil else { return nil }
+        var asked = false
+        await perform {
+            try await self.change { try $0.askToClose() }
+            asked = true
+        }
+        guard asked else { return nil }
+        let host = session.currentUser?.fullName ?? "The host"
+        try? await session.notifications.send(
+            to: ids, kind: .general, module: .qattah,
+            title: "\(host) asks to close \(qattah.title)",
+            body: "You've paid, so it only closes if you agree. Open it to answer.",
+            groupId: qattah.id, from: uid)
+        return "Asked " + Self.join(ids.map { name(for: $0) })
+    }
+
+    /// Someone who paid: agree to close it, or keep it open. The host is told.
+    /// Returns true when the answer was saved.
+    func answerClose(_ agrees: Bool) async -> Bool {
+        guard let qattah else { return false }
+        let me = uid
+        var saved = false
+        await perform {
+            try await self.change { try $0.answerClose(agrees, by: me) }
+            saved = true
+        }
+        guard saved else { return false }
+        let name = session.currentUser?.fullName ?? "A member"
+        try? await session.notifications.send(
+            to: [qattah.hostId], kind: .general, module: .qattah,
+            title: agrees ? "\(name) agreed to close \(qattah.title)" : "\(name) wants to keep \(qattah.title) open",
+            body: agrees ? "You can close it once everyone who paid agrees." : "It stays open for now.",
+            groupId: qattah.id, from: me)
+        return true
+    }
+
+    /// "Sara and Ali": who paid and hasn't agreed to close it yet.
+    var stillToAgreeNames: String { Self.join((qattah?.stillToAgree ?? []).map { name(for: $0) }) }
+
     /// Host: close the Qattah. Members can no longer pay or contribute; records stay.
-    /// Everyone else is told it closed.
-    func close() async {
-        guard let qattah, isHost else { return }
+    /// Everyone else is told it closed. Refused while someone who paid hasn't agreed
+    /// (checked on the newest copy). Returns true when it closed.
+    @discardableResult
+    func close() async -> Bool {
+        guard let qattah, isHost else { return false }
         var closed = false
         await perform {
-            try await self.change { $0.status = .closed }
+            try await self.change { try $0.close() }
             closed = true
         }
-        guard closed else { return }
+        guard closed else { return false }
         let others = qattah.participantIds.filter { $0 != uid }
         try? await session.notifications.send(
             to: others, kind: .general, module: .qattah,
             title: "\(qattah.title) was closed",
             body: "Payments and contributions are no longer accepted.",
             groupId: qattah.id, from: uid)
+        return true
     }
 
     // MARK: - Receipt (R3–R4): choose what I had, then pay (host: confirm)

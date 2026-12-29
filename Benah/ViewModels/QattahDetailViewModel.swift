@@ -366,10 +366,12 @@ final class QattahDetailViewModel {
 
     /// Member (not the host): record a payment for the host to check. Returns what the pay sheet
     /// shows on its last screen.
-    func recordPayment(_ amount: Money, method: PaymentRecord.Method,
+    /// On a receipt, `choice` is what I had.
+    func recordPayment(_ amount: Money, method: PaymentRecord.Method, for choice: [String: Int]? = nil,
                        reference: String?, screenshot: String?) async throws -> PaymentRecord {
         let payment = try await QattahPaymentService(session: session)
-            .send(amount, into: qattahId, method: method, reference: reference, screenshotBase64: screenshot)
+            .send(amount, into: qattahId, method: method, for: choice, reference: reference, screenshotBase64: screenshot)
+        if choice != nil { draft = [:] }
         return PaymentRecord(id: payment.id, payerId: payment.payerId, amount: payment.amount, method: payment.method,
                              module: .qattah, groupId: qattahId, status: .processing, reference: reference)
     }
@@ -382,16 +384,6 @@ final class QattahDetailViewModel {
             saved = true
         }
         return saved
-    }
-
-    /// Member: pay for what I chose.
-    func payForChoice(_ amount: Money, method: PaymentRecord.Method,
-                      reference: String? = nil, screenshot: String? = nil) async throws -> PaymentRecord {
-        let record = try await QattahPaymentService(session: session)
-            .pay(amount, into: qattahId, method: method, for: myChoice,
-                 reference: reference, screenshotBase64: screenshot)
-        draft = [:]
-        return record
     }
 
     /// Host: confirm what I had. The money goes to the host (they paid the bill), so their

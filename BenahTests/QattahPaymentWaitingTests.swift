@@ -69,4 +69,40 @@ final class QattahPaymentWaitingTests: XCTestCase {
         q.payments = ["p1": sent("p1", by: "bob", 10)]
         XCTAssertThrowsError(try q.close())
     }
+
+    // MARK: Receipt (items each person had)
+
+    private func receipt() -> Qattah {
+        var q = Qattah(id: "r", title: "Lunch", kind: .itemised, hostId: "host", participantIds: ["host", "bob"])
+        q.items = [ReceiptItem(id: "a", name: "Pizza", unitPrice: Money(fils: 3000)),
+                   ReceiptItem(id: "b", name: "Juice", unitPrice: Money(fils: 1000))]
+        q.total = Money(fils: 4000)
+        return q
+    }
+
+    func testReceiptPaymentSavesTheChoiceButNotPaid() throws {
+        var q = receipt()
+        let pizza = ["a": ReceiptItem.partsPerPiece]
+        try QattahPaymentService.prepareSend(Money(fils: 3000), for: pizza, by: "bob", in: &q)
+        XCTAssertEqual(q.picks["bob"], pizza)
+        XCTAssertEqual(q.shares["bob"], Money(fils: 3000))
+        XCTAssertNil(q.paid["bob"])
+    }
+
+    func testReceiptPaymentMustBeWhatTheChoiceCosts() {
+        var q = receipt()
+        XCTAssertThrowsError(try QattahPaymentService.prepareSend(
+            Money(fils: 1000), for: ["a": ReceiptItem.partsPerPiece], by: "bob", in: &q))
+    }
+
+    func testReceiptPaymentNeedsAChoice() {
+        var q = receipt()
+        XCTAssertThrowsError(try QattahPaymentService.prepareSend(Money(fils: 1000), for: [:], by: "bob", in: &q))
+    }
+
+    func testHostCannotRecordAReceiptPayment() {
+        var q = receipt()
+        XCTAssertThrowsError(try QattahPaymentService.prepareSend(
+            Money(fils: 3000), for: ["a": ReceiptItem.partsPerPiece], by: "host", in: &q))
+    }
 }

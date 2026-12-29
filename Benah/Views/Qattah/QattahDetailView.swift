@@ -168,8 +168,11 @@ private struct QattahDetailContent: View {
                     : "Give any amount you like.",
                 stillNeeded: qattah.kind == .target ? viewModel.leftToTarget : nil
             ) { amount, method, reference, screenshot in
+                // A receipt: what I had is saved with the payment, and the host confirms it.
+                // (The host's own items are confirmed with "Chosen", not paid.)
                 if kind == .choice {
-                    return try await viewModel.payForChoice(amount, method: method, reference: reference, screenshot: screenshot)
+                    return try await viewModel.recordPayment(amount, method: method, for: viewModel.myChoice,
+                                                             reference: reference, screenshot: screenshot)
                 }
                 // A member's payment waits for the host to confirm it. The host has nobody to
                 // confirm for them, so what the host gives into their own collection counts at once.
@@ -375,7 +378,7 @@ private struct QattahDetailContent: View {
         } else {
             Button(cost.due > .zero ? "Pay \(cost.due.formatted())" : "Pay") { paying = .choice }
                 .buttonStyle(.benah(.primary))
-                .disabled(!(cost.due > .zero))
+                .disabled(!(cost.due > .zero) || viewModel.myWaitingPayment != nil)
         }
     }
 

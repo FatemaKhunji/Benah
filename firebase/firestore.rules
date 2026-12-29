@@ -710,18 +710,30 @@ service cloud.firestore {
     function sendsQattahPayment(qattahId) {
       let id = request.resource.data.get('paymentEdited', '');
       let before = resource.data.get('payments', {});
-      return changed().hasOnly(['payments', 'paymentEdited'])
-        && resource.data.status == 'open' && !isPicking()
+      return resource.data.status == 'open'
         && uid() != resource.data.hostId
+        && (isPicking() ? recordsPickedPayment() : changed().hasOnly(['payments', 'paymentEdited']))
         && id is string && id.size() > 0 && !(id in before)
         && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
         && validQattahPayment(request.resource.data.payments[id], id, qattahId);
+    }
+    // On a receipt the member's choice is saved with the payment (only their own `picks` and
+    // `shares`, nothing paid yet). The payment is then exactly what the choice still costs.
+    // (The rules can't add up the items, so "enough is left" and the price stay app checks.)
+    function recordsPickedPayment() {
+      let id = request.resource.data.get('paymentEdited', '');
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return changed().hasOnly(['payments', 'paymentEdited', 'picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && id is string && id in request.resource.data.get('payments', {})
+        && request.resource.data.payments[id].amount == mine - paidBefore(uid());
     }
     function validQattahPayment(p, id, qattahId) {
       return p.id == id && p.payerId == uid() && p.status == 'sent'
         && p.get('answeredBy', null) == null && p.get('answeredAt', null) == null
         && p.amount is int && p.amount > 0 && p.amount <= 10000000
-        && (!(uid() in resource.data.get('shares', {})) || p.amount <= resource.data.shares[uid()] - paidBefore(uid()))
+        && (!(uid() in request.resource.data.get('shares', {})) || p.amount <= request.resource.data.shares[uid()] - paidBefore(uid()))
         && p.method in ['benefitPay', 'bankTransfer', 'cash']
         && p.sentAt > request.time - duration.value(1, 'h') && p.sentAt < request.time + duration.value(1, 'h')
         && p.keys().hasOnly(['id', 'payerId', 'amount', 'method', 'status', 'sentAt', 'answeredAt', 'answeredBy', 'hasProof'])

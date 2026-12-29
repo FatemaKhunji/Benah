@@ -127,7 +127,10 @@ extension QattahPaymentService {
     /// counts (`paid` goes up) when the host says they received it. BenefitPay and bank
     /// transfers need the reference and a screenshot; they are saved in the same transaction.
     @discardableResult
+    /// For a scanned receipt, `choice` is what they had: it is saved with the payment (so nobody
+    /// else can take those pieces), and the amount must be exactly what it comes to.
     func send(_ amount: Money, into qattahId: String, method: PaymentRecord.Method,
+              for choice: [String: Int]? = nil,
               reference: String?, screenshotBase64: String?) async throws -> QattahPayment {
         guard let me = session.currentUser else { throw DataStoreError.notFound }
         let myId = me.id
@@ -135,14 +138,14 @@ extension QattahPaymentService {
         if method != .cash && (cleanReference.isEmpty || screenshotBase64 == nil) { throw QattahPaymentError.proofNeeded }
         let hasProof = !cleanReference.isEmpty || screenshotBase64 != nil
 
-        guard let before = try await store.get(Qattah.self, at: path(qattahId)) else { throw DataStoreError.notFound }
-        try Self.checkSend(amount, by: myId, in: before)
+        guard var before = try await store.get(Qattah.self, at: path(qattahId)) else { throw DataStoreError.notFound }
+        try Self.prepareSend(amount, for: choice, by: myId, in: &before)
 
         let payment = QattahPayment(id: store.newId(), payerId: myId, amount: amount, method: method,
                                     sentAt: .now, hasProof: hasProof)
         // Checked again on the newest copy: it may have closed, or another payment was sent.
         let edit: @Sendable (inout Qattah) throws -> Void = { qattah in
-            try Self.checkSend(amount, by: myId, in: qattah)
+            try Self.prepareSend(amount, for: choice, by: myId, in: &qattah)
             var all = qattah.payments ?? [:]
             all[payment.id] = payment
             qattah.payments = all
@@ -234,6 +237,19 @@ extension QattahPaymentService {
     func proof(of payment: QattahPayment, in qattahId: String) async throws -> QattahPaymentProof? {
         guard payment.hasProof else { return nil }
         return try await store.get(QattahPaymentProof.self, at: FirestorePath.qattahPaymentProof(qattahId, payment.id))
+    }
+
+    /// Checks a payment before it is recorded. On a receipt it also saves what the member chose
+    /// (`picks` and `shares`), and the amount must be exactly what that choice still costs.
+    nonisolated static func prepareSend(_ amount: Money, for choice: [String: Int]?, by userId: String,
+                                        in qattah: inout Qattah) throws {
+        guard qattah.isPicking else { return try checkSend(amount, by: userId, in: qattah) }
+        guard qattah.status == .open else { throw QattahPaymentError.closed }
+        guard userId != qattah.hostId else { throw QattahPaymentError.hostCannotRecord }
+        guard qattah.waitingPayment(of: userId) == nil else { throw QattahPaymentError.alreadyWaiting }
+        let due = try qattah.choose(choice ?? [:], by: userId)
+        guard due > .zero else { throw QattahPaymentError.nothingToPay }
+        guard due == amount else { throw QattahPaymentError.amountChanged(due) }
     }
 
     /// Open, a split or collection (not a receipt), not the host, nothing waiting already, and

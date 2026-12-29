@@ -720,6 +720,16 @@ await t('Bob changes another payment while recording his', 'deny', () => updateD
 await t('Dave (not in it) records a payment', 'deny', () => qsend(D, 'w1', qpay('wp13', { payerId: 'dave' })));
 await t('Bob records a payment in a closed Qattah', 'deny', () => qsend(B, 'w3', qpay('wp14')));
 await t('Bob records a payment in a receipt split', 'deny', () => qsend(B, 'w4', qpay('wp15')));
+await t('Bob records a payment for the items he chose (receipt)', 'allow', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp18': qpay('wp18', { amount: 2500 }), paymentEdited: 'wp18', 'picks.bob': { i1: 100 }, 'shares.bob': 2500 }));
+await t('Bob records a receipt payment that is not what his items cost', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp19': qpay('wp19', { amount: 1000 }), paymentEdited: 'wp19', 'picks.bob': { i1: 100 }, 'shares.bob': 2500 }));
+await t('Bob records a receipt payment and marks it paid too', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp20': qpay('wp20', { amount: 2500 }), paymentEdited: 'wp20', 'picks.bob': { i1: 100 }, 'shares.bob': 2500, 'paid.bob': 2500 }));
+await t('Bob records a receipt payment and changes Carol\'s items', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp21': qpay('wp21', { amount: 2500 }), paymentEdited: 'wp21', 'picks.bob': { i1: 100 }, 'shares.bob': 2500, 'picks.carol': { i2: 100 } }));
+await t('Bob records a receipt payment without choosing any items', 'deny', () => updateDoc(doc(B, 'qattahs/w4'),
+  { 'payments.wp22': qpay('wp22', { amount: 2500 }), paymentEdited: 'wp22', 'picks.bob': {}, 'shares.bob': 2500 }));
 await t('Alice (host) records a payment for herself', 'deny', () => qsend(A, 'w1', qpay('wp16', { payerId: 'alice' })));
 await t('Bob contributes to a target collection for the host to check', 'allow', () => qsend(B, 'w2', qpay('wp17', { amount: 3000 })));
 await t('Bob reads his own proof', 'allow', () => getDoc(doc(B, 'qattahs/w1/paymentProofs/wp2')));

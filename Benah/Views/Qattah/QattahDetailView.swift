@@ -18,19 +18,24 @@ struct QattahDetailView: View {
     @Environment(AppSession.self) private var session
     @State private var viewModel: QattahDetailViewModel?
     @State private var showReport = false
+    @State private var showEditPeople = false
 
     var body: some View {
         Group {
             if let viewModel {
                 LoadStateView(viewModel.state) { qattah in
-                    QattahDetailContent(viewModel: viewModel, qattah: qattah)
+                    if qattah.isInvited(viewModel.uid) {
+                        QattahInvitationView(qattah: qattah, hostName: viewModel.hostName)
+                    } else {
+                        QattahDetailContent(viewModel: viewModel, qattah: qattah)
+                    }
                 } empty: {
                     EmptyView()
                 } loading: {
-                    SkeletonList(rows: 2)
+                    QattahDetailSkeleton()
                 }
             } else {
-                SkeletonList(rows: 2)
+                QattahDetailSkeleton()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -49,6 +54,11 @@ struct QattahDetailView: View {
             if viewModel?.qattah != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        // Until someone else has paid.
+                        if let viewModel, viewModel.isHost, viewModel.qattah?.canEditPeople == true {
+                            Button { showEditPeople = true } label: { Label("Edit people", systemImage: "person.2") }
+                                .disabled(session.isLimited)
+                        }
                         ReportProblemMenuItem(isPresented: $showReport)
                     } label: {
                         BenahIconView(.more, size: 18)
@@ -61,6 +71,11 @@ struct QattahDetailView: View {
             if let qattah = viewModel?.qattah {
                 ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
                                   memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId })
+            }
+        }
+        .sheet(isPresented: $showEditPeople) {
+            if let viewModel, let qattah = viewModel.qattah {
+                QattahEditPeopleSheet(detail: viewModel, qattah: qattah)
             }
         }
         .trackScreen("Qattah detail")
@@ -313,7 +328,7 @@ private struct QattahDetailContent: View {
         if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
             note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
         }
-        if qattah.closeRequestedAt != nil {
+        if qattah.closeRequestedAt != nil, qattah.kind != .flexible {
             note(qattah.stillToAgree.isEmpty ? "Everyone who paid agreed. You can close it."
                                              : "Waiting for \(viewModel.stillToAgreeNames) to agree to close it.")
         }
@@ -508,6 +523,10 @@ private struct QattahDetailContent: View {
                     Text("Share \((qattah.shares[id] ?? .zero).formatted())")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
+                } else if qattah.invitedIds.contains(id) {
+                    Text("Hasn't answered yet")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
                 } else if showsAmounts || id == viewModel.uid { // my own amount, always
                     Text("Gave \(paid.formatted())")
                         .benahFont(.caption)
@@ -515,7 +534,9 @@ private struct QattahDetailContent: View {
                 }
             }
             Spacer()
-            if isPicking {
+            if qattah.invitedIds.contains(id) {
+                StatusBadge("Invited", tone: .info)
+            } else if isPicking {
                 let hasChosen = qattah.shares[id] != nil
                 StatusBadge(!hasChosen ? "Not yet" : id == qattah.hostId ? "Chosen" : "Paid",
                             tone: hasChosen ? .success : .neutral)

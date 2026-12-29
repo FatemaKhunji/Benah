@@ -19,10 +19,14 @@ enum QattahPaymentError: LocalizedError {
     case nothingToPay
     case moreThanDue(Money)
     case amountChanged(Money)
+    case notJoined
+    case tooMuch
 
     var errorDescription: String? {
         switch self {
         case .closed: "This Qattah is closed. You have not been charged."
+        case .notJoined: "Accept the invitation first. You have not been charged."
+        case .tooMuch: "The most you can pay at once is \(Qattah.maximum.formatted())."
         case .nothingToPay: "There is nothing left to pay."
         case .moreThanDue(let due): "You only owe \(due.formatted())."
         case .amountChanged(let due): "The amount is now \(due.formatted()). You have not been charged. Check it and try again."
@@ -95,6 +99,8 @@ struct QattahPaymentService {
     /// Open, and for a split: not more than what's still owed.
     nonisolated static func check(_ amount: Money, by userId: String, in qattah: Qattah) throws {
         guard qattah.status == .open else { throw QattahPaymentError.closed }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
+        guard amount <= Qattah.maximum else { throw QattahPaymentError.tooMuch }
         if let share = qattah.shares[userId] {
             let due = share - (qattah.paid[userId] ?? .zero)
             guard due > .zero else { throw QattahPaymentError.nothingToPay }

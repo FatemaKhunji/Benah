@@ -463,10 +463,14 @@ struct AdminReportDetailView: View {
         }
 
         Section {
+            // The button takes the outcome's colour (29 Dec, Sarah): navy for no action,
+            // amber for a warning, red for a restriction.
             Button { error = nil; confirm = true } label: {
-                if isWorking { ProgressView() } else { Text("Resolve report") }
+                if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Resolve report") }
             }
-            .adminActionButton()
+            .adminColorButton(Color.benah.textOnBrand,
+                              tint: chosen == .warning ? Color.benah.warning
+                                  : chosen == .restrict ? Color.benah.danger : Color.benah.brandNavy)
             .disabled(isWorking || chosen == nil || (outcome.needsPerson && person == nil) || waitsForDecision)
         } footer: {
             Text(waitsForDecision ? "Decide on the payment first."

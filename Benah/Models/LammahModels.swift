@@ -83,7 +83,17 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var staleAvailabilityIds: [String]?
     /// Every day members were asked about, kept once the list of days is narrowed or changed.
     var askedDates: [Date]?
-    /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
+    /// People who chose not to vote on their free days (not sure yet). They block nothing.
+    var skippedIds: [String]?
+    /// Days the host added after people had answered, so they can be told which.
+    var addedDays: [Date]?
+    /// Everyone is free on this day but at different times, and the group is voting on the time.
+    var timeVoteDay: Date?
+    /// userId → the part of the day they voted for (DayPart raw value).
+    var timeVotes: [String: String]?
+    /// The host chose to decide without the people who haven't accepted yet. They can still join.
+    var goingWithoutInvited: Bool?
+    /// userId → true once they have said how many children they're bringing.
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).
     var costsSetUpAt: Date?

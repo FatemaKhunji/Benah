@@ -7,7 +7,7 @@
 // What every member sees once the date and place are fixed, host included: one page, top to bottom:
 //   • when and where (the Lammah's details)
 //   • the costs, only when the place costs money (above the attendance question)
-//   • "Are you coming?" with the children count
+//   • the children question
 // The host gets exactly that page until they answer. Then their page opens: who has answered
 // (LammahAttendanceCard) in place of the question, and "Confirm everything" at the bottom.
 // Once everything is confirmed this is the full details page, with no button at the bottom.
@@ -23,11 +23,11 @@ struct LammahPlanView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var busy = false
-    /// My answer while I'm choosing: starts as my saved answer, or "coming" before I answer.
-    @State private var coming = true
+    /// My answer while I'm choosing: starts as my saved answer, or "no children".
+    @State private var hasKids = false
     @State private var children = 0
     @State private var didLoad = false
-    /// Host: I tapped "Change my attendance".
+    /// Host: I tapped "Change my answer".
     @State private var isChanging = false
     @State private var confirmAll = false
 
@@ -38,18 +38,15 @@ struct LammahPlanView: View {
     private var isMember: Bool { myId.map { lammah.memberIds.contains($0) } ?? false }
     /// The host answers once, then the question is replaced by who is coming.
     private var showsForm: Bool {
-        isMember && !isCompleted && !lammah.isFinalised && (!isHost || savedAnswer == nil || isChanging)
+        isMember && !isCompleted && (!lammah.isFinalised || !hasAnswered) && (!isHost || !hasAnswered || isChanging)
     }
     private var isWeighted: Bool { lammah.confirmedVenue?.cost?.split == .weighted }
 
-    /// My saved answer, nil before I answer.
-    private var savedAnswer: Bool? { myId.flatMap { lammah.attendance?[$0] } }
+    private var hasAnswered: Bool { myId.flatMap { lammah.attendance?[$0] } != nil }
     private var savedChildren: Int { myId.flatMap { lammah.childrenCount[$0] } ?? 0 }
+    private var chosenChildren: Int { hasKids ? children : 0 }
     /// Nothing to save: I answered already and haven't changed it.
-    private var isUnchanged: Bool {
-        guard let savedAnswer else { return false }
-        return savedAnswer == coming && (!coming || savedChildren == children)
-    }
+    private var isUnchanged: Bool { hasAnswered && savedChildren == chosenChildren }
 
     var body: some View {
         ScrollView {
@@ -65,7 +62,7 @@ struct LammahPlanView: View {
                 // Costs (only when there are any) sit above the attendance question.
                 costsCard
                 if showsForm {
-                    LammahAttendanceForm(coming: $coming, children: $children, isWeighted: isWeighted)
+                    LammahAttendanceForm(hasKids: $hasKids, children: $children, isWeighted: isWeighted)
                 }
                 if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
                     LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
@@ -86,15 +83,19 @@ struct LammahPlanView: View {
             Button("Not yet", role: .cancel) {}
         } message: {
             Text(lammah.hasCosts
-                 ? "Attendance will be fixed and everyone will see their share of the costs."
-                 : "Attendance will be fixed and everyone will be told it's all set.")
+                 ? "The numbers will be fixed and everyone will see their share of the costs."
+                 : "The numbers will be fixed and everyone will be told it's all set.")
         }
         .onAppear {
             guard !didLoad else { return }
             didLoad = true
-            coming = savedAnswer ?? true
-            children = savedChildren
+            resetAnswer()
         }
+    }
+
+    private func resetAnswer() {
+        hasKids = savedChildren > 0
+        children = max(savedChildren, 1)
     }
 
     // MARK: - Details
@@ -267,7 +268,7 @@ struct LammahPlanView: View {
 
     // MARK: - Who is coming (after the host confirmed everything)
 
-    private var goingIds: [String] { lammah.memberIds.filter { lammah.attendance?[$0] == true } }
+    private var goingIds: [String] { lammah.attendingIds }
 
     private var whoIsComing: some View {
         let adults = goingIds.count
@@ -308,10 +309,10 @@ struct LammahPlanView: View {
     @ViewBuilder
     private var bottomBar: some View {
         // Nothing left to do once everything is confirmed.
-        if isMember && !lammah.isFinalised {
+        if isMember && (!lammah.isFinalised || showsForm) {
             BottomActionBar {
-                if isHost && !showsForm {
-                    // Only once every member has said if they are coming.
+                if isHost && !showsForm && !lammah.isFinalised {
+                    // Only once every member has answered about children.
                     Button {
                         confirmAll = true
                     } label: {
@@ -323,22 +324,21 @@ struct LammahPlanView: View {
                     Button {
                         Task {
                             // Everyone stays on the plan after answering.
-                            guard await saveAttendance() else { return }
+                            guard await saveChildren() else { return }
                             isChanging = false
                         }
                     } label: {
                         if busy {
                             ProgressView().tint(Color.benah.textOnBrand)
                         } else {
-                            Text(savedAnswer == nil ? "Confirm my attendance" : "Update my attendance")
+                            Text(hasAnswered ? "Update" : "Confirm")
                         }
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(busy || isUnchanged)
                     if isHost && isChanging {
                         Button("Cancel") {
-                            coming = savedAnswer ?? true
-                            children = savedChildren
+                            resetAnswer()
                             isChanging = false
                         }
                         .buttonStyle(.benah(.tertiary))
@@ -352,15 +352,14 @@ struct LammahPlanView: View {
     // MARK: - Actions
 
     /// Saves my answer. Returns true when it was saved.
-    private func saveAttendance() async -> Bool {
+    private func saveChildren() async -> Bool {
         guard let me = session.currentUser else { return false }
         busy = true
         defer { busy = false }
         do {
             try await LammahService(store: session.store, me: me)
-                .setAttendance(lammah.id, coming: coming, children: coming ? children : 0)
-            toasts.show(coming ? "Got it, you're coming." : "Got it, you're not coming.",
-                        tone: .success, reduceMotion: reduceMotion)
+                .setChildren(lammah.id, children: chosenChildren)
+            toasts.show("Got it, thank you.", tone: .success, reduceMotion: reduceMotion)
             return true
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

@@ -5,12 +5,12 @@
 //
 // Shown inside LammahDetailView while the Lammah is collecting availability.
 //   Member: tap the days I can make on the calendar (only the days the host offered), change the
-//           parts of a day with the pencil, then "Save my days" (or tick "None of these days
-//           work for me" and send that). After saving I stay on the page,
+//           parts of a day with the pencil, then "Save my days" (or "Select all days", or tick
+//           "None of these days work for me" or "Not sure yet"). After saving I stay on the page,
 //           which shows my days and "Change my days".
-//   Host:   the same, and the host also sees who has shared, "Send a reminder",
-//           "My free days". A vote only follows a tie, and the host opens it
-//           (see Lammah.datePlan).
+//   Host:   the same, and the host also sees who has shared, "Send a reminder", "Edit free days"
+//           (adds more days), "My free days". When the days don't settle it by themselves the
+//           host is asked: vote, choose on the calendar, move on or add days (Lammah.datePlan).
 
 import SwiftUI
 
@@ -30,20 +30,25 @@ struct LammahAvailabilityView: View {
     @State private var isSaving = false
     /// The reminder pop-up (host): who will get it, then Send or Cancel.
     @State private var showReminder = false
-    /// The host's "change the dates" page.
-    @State private var showEditDates = false
+    /// The host's "add free days" page.
+    @State private var showAddDates = false
     /// The person the host swiped to remove, while the confirmation is showing.
     @State private var personToRemove: String?
     /// The host's pop-up: go on without some people, or change the dates.
     @State private var showDecision = false
-    /// The tied day the host tapped in the draw pop-up.
+    /// The host is choosing between the tied days on the calendar.
+    @State private var isChoosing = false
+    /// The tied day the host tapped on the calendar.
     @State private var drawPick: Date?
-    /// The host asked for new dates, so the date page opens with nothing picked.
-    @State private var chooseNewDates = false
+    /// The host is picking the time in the pop-up.
+    @State private var isPickingTime = false
+    @State private var timePick: DayPart?
     /// The host's "Invite more people" sheet.
     @State private var showInvite = false
     /// "None of these days work for me" is ticked.
     @State private var noneWork = false
+    /// "Not sure yet, I won't vote" is ticked.
+    @State private var notSure = false
 
     init(lammah: Lammah) {
         self.lammah = lammah
@@ -60,6 +65,13 @@ struct LammahAvailabilityView: View {
     private var hasShared: Bool { myId.map { lammah.hasSharedAvailability($0) } ?? false }
     private var iAmUnavailable: Bool { myId.map { lammah.unavailable.contains($0) } ?? false }
     private var showEditor: Bool { isEditing || !hasShared }
+    private var iSkipped: Bool { myId.map { lammah.skipped.contains($0) } ?? false }
+    private var answeredWithoutDays: Bool { noneWork || notSure }
+    private var isChoosingDay: Bool { isChoosing && !lammah.availabilityDrawDays.isEmpty }
+    /// The host added days after I answered, and I haven't looked again.
+    private var hasNewDays: Bool {
+        myId.map { (lammah.staleAvailabilityIds ?? []).contains($0) && lammah.addedDays != nil } ?? false
+    }
     private var offered: Set<Date> { Set(lammah.candidateDates.map(BenahTime.startOfDay)) }
     private var myAvailability: [DayTimes] { myId.flatMap { lammah.availability[$0] } ?? [] }
     private var names: MemberNames { MemberNames.shared }
@@ -67,7 +79,7 @@ struct LammahAvailabilityView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                if showEditor { editor } else { waiting }
+                if showEditor { editor } else if isChoosingDay { chooser } else { waiting }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
@@ -88,16 +100,23 @@ struct LammahAvailabilityView: View {
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited) { await sendReminder() }
         }
-        .fullScreenCover(isPresented: $showEditDates) {
-            LammahEditDatesView(lammah: lammah, startsEmpty: chooseNewDates)
+        .fullScreenCover(isPresented: $showAddDates) {
+            LammahAddDatesView(lammah: lammah)
         }
         .lammahPopup(isPresented: $showDecision) {
-            if let person = lammah.loneOutlier { outlierPopup(person) }
-            else if !lammah.availabilityDrawDays.isEmpty { drawPopup }
-            else if case .timeClash(let day) = lammah.datePlan { timeClashPopup(day) }
+            if !lammah.availabilityDrawDays.isEmpty { drawPopup }
+            else if let day = lammah.timeClashDay { timeClashPopup(day) }
             else { decisionPopup }
         }
-        .task(id: needsDecision) { showDecision = needsDecision }
+        .task(id: needsDecision) {
+            isChoosing = false
+            isPickingTime = false
+            showDecision = needsDecision
+        }
+        // Days added: start again from what I had picked, on the first new day's month.
+        .onChange(of: hasNewDays) { _, isNew in
+            if isNew { prefill() }
+        }
         // Everyone agrees on one day: it is selected without asking the host.
         .task(id: lammah.canSelectAgreedDate) {
             if isHost && lammah.canSelectAgreedDate { await selectAgreedDate() }
@@ -119,10 +138,16 @@ struct LammahAvailabilityView: View {
         }
         .task {
             // Asked to look at my days again (the host added days): start from what I picked.
-            if !hasShared && days.isEmpty && !myAvailability.isEmpty {
-                days = Dictionary(uniqueKeysWithValues: myAvailability.map { ($0.day, $0.parts) })
-            }
+            if !hasShared && days.isEmpty { prefill() }
         }
+    }
+
+    private func prefill() {
+        guard !myAvailability.isEmpty else { return }
+        days = Dictionary(uniqueKeysWithValues: myAvailability.map { ($0.day, $0.parts) })
+        noneWork = false
+        notSure = false
+        if let first = lammah.addedDays?.filter({ offered.contains($0) }).min() { month = first }
     }
 
     // MARK: - Editing my days
@@ -130,10 +155,14 @@ struct LammahAvailabilityView: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             heading("When are you free?")
+            if hasNewDays {
+                LammahPlanBanner(title: "The host added more free dates",
+                                 message: "Add any new days you're free: \((lammah.addedDays ?? []).filter { offered.contains($0) }.map(\.lammahShortDay).joined(separator: ", ")).")
+            }
             LammahChosenPlaceCard(lammah: lammah)
             LammahCalendar(month: $month,
                            isEnabled: { offered.contains(BenahTime.startOfDay($0)) },
-                           isSelected: { !noneWork && days[$0] != nil },
+                           isSelected: { !answeredWithoutDays && days[$0] != nil },
                            onTap: { day in toggle(day) },
                            selectedLegend: "Your availability",
                            availableLegend: lammah.approach == .placeFirst ? "Place is free" : "Offered days",
@@ -141,9 +170,9 @@ struct LammahAvailabilityView: View {
             Text("The small number is how many people picked that day.")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
-            LammahNoneWorkBox(isOn: $noneWork)
+            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure) { selectAll() }
                 .disabled(isSaving)
-            if !noneWork && !days.isEmpty {
+            if !answeredWithoutDays && !days.isEmpty {
                 Text("Your days")
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
@@ -159,7 +188,7 @@ struct LammahAvailabilityView: View {
     private func pickCount(on day: Date) -> Int {
         let day = BenahTime.startOfDay(day)
         let others = lammah.availableMembers(on: day).filter { $0 != myId }.count
-        return others + (!noneWork && days[day] != nil ? 1 : 0)
+        return others + (!answeredWithoutDays && days[day] != nil ? 1 : 0)
     }
 
     private var pickCounts: some View {
@@ -191,12 +220,18 @@ struct LammahAvailabilityView: View {
     private func canChooseTimes(on day: Date) -> Bool { lammah.offeredParts(on: day).count > 1 }
 
     private func toggle(_ day: Date) {
-        // Tapping a day unticks the box and starts from that day.
-        if noneWork { noneWork = false; days = [:] }
+        // Tapping a day unticks the boxes and starts from that day.
+        if answeredWithoutDays { noneWork = false; notSure = false; days = [:] }
         if days[day] != nil {
             days[day] = nil
         } else {
             days[day] = lammah.offeredParts(on: day)
+        }
+    }
+
+    private func selectAll() {
+        for day in offered where day >= BenahTime.today {
+            days[day] = days[day] ?? lammah.offeredParts(on: day)
         }
     }
 
@@ -211,6 +246,7 @@ struct LammahAvailabilityView: View {
         days = Dictionary(uniqueKeysWithValues: myAvailability.map { ($0.day, $0.parts) })
         if let first = days.keys.min() { month = first }
         noneWork = iAmUnavailable
+        notSure = iSkipped
         isEditing = true
     }
 
@@ -220,13 +256,24 @@ struct LammahAvailabilityView: View {
         VStack(alignment: .leading, spacing: Space.s16) {
             // Who has shared is for the host only. Members just see their own days.
             if isHost {
-                heading(iAmUnavailable ? "Your answer is in" : "Your days are in")
+                heading(iAmUnavailable || iSkipped ? "Your answer is in" : "Your days are in")
+                Button { showAddDates = true } label: {
+                    HStack(spacing: Space.s8) {
+                        BenahIconView(.calendar, size: 16)
+                        Text("Edit free days")
+                    }
+                }
+                .buttonStyle(.benah(.secondary))
+                .disabled(isSaving)
                 progressCard
             }
             LammahChosenPlaceCard(lammah: lammah)
             if iAmUnavailable {
                 LammahPlanBanner(title: "None of these days work for you",
                                  message: "Changed your mind? You can still pick days.", tone: .warning)
+            } else if iSkipped {
+                LammahPlanBanner(title: "You're not voting yet",
+                                 message: "Nobody is waiting for you. You can still pick days.")
             } else {
                 heading("My free days", isSection: isHost)
                 // The days I picked: shown as they are, changed with the button below.
@@ -241,7 +288,7 @@ struct LammahAvailabilityView: View {
 
     private var needsDecision: Bool { isHost && !showEditor && lammah.needsHostDayDecision }
 
-    /// Everyone answered and going on would leave someone out, or nothing works at all.
+    /// One day (or none) is left and going on would leave someone out: move on, or add days.
     @ViewBuilder
     private var decisionPopup: some View {
         let days = lammah.suggestedVoteDays
@@ -249,129 +296,149 @@ struct LammahAvailabilityView: View {
         let outNames = names.list(out, firstNamesOnly: true)
         let dayNames = days.map(\.lammahShortDay).joined(separator: ", ")
         LammahPopupHeader(
-            title: out.isEmpty ? "No date suits everyone" : "\(outNames) can't make any date",
-            message: days.isEmpty ? "Nobody is free on these dates. Change them to start a vote."
-                : "Continue with \(dayNames), or change the dates.")
+            title: days.isEmpty ? "No date works"
+                : (out.isEmpty ? "No date suits everyone" : "\(outNames) can't make any date"),
+            message: days.isEmpty ? "Nobody is free on these dates. Add more free days."
+                : "Move on with \(dayNames), or add more free days.")
         if !days.isEmpty {
             Button {
                 Task { await continueWithoutMissing() }
             } label: {
                 if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
-                else { Text(out.isEmpty ? "Continue" : "Continue without \(out.count == 1 ? outNames : "them")") }
+                else { Text("Move on with \(dayNames)") }
             }
             .buttonStyle(.benah(.primary))
             .disabled(isSaving)
         }
-        Button("Change the dates") {
+        editDaysButton(isMain: days.isEmpty)
+    }
+
+    private func editDaysButton(isMain: Bool = false) -> some View {
+        Button("Edit free days") {
             showDecision = false
-            chooseNewDates = false
-            showEditDates = true
+            showAddDates = true
         }
-        .buttonStyle(.benah(days.isEmpty ? .primary : .secondary))
+        .buttonStyle(.benah(isMain ? .primary : .secondary))
         .disabled(isSaving)
     }
 
-    /// Two or more days were picked by the same number of people.
+    /// Two or more days were picked by the same number of people: vote, or choose on the calendar.
     @ViewBuilder
     private var drawPopup: some View {
         let tied = lammah.availabilityDrawDays
-        LammahPopupHeader(title: "It's a draw",
-                          message: "These days were picked by the same number of people.")
-        ForEach(tied, id: \.self) { day in
-            let count = lammah.availableMembers(on: day).count
-            Button { drawPick = day } label: {
-                HStack(spacing: Space.s12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(day.lammahShortDay)
+        let everyone = lammah.everyoneIsFree(onAll: tied)
+        LammahPopupHeader(
+            title: "It's a draw",
+            message: "\(tied.map(\.lammahShortDay).joined(separator: " and ")) were picked by the same number of people"
+                + (everyone ? ", and they suit everyone." : ". They don't suit everyone."))
+        Button("Open a vote") { Task { await continueWithoutMissing() } }
+            .buttonStyle(.benah(.primary))
+            .disabled(isSaving)
+        Button("Choose") {
+            showDecision = false
+            drawPick = nil
+            if let first = tied.first { month = first }
+            isChoosing = true
+        }
+        .buttonStyle(.benah(.secondary))
+        .disabled(isSaving)
+        if !everyone { editDaysButton() }
+    }
+
+    /// Everyone is free on the day, but their times don't overlap: vote on the time, or choose it.
+    @ViewBuilder
+    private func timeClashPopup(_ day: Date) -> some View {
+        LammahPopupHeader(title: "The times don't match",
+                          message: "Everyone is free on \(day.lammahShortDay), but not at the same time.")
+        if isPickingTime {
+            ForEach(lammah.timeOptions, id: \.self) { part in
+                Button { timePick = part } label: {
+                    HStack(spacing: Space.s12) {
+                        Text(part.name)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text("Picked by \(count)")
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
+                        Spacer(minLength: Space.s8)
+                        RadioView(isSelected: timePick == part)
                     }
-                    Spacer(minLength: Space.s8)
-                    RadioView(isSelected: drawPick == day)
+                    .padding(Space.s12)
+                    .background(timePick == part ? Color.benah.lammahTint : Color.benah.bgSunken,
+                                in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-                .padding(Space.s12)
-                .background(drawPick == day ? Color.benah.lammahTint : Color.benah.bgSunken,
-                            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(timePick == part ? .isSelected : [])
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(drawPick == day ? .isSelected : [])
-        }
-        Button("Go with this day") { Task { await chooseDrawDay() } }
-            .buttonStyle(.benah(.primary))
-            .disabled(drawPick.map { !tied.contains($0) } ?? true || isSaving)
-        Button("Open a vote with these days") { Task { await continueWithoutMissing() } }
-            .buttonStyle(.benah(.secondary))
-            .disabled(isSaving)
-        if !lammah.everyoneIsFree(onAll: tied) {
-            Button("Edit free dates") {
-                showDecision = false
-                chooseNewDates = false
-                showEditDates = true
+            Button("Submit") { Task { await chooseTime() } }
+                .buttonStyle(.benah(.primary))
+                .disabled(timePick == nil || isSaving)
+            Button("Back") { isPickingTime = false }
+                .buttonStyle(.benah(.tertiary))
+                .disabled(isSaving)
+        } else {
+            Button("Open a vote") { Task { await startTimeVote() } }
+                .buttonStyle(.benah(.primary))
+                .disabled(isSaving)
+            Button("Choose the time myself") {
+                timePick = nil
+                isPickingTime = true
             }
             .buttonStyle(.benah(.secondary))
             .disabled(isSaving)
         }
     }
 
-    /// Everyone else agrees; one person picked none of their days.
-    @ViewBuilder
-    private func outlierPopup(_ person: String) -> some View {
-        let name = names.firstName(person)
-        LammahPopupHeader(title: "\(name) picked different days",
-                          message: "Everyone else is free on the same days. Go on without \(name), or change the days.")
-        Button {
-            Task { await goOnWithout() }
-        } label: {
-            if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Go on without \(name)") }
+    /// "Choose": only the tied days can be tapped, none picked to begin with.
+    private var chooser: some View {
+        let tied = lammah.availabilityDrawDays
+        return VStack(alignment: .leading, spacing: Space.s16) {
+            heading("Choose the date")
+            Text("Tap one of the grey days, then submit.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+            LammahCalendar(month: $month,
+                           isEnabled: { tied.contains(BenahTime.startOfDay($0)) },
+                           isSelected: { drawPick == BenahTime.startOfDay($0) },
+                           onTap: { drawPick = BenahTime.startOfDay($0) },
+                           selectedLegend: "Your choice",
+                           availableLegend: "Can be chosen",
+                           pickCount: { lammah.availableMembers(on: $0).count })
         }
-        .buttonStyle(.benah(.primary))
-        .disabled(isSaving)
-        Button("Change the days") { openDates(new: false) }
-            .buttonStyle(.benah(.secondary))
-            .disabled(isSaving)
     }
 
-    private func goOnWithout() async {
+    private func startTimeVote() async {
         guard let me = session.currentUser else { return }
         isSaving = true
         defer { isSaving = false }
         do {
-            try await LammahService(store: session.store, me: me).goOnWithout(lammah.id)
+            try await LammahService(store: session.store, me: me).startTimeVote(lammah.id)
+            showDecision = false
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }
 
-    /// Everyone is free on the day, but their times don't overlap.
-    @ViewBuilder
-    private func timeClashPopup(_ day: Date) -> some View {
-        LammahPopupHeader(title: "The times don't match",
-                          message: "Everyone is free on \(day.lammahShortDay), but not at the same time.")
-        if !lammah.unavailable.isEmpty {
-            Text("\(names.list(lammah.unavailable, firstNamesOnly: true)) can't make any date.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.warning)
+    private func chooseTime() async {
+        guard let me = session.currentUser, let part = timePick else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await LammahService(store: session.store, me: me).chooseTime(lammah.id, part: part)
+            showDecision = false
+            toasts.show("Date selected. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
-        Button("Select this day") { Task { await continueWithoutMissing() } }
-            .buttonStyle(.benah(.primary))
-            .disabled(isSaving)
-        Button("Edit the date and times") { openDates(new: false) }
-            .buttonStyle(.benah(.secondary))
-            .disabled(isSaving)
-        Button("Choose new dates") { openDates(new: true) }
-            .buttonStyle(.benah(.secondary))
-            .disabled(isSaving)
     }
 
-    private func openDates(new: Bool) {
-        showDecision = false
-        chooseNewDates = new
-        showEditDates = true
+    private func goAheadWithoutInvited() async {
+        guard let me = session.currentUser else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await LammahService(store: session.store, me: me).goAheadWithoutInvited(lammah.id)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
     }
 
     private func chooseDrawDay() async {
@@ -380,7 +447,7 @@ struct LammahAvailabilityView: View {
         defer { isSaving = false }
         do {
             try await LammahService(store: session.store, me: me).chooseDrawDay(lammah.id, day: day)
-            showDecision = false
+            isChoosing = false
             toasts.show("Date selected. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
@@ -423,6 +490,11 @@ struct LammahAvailabilityView: View {
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
+            if isHost && !lammah.awaitedInvitedIds.isEmpty && lammah.waitingForAvailability.isEmpty {
+                Button("Decide without those who haven't joined") { Task { await goAheadWithoutInvited() } }
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isSaving)
+            }
             if isHost && !waitingPeople.isEmpty {
                 Button("Send a reminder") { showReminder = true }
                     .buttonStyle(.benah(.secondary))
@@ -440,10 +512,13 @@ struct LammahAvailabilityView: View {
 
     private func memberRow(_ id: String) -> some View {
         let isUnavailable = lammah.unavailable.contains(id)
+        let isSkipping = lammah.skipped.contains(id) && lammah.hasSharedAvailability(id)
         let isInvited = lammah.invitedIds.contains(id)
         let shared = lammah.hasSharedAvailability(id)
-        let badge = isUnavailable ? "Can't make it" : (shared ? "Shared" : (isInvited ? "Invited" : "Waiting"))
-        let tone: BadgeTone = isUnavailable ? .neutral : (shared ? .success : (isInvited ? .neutral : .warning))
+        let badge = isUnavailable ? "Can't make it"
+            : (isSkipping ? "Not voting" : (shared ? "Shared" : (isInvited ? "Invited" : "Waiting")))
+        let tone: BadgeTone = isUnavailable || isSkipping ? .neutral
+            : (shared ? .success : (isInvited ? .neutral : .warning))
         return LammahPlanMemberRow(userId: id, myId: myId, badge: badge, tone: tone)
             .padding(.vertical, Space.s8)
     }
@@ -455,18 +530,34 @@ struct LammahAvailabilityView: View {
         if showEditor {
             BottomActionBar {
                 Button {
-                    Task { await save(noneWork ? [] : sortedDays) }
+                    Task { await save(answeredWithoutDays ? [] : sortedDays, skip: notSure) }
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
-                    else { Text(noneWork ? "Send my answer" : "Save my days") }
+                    else { Text(answeredWithoutDays ? "Send my answer" : "Save my days") }
                 }
                 .buttonStyle(.benah(.primary))
-                .disabled((days.isEmpty && !noneWork) || isSaving)
+                .disabled((days.isEmpty && !answeredWithoutDays) || isSaving)
                 if hasShared {
                     Button("Cancel") { isEditing = false }
                         .buttonStyle(.benah(.tertiary))
                         .disabled(isSaving)
                 }
+            }
+        } else if isChoosingDay {
+            BottomActionBar {
+                Button {
+                    Task { await chooseDrawDay() }
+                } label: {
+                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Submit") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(drawPick == nil || isSaving)
+                Button("Back") {
+                    isChoosing = false
+                    showDecision = true
+                }
+                .buttonStyle(.benah(.tertiary))
+                .disabled(isSaving)
             }
         } else if needsDecision {
             BottomActionBar {
@@ -493,14 +584,15 @@ struct LammahAvailabilityView: View {
 
     // MARK: - Saving
 
-    private func save(_ list: [DayTimes]) async {
+    private func save(_ list: [DayTimes], skip: Bool) async {
         guard let me = session.currentUser else { return }
         isSaving = true
         defer { isSaving = false }
         do {
-            try await LammahService(store: session.store, me: me).saveAvailability(lammah.id, days: list)
+            try await LammahService(store: session.store, me: me).saveAvailability(lammah.id, days: list, skip: skip)
             isEditing = false
-            toasts.show(list.isEmpty ? "Got it. None of these days work for you." : "Your days are saved.",
+            toasts.show(skip ? "Got it. Nobody will wait for your vote."
+                            : (list.isEmpty ? "Got it. None of these days work for you." : "Your days are saved."),
                         tone: .success, reduceMotion: reduceMotion)
             days = Dictionary(uniqueKeysWithValues: list.map { ($0.day, $0.parts) })
         } catch {

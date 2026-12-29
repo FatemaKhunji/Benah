@@ -11,8 +11,7 @@
 // People first: basics → pick the days it could happen → invite → your own free times
 //               → Create Lammah (members then mark their days).
 // Place first:  basics → choose the place (name, map link, does it cost money?)
-//               → the days and times the place is free → invite → your own free times
-//               → Create Lammah (members then mark their days, as in people first).
+//               → a few days to vote on → invite → Create Lammah (members vote straight away).
 
 import SwiftUI
 
@@ -43,6 +42,8 @@ struct CreateLammahFlow: View {
     @State private var myTimes: [Date: [DayPart]] = [:]
     /// I ticked "None of these days work for me" on the last step.
     @State private var noneWork = false
+    /// I ticked "Not sure yet" on the last step.
+    @State private var notSure = false
     /// The days my own times can be picked from: the days I offered, or the place's free days.
     private var offeredTimes: [Date: [DayPart]] { approach == .dateFirst ? pickedTimes : placeTimes }
 
@@ -75,7 +76,7 @@ struct CreateLammahFlow: View {
     private var steps: [Step] {
         approach == .dateFirst
             ? [.basics, .pickDates, .invite, .myTimes]
-            : [.basics, .place, .placeTimes, .invite, .myTimes]
+            : [.basics, .place, .placeTimes, .invite]
     }
 
     private var isLastStep: Bool { step == steps.last }
@@ -136,8 +137,8 @@ struct CreateLammahFlow: View {
         switch step {
         case .basics: approach == .dateFirst ? "Choose dates" : "Choose the place"
         case .pickDates, .placeTimes: "Invite people"
-        case .place: "Add free dates"
-        case .invite: "Your availability"
+        case .place: "Add days"
+        case .invite: approach == .dateFirst ? "Your availability" : "Create Lammah"
         case .myTimes: "Create Lammah"
         }
     }
@@ -251,17 +252,19 @@ struct CreateLammahFlow: View {
             title("When are you free?")
             LammahCalendar(month: $month,
                            isEnabled: { offeredTimes[$0] != nil },
-                           isSelected: { !noneWork && myTimes[$0] != nil },
+                           isSelected: { !noneWork && !notSure && myTimes[$0] != nil },
                            onTap: { day in
-                               // Tapping a day unticks the box and starts from that day.
-                               if noneWork { noneWork = false; myTimes = [:] }
+                               // Tapping a day unticks the boxes and starts from that day.
+                               if noneWork || notSure { noneWork = false; notSure = false; myTimes = [:] }
                                if myTimes[day] != nil { myTimes[day] = nil } else { myTimes[day] = offeredParts(on: day) }
                            },
                            selectedLegend: "Your availability",
                            availableLegend: approach == .dateFirst ? "Picked days" : "Place is free")
-            LammahNoneWorkBox(isOn: $noneWork)
-                .disabled(isSaving)
-            if !noneWork && !myTimes.isEmpty {
+            LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure) {
+                for day in offeredTimes.keys { myTimes[day] = myTimes[day] ?? offeredParts(on: day) }
+            }
+            .disabled(isSaving)
+            if !noneWork && !notSure && !myTimes.isEmpty {
                 DayTimesList(items: sorted(myTimes), canEdit: { canChooseTimes(on: $0.day) }) {
                     editingDay = EditingDay(day: $0.day)
                 }
@@ -360,8 +363,8 @@ struct CreateLammahFlow: View {
 
     private var placeTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            title("When is the place free?",
-                  "Tap the days the place is available. Adding a time is optional. Members can only choose from these.")
+            title("Which days?",
+                  "Pick 2 to 10 days the place is free. They go straight to a vote. Adding a time is optional.")
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { placeTimes[$0] != nil },
@@ -497,13 +500,13 @@ struct CreateLammahFlow: View {
                 }
             }
         case .placeTimes:
-            guard !placeTimes.isEmpty else { return fail("Pick at least one day the place is free") }
+            guard (2...10).contains(placeTimes.count) else { return fail("Pick 2 to 10 days to vote on") }
         case .invite:
             guard invitees.count <= LammahRules.maxInvites else {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")
             }
         case .myTimes:
-            guard noneWork || !myTimes.isEmpty else { return fail("Mark at least one day you're free") }
+            guard noneWork || notSure || !myTimes.isEmpty else { return fail("Mark at least one day you're free") }
         }
         showErrors = false
         return true
@@ -535,7 +538,8 @@ struct CreateLammahFlow: View {
             description: details.trimmingCharacters(in: .whitespacesAndNewlines),
             approach: approach,
             invitees: Array(invitees))
-        new.myAvailability = noneWork ? [] : sorted(myTimes)
+        new.myAvailability = noneWork || notSure ? [] : sorted(myTimes)
+        new.skipsVote = notSure
         switch approach {
         case .dateFirst:
             new.candidateDates = Array(pickedDays)

@@ -1,7 +1,7 @@
 // LammahDateFitPrompt.swift
-// For a member the set date doesn't suit. People first: it only tells them. Place first:
-// "Stay in or leave?". It sits over the whole app and listens live, so it appears the moment
-// the date is decided, whichever screen the member is on. Only its buttons close it.
+// Tells a member that the set date doesn't suit them. It only informs: leaving is up to them,
+// from the Participants page. It sits over the whole app and listens live, so it appears the
+// moment the date is decided, whichever screen the member is on. Only "OK" closes it.
 
 import SwiftUI
 
@@ -33,34 +33,19 @@ private struct LammahDateFitPrompt: ViewModifier {
     @ViewBuilder
     private var popup: some View {
         if let lammah = waiting {
-            LammahPopupHeader(
-                title: lammah.confirmedDate == nil ? "These dates don't suit you" : "This date doesn't suit you",
-                message: message(for: lammah))
+            LammahPopupHeader(title: "This date doesn't suit you", message: message(for: lammah))
             Button {
-                Task { await stay(lammah) }
+                Task { await acknowledge(lammah) }
             } label: {
-                if busy { ProgressView().tint(Color.benah.textOnBrand) }
-                else { Text(lammah.approach == .dateFirst ? "OK" : "Continue anyway") }
+                if busy { ProgressView().tint(Color.benah.textOnBrand) } else { Text("OK") }
             }
             .buttonStyle(.benah(.primary))
             .disabled(busy)
-            if lammah.approach == .placeFirst {
-                Button("Leave the Lammah") { Task { await leave(lammah) } }
-                    .buttonStyle(.benah(.destructive))
-                    .disabled(busy)
-            }
         }
     }
 
     private func message(for lammah: Lammah) -> String {
-        if let day = lammah.confirmedDate {
-            if lammah.approach == .dateFirst {
-                return "\(lammah.title) is on \(day.lammahShortDay), a day you didn't say you're free."
-            }
-            return "\(lammah.title) is going ahead on \(day.lammahShortDay), a day you didn't say you're free. Do you want to stay in or leave?"
-        }
-        let days = lammah.candidateDates.sorted().map(\.lammahShortDay).joined(separator: ", ")
-        return "The host is moving on with \(lammah.title). The vote is on \(days). Do you want to stay in or leave?"
+        "\(lammah.title) is on \(lammah.confirmedDate?.lammahShortDay ?? "a set date"), a day you didn't say you're free."
     }
 
     private func listen() async {
@@ -74,27 +59,12 @@ private struct LammahDateFitPrompt: ViewModifier {
         } catch {}
     }
 
-    private func stay(_ lammah: Lammah) async {
+    private func acknowledge(_ lammah: Lammah) async {
         guard let me = session.currentUser else { return }
         busy = true
         defer { busy = false }
         do {
             try await LammahService(store: session.store, me: me).stayDespiteDate(lammah.id)
-            if lammah.approach == .placeFirst {
-                toasts.show("You're still in.", tone: .success, reduceMotion: reduceMotion)
-            }
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func leave(_ lammah: Lammah) async {
-        guard let me = session.currentUser else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await LammahService(store: session.store, me: me).declineInvitation(lammah.id)
-            toasts.show("You left \(lammah.title).", tone: .info, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

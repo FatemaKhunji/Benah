@@ -121,6 +121,13 @@ final class HomeViewModel {
     var firstName: String { session.currentUser?.firstName ?? "there" }
     var initials: String { session.currentUser?.initials ?? "?" }
 
+    /// Everyone in my dated Lammahs, until 3 days after each one, unless I saved them already.
+    var liveGroups: [LammahLiveGroup] {
+        guard let uid = session.userId else { return [] }
+        return LammahLiveGroup.unsaved(LammahLiveGroup.groups(from: lammahs ?? [], userId: uid),
+                                       saved: savedGroups)
+    }
+
     /// True until all three module lists have answered once (shows the skeleton).
     var isLoading: Bool { jamiyas == nil || lammahs == nil || qattahs == nil }
 
@@ -342,12 +349,13 @@ struct HomeActivity: Identifiable, Hashable {
             subtitle = "Planning · \(lammah.availability.count) of \(total) shared availability"
             badge = "Planning"
             badgeTone = .lammah
-            needsAction = lammah.availability[uid] == nil
+            needsAction = !lammah.hasSharedAvailability(uid)
         case .dateVote:
-            subtitle = "Date vote · \(lammah.dateVotes.count) of \(total) voted"
+            let voted = lammah.participantIds.filter { lammah.hasVotedOnDate($0) }.count
+            subtitle = "Date vote · \(voted) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = lammah.dateVotes[uid] == nil || lammah.needsRevote(uid)
+            needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnDate(uid) || lammah.needsRevote(uid))
         case .venueVote:
             let day = lammah.confirmedDate.map { "\($0.lammahShortDay) · " } ?? ""
             subtitle = "\(day)Place vote · \(lammah.venueVotes.count) of \(total) voted"

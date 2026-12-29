@@ -201,18 +201,19 @@ private struct LammahInvitationView: View {
                 }
 
                 VStack(alignment: .leading, spacing: Space.s12) {
+                    // What has been decided so far, so someone joining late sees it.
                     if let when = lammah.confirmedWhenText {
-                        infoRow(.calendar, "Happening \(when)")
+                        infoRow(.calendar, "Date decided: \(when)")
                     } else if let range = lammah.dateRangeText {
                         infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
                     }
-                    if let venue = lammah.venues.first {
-                        infoRow(.pin, venue.name)
+                    if let venue = lammah.confirmedVenue {
+                        infoRow(.pin, "Place: \(venue.name)")
+                    } else {
+                        infoRow(.pin, "Place not decided yet")
                     }
-                    if lammah.confirmedDate == nil {
-                        infoRow(.vote, lammah.stage == .dateVote
-                                ? "You'll vote on a date."
-                                : "You'll pick the days you're free.")
+                    if let next = nextStepText {
+                        infoRow(.vote, next)
                     }
                 }
                 .benahCard()
@@ -232,6 +233,16 @@ private struct LammahInvitationView: View {
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)
             }
+        }
+    }
+
+    /// What I'll be asked to do if I join. Nil once the date and place are both fixed.
+    private var nextStepText: String? {
+        switch lammah.stage {
+        case .collectingAvailability: "You'll pick the days you're free."
+        case .dateVote: lammah.timeVoteDay != nil ? "You'll vote on the time." : "You'll vote on a date."
+        case .venueVote: lammah.isVenueVoteOpen ? "You'll vote on the place." : "The place is being chosen."
+        case .confirmed, .completed: nil
         }
     }
 

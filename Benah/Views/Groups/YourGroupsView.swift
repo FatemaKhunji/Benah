@@ -18,6 +18,8 @@ struct YourGroupsView: View {
     @State private var showNewGroup = false
     @State private var openGroupId: String?
     @State private var reloadToken = 0
+    @State private var live: [LammahLiveGroup] = []
+    @State private var openLiveGroup: LammahLiveGroup?
 
     var body: some View {
         ZStack {
@@ -37,6 +39,11 @@ struct YourGroupsView: View {
                 GroupEditorView { id in openGroupId = id }
             }
             .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+            .navigationDestination(item: $openLiveGroup) { group in LiveGroupView(group: group) }
+            .task(id: session.userId) {
+                guard let uid = session.userId else { return }
+                live = await LammahLiveGroup.load(for: uid, from: session.store)
+            }
             .trackScreen("Your lists")
             .task(id: "\(session.userId ?? "")#\(reloadToken)") {
                 let new = YourGroupsViewModel(session: session)
@@ -50,7 +57,7 @@ struct YourGroupsView: View {
         if let model, let error = model.errorMessage {
             ErrorStateView(message: error) { reloadToken += 1 }
         } else if let model, !model.isLoading {
-            if model.groups.isEmpty {
+            if model.groups.isEmpty && live.isEmpty {
                 // Near the top (under the title), not floating in the middle, and in a
                 // scroll view so the page behind the title is the same colour.
                 ScrollView {
@@ -69,7 +76,18 @@ struct YourGroupsView: View {
     }
 
     private func list(_ model: YourGroupsViewModel) -> some View {
-        List {
+        let liveGroups = LammahLiveGroup.unsaved(live, saved: model.groups)
+        return List {
+            if !liveGroups.isEmpty {
+                Section("Live groups") {
+                    ForEach(liveGroups) { group in
+                        Button { openLiveGroup = group } label: {
+                            GroupRow(group: SavedGroup(id: group.id, name: group.name, personIds: group.personIds))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
             Section {
                 ForEach(model.groups) { group in
                     Button { openGroupId = group.id } label: {

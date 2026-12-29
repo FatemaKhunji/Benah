@@ -176,14 +176,14 @@ enum UpNextBuilder {
     static func item(for lammah: Lammah, me uid: String, now: Date) -> UpNextItem? {
         let id = "lammah-\(lammah.id)"
         switch lammah.stage {
-        case .collectingAvailability where lammah.availability[uid] == nil:
+        case .collectingAvailability where !lammah.hasSharedAvailability(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahAvailability,
                               title: lammah.title, detail: "pick your free days",
                               progress: answered(lammah, lammah.availability.keys))
-        case .dateVote where lammah.dateVotes[uid] == nil:
+        case .dateVote where !lammah.hasVotedOnDate(uid) && !lammah.skipped.contains(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahDateVote,
                               title: lammah.title, detail: "vote on a date",
-                              progress: answered(lammah, lammah.dateVotes.keys))
+                              progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnDate($0) }))
         case .venueVote where lammah.venueVotes[uid] == nil:
             return UpNextItem(id: id, module: .lammah, step: .lammahVenueVote,
                               title: lammah.title, detail: "vote on a place",

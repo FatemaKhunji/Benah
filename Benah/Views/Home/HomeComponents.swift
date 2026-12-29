@@ -96,6 +96,34 @@ struct SavedGroupFace: View {
     }
 }
 
+/// A Lammah's Live group: like a saved list, with a green dot.
+struct LiveGroupFace: View {
+    let group: LammahLiveGroup
+
+    var body: some View {
+        VStack(spacing: 6) {
+            AvatarView(initials: group.name.initials, size: .large)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(Color.benah.success)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(Color.benah.bgCanvas, lineWidth: 2))
+                }
+            Text(group.name)
+                .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
+                .foregroundStyle(Color.benah.textSecondary)
+                .lineLimit(1)
+            Text("Live group")
+                .font(.custom("Inter-Regular", size: 11, relativeTo: .caption2))
+                .foregroundStyle(Color.benah.success)
+                .lineLimit(1)
+        }
+        .frame(width: 72)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(group.name), live group")
+    }
+}
+
 // MARK: - In progress row
 
 struct ActivityRow: View {

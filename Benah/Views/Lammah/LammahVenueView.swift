@@ -5,7 +5,8 @@
 //
 // The "choose the place" step of a people-first Lammah (stage .venueVote). It works like the date
 // vote (LammahDateVoteView):
-//   Before the vote opens: only the host sees the places page (add / remove, then "Open the vote").
+//   Before the vote opens: the host adds or removes places, then goes with one or opens the vote.
+//                          Members see the places and can suggest more.
 //   Vote open:             everyone picks one place, with the votes shown next to each. You stay
 //                          on the page after submitting and can change your vote.
 //                          The host also sees who has voted and can remind the rest.
@@ -80,7 +81,7 @@ struct LammahVenueView: View {
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { bottomBar }
         .sheet(isPresented: $showAdd) {
-            LammahAddPlaceSheet(isSuggestion: false) { venue in
+            LammahAddPlaceSheet(isSuggestion: !isHost) { venue in
                 guard let me = session.currentUser else { return }
                 try await LammahService(store: session.store, me: me).addVenue(lammah.id, venue)
                 toasts.show("\(venue.name) added.", tone: .success, reduceMotion: reduceMotion)
@@ -137,19 +138,19 @@ struct LammahVenueView: View {
                 }
             }
         } else {
-            // Members don't see the host adding places.
-            VStack(spacing: Space.s12) {
-                LammahIconTile(icon: .pin, size: 64)
-                Text("Waiting for location voting to start")
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Text("\(names.name(lammah.hostId)) is adding places. You'll be told when you can vote.")
-                    .benahFont(.bodyM)
+            VStack(alignment: .leading, spacing: Space.s12) {
+                if lammah.venues.isEmpty {
+                    Text("No places yet. Suggest one for \(names.firstName(lammah.hostId)) to consider.")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else {
+                    ForEach(lammah.venues) { venue in placeCard(venue) }
+                }
+                addPlaceButton
+                Text("\(names.firstName(lammah.hostId)) picks a place or opens a vote. You'll be told.")
+                    .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.s32)
         }
     }
 
@@ -157,7 +158,7 @@ struct LammahVenueView: View {
         Button { showAdd = true } label: {
             HStack(spacing: Space.s8) {
                 BenahIconView(.plus, size: 16)
-                Text("Add a place")
+                Text(isHost ? "Add a place" : "Suggest a place")
             }
         }
         .buttonStyle(.benah(.secondary))
@@ -203,8 +204,12 @@ struct LammahVenueView: View {
         .benahCard()
     }
 
-    /// The area, e.g. "Sakhir" (only the host adds places, so there is no "added by").
-    private func placeSubtitle(_ venue: Venue) -> String { venue.area }
+    /// The area, e.g. "Sakhir", and who suggested it when that wasn't the host.
+    private func placeSubtitle(_ venue: Venue) -> String {
+        let suggested = venue.suggestedBy == lammah.hostId ? ""
+            : "Suggested by \(venue.suggestedBy == myId ? "you" : names.firstName(venue.suggestedBy))"
+        return [venue.area, suggested].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     // MARK: - Vote open
 
@@ -246,6 +251,13 @@ struct LammahVenueView: View {
             if !waitingOthers.isEmpty {
                 Button("Send a reminder") { showReminder = true }
                     .buttonStyle(.benah(.secondary))
+            }
+            if !lammah.awaitedInvitedIds.isEmpty {
+                Button("Decide without those who haven't joined") {
+                    Task { await run { try await $0.goAheadWithoutInvited(lammah.id) } }
+                }
+                .buttonStyle(.benah(.secondary))
+                .disabled(isWorking)
             }
         }
         .benahCard()

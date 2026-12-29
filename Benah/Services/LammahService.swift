@@ -55,6 +55,8 @@ struct LammahService {
         /// People first: the parts of each candidate day that could work (all day unless changed).
         var candidateTimes: [DayTimes] = []
         var myAvailability: [DayTimes] = []
+        /// People first: I'm not sure yet, so I'm not counted either way.
+        var skipsVote = false
         var venue: Venue? = nil
         var placeTimes: [DayTimes] = []
     }
@@ -72,14 +74,20 @@ struct LammahService {
         var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())
-        lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
-        if new.myAvailability.isEmpty { lammah.unavailableIds = [me.id] }
+        // Place first has no free-days step: the host's days go straight to a vote.
+        if new.approach == .dateFirst {
+            lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
+            if new.skipsVote { lammah.skippedIds = [me.id] }
+            else if new.myAvailability.isEmpty { lammah.unavailableIds = [me.id] }
+        }
         switch new.approach {
         case .dateFirst:
             lammah.candidateDates = new.candidateDates.map(BenahTime.startOfDay).sorted()
             lammah.placeTimes = new.candidateTimes.sorted { $0.day < $1.day }
         case .placeFirst:
             let times = new.placeTimes.sorted { $0.day < $1.day }
+            guard (2...10).contains(times.count) else { throw LammahError.invalid("Pick 2 to 10 days to vote on") }
+            lammah.stage = .dateVote
             lammah.placeTimes = times
             lammah.candidateDates = times.map(\.day)
             if let venue = new.venue {
@@ -154,7 +162,8 @@ struct LammahService {
     private func notifyInvited(_ userIds: [String], lammah: Lammah) async {
         guard !userIds.isEmpty else { return }
         let place = lammah.confirmedVenue.map { " at \($0.name)" } ?? ""
-        let ask = "Pick the days you're free\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
+        let task = lammah.stage == .dateVote ? "Vote on a day" : "Pick the days you're free"
+        let ask = "\(task)\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
         // What the Lammah is about comes first, when the host wrote something.
         let body = lammah.description.isEmpty ? ask : "\(lammah.description)\n\(ask)"
         try? await NotificationService(store: store)

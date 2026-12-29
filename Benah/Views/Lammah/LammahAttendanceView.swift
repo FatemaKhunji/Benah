@@ -1,31 +1,33 @@
 // LammahAttendanceView.swift
-// Figma: AttendanceChildren (_GhufranShehab_202406259), "Are you coming?"
-// Task: L8 · Your attendance
+// Figma: AttendanceChildren (_GhufranShehab_202406259)
+// Task: L8 · Children
 //
-// The "Are you coming?" part of the confirmed-plan page (LammahPlanView): yes or no, and how
-// many children under 12 you're bringing. It sits on the same page as the Lammah's details
-// and costs, so there is no separate screen. LammahPlanView holds the answer and saves it
-// with LammahService.setAttendance; the host sees the counts and costs are split by them.
+// The one question on the confirmed-plan page (LammahPlanView): are you bringing children
+// under 12, and how many. Everyone in the Lammah is counted as coming. LammahPlanView saves
+// the answer with LammahService.setChildren; the host sees the counts and costs are split by them.
 
 import SwiftUI
 
 struct LammahAttendanceForm: View {
-    @Binding var coming: Bool
+    @Binding var hasKids: Bool
     @Binding var children: Int
     /// Costs are weighted: a child under 12 pays half a share.
     var isWeighted: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Are you coming?")
+            Text("Are you bringing any children?")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            option("Yes, I'm coming", icon: .check, isSelected: coming) { coming = true }
-            option("No, I can't make it", icon: .close, isSelected: !coming) { coming = false }
+            option("No children", icon: .user, isSelected: !hasKids) { hasKids = false }
+            option("Yes, I'm bringing children", icon: .child, isSelected: hasKids) {
+                hasKids = true
+                if children < 1 { children = 1 }
+            }
 
-            if coming {
+            if hasKids {
                 VStack(alignment: .leading, spacing: Space.s12) {
                     HStack(spacing: Space.s12) {
                         LammahIconTile(icon: .child, size: 40)
@@ -53,7 +55,7 @@ struct LammahAttendanceForm: View {
 
     private var stepper: some View {
         HStack(spacing: Space.s8) {
-            stepButton(.minus, label: "Fewer children", enabled: children > 0) { children -= 1 }
+            stepButton(.minus, label: "Fewer children", enabled: children > 1) { children -= 1 }
             Text("\(children)")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)

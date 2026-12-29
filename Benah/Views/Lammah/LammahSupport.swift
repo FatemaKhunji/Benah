@@ -124,6 +124,7 @@ struct LammahIconTile: View {
 /// Ticking it doesn't send anything: the main button at the bottom does.
 struct LammahNoneWorkBox: View {
     @Binding var isOn: Bool
+    var title = "None of these days work for me"
 
     var body: some View {
         Button { isOn.toggle() } label: {
@@ -132,7 +133,7 @@ struct LammahNoneWorkBox: View {
                 CheckboxView(isChecked: $isOn)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                Text("None of these days work for me")
+                Text(title)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                     .multilineTextAlignment(.leading)
@@ -147,6 +148,35 @@ struct LammahNoneWorkBox: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: - Quick answers under a free-days calendar
+
+/// "Select all", "None of these days work for me" and "Not sure yet": the same three choices for
+/// everyone picking free days. Ticking one box clears the other.
+struct LammahAnswerOptions: View {
+    @Binding var noneWork: Bool
+    @Binding var notSure: Bool
+    let onSelectAll: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Button("Select all days") {
+                noneWork = false
+                notSure = false
+                onSelectAll()
+            }
+            .buttonStyle(.benah(.secondary, size: .small))
+            LammahNoneWorkBox(isOn: Binding(get: { noneWork }, set: { isOn in
+                noneWork = isOn
+                if isOn { notSure = false }
+            }))
+            LammahNoneWorkBox(isOn: Binding(get: { notSure }, set: { isOn in
+                notSure = isOn
+                if isOn { noneWork = false }
+            }), title: "Not sure yet, I won't vote")
+        }
     }
 }
 

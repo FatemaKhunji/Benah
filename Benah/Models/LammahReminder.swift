@@ -45,7 +45,7 @@ enum LammahNotificationResult: Equatable, Sendable {
             if lammah.hasSharedAvailability(me) || none { return .alreadyDone(topic) }
             return lammah.stage == .collectingAvailability ? .open : .closed
         case .dateVote:
-            if lammah.dateVotes[me] != nil { return .alreadyDone(topic) }
+            if lammah.hasVotedOnDate(me) { return .alreadyDone(topic) }
             return lammah.stage == .dateVote && !lammah.isDateVoteClosed && !none ? .open : .closed
         case .venueVote:
             if lammah.venueVotes[me] != nil { return .alreadyDone(topic) }
@@ -77,7 +77,7 @@ enum LammahNotificationResult: Equatable, Sendable {
         case .alreadyDone(.revote):
             return ("You've already done this", "You've already chosen again in \(name).")
         case .alreadyDone(.attendance):
-            return ("You've already done this", "You've already said if you're coming to \(name).")
+            return ("You've already done this", "You've already answered about children for \(name).")
         case .closed:
             return ("This step has closed", "\(name) has moved on, so there's nothing to answer any more.")
         case .deleted:

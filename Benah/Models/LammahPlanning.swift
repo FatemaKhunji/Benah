@@ -35,6 +35,9 @@ extension Lammah {
     var isDateVoteClosed: Bool { dateVoteClosed ?? false }
     var isVenueVoteOpen: Bool { venueVoteOpen ?? false }
     var unavailable: [String] { unavailableIds ?? [] }
+    var skipped: [String] { skippedIds ?? [] }
+    /// Invited people the group is still waiting for before anything is decided.
+    var awaitedInvitedIds: [String] { goingWithoutInvited == true ? [] : invitedIds }
 
     // MARK: Draws, the last vote and days that don't suit someone
 
@@ -55,7 +58,7 @@ extension Lammah {
 
     /// Every member (the host included) is free on every one of these days.
     func everyoneIsFree(onAll days: [Date]) -> Bool {
-        let counted = memberIds.filter { !isLeftOutOfDates($0) }
+        let counted = memberIds.filter { !isLeftOutOfDates($0) && !skipped.contains($0) }
         return days.allSatisfy { Set(counted).isSubset(of: availableMembers(on: $0)) }
     }
 
@@ -63,7 +66,7 @@ extension Lammah {
     /// the host goes ahead with them.
     func membersWithNone(of days: [Date]) -> [String] {
         let free = Set(days.flatMap { availableMembers(on: $0) })
-        return memberIds.filter { $0 != hostId && !free.contains($0) }
+        return memberIds.filter { $0 != hostId && !skipped.contains($0) && !free.contains($0) }
     }
 
     var allAskedDates: [Date] { askedDates ?? candidateDates }
@@ -77,14 +80,14 @@ extension Lammah {
     /// was never asked about, so it isn't counted against them.
     func dayDoesNotSuit(_ userId: String, _ day: Date) -> Bool {
         let day = BenahTime.startOfDay(day)
-        guard let mine = availability[userId],
+        guard !skipped.contains(userId), let mine = availability[userId],
               allAskedDates.map(BenahTime.startOfDay).contains(day) else { return false }
         return !mine.contains { BenahTime.startOfDay($0.day) == day && !$0.parts.isEmpty }
     }
 
     /// Everyone else has voted and only this person is left.
     func isLastDateVoter(_ userId: String) -> Bool {
-        stage == .dateVote && !isDateVoteClosed && invitedIds.isEmpty && waitingForDateVote == [userId]
+        stage == .dateVote && !isDateVoteClosed && awaitedInvitedIds.isEmpty && waitingForDateVote == [userId]
     }
 
     /// Voting for `day` would be the last vote and leave two or more days level.
@@ -100,13 +103,104 @@ extension Lammah {
     /// The day in the lead when one person is left to vote and their vote could level it.
     /// It is selected before they vote, so there is no tie. Nil in every other case.
     var daySelectedBeforeLastVote: Date? {
-        guard stage == .dateVote, !isDateVoteClosed, invitedIds.isEmpty,
+        guard stage == .dateVote, !isDateVoteClosed, awaitedInvitedIds.isEmpty,
               waitingForDateVote.count == 1, let last = waitingForDateVote.first else { return nil }
         var without = self
         without.dateVotes[last] = nil
         let options = without.dateVoteOptions
         guard options.count > 1, options[0].votes > 0, options[0].votes - options[1].votes == 1 else { return nil }
         return options[0].day
+    }
+
+    // MARK: Voting on the time (everyone is free that day, at different times)
+
+    /// The times people picked for the day being voted on.
+    var timeOptions: [DayPart] {
+        guard let day = timeVoteDay ?? timeClashDay else { return [] }
+        let parts = availableMembers(on: day).flatMap { id -> [DayPart] in
+            (availability[id] ?? []).first { BenahTime.startOfDay($0.day) == BenahTime.startOfDay(day) }?.parts ?? []
+        }
+        return Set(parts).sorted()
+    }
+
+    /// The day the host has to sort out the time for, while free days are being collected.
+    var timeClashDay: Date? {
+        guard stage == .collectingAvailability, needsHostDayDecision, case .timeClash(let day) = datePlan else { return nil }
+        return day
+    }
+
+    func timeVoters(_ part: DayPart) -> [String] {
+        (timeVotes ?? [:]).filter { $0.value == part.rawValue }.map(\.key).sorted()
+    }
+
+    /// The times with the most votes, leaving out `userId`'s. One entry = a clear lead.
+    private func leadingTimes(without userId: String? = nil) -> (parts: [DayPart], lead: Int) {
+        let counts = timeOptions.map { part in (part, timeVoters(part).filter { $0 != userId }.count) }
+            .sorted { $0.1 > $1.1 }
+        guard let top = counts.first?.1, top > 0 else { return ([], 0) }
+        let second = counts.count > 1 ? counts[1].1 : 0
+        return (counts.filter { $0.1 == top }.map(\.0), top - second)
+    }
+
+    /// The tied times once voting is closed. The host then chooses.
+    var timeVoteTie: [DayPart] {
+        guard timeVoteDay != nil, isDateVoteClosed else { return [] }
+        let leaders = leadingTimes().parts
+        return leaders.count > 1 ? leaders.sorted() : []
+    }
+
+    /// My vote would be the last and leave two or more times level.
+    func wouldCauseTimeTie(_ userId: String, voting part: DayPart) -> Bool {
+        guard stage == .dateVote, timeVoteDay != nil, !isDateVoteClosed, awaitedInvitedIds.isEmpty,
+              waitingForDateVote == [userId] else { return false }
+        var after = self
+        after.timeVotes = (timeVotes ?? [:]).merging([userId: part.rawValue]) { _, new in new }
+        return after.leadingTimes().parts.count > 1
+    }
+
+    /// As with days: the leading time is selected before a last vote that could level it, and
+    /// a clear winner is selected once everyone has voted. A tie is left to the host.
+    mutating func settleTimeVote() {
+        guard stage == .dateVote, !isDateVoteClosed, let day = timeVoteDay, awaitedInvitedIds.isEmpty else { return }
+        let waiting = waitingForDateVote
+        if waiting.count == 1 {
+            let before = leadingTimes(without: waiting.first)
+            if before.parts.count == 1, before.lead == 1 {
+                confirmDay(day, parts: before.parts)
+                return
+            }
+        }
+        guard waiting.isEmpty, !votingMemberIds.isEmpty else { return }
+        dateVoteClosed = true
+        let leaders = leadingTimes().parts
+        if leaders.count == 1 { confirmDay(day, parts: leaders) }
+    }
+
+    // MARK: The host adds days
+
+    /// Adds days to the ones offered. Nothing already offered or answered is changed, and
+    /// everyone who had answered is asked to look again.
+    mutating func addDays(_ days: [DayTimes]) {
+        let existing = Set(candidateDates.map(BenahTime.startOfDay))
+        let added = days.map { DayTimes(day: BenahTime.startOfDay($0.day), parts: $0.parts.sorted()) }
+            .filter { !existing.contains($0.day) && !$0.parts.isEmpty }
+        guard !added.isEmpty else { return }
+        let newDays = added.map(\.day)
+        candidateDates = (candidateDates + newDays).sorted()
+        placeTimes = (placeTimes + added).sorted { $0.day < $1.day }
+        if let asked = askedDates { askedDates = Array(Set(asked + newDays)).sorted() }
+        // The host is free on the days they add.
+        if let mine = availability[hostId] {
+            availability[hostId] = (mine + added).sorted { $0.day < $1.day }
+            unavailableIds?.removeAll { $0 == hostId }
+            skippedIds?.removeAll { $0 == hostId }
+        }
+        let again = memberIds.filter { $0 != hostId && availability[$0] != nil }
+        unavailableIds?.removeAll { again.contains($0) }
+        skippedIds?.removeAll { again.contains($0) }
+        staleAvailabilityIds = again.isEmpty ? nil : again
+        addedDays = Array(Set((addedDays ?? []) + newDays)).sorted()
+        movedOnWithoutIds = nil
     }
 
     // MARK: Choosing again after a tie
@@ -149,7 +243,7 @@ extension Lammah {
     var memberIds: [String] { participantIds.filter { !invitedIds.contains($0) } }
 
     /// Members who can still vote or answer: not marked unavailable.
-    var votingMemberIds: [String] { memberIds.filter { !unavailable.contains($0) } }
+    var votingMemberIds: [String] { memberIds.filter { !unavailable.contains($0) && !skipped.contains($0) } }
 
     /// They shared their days, and haven't been asked to look again since days were added.
     func hasSharedAvailability(_ userId: String) -> Bool {
@@ -162,7 +256,12 @@ extension Lammah {
     }
 
     /// Members who haven't voted on a date yet.
-    var waitingForDateVote: [String] { votingMemberIds.filter { dateVotes[$0] == nil || needsRevote($0) } }
+    var waitingForDateVote: [String] { votingMemberIds.filter { !hasVotedOnDate($0) || needsRevote($0) } }
+
+    /// Voted in the date vote, or in the vote on the time when that is the one running.
+    func hasVotedOnDate(_ userId: String) -> Bool {
+        timeVoteDay != nil ? timeVotes?[userId] != nil : dateVotes[userId] != nil
+    }
 
     /// Members who haven't voted on a place yet.
     var waitingForVenueVote: [String] { memberIds.filter { venueVotes[$0] == nil || needsRevote($0) } }
@@ -176,7 +275,10 @@ extension Lammah {
     /// People (host not counted) who haven't shared their days and haven't said none work.
     /// Invited people who haven't joined yet are included: they haven't shared either.
     var waitingForAvailabilityIncludingInvited: [String] {
-        participantIds.filter { $0 != hostId && !hasSharedAvailability($0) && !unavailable.contains($0) }
+        participantIds.filter {
+            $0 != hostId && !hasSharedAvailability($0) && !unavailable.contains($0)
+                && !(goingWithoutInvited == true && invitedIds.contains($0))
+        }
     }
 
     /// How many of everyone (accepted or invited) have answered: shared days or said none work.
@@ -189,7 +291,7 @@ extension Lammah {
     /// finished or there is one clear winner. The host then chooses one, or adds a new place.
     var venueTie: [Venue] {
         // As with dates, nothing is decided while someone invited hasn't joined.
-        guard invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return [] }
+        guard awaitedInvitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return [] }
         let counts = venueVoteCounts
         guard let top = counts.first?.voterIds.count, top > 0 else { return [] }
         let leaders = counts.filter { $0.voterIds.count == top }
@@ -202,6 +304,8 @@ extension Lammah {
         participantIds.removeAll { $0 == userId }
         availability[userId] = nil
         dateVotes[userId] = nil
+        timeVotes?[userId] = nil
+        skippedIds?.removeAll { $0 == userId }
         venueVotes[userId] = nil
         childrenCount[userId] = nil
         attendance?[userId] = nil
@@ -250,13 +354,13 @@ extension Lammah {
 
     /// The date was picked without a vote, because everyone who shared days is free on it.
     var dateAgreedWithoutVote: Bool {
-        guard let confirmedDate, dateVotes.isEmpty, !membersWithDays.isEmpty else { return false }
+        guard let confirmedDate, dateVotes.isEmpty, timeVotes == nil, !membersWithDays.isEmpty else { return false }
         return Set(membersWithDays).isSubset(of: availableMembers(on: confirmedDate))
     }
 
     /// Everyone has answered and one day suits them all, so there is nothing to vote on.
     var canSelectAgreedDate: Bool {
-        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
+        guard stage == .collectingAvailability, awaitedInvitedIds.isEmpty, waitingForAvailability.isEmpty,
               unavailable.isEmpty, case .confirm = datePlan else { return false }
         return true
     }
@@ -265,23 +369,12 @@ extension Lammah {
 
     /// Members whose free days count: they shared days and didn't say none work.
     var membersWithDays: [String] {
-        votingMemberIds.filter { hasSharedAvailability($0) && !isLeftOutOfDates($0) }
+        votingMemberIds.filter { hasSharedAvailability($0) && !isLeftOutOfDates($0) && !skipped.contains($0) }
     }
 
     /// The host is going on without them while the day is still being decided.
     func isLeftOutOfDates(_ userId: String) -> Bool {
         stage == .collectingAvailability && (movedOnWithoutIds ?? []).contains(userId)
-    }
-
-    /// Everyone else picked the same days and this one person picked none of them. The host
-    /// goes on without them or changes the days, before anything else is decided.
-    var loneOutlier: String? {
-        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
-              (movedOnWithoutIds ?? []).isEmpty else { return nil }
-        let counted = candidateDates.map { (day: $0, free: availableMembers(on: $0).count) }
-        guard let top = counted.map(\.free).max(), top > 0, top == memberIds.count - 1 else { return nil }
-        let without = membersWithNone(of: counted.filter { $0.free == top }.map(\.day))
-        return without.count == 1 ? without.first : nil
     }
 
     /// What to do with everyone's free days. There is a vote only when days are tied.
@@ -303,8 +396,8 @@ extension Lammah {
     /// Everyone has answered, but going on would leave someone out (no day suits everyone, or
     /// somebody can't make any of them): the host decides, never the app.
     var needsHostDayDecision: Bool {
-        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty else { return false }
-        if loneOutlier != nil || unavailable.contains(where: { !isLeftOutOfDates($0) }) { return true }
+        guard stage == .collectingAvailability, awaitedInvitedIds.isEmpty, waitingForAvailability.isEmpty else { return false }
+        if unavailable.contains(where: { !isLeftOutOfDates($0) }) { return true }
         switch datePlan {
         case .draw, .noCommonDay, .timeClash, .noDays: return true
         case .confirm: return false
@@ -318,29 +411,18 @@ extension Lammah {
     func membersMissing(on day: Date) -> [String] {
         let voted = dateVotes.filter { BenahTime.startOfDay($0.value) == BenahTime.startOfDay(day) }.map(\.key)
         let free = Set(availableMembers(on: day) + voted)
-        return votingMemberIds.filter { !free.contains($0) }
+        return votingMemberIds.filter { !free.contains($0) && !skipped.contains($0) }
     }
 
-    /// The host went on without this member, or the date that was set doesn't suit them, and
-    /// they haven't answered yet. People first: they are only told, once the date is set.
-    /// Place first: they say whether they stay or leave. The host is never asked.
+    /// The date that was set doesn't suit this member and they haven't seen that yet. They are
+    /// only told: leaving is up to them, from the Participants page. The host is never asked.
     func needsDateFitAnswer(_ userId: String) -> Bool {
         guard stage != .collectingAvailability, !isOver, userId != hostId, memberIds.contains(userId),
-              !(stayingIds ?? []).contains(userId), attendance?[userId] == nil else { return false }
-        if approach == .dateFirst {
-            // Told about the date itself: not before there is one, and not if they voted for it.
-            guard let day = confirmedDate else { return false }
-            if unavailable.contains(userId) { return true }
-            let wasAsked = availability[userId] != nil || dateVotes[userId] != nil
-            return wasAsked && membersMissing(on: day).contains(userId)
-        }
-        // Gone on without them: asked straight away, even while the others are still voting.
-        if (movedOnWithoutIds ?? []).contains(userId) { return true }
-        guard let day = confirmedDate else { return false }
+              !(stayingIds ?? []).contains(userId), attendance?[userId] == nil,
+              let day = confirmedDate else { return false }
         if unavailable.contains(userId) { return true }
-        // Someone who joined after the date was set was never asked about days.
-        let wasAsked = availability[userId] != nil || dateVotes[userId] != nil
-        return wasAsked && membersMissing(on: day).contains(userId)
+        // Someone who never answered about days (joined later, or place first) isn't told.
+        return availability[userId] != nil && membersMissing(on: day).contains(userId)
     }
 
     /// The days `datePlan` puts forward (one day when it is already decided).
@@ -366,7 +448,7 @@ extension Lammah {
     /// Returns what it did.
     @discardableResult
     mutating func applyDatePlan(leavingOutUnavailable: Bool = false) -> DatePlan {
-        guard stage == .collectingAvailability, invitedIds.isEmpty, waitingForAvailability.isEmpty,
+        guard stage == .collectingAvailability, awaitedInvitedIds.isEmpty, waitingForAvailability.isEmpty,
               leavingOutUnavailable || unavailable.isEmpty else { return .noDays }
         let plan = datePlan
         switch plan {
@@ -409,6 +491,7 @@ extension Lammah {
         let agreed = parts ?? sharedParts(on: day)
         clearRevote()
         confirmedDate = day
+        timeVoteDay = nil
         confirmedParts = (agreed.isEmpty ? offeredParts(on: day) : agreed).sorted()
         dateVoteClosed = true
         stage = confirmedVenueId == nil ? .venueVote : .confirmed
@@ -417,13 +500,17 @@ extension Lammah {
     /// Once everyone has voted the vote closes by itself, and the day with the most votes is
     /// confirmed at once. On a tie nothing is decided: the host chooses between the tied days.
     mutating func settleDateVote() {
+        if timeVoteDay != nil {
+            settleTimeVote()
+            return
+        }
         // One vote left that could level the lead: the leading day is selected now.
         if let day = daySelectedBeforeLastVote {
             confirmDay(day)
             return
         }
         // Invited people who haven't joined yet still get to vote, so nothing is decided before they do.
-        guard stage == .dateVote, invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnDate else { return }
+        guard stage == .dateVote, awaitedInvitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnDate else { return }
         dateVoteClosed = true
         let options = dateVoteOptions
         guard let top = options.first, top.votes > 0,
@@ -433,7 +520,7 @@ extension Lammah {
 
     /// Same for the place vote: a clear winner is confirmed by the app, a tie is left to the host.
     mutating func settleVenueVote() {
-        guard stage == .venueVote, invitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return }
+        guard stage == .venueVote, awaitedInvitedIds.isEmpty, pendingRevoteIds.isEmpty, everyoneVotedOnVenue else { return }
         let counts = venueVoteCounts
         guard let top = counts.first?.voterIds.count, top > 0 else { return }
         let leaders = counts.filter { $0.voterIds.count == top }
@@ -466,18 +553,18 @@ extension Lammah {
 
     // MARK: Attendance and costs
 
-    /// Members who haven't said yet if they are coming.
+    /// Members who haven't said yet how many children they're bringing.
     var waitingForAttendance: [String] { memberIds.filter { attendance?[$0] == nil } }
 
-    /// Every member has answered "Are you coming?".
+    /// Every member has answered about children.
     var everyoneAnsweredAttendance: Bool { !memberIds.isEmpty && waitingForAttendance.isEmpty }
 
     /// The host confirmed everything.
     var isFinalised: Bool { finalisedAt != nil }
 
-    /// Each person's share is only shown once the host has confirmed everything and everyone
-    /// has answered, because the split depends on who is coming.
-    var sharesVisible: Bool { isFinalised && everyoneAnsweredAttendance }
+    /// Each person's share is only shown once the host has confirmed everything. Confirming
+    /// needs everyone's answer; someone who joins afterwards doesn't hide the shares again.
+    var sharesVisible: Bool { isFinalised }
 
     // MARK: When it is over
 
@@ -502,8 +589,8 @@ extension Lammah {
         return stage == .completed
     }
 
-    /// Members who said they are coming. Before they answer, nobody is counted.
-    var attendingIds: [String] { memberIds.filter { attendance?[$0] == true } }
+    /// Everyone in the Lammah is counted as coming: someone who can't make it leaves.
+    var attendingIds: [String] { memberIds }
 
     var childrenComing: Int { attendingIds.reduce(0) { $0 + (childrenCount[$1] ?? 0) } }
 

@@ -81,6 +81,16 @@ final class QattahSetupViewModel {
         self.session = session
     }
 
+    /// "Edit people" of a Qattah that is already sent: the same people and amounts.
+    init(editing qattah: Qattah, session: AppSession) {
+        kind = qattah.kind
+        self.session = session
+        title = qattah.title
+        amountText = qattah.total.plainText
+        selectedIds = Set(qattah.participantIds.filter { $0 != qattah.hostId })
+        customTexts = qattah.shares.mapValues(\.plainText)
+    }
+
     // MARK: - What the screen shows
 
     var hostId: String { session.userId ?? "" }
@@ -180,7 +190,7 @@ final class QattahSetupViewModel {
         guard !parsed.items.isEmpty || (parsed.total ?? .zero) > .zero else { return false }
         items = parsed.items.map {
             let priceText = $0.unitPrice.plainText
-            return DraftItem(id: session.store.newId(), name: $0.name, quantity: $0.quantity, priceText: priceText,
+            return DraftItem(id: session.store.newId(), name: String($0.name.prefix(Self.longestItemName)), quantity: $0.quantity, priceText: priceText,
                              printed: .init(quantity: $0.quantity, priceText: priceText, total: $0.total))
         }
         func text(_ money: Money) -> String { money > .zero ? money.plainText : "" }
@@ -242,30 +252,65 @@ final class QattahSetupViewModel {
 
     /// Why "Create" is disabled, in words. nil when everything is ready.
     var validationMessage: String? {
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give it a name." }
-        if byItems {
-            if items.isEmpty { return "Add at least one item." }
-            if items.contains(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
-                return "Give every item a name."
-            }
-            if items.contains(where: { ($0.price ?? .zero) <= .zero }) {
-                return "Check the prices: use numbers like 1.500."
-            }
-            if [vatText, serviceText, discountText].contains(where: { !$0.isEmpty && Money(text: $0) == nil }) {
-                return "Check the VAT, service and discount amounts."
-            }
-            if discount >= itemsTotal + extras { return "The discount can't be more than the bill." }
-            if receiptTotal > Qattah.maximum { return Self.tooBig }
-        }
+        if let problem = Self.nameProblem(title, what: "it", most: Self.longestTitle) { return problem }
+        if byItems, let problem = receiptProblem { return problem }
         if needsAmount {
             guard let amount, amount > .zero else { return "Enter the \(amountLabel.lowercased())." }
             if amount > Qattah.maximum { return Self.tooBig }
         }
+        return peopleProblem
+    }
+
+    static let longestTitle = 40
+    static let longestItemName = 60
+    static let mostItems = 200 // the rules check it too
+
+    /// A name needs a letter or a number ("..." isn't one) and can't be too long.
+    static func nameProblem(_ name: String, what: String, most: Int) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "Give \(what) a name." }
+        if !name.contains(where: { $0.isLetter || $0.isNumber }) { return "Use letters or numbers in the name." }
+        if name.count > most { return "Keep the name under \(most + 1) characters." }
+        return nil
+    }
+
+    /// What's wrong with one line of the receipt.
+    static func problem(with item: DraftItem) -> String? {
+        if let problem = nameProblem(item.name, what: "every item", most: longestItemName) { return problem }
+        guard let price = item.price, price > .zero else { return "Enter a price like 1.500." }
+        if (item.lineTotal ?? .zero) > Qattah.maximum { return "This line is more than \(Qattah.maximum.formatted())." }
+        return nil
+    }
+
+    private var receiptProblem: String? {
+        if items.isEmpty { return "Add at least one item." }
+        if items.count > Self.mostItems { return "A receipt can have \(Self.mostItems) items at most." }
+        if let item = items.first(where: { Self.problem(with: $0) != nil }), let problem = Self.problem(with: item) {
+            return item.name.trimmingCharacters(in: .whitespaces).isEmpty ? problem : "\(item.name): \(problem)"
+        }
+        if [vatText, serviceText, discountText].contains(where: { !$0.isEmpty && Money(text: $0) == nil }) {
+            return "Check the VAT, service and discount amounts."
+        }
+        if vat >= itemsTotal { return "The VAT can't be as much as the items." }
+        if discount >= itemsTotal + extras { return "The discount can't be more than the bill." }
+        if receiptTotal > Qattah.maximum { return Self.tooBig }
+        return nil
+    }
+
+    /// What's wrong with the people or their amounts (also used by "Edit people").
+    var peopleProblem: String? {
         if selectedIds.isEmpty { return "Choose at least one person." }
+        if participantIds.count > Qattah.maximumPeople { return "A Qattah can have \(Qattah.maximumPeople) people at most." }
+        if savedKind == .equal, let amount, amount.fils < participantIds.count {
+            return "The total is too small to split between \(participantIds.count) people."
+        }
         if savedKind == .custom {
             if !invalidCustomIds.isEmpty { return "Check the amounts: use numbers like 12.500." }
             if remaining > .zero { return "Amounts must add up to the total: \(remaining.formatted()) left." }
             if remaining < .zero { return "Amounts are \(Money(fils: -remaining.fils).formatted()) over the total." }
+            if customShares.allSatisfy({ $0.key == hostId || $0.value == .zero }) {
+                return "Give at least one other person an amount."
+            }
         }
         return nil
     }
@@ -337,11 +382,12 @@ final class QattahSetupViewModel {
             qattah.shares = customShares
         case .target:
             qattah.target = amount
+            qattah.invitedIds = Array(selectedIds)
         case .itemised:
             // No shares yet: everyone chooses what they had and pays.
             qattah = draftQattah(id: qattah.id)
         case .flexible:
-            break
+            qattah.invitedIds = Array(selectedIds)
         }
         // The host's own share counts as paid: they paid the bill.
         if let hostShare = qattah.shares[uid] {
@@ -356,13 +402,12 @@ final class QattahSetupViewModel {
             let hostName = session.currentUser?.fullName ?? "Someone"
             let body: String = switch savedKind {
             case .equal, .custom: "Your share is ready to pay."
-            case .target: "Help reach \((amount ?? .zero).formatted())."
             case .itemised: "Choose what you had and pay."
-            case .flexible: "Give any amount you like."
+            case .target, .flexible: "Accept or decline. Giving is voluntary."
             }
             try? await session.notifications.send(
-                to: Array(selectedIds), kind: .paymentDue, module: .qattah,
-                title: "\(hostName) added you to \(name)", body: body, groupId: qattah.id, from: uid)
+                to: Array(selectedIds), kind: qattah.isCollection ? .invitation : .paymentDue, module: .qattah,
+                title: "\(hostName) \(qattah.isCollection ? "invited" : "added") you to \(name)", body: body, groupId: qattah.id, from: uid)
             session.analytics.log(.groupCreated, ["module": "qattah", "kind": savedKind.rawValue])
             return true
         } catch {

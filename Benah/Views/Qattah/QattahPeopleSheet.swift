@@ -7,11 +7,13 @@ struct QattahPeopleSheet: View {
     let qattah: Qattah
 
     @Environment(AppSession.self) private var session
+    /// Tried once: a deleted account has no name, and shows as "Member".
+    @State private var namesLoaded = false
     private var names: MemberNames { MemberNames.shared }
 
-    /// The host first, then the others in their order (the same people as on the card).
+    /// The host first, then the others in their order, and last those who haven't accepted.
     private var people: [String] {
-        let all = qattah.peopleCounted
+        let all = qattah.peopleCounted + qattah.invitedIds
         return all.filter { $0 == qattah.hostId } + all.filter { $0 != qattah.hostId }
     }
 
@@ -28,7 +30,11 @@ struct QattahPeopleSheet: View {
                     .padding(.top, Space.s4)
                     .padding(.bottom, Space.s8)
                 ForEach(people, id: \.self) { id in
-                    personRow(id)
+                    if names.names[id] == nil, !namesLoaded {
+                        QattahPersonSkeleton().padding(.vertical, Space.s12)
+                    } else {
+                        personRow(id)
+                    }
                     if id != people.last { Divider() }
                 }
             }
@@ -38,7 +44,10 @@ struct QattahPeopleSheet: View {
         .background(Color.benah.bgSurface.ignoresSafeArea())
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .task { await names.load(people, from: session.store) }
+        .task {
+            await names.load(people, from: session.store)
+            namesLoaded = true
+        }
     }
 
     private func personRow(_ id: String) -> some View {
@@ -55,7 +64,9 @@ struct QattahPeopleSheet: View {
                 }
             }
             Spacer()
-            if showsStatus(of: id) {
+            if qattah.invitedIds.contains(id) {
+                StatusBadge("Invited", tone: .info)
+            } else if showsStatus(of: id) {
                 let isDone = qattah.peopleDone.contains(id)
                 StatusBadge(isDone ? "Paid" : "Not yet", tone: isDone ? .success : .neutral)
             }

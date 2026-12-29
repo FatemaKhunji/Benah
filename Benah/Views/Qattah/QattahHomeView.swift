@@ -26,6 +26,7 @@ struct QattahHomeView: View {
     @State private var filter = QattahHomeSections.Filter.all
     /// The card tapped.
     @State private var openQattah: Qattah?
+    @State private var showInvitations = false
     /// The circles on a card were tapped: everyone in it, in a sheet.
     @State private var showPeopleOf: Qattah?
     /// The account the list belongs to.
@@ -49,13 +50,10 @@ struct QattahHomeView: View {
                                            if !session.isLimited && !FeatureFlags.shared.isPaused(.qattah) { showNewQattah = true }
                                        }))
                     } loading: {
-                        VStack(spacing: Space.s12) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                SkeletonBlock(height: 110, cornerRadius: Radius.lg)
-                            }
-                        }
-                        .padding(.top, Space.s8)
+                        QattahHomeSkeleton()
                     }
+                } else {
+                    QattahHomeSkeleton()
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -84,6 +82,9 @@ struct QattahHomeView: View {
             chosenKind = nil
         }) {
             NewQattahTypeSheet { chosenKind = $0 }
+        }
+        .sheet(isPresented: $showInvitations) {
+            InvitationsSheet(qattahs: viewModel?.invitations ?? [], showsModule: false) { MemberNames.shared.name($0) }
         }
         .sheet(item: $showPeopleOf) { QattahPeopleSheet(qattah: $0) }
         // The chosen type's setup, as a normal page (Back returns to the Qattah home).
@@ -132,6 +133,8 @@ struct QattahHomeView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                // Same envelope as the Lammah and Jam'iya tabs.
+                InvitationsButton(count: viewModel?.invitations.count ?? 0) { showInvitations = true }
                 // Hidden while the empty screen shows its big "Start a Qattah" button.
                 if showsPlus {
                     Button { showNewQattah = true } label: {

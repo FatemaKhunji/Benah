@@ -61,6 +61,8 @@ struct QattahHomeSections {
 @MainActor
 final class QattahHomeViewModel {
     private(set) var state: LoadState<QattahHomeSections> = .loading
+    /// Collections I'm invited to and haven't answered, newest first (the envelope).
+    private(set) var invitations: [Qattah] = []
 
     private let session: AppSession
     /// userId → full name, so rows can say "From Maryam Ali".
@@ -103,7 +105,7 @@ final class QattahHomeViewModel {
 
     private func makeSections(from qattahs: [Qattah], uid: String) -> QattahHomeSections {
         var sections = QattahHomeSections()
-        let shown = qattahs.filter { !$0.hiddenFor.contains(uid) }
+        let shown = qattahs.filter { !$0.hiddenFor.contains(uid) && !$0.invitedIds.contains(uid) }
         for qattah in shown.sorted(by: { $0.createdAt > $1.createdAt }) {
             let isHost = qattah.hostId == uid
             let money = money(for: qattah, uid: uid)
@@ -213,6 +215,7 @@ final class QattahHomeViewModel {
     }
 
     private func show(_ qattahs: [Qattah], uid: String) {
+        invitations = qattahs.filter { $0.isInvited(uid) }.sorted { $0.createdAt > $1.createdAt }
         let sections = makeSections(from: qattahs, uid: uid)
         state = sections.isEmpty ? .empty : .loaded(sections)
     }

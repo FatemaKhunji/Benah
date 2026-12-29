@@ -35,7 +35,6 @@ struct SimulatedPaySheet: View {
     /// The last method used is chosen again next time (on this phone).
     @AppStorage("simulatedPay.lastMethod") private var method: PaymentRecord.Method = .applePay
     @State private var amountText = ""
-    @FocusState private var amountFocused: Bool
     /// The receipt of the payment that went through.
     @State private var receipt: PaymentRecord?
     /// The amount at the moment Pay was tapped (the caller's amount can change once it's saved).
@@ -117,8 +116,6 @@ struct SimulatedPaySheet: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        // A typed amount: the cursor is ready in the box.
-        .onAppear { if amount == nil { amountFocused = true } }
     }
 
     /// The amount, big, like a wallet's pay screen.
@@ -129,16 +126,14 @@ struct SimulatedPaySheet: View {
                     .benahFont(.amountL)
                     .foregroundStyle(Color.benah.textPrimary)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                HStack(spacing: Space.s8) {
                     Text("BHD")
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textSecondary)
-                    TextField("0.000", text: $amountText)
-                        .benahFont(.amountL)
-                        .keyboardType(.decimalPad)
-                        .focused($amountFocused)
+                    // The keypad is open straight away.
+                    MoneyKeypadField(label: "Amount", text: $amountText, style: .amountL,
+                                     hugsText: true, startsFocused: true)
                         .fixedSize()
-                        .accessibilityLabel("Amount")
                 }
                 quickAmounts
             }

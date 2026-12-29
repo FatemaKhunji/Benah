@@ -110,11 +110,8 @@ struct ReceiptItemsCard: View {
             Text(label)
                 .foregroundStyle(Color.benah.textSecondary)
             Spacer()
-            TextField("0.000", text: text)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 90)
-                .accessibilityLabel(label)
+            MoneyKeypadField(label: label, text: text, alignment: .right)
+                .frame(width: 90)
         }
         .benahFont(.bodyM)
         .frame(minHeight: 36)
@@ -166,17 +163,14 @@ private struct ReceiptItemEditor: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    private var isValid: Bool {
-        !item.name.trimmingCharacters(in: .whitespaces).isEmpty && (item.price ?? .zero) > .zero
-    }
+    private var problem: String? { QattahSetupViewModel.problem(with: item) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     BenahTextField(label: "Item name", text: $item.name)
-                    BenahTextField(label: "Price of one", text: $item.priceText, placeholder: "0.000",
-                                   prefix: "BHD", keyboard: .decimalPad)
+                    BenahMoneyField(label: "Price of one", text: $item.priceText)
                     VStack(spacing: Space.s12) {
                         Stepper("Quantity: \(item.quantity)", value: $item.quantity, in: 1...999)
                             .benahFont(.bodyMStrong)
@@ -186,6 +180,11 @@ private struct ReceiptItemEditor: View {
                         }
                     }
                     .benahCard()
+                    if let problem {
+                        Text(problem) // why "Done" is off
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
                     if let onDelete {
                         Button("Delete item") {
                             onDelete()
@@ -208,7 +207,7 @@ private struct ReceiptItemEditor: View {
                         onSave(item)
                         dismiss()
                     }
-                    .disabled(!isValid)
+                    .disabled(problem != nil)
                 }
             }
         }

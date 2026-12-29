@@ -56,7 +56,7 @@ struct QattahSetupForm: View {
                 if viewModel.byItems {
                     ReceiptItemsCard(viewModel: viewModel)
                 } else if viewModel.kind == .custom, !viewModel.selectedIds.isEmpty {
-                    customAmounts
+                    QattahCustomAmounts(viewModel: viewModel)
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -90,10 +90,8 @@ struct QattahSetupForm: View {
         VStack(alignment: .leading, spacing: Space.s8) {
             // The same field before and after a scan. When everyone picks items it shows what
             // the items below add up to, so it can't be typed in.
-            BenahTextField(label: viewModel.amountLabel,
-                           text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText,
-                           placeholder: "0.000", prefix: "BHD",
-                           keyboard: .decimalPad)
+            BenahMoneyField(label: viewModel.amountLabel,
+                            text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText)
                 .allowsHitTesting(!viewModel.byItems)
             if let items = viewModel.amountMismatch {
                 Text("The scanned items add up to \(items.formatted()). Check the total.")
@@ -122,48 +120,6 @@ struct QattahSetupForm: View {
         .benahCard()
     }
 
-    // MARK: 5. Custom split: an amount per person (Q3)
-
-    private var customAmounts: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Amounts")
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Start with equal shares") { viewModel.startWithEqualShares() }
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .disabled(viewModel.amount == nil)
-            }
-            ForEach(viewModel.participantIds, id: \.self) { id in
-                HStack {
-                    Text(viewModel.name(for: id))
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    TextField("0.000", text: customBinding(for: id))
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 120)
-                        .accessibilityLabel("Amount for \(viewModel.name(for: id))")
-                }
-                .benahFont(.bodyM)
-                .frame(minHeight: 36)
-                Divider()
-            }
-            Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
-                .benahFont(.captionStrong)
-                .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
-        }
-        .benahCard()
-    }
-
-    private func customBinding(for id: String) -> Binding<String> {
-        Binding(get: { viewModel.customTexts[id] ?? "" },
-                set: { viewModel.customTexts[id] = $0 })
-    }
-
     // MARK: The button
 
     private var bottomBar: some View {
@@ -172,13 +128,13 @@ struct QattahSetupForm: View {
                 Text(limit)
                     .benahFont(.captionStrong)
                     .foregroundStyle(Color.benah.danger)
-            } else if viewModel.isSplit, let reason = viewModel.validationMessage {
+            } else if let reason = viewModel.validationMessage {
                 // Says why the button is off.
                 Text(reason)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             } else if !viewModel.isSplit {
-                Text("You can end it. Once someone gives, they need to agree first.")
+                Text("Everyone gets an invitation to accept or decline first.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -215,5 +171,51 @@ struct QattahSetupForm: View {
         // While the review sheet is open it shows its own alert.
         Binding(get: { viewModel.errorMessage != nil && !reviewing },
                 set: { if !$0 { viewModel.errorMessage = nil } })
+    }
+}
+
+// MARK: - Custom split: an amount per person (Q3)
+
+/// Also used by "Edit people".
+struct QattahCustomAmounts: View {
+    @Bindable var viewModel: QattahSetupViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack {
+                Text("Amounts")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Start with equal shares") { viewModel.startWithEqualShares() }
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .disabled(viewModel.amount == nil)
+            }
+            ForEach(viewModel.participantIds, id: \.self) { id in
+                HStack {
+                    Text(viewModel.name(for: id))
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    MoneyKeypadField(label: "Amount for \(viewModel.name(for: id))", text: amount(of: id), alignment: .right)
+                        .frame(width: 120)
+                }
+                .frame(minHeight: 36)
+                Divider()
+            }
+            Text(viewModel.remaining == .zero ? "Balanced"
+                 : viewModel.remaining > .zero ? "Remaining \(viewModel.remaining.formatted())"
+                 : "\(Money(fils: -viewModel.remaining.fils).formatted()) too much")
+                .benahFont(.captionStrong)
+                .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
+        }
+        .benahCard()
+    }
+
+    private func amount(of id: String) -> Binding<String> {
+        Binding(get: { viewModel.customTexts[id] ?? "" },
+                set: { viewModel.customTexts[id] = $0 })
     }
 }

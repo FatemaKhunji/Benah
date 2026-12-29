@@ -95,6 +95,9 @@ struct AdminReportDetailView: View {
                     if report.isAsk {
                         StatusBadge("Question", tone: .neutral, showsDot: false)
                     }
+                    if report.isAppeal {
+                        StatusBadge("Appeal", tone: .danger, showsDot: false)
+                    }
                     if let module = report.module {
                         StatusBadge(module.displayName, tone: module.badgeTone, showsDot: false)
                     }
@@ -108,14 +111,24 @@ struct AdminReportDetailView: View {
                         .foregroundStyle(Color.benah.textPrimary)
                 }
                 // Who it's about and who sent it, clearly apart (29 Dec, Sarah).
-                if !report.isAsk {
-                    Label(report.aboutName.map { "About \($0)" }
-                          ?? (report.paymentId != nil ? "About a payment" : "About the group"),
-                          systemImage: report.aboutName != nil ? "person" : report.paymentId != nil ? "banknote" : "person.3")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
+                // A report says who it's about, with their picture (an appeal is about the
+                // person who sent it, so it doesn't).
+                if !report.isAsk, !report.isAppeal {
+                    HStack(spacing: Space.s8) {
+                        if let name = report.aboutName {
+                            AvatarView(initials: name.initials, size: .small)
+                        } else {
+                            Image(systemName: report.paymentId != nil ? "banknote" : "person.3")
+                                .frame(width: 32, height: 32)
+                                .background(Color.benah.bgSunken, in: Circle())
+                        }
+                        Text(report.aboutName.map { "About \($0)" }
+                             ?? (report.paymentId != nil ? "About a payment" : "About the group"))
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    }
                 }
-                Text("\(report.isQuestion == true ? "Asked" : "Reported") by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                Text("\(report.isAsk ? "Asked by" : report.isAppeal ? "Appeal from" : "Reported by") \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -317,17 +330,37 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var appealDecision: some View {
         Section {
             if let person, person.isLimited {
-                Text(AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted")
-                    .foregroundStyle(Color.benah.danger)
+                // An info row, not something to tap (29 Dec, Sarah).
+                AdminIconRow(icon: "nosign", label: "Now",
+                             value: AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted",
+                             color: Color.benah.danger, tint: Color.benah.dangerTint)
+            }
+        } header: {
+            Text("Their appeal")
+        }
+        if person?.isLimited == true {
+            Section {
+                TextField("e.g. Thank you for explaining. Please pay on time from now on.",
+                          text: $note, axis: .vertical)
+                    .lineLimit(2...4)
+            } header: {
+                Text("Message to \(report.reporterName) (optional)")
+            } footer: {
+                Text("Sent with your decision.")
+            }
+        }
+        Section {
+            if let person, person.isLimited {
+                // Green to lift, red to keep: they don't look like the same button.
                 Button { Task { await decideAppeal(lift: true) } } label: {
-                    Text("Lift the restriction")
+                    Label("Lift the restriction", systemImage: "checkmark.circle")
                 }
-                .adminActionButton()
+                .adminColorButton(Color.benah.textOnBrand, tint: Color.benah.success)
                 .disabled(isWorking)
                 Button { Task { await decideAppeal(lift: false) } } label: {
-                    Text("Keep the restriction")
+                    Label("Keep the restriction", systemImage: "nosign")
                 }
-                .adminActionButton(.secondary)
+                .adminColorButton(Color.benah.danger, tint: Color.benah.dangerTint)
                 .disabled(isWorking)
             } else if person != nil {
                 Text("\(report.aboutName ?? "This member") isn't restricted any more.")
@@ -340,13 +373,8 @@ struct AdminReportDetailView: View {
             } else {
                 Text("Loading the member…").foregroundStyle(Color.benah.textSecondary)
             }
-        } header: {
-            Text("Their appeal")
         } footer: {
-            Text("Asks for Face ID. \(report.reporterName) is told what you decided, and it's saved in the action log.")
-        }
-        Section {
-            TextField("Note (optional)", text: $note, axis: .vertical).lineLimit(2...4)
+            Text("Asks for Face ID. \(report.reporterName) is told what you decided, with your message if you wrote one, and it's saved in the action log. They can make one appeal for each restriction.")
         }
     }
 
@@ -720,10 +748,12 @@ struct AdminReportDetailView: View {
             let now = Date.now
             let keepNote = AdminService.clean(note).map { "Kept: \($0)" } ?? "Restriction kept"
             if lift, person.isLimited {
-                _ = try await service.unrestrict(person, keepingAppeal: report.id, now: now)
+                _ = try await service.unrestrict(person, keepingAppeal: report.id,
+                                                 liftNote: AdminService.clean(note), now: now)
             }
             let decision = lift ? "Restriction lifted" : keepNote
-            try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
+            try await service.resolve(report, outcome: .noAction, person: lift ? nil : person, length: .week,
+                                      note: decision, now: now)
             AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
                                    by: myId, name: session.currentUser?.fullName)
             done = lift ? "Lifted. \(person.fullName) was told by a notification." : "Kept. \(person.fullName) was told."

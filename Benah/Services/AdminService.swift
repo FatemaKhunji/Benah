@@ -82,7 +82,8 @@ final class AdminService {
     /// Lifts a restriction. Any appeal the member still has open is closed too ("Restriction
     /// lifted"), so it doesn't stay in Reports. `keepingAppeal` is the appeal being decided
     /// right now, which the caller resolves itself.
-    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, now: Date = .now) async throws -> AppUser {
+    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, liftNote: String? = nil,
+                    now: Date = .now) async throws -> AppUser {
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
             Self.lifting(&person)
         }
@@ -98,9 +99,14 @@ final class AdminService {
                                by: me.id, name: me.name)
             }
         }
+        // After an appeal the member hears that it was accepted (29 Dec, Sarah).
         try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
-                                      title: "Your account is active again",
-                                      body: "You can create and join groups again.", from: admin.id)
+                                      title: keepingAppeal == nil ? "Your account is active again" : "Your appeal was accepted",
+                                      body: keepingAppeal == nil
+                                        ? "You can create and join groups again."
+                                        : "A Benah administrator looked at your appeal and lifted your restriction. You can create and join groups again."
+                                          + (liftNote.map { " Note from the team: \($0)" } ?? ""),
+                                      from: admin.id)
         await log(.unrestrict, target: .user, id: user.id, name: user.fullName, note: nil)
         return saved
     }
@@ -348,8 +354,10 @@ final class AdminService {
             // Lifted: "Your account is active again" was already sent by unrestrict.
             if cleanNote != "Restriction lifted" {
                 try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
-                                              title: "We looked at your appeal",
-                                              body: "A Benah administrator looked at your restriction again and kept it."
+                                              title: "Your appeal was looked at",
+                                              body: "A Benah administrator looked at your appeal and your restriction stays"
+                                                + (person?.restrictedUntil.map { " until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? "")
+                                                + ". You can still see your groups and pay what you owe."
                                                 + Self.appealReason(cleanNote),
                                               groupId: nil, referenceId: Self.adminMessageReference,
                                               from: admin.id)
@@ -508,7 +516,7 @@ final class AdminService {
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
     nonisolated static func appealReason(_ note: String?) -> String {
         guard let note, note.hasPrefix("Kept: ") else { return "" }
-        return " Reason: " + String(note.dropFirst(6))
+        return " Note from the team: " + String(note.dropFirst(6))
     }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
@@ -677,7 +685,8 @@ final class AdminService {
     /// Also the ones sent before adminMessageReference existed (found by their title).
     nonisolated static func isBenahTeamMessage(_ n: AppNotification) -> Bool {
         n.referenceId == adminMessageReference
-            || ["We looked at your report", "A warning from Benah", "We looked at your appeal"].contains(n.title)
+            || ["We looked at your report", "A warning from Benah", "We looked at your appeal",
+                "Your appeal was looked at", "Your appeal was accepted"].contains(n.title)
     }
 
     // MARK: - Group under review

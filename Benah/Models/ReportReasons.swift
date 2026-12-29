@@ -152,5 +152,5 @@ extension Report {
     /// A member's question (Profile → Q&A → Ask a question, Ghufran's task).
     var isAsk: Bool { isQuestion == true }
     /// "question" or "report", for the wording on the admin screens.
-    var noun: String { isAsk ? "question" : "report" }
+    var noun: String { isAsk ? "question" : isAppeal ? "appeal" : "report" }
 }

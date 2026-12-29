@@ -161,7 +161,7 @@ final class AdminReportsManageTests: XCTestCase {
         var appeal = report("a"); appeal.reason = ReportReason.appeal
         XCTAssertTrue(appeal.isAppeal)
         XCTAssertEqual(AdminReportsView.shown([appeal, report("b")], tab: .all, topic: .appeal, me: "").map(\.id), ["a"])
-        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Reason: Didn't pay twice")
+        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Note from the team: Didn't pay twice")
         XCTAssertEqual(AdminService.appealReason("Restriction kept"), "")
     }
 

@@ -580,7 +580,17 @@ service cloud.firestore {
         && q.get('includedVat', 0) is int && q.get('includedVat', 0) >= 0
         && q.get('picks', {}).size() == 0
         && q.get('closeApprovals', []).size() == 0
+        && invitationsAreNew(q)
         && !('lastPaymentId' in q);
+    }
+
+    // Collections are voluntary: everyone except the host is invited and answers first.
+    // (Empty is allowed too: splits, and app versions from before invitations.)
+    function invitationsAreNew(q) {
+      return q.get('invitedIds', []) is list
+        && (q.get('invitedIds', []).size() == 0
+            || (q.kind in ['target', 'flexible']
+                && q.invitedIds.toSet() == q.participantIds.toSet().difference([uid()].toSet())));
     }
 
     // A receipt (itemised) where each person chooses what they had and pays for it.
@@ -592,9 +602,59 @@ service cloud.firestore {
 
     // Set at creation, never changed afterwards (by anyone).
     function qattahFixedKept() {
-      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'linkedLammahId', 'createdAt',
+      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'invitedIds', 'linkedLammahId', 'createdAt',
                                 'total', 'items', 'extras', 'discount', 'includedVat', 'claims'])
         && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
+    }
+
+    // Until anyone else has paid, the host can add and remove people. An equal or custom
+    // split gets new shares; people added to a collection are invited, and only they
+    // themselves can accept. (That the shares add up to the total stays an app check.)
+    function hostEditsPeople() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return uid() == before.hostId && before.status == 'open'
+        && changed().hasAny(['participantIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid'])
+        && before.get('linkedLammahId', null) == null
+        && before.get('paid', {}).keys().hasOnly([uid()])
+        && after.participantIds is list && uid() in after.participantIds
+        && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
+        && after.participantIds.toSet().size() == after.participantIds.size()
+        && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
+        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : unchanged('invitedIds'));
+    }
+    function newSharesOK() {
+      let after = request.resource.data;
+      return after.get('shares', {}).keys().toSet() == after.participantIds.toSet()
+        && after.get('paid', {}).keys().hasOnly([uid()])
+        && paidAfter(uid()) <= after.shares[uid()];
+    }
+    // Still invited: whoever was and stays, plus everyone just added.
+    function newInvitesOK() {
+      let people = request.resource.data.participantIds.toSet();
+      return request.resource.data.get('invitedIds', []).toSet()
+        == resource.data.get('invitedIds', []).toSet().intersection(people)
+             .union(people.difference(resource.data.participantIds.toSet()));
+    }
+
+    // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
+    // account can't (it would be joining a new group); declining still works.
+    function acceptsQattahInvite() {
+      return resource.data.status == 'open' && notLimited() && !paused('qattah')
+        && changed().hasOnly(['invitedIds'])
+        && onlyILeave('invitedIds');
+    }
+    // Decline: I leave both lists.
+    function declinesQattahInvite() {
+      return uid() != resource.data.hostId
+        && changed().hasOnly(['invitedIds', 'participantIds'])
+        && onlyILeave('invitedIds') && onlyILeave('participantIds');
+    }
+    function onlyILeave(field) {
+      let before = resource.data.get(field, []).toSet();
+      let after = request.resource.data.get(field, []).toSet();
+      return before.difference(after) == [uid()].toSet() && after.difference(before).size() == 0;
     }
 
     // In a map of person → value, only my own entry changed.
@@ -666,6 +726,7 @@ service cloud.firestore {
     function memberPays(qattahId) {
       let receiptId = request.resource.data.get('lastPaymentId', '');
       return resource.data.status == 'open'
+        && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && onlyMine('paid')
         && paidAfter(uid()) > paidBefore(uid())
         && (isPicking()
@@ -712,6 +773,7 @@ service cloud.firestore {
       let before = resource.data.get('payments', {});
       return resource.data.status == 'open'
         && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && (isPicking() ? recordsPickedPayment() : changed().hasOnly(['payments', 'paymentEdited']))
         && id is string && id.size() > 0 && !(id in before)
         && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
@@ -780,7 +842,8 @@ service cloud.firestore {
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
-                                            || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId))) || isAdmin());
+                                            || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
+                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite())) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()

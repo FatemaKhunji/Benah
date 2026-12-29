@@ -748,6 +748,55 @@ await t('Bob reads his receipt', 'allow', () => getDoc(doc(B, 'payments/wp1')));
 await t('Bob says his own payment was not received', 'deny', () => qreject(B, 'w1', 'wp17', 'bob'));
 await t('Alice confirms a payment after the target closed', 'allow', () => qconfirm(A, 'w5', 'late', 'bob', 3000, 3000));
 
+// Collections: people are invited and answer first
+const inv = { ...qat, kind: 'flexible', total: 0, shares: {}, paid: {}, participantIds: ['alice', 'bob', 'carol'], invitedIds: ['bob', 'carol'] };
+await t('Alice creates a collection and invites Bob and Carol', 'allow', () => setDoc(doc(A, 'qattahs/in1'), inv));
+await t('Alice creates a collection saying Carol already accepted', 'deny', () => setDoc(doc(A, 'qattahs/in2'), { ...inv, invitedIds: ['bob'] }));
+await t('Alice creates a split with invited people', 'deny', () => setDoc(doc(A, 'qattahs/in3'), { ...qat, invitedIds: ['bob', 'carol'] }));
+await t('Bob gives before accepting', 'deny', () => payQ(B, 'bob', 'in1', 'ri1', 5000, 5000));
+await t('Bob accepts for Carol', 'deny', () => updateDoc(doc(B, 'qattahs/in1'), { invitedIds: ['bob'] }));
+await t('Alice (host) accepts for Bob', 'deny', () => updateDoc(doc(A, 'qattahs/in1'), { invitedIds: ['carol'] }));
+await t('Bob accepts', 'allow', () => updateDoc(doc(B, 'qattahs/in1'), { invitedIds: ['carol'] }));
+await t('Bob declines after accepting', 'deny', () => updateDoc(doc(B, 'qattahs/in1'), { participantIds: ['alice', 'carol'] }));
+await t('Carol declines and takes Bob out', 'deny', () => updateDoc(doc(C, 'qattahs/in1'), { invitedIds: [], participantIds: ['alice'] }));
+await t('Alice adds Erin without inviting her', 'deny', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'bob', 'carol', 'erin'] }));
+await t('Alice adds Erin as invited', 'allow', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'bob', 'carol', 'erin'], invitedIds: ['carol', 'erin'] }));
+await t('Alice removes Erin again', 'allow', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'bob', 'carol'], invitedIds: ['carol'] }));
+await t('Carol declines', 'allow', () => updateDoc(doc(C, 'qattahs/in1'), { invitedIds: [], participantIds: ['alice', 'bob'] }));
+await t('Bob gives after accepting', 'allow', () => payQ(B, 'bob', 'in1', 'ri2', 5000, 5000));
+await t('Alice removes Bob, who gave', 'deny', () => updateDoc(doc(A, 'qattahs/in1'), { participantIds: ['alice', 'carol'], invitedIds: ['carol'] }));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'users/nadia'), { role: 'member', status: 'limited' });
+  await setDoc(doc(ctx.firestore(), 'qattahs/in4'), { ...inv, participantIds: ['alice', 'nadia', 'bob'], invitedIds: ['nadia', 'bob'] });
+});
+await t('Nadia (restricted) accepts a collection', 'deny', () => updateDoc(doc(db('nadia'), 'qattahs/in4'), { invitedIds: ['bob'] }));
+await t('Nadia (restricted) declines it', 'allow', () => updateDoc(doc(db('nadia'), 'qattahs/in4'), { invitedIds: ['bob'], participantIds: ['alice', 'bob'] }));
+
+// Until someone else has paid, the host can add and remove people
+const half = { participantIds: ['alice', 'bob'], shares: { alice: 15000, bob: 15000 }, paid: { alice: 15000 } };
+await env.withSecurityRulesDisabled(async (ctx) => {
+  for (const id of ['pe1', 'pe2', 'pe6']) await setDoc(doc(ctx.firestore(), `qattahs/${id}`), qat);
+  await setDoc(doc(ctx.firestore(), 'qattahs/pe3'), rec);
+  await setDoc(doc(ctx.firestore(), 'qattahs/pe4'), { ...qat, kind: 'custom', paid: {}, linkedLammahId: 'l1' });
+  await setDoc(doc(ctx.firestore(), 'qattahs/pe5'), { ...qat, status: 'closed' });
+});
+await t('Bob removes Carol with new shares', 'deny', () => updateDoc(doc(B, 'qattahs/pe1'), half));
+await t('Alice removes Carol but keeps her share', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { participantIds: ['alice', 'bob'] }));
+await t('Alice changes the total with the people', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { ...half, total: 1 }));
+await t('Alice marks Bob paid while editing people', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { ...half, paid: { alice: 15000, bob: 15000 } }));
+await t('Alice removes Carol and divides again', 'allow', () => updateDoc(doc(A, 'qattahs/pe1'), half));
+await t('Alice removes everyone', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { participantIds: ['alice'], shares: { alice: 30000 }, paid: { alice: 30000 } }));
+await t('Bob pays, then Alice removes him', 'deny', () => payQ(B, 'bob', 'pe2', 'rp1', 10000, 10000)
+  .then(() => updateDoc(doc(A, 'qattahs/pe2'), { participantIds: ['alice', 'carol'], shares: { alice: 15000, carol: 15000 }, paid: { alice: 15000 } })));
+// The way the app saves it: only the entries that changed, and the removed person's deleted.
+await t('Alice removes Bob from pe6, field by field', 'allow', () => updateDoc(doc(A, 'qattahs/pe6'), {
+  participantIds: arrayRemove('bob'), 'shares.bob': deleteField(), 'shares.alice': 15000, 'shares.carol': 15000, 'paid.alice': 15000 }));
+await t('Alice adds Erin to pe6, field by field', 'allow', () => updateDoc(doc(A, 'qattahs/pe6'), {
+  participantIds: arrayUnion('erin'), 'shares.erin': 10000, 'shares.alice': 10000, 'shares.carol': 10000, 'paid.alice': 10000 }));
+await t('Alice adds Erin to a receipt', 'allow', () => updateDoc(doc(A, 'qattahs/pe3'), { participantIds: ['alice', 'bob', 'carol', 'erin'] }));
+await t('Alice edits the people of a Lammah cost', 'deny', () => updateDoc(doc(A, 'qattahs/pe4'), { ...half, paid: {} }));
+await t('Alice edits the people of a closed Qattah', 'deny', () => updateDoc(doc(A, 'qattahs/pe5'), half));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

@@ -382,8 +382,17 @@ private struct StatTile: View {
 /// How long members wait: the reports the average is made from, and the maths.
 struct AdminAverageView: View {
     let reports: [Report]
+    /// The day looked at (nil = the whole 30 days), by the day a report was resolved.
+    @State private var day: Date?
 
-    private var counted: [Report] { AdminOverviewViewModel.reportsForAverage(reports) }
+    /// Every report counted in the 30 days.
+    private var all: [Report] { AdminOverviewViewModel.reportsForAverage(reports) }
+    private func resolvedDay(_ r: Report) -> Date { r.resolvedAt ?? r.createdAt }
+    /// The reports of the chosen day, or all of them.
+    private var counted: [Report] {
+        guard let day else { return all }
+        return all.filter { Calendar.current.isDate(resolvedDay($0), inSameDayAs: day) }
+    }
     private var hours: [Double] { counted.map(AdminOverviewViewModel.waitHours) }
     private var total: Double { hours.reduce(0, +) }
     private func text(_ h: Double) -> String { AdminOverviewViewModel.durationText(hours: h) }
@@ -394,37 +403,66 @@ struct AdminAverageView: View {
                 AdminHeader(overline: "How long members wait", title: "Average time")
                     .adminListHeaderRow()
             }
+            if !all.isEmpty {
+                // Same date choice as the action log: the whole 30 days, or one day.
+                Section {
+                    AdminDayPicker(days: AdminDayPicker.days(of: all.map(resolvedDay)),
+                                   count: { d in all.filter { Calendar.current.isDate(resolvedDay($0), inSameDayAs: d) }.count },
+                                   selection: $day, allTitle: "30 days")
+                        .adminCardRow()
+                } header: {
+                    Text("Date resolved")
+                }
+            }
             if counted.isEmpty {
                 Section {
-                    Text("No reports were resolved in the last 30 days.")
+                    Text(all.isEmpty ? "No reports were resolved in the last 30 days."
+                                     : "No reports were resolved on this day.")
                         .foregroundStyle(Color.benah.textSecondary)
                 }
             } else {
+                // The average in its colour: green within a day, orange within a week, red after.
                 Section {
+                    let average = total / Double(counted.count)
+                    let look = WaitLook(hours: average)
                     VStack(alignment: .leading, spacing: Space.s8) {
-                        Text(text(total / Double(counted.count)))
+                        HStack(spacing: Space.s8) {
+                            Image(systemName: "clock").foregroundStyle(look.color)
+                            Text(look.label).benahFont(.labelM).foregroundStyle(look.color)
+                        }
+                        Text(text(average))
                             .benahFont(.amountL)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text("on average, from when a member sends a report to when an admin resolves it.")
+                        Text(day == nil
+                             ? "on average, from when a member sends a report to when an admin resolves it."
+                             : "on average for the reports resolved that day, from when they were sent.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
-                    .padding(.vertical, Space.s4)
+                    .padding(Space.s16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(look.tint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .adminCardRow()
                 }
                 Section {
-                    LabeledContent("Reports resolved", value: "\(counted.count)")
-                    LabeledContent("All their waits added up", value: text(total))
-                    LabeledContent("Divided by \(counted.count)", value: text(total / Double(counted.count)))
+                    AdminIconRow(icon: "checkmark.circle", label: "Reports resolved", value: "\(counted.count)")
+                    AdminIconRow(icon: "plus.circle", label: "All their waits added up", value: text(total))
+                    AdminIconRow(icon: "divide.circle", label: "Divided by \(counted.count)",
+                                 value: text(total / Double(counted.count)))
                     if let fastest = hours.min(), let slowest = hours.max(), counted.count > 1 {
-                        LabeledContent("Fastest", value: text(fastest))
-                        LabeledContent("Slowest", value: text(slowest))
+                        AdminIconRow(icon: "hare", label: "Fastest", value: text(fastest),
+                                     color: Color.benah.success, tint: Color.benah.successTint)
+                        AdminIconRow(icon: "tortoise", label: "Slowest", value: text(slowest),
+                                     color: Color.benah.danger, tint: Color.benah.dangerTint)
                     }
                 } header: {
                     Text("How it's worked out")
                 } footer: {
-                    Text("Only reports from the last 30 days. Questions and appeals aren't counted. If this number goes up, members are waiting longer and reports are piling up.")
+                    Text(day == nil
+                         ? "Only reports from the last 30 days. Questions and appeals aren't counted. If this number goes up, members are waiting longer and reports are piling up."
+                         : "Only the reports resolved on this day. Questions and appeals aren't counted.")
                 }
-                Section("Each report") {
+                Section {
                     ForEach(counted) { report in
                         NavigationLink { AdminReportDetailView(report: report) } label: {
                             HStack {
@@ -440,12 +478,21 @@ struct AdminAverageView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                Text(text(AdminOverviewViewModel.waitHours(report)))
-                                    .benahFont(.bodyMStrong)
-                                    .foregroundStyle(Color.benah.brandNavy)
+                                let wait = AdminOverviewViewModel.waitHours(report)
+                                let look = WaitLook(hours: wait)
+                                Text(text(wait))
+                                    .benahFont(.labelM)
+                                    .foregroundStyle(look.color)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(look.tint, in: Capsule())
                             }
                         }
                     }
+                } header: {
+                    Text("Each report")
+                } footer: {
+                    Text("Green: within a day. Orange: within a week. Red: longer than a week.")
                 }
             }
         }
@@ -455,6 +502,23 @@ struct AdminAverageView: View {
         .adminTabBarRoom()
         .navigationTitle("Average time")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// How long a member waited, as a colour and a word (the colour never says it alone).
+struct WaitLook {
+    let color: Color
+    let tint: Color
+    let label: String
+
+    init(hours: Double) {
+        if hours <= 24 {
+            (color, tint, label) = (Color.benah.success, Color.benah.successTint, "Quick: within a day")
+        } else if hours <= 24 * 7 {
+            (color, tint, label) = (Color.benah.warning, Color.benah.warningTint, "Within a week")
+        } else {
+            (color, tint, label) = (Color.benah.danger, Color.benah.dangerTint, "Slow: more than a week")
+        }
     }
 }
 

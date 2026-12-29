@@ -41,8 +41,10 @@ enum ReportReason {
         [notPaying, behaviour].contains(reason)
     }
 
-    /// The host can check these: the payments, or the group's own details.
-    static func hostCanCheck(_ reason: String) -> Bool { isPayment(reason) || reason == wrongInfo }
+    /// Only the host can fix these, so "Remind the host" is offered (29 Dec, Sarah): the amount
+    /// or share, or the group's details. A payment that wasn't confirmed is the receiver's to
+    /// answer, and a scam or someone not paying is the admin's to decide.
+    static func hostCanCheck(_ reason: String) -> Bool { reason == wrongAmount || reason == wrongInfo }
 
     /// Report a problem asks first: the group itself, or a person in it (28 Dec, Sarah).
     /// `hasMoney`: a running Jam'iya, or a Qattah (it collects from the start). Never a
@@ -152,5 +154,5 @@ extension Report {
     /// A member's question (Profile → Q&A → Ask a question, Ghufran's task).
     var isAsk: Bool { isQuestion == true }
     /// "question" or "report", for the wording on the admin screens.
-    var noun: String { isAsk ? "question" : "report" }
+    var noun: String { isAsk ? "question" : isAppeal ? "appeal" : "report" }
 }

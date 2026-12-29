@@ -15,7 +15,7 @@ enum AccountFilter: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: "All"
+        case .all: "Users"
         case .restricted: "Restricted"
         case .admins: "Admins"
         case .deactivated: "Deactivated"
@@ -78,7 +78,8 @@ final class AdminAccountsViewModel {
         return users
             .filter { user in
                 switch filter {
-                case .all: true
+                // "Users" are members only: admins are in their own tab (29 Dec, Sarah).
+                case .all: user.role != .admin
                 case .restricted: user.isLimited(at: now)
                 case .admins: user.role == .admin
                 case .deactivated: user.role == .admin && deactivated.contains(user.id)

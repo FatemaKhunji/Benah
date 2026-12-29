@@ -25,6 +25,20 @@ struct NameView: View {
             }
         }
         .animation(.spring(duration: 0.4, bounce: 0.1), value: model.step)
+        .sheet(item: Binding(get: { model.newCodeRequest.map(NewCode.init) },
+                             set: { if $0 == nil { model.newCodeRequest = nil } })) { item in
+            NavigationStack {
+                VerificationCodeView(request: item.request, session: session) { _ in
+                    Task { await model.newCodeAccepted() }
+                }
+            }
+        }
+    }
+
+    /// The new code request, for .sheet(item:).
+    private struct NewCode: Identifiable {
+        let request: VerificationRequest
+        var id: String { request.verificationId }
     }
 
     private func changeNumber() { Task { await session.signOut() } }
@@ -70,6 +84,16 @@ struct NameView: View {
                 .submitLabel(.done)
                 .onSubmit(createAccount)
         }, actions: {
+            // A new code, without going back and losing the name and password.
+            if model.needsNewCode {
+                Button {
+                    Task { await model.sendNewCode() }
+                } label: {
+                    if model.isSendingCode { ProgressView() } else { Text("Send a new code") }
+                }
+                .buttonStyle(.benah(.secondary))
+                .disabled(model.isSendingCode)
+            }
             // Members know from the start how Benah keeps groups safe (tutor feedback).
             Button { showTerms = true } label: {
                 Text("By creating an account, you agree to \(Text("Benah's terms").underline()).")

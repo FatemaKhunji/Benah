@@ -170,6 +170,9 @@ struct LammahAvailabilityView: View {
                            selectedLegend: "Your availability",
                            availableLegend: lammah.approach == .placeFirst ? "Place is free" : "Proposed days",
                            pickCount: { pickCount(on: $0) })
+            Text("The small number is how many people picked that day.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
             LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
                 .disabled(isSaving)
             if !answeredWithoutDays && !days.isEmpty {

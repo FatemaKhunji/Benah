@@ -257,8 +257,7 @@ struct LammahSplitPicker: View {
 /// A month of days to tap. The screen decides which days can be tapped, which are picked
 /// and what happens on a tap, so the same grid works for every Lammah calendar.
 struct LammahCalendar: View {
-    /// `.standard`: round days. `.compact`: tighter rows of rounded squares, with the number of
-    /// people inside the square ("When are you free?").
+    /// `.compact`: tighter spacing, for "When are you free?" and "Edit free days".
     enum Style { case standard, compact }
     var style: Style = .standard
 
@@ -275,8 +274,6 @@ struct LammahCalendar: View {
     var availableLegend: String = "Available"
     /// How many people picked a day, shown with its number. nil = no counts on this calendar.
     var pickCount: ((Date) -> Int)? = nil
-    /// What the counts are, in the legend.
-    var pickLegend: String = "People picked"
     /// Grey circles mark the days that can be tapped. Off when every coming day can be.
     var highlightsEnabled: Bool = true
 
@@ -384,82 +381,30 @@ struct LammahCalendar: View {
             .accessibilityLabel("Whole week")
     }
 
-    @ViewBuilder
     private func cell(_ day: Date) -> some View {
-        if isCompact { squareCell(day) } else { roundCell(day) }
-    }
-
-    /// Three looks: can't be picked (faded number), proposed (grey square), mine (terracotta).
-    private func squareCell(_ day: Date) -> some View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
-        let count = pickCount?(day) ?? 0
         return Button {
             withAnimation(.snappy(duration: 0.2)) { onTap(day) }
         } label: {
             VStack(spacing: 0) {
                 Text("\(calendar.component(.day, from: day))")
-                    .benahFont(enabled ? .bodyMStrong : .bodyM)
-                    .foregroundStyle(selected ? Color.benah.textOnBrand
-                                     : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
-                if pickCount != nil && enabled && count > 0 {
-                    HStack(spacing: 2) {
-                        BenahIconView(.user, size: 8)
-                        Text("\(count)").benahFont(.labelS)
-                    }
-                    .foregroundStyle(selected ? Color.benah.textOnBrand : Color.benah.textSecondary)
+                    .benahFont(.bodyMStrong)
+                if enabled, let count = pickCount?(day), count > 0 {
+                    Text("\(count)")
+                        .benahFont(.labelS)
                 }
             }
-            .opacity(enabled ? 1 : 0.5)
-            .frame(maxWidth: 40, minHeight: pickCount == nil ? 38 : 42)
+            .foregroundStyle(selected ? Color.benah.textOnBrand
+                             : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background {
-                let square = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
                 if selected {
-                    square.fill(Color.benah.lammahSolid)
-                } else if enabled && highlightsEnabled {
-                    square.fill(Color.benah.bgSunken)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.lammahSolid)
+                } else if enabled {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.bgSunken)
                 }
             }
-            // The square is smaller than the tap area around it.
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(day.lammahLongDay)
-        .accessibilityValue(enabled ? pickCount.map { "picked by \($0(day))" } ?? "" : "")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func roundCell(_ day: Date) -> some View {
-        let enabled = isEnabled(day)
-        let selected = isSelected(day)
-        return Button { onTap(day) } label: {
-            VStack(spacing: 2) {
-                Text("\(calendar.component(.day, from: day))")
-                    .benahFont(selected ? .bodyMStrong : .bodyM)
-                    .foregroundStyle(selected ? Color.benah.textOnBrand
-                                     : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
-                    .frame(width: 38, height: 38)
-                    .background {
-                        if selected {
-                            Circle().fill(Color.benah.lammahSolid)
-                        } else if enabled && highlightsEnabled {
-                            Circle().fill(Color.benah.bgSunken)
-                        }
-                    }
-                if let pickCount {
-                    // Kept (empty) on days without picks, so the rows stay level.
-                    HStack(spacing: 2) {
-                        BenahIconView(.user, size: 8)
-                        Text("\(pickCount(day))")
-                            .benahFont(.labelS)
-                    }
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .opacity(enabled && pickCount(day) > 0 ? 1 : 0)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -474,21 +419,13 @@ struct LammahCalendar: View {
             legendItem(Color.benah.lammahSolid, selectedLegend)
             if highlightsEnabled { legendItem(Color.benah.bgSunken, availableLegend) }
             if showsWeekBoxes { legendItem(Color.benah.brandNavySolid, "Whole week") }
-            if pickCount != nil {
-                HStack(spacing: 4) {
-                    BenahIconView(.user, size: 10)
-                    Text(pickLegend).benahFont(.caption)
-                }
-                .foregroundStyle(Color.benah.textSecondary)
-            }
         }
         .accessibilityHidden(true)
     }
 
     private func legendItem(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: isCompact ? 3 : 5, style: .continuous)
-                .fill(color).frame(width: 10, height: 10)
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 12, height: 12)
             Text(text).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
         }
     }
@@ -689,10 +626,11 @@ struct ChipFlow: Layout {
 
 // MARK: - List of picked days
 
-/// One compact row per picked day: the date, and its time as a small button on the right.
+/// "Fri 11 Dec · Night  ✎" rows in a card. A day without a time
+/// gets an "Add time" button.
 struct DayTimesList: View {
     let items: [DayTimes]
-    /// false = nothing to choose on that day (only one time was offered), so no button.
+    /// false = nothing to choose on that day (only one time was offered), so no pencil.
     var canEdit: (DayTimes) -> Bool = { _ in true }
     let onEdit: (DayTimes) -> Void
 
@@ -700,35 +638,36 @@ struct DayTimesList: View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.day) { index, item in
                 HStack(spacing: Space.s12) {
-                    Text(item.day.lammahShortDay)
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer(minLength: Space.s8)
-                    if canEdit(item) {
-                        Button { onEdit(item) } label: {
-                            HStack(spacing: 6) {
-                                BenahIconView(.clock, size: 12)
-                                Text(item.parts.isTimeSet ? item.parts.summary : "Any time")
-                                    .benahFont(.labelM)
-                                    .lineLimit(1)
-                                BenahIconView(.down, size: 10)
-                            }
+                    LammahIconTile(icon: .clock, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.day.lammahShortDay)
+                            .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                            .padding(.horizontal, Space.s12)
-                            .frame(height: 32)
-                            .background(Color.benah.bgSunken, in: Capsule())
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        if item.parts.isTimeSet {
+                            Text(item.parts.summary)
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                    }
+                    Spacer(minLength: Space.s8)
+                    if canEdit(item) && !item.parts.isTimeSet {
+                        Button("Add time") { onEdit(item) }
+                            .buttonStyle(.benah(.secondary, size: .small))
+                            .accessibilityLabel("Add a time for \(item.day.lammahLongDay), optional")
+                    } else if canEdit(item) {
+                        Button { onEdit(item) } label: {
+                            BenahIconView(.edit, size: 16)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                .frame(width: 40, height: 40)
+                                .background(Color.benah.bgSunken, in: Circle())
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Change times for \(item.day.lammahLongDay)")
-                    } else if item.parts.isTimeSet {
-                        Text(item.parts.summary)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
                     }
                 }
-                .frame(minHeight: 52)
+                .padding(.vertical, Space.s12)
                 .overlay(alignment: .bottom) { if index < items.count - 1 { Divider() } }
             }
         }

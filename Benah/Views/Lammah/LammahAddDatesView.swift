@@ -80,8 +80,10 @@ struct LammahAddDatesView: View {
                                    onTap: { toggle($0) },
                                    selectedLegend: "Offered days",
                                    availableLegend: "Can be added",
-                                   pickCount: { pickers(on: $0).count },
-                                   pickLegend: "Members picked")
+                                   pickCount: { pickers(on: $0).count })
+                    Text("The small number is how many members picked that day.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
                     if !pickedByMembers.isEmpty { membersCard }
                     if !keepsADay {
                         Text("Keep at least one day.")

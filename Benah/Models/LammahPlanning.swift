@@ -37,7 +37,6 @@ extension Lammah {
     var unavailable: [String] { unavailableIds ?? [] }
     var skipped: [String] { skippedIds ?? [] }
     var venueSkipped: [String] { venueSkippedIds ?? [] }
-    var areVenuesSubmitted: Bool { venuesSubmitted ?? isVenueVoteOpen }
     /// Members who take part in votes. "Not sure yet" people only wait to hear what was decided.
     var askedToVoteIds: [String] { memberIds.filter { !skipped.contains($0) } }
     /// Picked a place, or said they have no preference.

@@ -644,7 +644,7 @@ extension LammahService {
     // MARK: - L7 · Places
 
     /// The host adds a place (before the vote, or during it to break a tie). In People first,
-    /// members can suggest places too, until the vote opens.
+    /// members can suggest places while the vote is open.
     func addVenue(_ lammahId: String, _ venue: Venue) async throws {
         let myId = me.id
         var added = venue
@@ -652,31 +652,33 @@ extension LammahService {
         let newVenue = added
         let lammah = try await change(lammahId) { lammah in
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
-            if lammah.hostId != myId {
+            let isSuggestion = lammah.hostId != myId
+            if isSuggestion {
                 guard lammah.approach == .dateFirst, lammah.memberIds.contains(myId) else { throw LammahError.notHost }
-                guard lammah.areVenuesSubmitted else {
-                    throw LammahError.invalid("Wait for the host to submit their locations")
-                }
+                guard lammah.isVenueVoteOpen else { throw LammahError.invalid("Wait for the host to open a vote") }
                 guard !lammah.skipped.contains(myId) else {
                     throw LammahError.invalid("You chose Not sure yet, so you're waiting for the result")
                 }
-                guard !lammah.isVenueVoteOpen else {
-                    throw LammahError.invalid("The vote has started, so places can't be added")
+                guard lammah.venueTie.isEmpty, lammah.pendingRevoteIds.isEmpty else {
+                    throw LammahError.invalid("Voting is over. The host is choosing.")
                 }
             }
             guard lammah.venues.count < 8 else { throw LammahError.invalid("A Lammah can have up to 8 places") }
             lammah.venues.append(newVenue)
-            // A place added during the vote (to break a tie): everyone votes again.
-            lammah.clearRevote()
-            if lammah.isVenueVoteOpen { lammah.venueVotes = [:]; lammah.venueSkippedIds = nil }
+            // A suggestion is just one more option: votes already in stay. A place the host adds
+            // during the vote is to break a tie, so everyone votes again.
+            if !isSuggestion {
+                lammah.clearRevote()
+                if lammah.isVenueVoteOpen { lammah.venueVotes = [:]; lammah.venueSkippedIds = nil }
+            }
         }
-        if lammah.isVenueVoteOpen {
-            await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "A new place for \(lammah.title)",
-                         body: "\(newVenue.name) was added. Vote again.", lammah: lammah)
-        } else if lammah.hostId != myId {
-            await notify([lammah.hostId], kind: .general, title: "\(me.firstName) suggested a place",
-                         body: "\(newVenue.name), for \(lammah.title).", lammah: lammah)
-        }
+        guard lammah.isVenueVoteOpen else { return }
+        let isSuggestion = lammah.hostId != myId
+        await notify(lammah.askedToVoteIds.filter { $0 != myId }, kind: .voteOpen,
+                     title: isSuggestion ? "\(me.firstName) suggested a location" : "A new place for \(lammah.title)",
+                     body: isSuggestion ? "\(newVenue.name) is now in the vote for \(lammah.title)."
+                                        : "\(newVenue.name) was added. Vote again.",
+                     lammah: lammah)
     }
 
     /// Host removes a place (before the vote opens, or during it).
@@ -698,7 +700,6 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
             lammah.venues = venues
-            lammah.venuesSubmitted = true
             lammah.clearRevote()
             lammah.venueVotes = [:]
             lammah.venueSkippedIds = nil
@@ -755,28 +756,12 @@ extension LammahService {
         }
     }
 
-    /// Host: these are my locations. Members can now suggest theirs.
-    func submitVenues(_ lammahId: String) async throws {
-        let myId = me.id
-        let lammah = try await change(lammahId) { lammah in
-            guard lammah.hostId == myId else { throw LammahError.notHost }
-            guard lammah.stage == .venueVote, !lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
-            guard !lammah.venues.isEmpty else { throw LammahError.invalid("Add a location first") }
-            lammah.venuesSubmitted = true
-        }
-        guard lammah.approach == .dateFirst else { return }
-        await notify(lammah.askedToVoteIds.filter { $0 != myId }, kind: .general,
-                     title: "Locations are in for \(lammah.title)",
-                     body: "Suggest a location before the vote opens.", lammah: lammah)
-    }
-
     /// Host: members can now vote on the places.
     func openVenueVote(_ lammahId: String) async throws {
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
-            guard lammah.areVenuesSubmitted else { throw LammahError.invalid("Submit your locations first") }
             guard lammah.venues.count >= 2 else { throw LammahError.invalid("Add at least two places to vote on") }
             lammah.venueVoteOpen = true
             lammah.clearRevote()
@@ -784,7 +769,7 @@ extension LammahService {
             lammah.venueSkippedIds = nil
         }
         await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "Vote on a place for \(lammah.title)",
-                     body: "\(lammah.venues.count) places to choose from.", lammah: lammah)
+                     body: "\(lammah.venues.count) places to choose from, and you can suggest more.", lammah: lammah)
     }
 
     /// `venueId` nil = no preference: I don't vote and nobody waits for me.

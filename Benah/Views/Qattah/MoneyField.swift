@@ -58,7 +58,8 @@ struct MoneyKeypadField: UIViewRepresentable {
     var content = Content.money
     var placeholder = "0.000"
     var style: BenahTextStyle = .bodyM
-    var alignment: NSTextAlignment = .natural
+    /// Not .natural: with an Arabic keyboard on the device, that moves the number to the right.
+    var alignment: NSTextAlignment = .left
     /// Only as wide as the number (the big amount on the pay page).
     var hugsText = false
     /// The keypad opens as soon as the field is on screen.

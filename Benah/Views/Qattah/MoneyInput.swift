@@ -59,3 +59,16 @@ enum MoneyTyping {
         return trimmed.isEmpty ? (digits.isEmpty ? "" : "0") : String(trimmed.prefix(mostDigits))
     }
 }
+
+/// What may stand in the mobile number field: digits only, 8 of them, or more when the
+/// number was pasted with Bahrain's code ("+973 3912 3456").
+enum PhoneTyping {
+    static func clean(_ typed: String) -> String {
+        let digits = typed.compactMap { character -> String? in
+            guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
+            return String(digit)
+        }.joined()
+        let longest = digits.hasPrefix("00973") ? 13 : digits.hasPrefix("973") ? 11 : 8
+        return String(digits.prefix(longest))
+    }
+}

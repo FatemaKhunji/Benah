@@ -61,10 +61,8 @@ struct QattahAddPeople: View {
 
     private var numberField: some View {
         HStack(spacing: Space.s8) {
-            TextField("Enter Mobile Number", text: $numberText)
-                .keyboardType(.phonePad)
-                .benahFont(.bodyM)
-                .accessibilityLabel("Mobile number")
+            MoneyKeypadField(label: "Mobile number", text: $numberText, content: .phone,
+                             placeholder: "Enter Mobile Number")
             Button { showContacts = true } label: {
                 Image(systemName: "phone.fill")
                     .font(.system(size: 22))

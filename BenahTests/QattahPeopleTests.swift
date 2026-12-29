@@ -125,6 +125,13 @@ final class QattahPeopleTests: XCTestCase {
         }
     }
 
+    func testOnlyDigitsInTheMobileNumber() {
+        for (typed, expected) in ["39a12b3456": "39123456", "391234567": "39123456", "+973 3912 3456": "97339123456",
+                                  "00973 39123456": "0097339123456", "٣٩١٢٣٤٥٦": "39123456", "abc": ""] {
+            XCTAssertEqual(PhoneTyping.clean(typed), expected, "typed \(typed)")
+        }
+    }
+
     // MARK: The form
 
     @MainActor

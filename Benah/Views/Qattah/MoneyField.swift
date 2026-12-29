@@ -1,5 +1,5 @@
 // MoneyField.swift
-// Every amount typed in Qattah uses these, so they all behave the same:
+// Every number typed in Qattah uses these, so they all behave the same:
 //   • MoneyKeypadField: the text field itself. It opens our number keypad, fixed to the
 //                       bottom of the screen with "Done" above it, on iPhone and iPad (the
 //                       iPad's own number pad floats). Letters can't get in, not even pasted
@@ -49,9 +49,14 @@ struct BenahMoneyField: View {
 }
 
 struct MoneyKeypadField: UIViewRepresentable {
+    enum Content { case money, phone }
+
     /// Read by VoiceOver.
     let label: String
     @Binding var text: String
+    /// A phone number has no dot.
+    var content = Content.money
+    var placeholder = "0.000"
     var style: BenahTextStyle = .bodyM
     var alignment: NSTextAlignment = .natural
     /// Only as wide as the number (the big amount on the pay page).
@@ -69,17 +74,17 @@ struct MoneyKeypadField: UIViewRepresentable {
         field.adjustsFontForContentSizeCategory = true
         field.textColor = UIColor(Color.benah.textPrimary)
         field.tintColor = UIColor(Color.benah.brandNavy) // the cursor
-        field.placeholder = "0.000"
+        field.placeholder = placeholder
         field.textAlignment = alignment
         field.autocorrectionType = .no
         field.accessibilityLabel = label
         // A connected keyboard still gets number-like behaviour.
-        field.keyboardType = .decimalPad
+        field.keyboardType = content == .money ? .decimalPad : .phonePad
         // No shortcuts bar above the keypad on iPad.
         field.inputAssistantItem.leadingBarButtonGroups = []
         field.inputAssistantItem.trailingBarButtonGroups = []
         let coordinator = context.coordinator
-        field.inputView = MoneyKeypad { [weak field, weak coordinator] key in
+        field.inputView = MoneyKeypad(hasDot: content == .money) { [weak field, weak coordinator] key in
             guard let field, let coordinator else { return }
             coordinator.press(key, in: field)
         }
@@ -152,7 +157,7 @@ struct MoneyKeypadField: UIViewRepresentable {
         private func replace(_ range: NSRange, with new: String, in field: UITextField) {
             let old = field.text ?? ""
             let typed = (old as NSString).replacingCharacters(in: range, with: new)
-            let text = MoneyTyping.clean(typed)
+            let text = parent.content == .money ? MoneyTyping.clean(typed) : PhoneTyping.clean(typed)
             guard text != old else { return }
             field.text = text
             // The cursor stays where the typing was.
@@ -184,12 +189,14 @@ private final class FocusingTextField: UITextField {
 final class MoneyKeypad: UIInputView, UIInputViewAudioFeedback {
     enum Key: Equatable { case digit(Int), dot, delete, done }
 
+    private let hasDot: Bool
     private let onPress: (Key) -> Void
 
     /// The usual key click (when the phone's keyboard clicks are on).
     var enableInputClicksWhenVisible: Bool { true }
 
-    init(onPress: @escaping (Key) -> Void) {
+    init(hasDot: Bool, onPress: @escaping (Key) -> Void) {
+        self.hasDot = hasDot
         self.onPress = onPress
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 300), inputViewStyle: .keyboard)
         allowsSelfSizing = true
@@ -211,7 +218,7 @@ final class MoneyKeypad: UIInputView, UIInputViewAudioFeedback {
             [digit(1, ""), digit(2, "ABC"), digit(3, "DEF")],
             [digit(4, "GHI"), digit(5, "JKL"), digit(6, "MNO")],
             [digit(7, "PQRS"), digit(8, "TUV"), digit(9, "WXYZ")],
-            [button(.dot, title: "."), digit(0, ""), button(.delete, symbol: "delete.left")],
+            [hasDot ? button(.dot, title: ".") : UIView(), digit(0, ""), button(.delete, symbol: "delete.left")],
         ]
         let keys = UIStackView(arrangedSubviews: rows.map { row in
             let line = UIStackView(arrangedSubviews: row)

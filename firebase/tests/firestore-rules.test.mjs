@@ -704,7 +704,7 @@ await t('Nadia (restricted) declines it', 'allow', () => updateDoc(doc(db('nadia
 // Until someone else has paid, the host can add and remove people
 const half = { participantIds: ['alice', 'bob'], shares: { alice: 15000, bob: 15000 }, paid: { alice: 15000 } };
 await env.withSecurityRulesDisabled(async (ctx) => {
-  for (const id of ['pe1', 'pe2']) await setDoc(doc(ctx.firestore(), `qattahs/${id}`), qat);
+  for (const id of ['pe1', 'pe2', 'pe6']) await setDoc(doc(ctx.firestore(), `qattahs/${id}`), qat);
   await setDoc(doc(ctx.firestore(), 'qattahs/pe3'), rec);
   await setDoc(doc(ctx.firestore(), 'qattahs/pe4'), { ...qat, kind: 'custom', paid: {}, linkedLammahId: 'l1' });
   await setDoc(doc(ctx.firestore(), 'qattahs/pe5'), { ...qat, status: 'closed' });
@@ -717,6 +717,11 @@ await t('Alice removes Carol and divides again', 'allow', () => updateDoc(doc(A,
 await t('Alice removes everyone', 'deny', () => updateDoc(doc(A, 'qattahs/pe1'), { participantIds: ['alice'], shares: { alice: 30000 }, paid: { alice: 30000 } }));
 await t('Bob pays, then Alice removes him', 'deny', () => payQ(B, 'bob', 'pe2', 'rp1', 10000, 10000)
   .then(() => updateDoc(doc(A, 'qattahs/pe2'), { participantIds: ['alice', 'carol'], shares: { alice: 15000, carol: 15000 }, paid: { alice: 15000 } })));
+// The way the app saves it: only the entries that changed, and the removed person's deleted.
+await t('Alice removes Bob from pe6, field by field', 'allow', () => updateDoc(doc(A, 'qattahs/pe6'), {
+  participantIds: arrayRemove('bob'), 'shares.bob': deleteField(), 'shares.alice': 15000, 'shares.carol': 15000, 'paid.alice': 15000 }));
+await t('Alice adds Erin to pe6, field by field', 'allow', () => updateDoc(doc(A, 'qattahs/pe6'), {
+  participantIds: arrayUnion('erin'), 'shares.erin': 10000, 'shares.alice': 10000, 'shares.carol': 10000, 'paid.alice': 10000 }));
 await t('Alice adds Erin to a receipt', 'allow', () => updateDoc(doc(A, 'qattahs/pe3'), { participantIds: ['alice', 'bob', 'carol', 'erin'] }));
 await t('Alice edits the people of a Lammah cost', 'deny', () => updateDoc(doc(A, 'qattahs/pe4'), { ...half, paid: {} }));
 await t('Alice edits the people of a closed Qattah', 'deny', () => updateDoc(doc(A, 'qattahs/pe5'), half));

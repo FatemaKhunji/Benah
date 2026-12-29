@@ -60,6 +60,25 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     func wantsNotifications(about topic: NotificationTopic) -> Bool {
         notificationsEnabled && !(disabledNotificationTopics ?? []).contains(topic.rawValue)
     }
+
+    /// The topics switched off. An older account that turned "All notifications" off counts as
+    /// having every topic off, so one topic can be switched on by itself.
+    var offTopics: Set<String> {
+        notificationsEnabled ? Set(disabledNotificationTopics ?? []) : Set(NotificationTopic.allCases.map(\.rawValue))
+    }
+
+    /// "All notifications" shows as on only when every topic is on.
+    var allNotificationsOn: Bool {
+        notificationsEnabled && Set(disabledNotificationTopics ?? []).isDisjoint(with: NotificationTopic.allCases.map(\.rawValue))
+    }
+
+    /// Saves which topics are off. `notificationsEnabled` stays false only when all of them are.
+    mutating func setOffTopics(_ off: Set<String>) {
+        let known = Set(NotificationTopic.allCases.map(\.rawValue))
+        let offKnown = off.intersection(known)
+        disabledNotificationTopics = offKnown.sorted()
+        notificationsEnabled = offKnown.count < known.count
+    }
     var initials: String { fullName.initials }
     /// Restricted right now: "limited", and a timed restriction hasn't ended yet.
     var isLimited: Bool { isLimited(at: .now) }

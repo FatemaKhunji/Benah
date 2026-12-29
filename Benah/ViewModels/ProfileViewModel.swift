@@ -4,6 +4,7 @@
 
 import Foundation
 import Observation
+import UserNotifications
 
 // MARK: - Profile
 
@@ -255,10 +256,32 @@ final class PreferencesViewModel {
 
     var language: AppUser.Language { session.currentUser?.language ?? .english }
     
-    var allNotificationsOn: Bool { session.currentUser?.notificationsEnabled ?? true }
+    var allNotificationsOn: Bool { session.currentUser?.allNotificationsOn ?? true }
 
+    /// What the iPhone itself says about notifications for Benah (Settings → Notifications).
+    enum Permission { case unknown, notAsked, denied, allowed }
+    private(set) var permission: Permission = .unknown
+
+    func refreshPermission() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        switch status {
+        case .notDetermined: permission = .notAsked
+        case .denied: permission = .denied
+        default: permission = .allowed
+        }
+    }
+
+    /// The iPhone's own "Allow notifications?" question (only asked once; after "Don't Allow"
+    /// the person has to turn it on in Settings).
+    func allowNotifications() async {
+        let allowed = await NotificationPermission.requestIfNeeded()
+        if allowed, let uid = session.userId { await DeviceRegistry.register(userId: uid, store: session.store) }
+        await refreshPermission()
+    }
+
+    /// All on, or all off. Each topic can still be switched on or off by itself afterwards.
     func setAllNotifications(_ on: Bool) async {
-        await update { $0.notificationsEnabled = on }
+        await update { $0.setOffTopics(on ? [] : Set(NotificationTopic.allCases.map(\.rawValue))) }
     }
 
     func isOn(_ topic: NotificationTopic) -> Bool {
@@ -271,9 +294,9 @@ final class PreferencesViewModel {
 
     func set(_ topic: NotificationTopic, on: Bool) async {
         await update { user in
-            var off = Set(user.disabledNotificationTopics ?? [])
+            var off = user.offTopics
             if on { off.remove(topic.rawValue) } else { off.insert(topic.rawValue) }
-            user.disabledNotificationTopics = off.sorted()
+            user.setOffTopics(off)
         }
     }
 

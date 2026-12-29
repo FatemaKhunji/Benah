@@ -85,8 +85,10 @@ final class JamiyaFollowUpTests: XCTestCase {
         j.status = .waiting
         XCTAssertFalse(j.isDueToMoveOn(now: bh(2, 1, 0)))
 
-        XCTAssertFalse(jamiya(round: 4).isDueToMoveOn(now: bh(4, 4, 23)))
-        XCTAssertTrue(jamiya(round: 4).isDueToMoveOn(now: bh(4, 5, 0)), "the last round's 3 days are over")
+        // Huda paid her rounds: otherwise what she owes cancels round 4, and it's over right away.
+        let last = jamiya(round: 4, payments: [paid("huda", to: "ali"), paid("huda", to: "sara", round: 2), paid("huda", to: "omar", round: 3)])
+        XCTAssertFalse(last.isDueToMoveOn(now: bh(4, 4, 23)))
+        XCTAssertTrue(last.isDueToMoveOn(now: bh(4, 5, 0)), "the last round's 3 days are over")
     }
 
     func testANoticeIsDueOnceAndNeverGoesBack() {

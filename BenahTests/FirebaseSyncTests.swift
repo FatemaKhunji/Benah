@@ -271,6 +271,34 @@ final class FirebaseSyncTests: XCTestCase {
         XCTAssertEqual(now.paymentsToAnswer(by: alice.id).count, 1)
     }
 
+    /// Alice got Bob's money in cash and says so herself: Bob sees it paid. Nobody else can say it for her.
+    func testReceiverMarksCashAsReceived() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await runningGroup([alice, bob, carol])
+        let share = try XCTUnwrap(j.ledger().share(round: 1, member: bob.id))
+        for other in [bob, carol] {
+            do { try await other.service.receiveCash(share, in: j.id); XCTFail("not the receiver") } catch JamiyaError.alreadyPaid {}
+        }
+        // The rules refuse it too, without the app's own check.
+        do {
+            _ = try await bob.service.change(j.id) { jamiya in
+                jamiya.payments = ["x": JamiyaPayment(id: "x", kind: .share, round: 1, memberId: bob.id, payerId: bob.id,
+                                                      receiverId: alice.id, method: .cash, status: .confirmed,
+                                                      sentAt: .now, answeredAt: .now, answeredBy: alice.id)]
+                jamiya.paymentEdited = "x"
+            }
+            XCTFail("the rules let Bob confirm his own cash")
+        } catch {}
+
+        try await alice.service.receiveCash(share, in: j.id)
+        let seen = try await bob.service.latest(j.id)
+        XCTAssertEqual(seen.payments?.count, 1)
+        XCTAssertEqual(seen.currentShare(of: bob.id)?.isSettledForReceiver, true, "Bob sees it paid")
+        let told = try await notifications(of: bob)
+        XCTAssertTrue(told.contains { $0.title == "Alice received your cash payment" })
+        do { try await alice.service.receiveCash(share, in: j.id); XCTFail("received twice") } catch JamiyaError.alreadyPaid {}
+    }
+
     /// Writes one field as the emulator's owner (the rules don't apply), like the Firebase console.
     private func consoleSet(_ path: String, field: String, body: [String: Any]) async throws {
         var url = URLComponents(string: "http://\(EmulatorSupport.host):\(EmulatorSupport.firestorePort)/v1/projects/demo-benah/databases/(default)/documents/\(path)")!

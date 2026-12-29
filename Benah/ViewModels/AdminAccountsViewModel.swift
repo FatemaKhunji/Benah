@@ -15,7 +15,7 @@ enum AccountFilter: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: "All"
+        case .all: "Users"
         case .restricted: "Restricted"
         case .admins: "Admins"
         case .deactivated: "Deactivated"

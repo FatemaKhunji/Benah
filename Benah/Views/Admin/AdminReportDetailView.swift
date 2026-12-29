@@ -22,6 +22,9 @@ struct AdminReportDetailView: View {
     @State private var review: GroupReview?
     @State private var members: [AppUser] = []
     @State private var aboutId: String?
+    /// A report names one person: only they are listed, so others aren't shown next to a
+    /// warning they had nothing to do with (29 Dec, Sarah). "Someone else" shows the rest.
+    @State private var showsEveryone = false
     /// Nothing is chosen when the report opens: the admin picks one, then Resolve works.
     @State private var chosen: Report.Outcome?
     @State private var confirmCloseQuestion = false
@@ -381,7 +384,10 @@ struct AdminReportDetailView: View {
                          : "Loading the members…")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    ForEach(members.filter { $0.id != report.reporterId && $0.role != .admin }) { member in
+                    let named = report.aboutUserId.flatMap { id in members.first { $0.id == id } }
+                    let shown = (named != nil && !showsEveryone) ? [named!]
+                        : members.filter { $0.id != report.reporterId && $0.role != .admin }
+                    ForEach(shown) { member in
                         Button { aboutId = member.id } label: {
                             HStack(spacing: Space.s12) {
                                 RadioMark(isOn: member.id == aboutId)
@@ -396,11 +402,18 @@ struct AdminReportDetailView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
                     }
+                    if report.aboutUserId != nil, !showsEveryone, members.count > 1 {
+                        Button("Someone else in the group") { showsEveryone = true }
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.brandNavy)
+                    }
                 }
             } header: {
                 Text("Who is it about?")
             } footer: {
-                Text("Members of the group, without the person who reported it.")
+                Text(report.aboutUserId != nil && !showsEveryone
+                     ? "The person the report is about."
+                     : "Members of the group, without the person who reported it.")
             }
         }
 

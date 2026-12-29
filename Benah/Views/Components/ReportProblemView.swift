@@ -168,9 +168,7 @@ struct ReportProblemView: View {
                     } header: {
                         Text("Who is it about?")
                     } footer: {
-                        Text(others.contains(where: isReported)
-                             ? "They aren't told who reported them. You can report someone again once their report is dealt with."
-                             : "They aren't told who reported them.")
+                        Text("You can report each person once at a time. Once their report is dealt with, you can report them again. They aren't told who reported them.")
                     }
                 }
 
@@ -380,6 +378,11 @@ struct ReportProgressRow: View {
 
     private var isTaken: Bool { report.handlerId != nil || report.status == .resolved }
     private var isDone: Bool { report.status == .resolved }
+    private var aboutText: String {
+        if let name = report.aboutName, !name.isEmpty { return "About \(name)" }
+        if report.paymentId != nil { return "About a payment" }
+        return "About the group"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -390,6 +393,10 @@ struct ReportProgressRow: View {
                 Spacer(minLength: Space.s8)
                 StatusBadge(isDone ? "Done" : "Open", tone: isDone ? .success : .warning)
             }
+            // Who or what it's about (29 Dec, Sarah), so two reports with the same reason differ.
+            Label(aboutText, systemImage: report.aboutUserId != nil ? "person" : report.paymentId != nil ? "banknote" : "person.3")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
             VStack(alignment: .leading, spacing: 0) {
                 TimelineRow(isDone: true, color: Color.benah.brandNavy) {
                     HStack(spacing: Space.s8) {

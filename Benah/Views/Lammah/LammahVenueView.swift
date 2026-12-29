@@ -256,11 +256,8 @@ struct LammahVenueView: View {
                 LammahPlanBanner(title: "You're not voting",
                                  message: "You'll be told when the location is decided.")
             } else {
-                // Not one of the locations, so it sits on top as its own button.
-                HStack {
-                    Spacer(minLength: 0)
-                    noPreferenceButton
-                }
+                // Not one of the locations, so it sits on top as its own card.
+                skipVoteCard
                 VStack(spacing: Space.s12) {
                     ForEach(options) { venue in voteRow(venue) }
                 }
@@ -357,24 +354,40 @@ struct LammahVenueView: View {
         }
     }
 
-    private var noPreferenceButton: some View {
+    private var skipVoteCard: some View {
         let isSelected = selectedId == Self.noVote
-        return Button { selectedId = Self.noVote } label: {
-            HStack(spacing: 6) {
-                if isSelected { BenahIconView(.check, size: 14) }
-                Text("No preference").benahFont(.labelM)
+        return HStack(spacing: Space.s12) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text("Not sure you can attend?")
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text("You can skip this place vote.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
-            .foregroundStyle(isSelected ? Color.benah.textOnBrand : Color.benah.textPrimary)
-            .padding(.horizontal, Space.s16)
-            .frame(height: 36)
-            .background(isSelected ? Color.benah.brandNavySolid : Color.benah.bgSurface, in: Capsule())
-            .overlay { Capsule().strokeBorder(isSelected ? Color.clear : Color.benah.borderStrong, lineWidth: 1) }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.s8)
+            Button { selectedId = Self.noVote } label: {
+                HStack(spacing: 6) {
+                    if isSelected { BenahIconView(.check, size: 14) }
+                    Text("Skip vote").benahFont(.labelM).lineLimit(1)
+                }
+                .fixedSize()
+                .foregroundStyle(isSelected ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                .padding(.horizontal, Space.s12)
+                .frame(minHeight: 44)
+                .background(isSelected ? Color.benah.brandNavySolid : Color.benah.bgSurface,
+                            in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                    .strokeBorder(isSelected ? Color.clear : Color.benah.borderDefault, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("I won't vote on the location")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("I won't vote on the location")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .padding(Space.s16)
+        .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 
     /// "BHD 180.000 · Sakhir"

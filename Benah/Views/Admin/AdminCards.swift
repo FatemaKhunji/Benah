@@ -422,9 +422,12 @@ struct AdminReasonMenu: View {
 
     var body: some View {
         Menu {
-            // A Picker inside the menu: iOS puts a tick on the one in the note now (29 Dec, Sarah).
-            Picker(title, selection: $note) {
-                ForEach(reasons, id: \.self) { Text($0).tag($0) }
+            // A filled circle on the one in the note now, an empty circle on the others,
+            // like the choices in the app (29 Dec, Sarah).
+            ForEach(reasons, id: \.self) { text in
+                Button { note = text } label: {
+                    Label(text, systemImage: note == text ? "checkmark.circle.fill" : "circle")
+                }
             }
         } label: {
             Label(title, systemImage: "text.badge.plus")

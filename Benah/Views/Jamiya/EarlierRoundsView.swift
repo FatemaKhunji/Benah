@@ -110,7 +110,6 @@ struct EarlierRoundsView: View {
         .benahScreenBackground()
         .navigationTitle("Earlier rounds")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .navigationDestination(item: $openRound) { JamiyaRoundView(jamiya: jamiya, round: $0, myId: myId) }
         .keepsUpToDate($jamiya)
     }

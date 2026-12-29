@@ -50,7 +50,6 @@ struct ChooseTurnView: View {
         .benahScreenBackground()
         .navigationTitle("Turns & swaps")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .task { await listen() }
         .task { await listenSwaps() }
         .navigationDestination(item: $openRound) { round in

@@ -87,7 +87,6 @@ struct QattahHomeView: View {
         .navigationDestination(item: $newKind) { kind in
             // Created: back to the Qattah home, where the new one is listed.
             QattahSetupView(kind: kind) { newKind = nil }
-                .hidesBenahTabBar()
         }
         .alert(removeTitle,
                isPresented: Binding(get: { !toRemove.isEmpty }, set: { if !$0 { toRemove = [] } })) {

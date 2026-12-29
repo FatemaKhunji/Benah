@@ -610,7 +610,6 @@ struct MoneyOwedView: View {
         .benahScreenBackground()
         .navigationTitle("Money owed")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .debtSheet($openDebt, in: jamiyas)
         .task { await listen() }
         .task(id: people) { await names.load(people, from: session.store) }

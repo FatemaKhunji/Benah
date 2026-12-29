@@ -375,7 +375,6 @@ private struct AllActivitiesView: View {
         .benahScreenBackground()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
-        .hidesBenahTabBar()
     }
 }
 

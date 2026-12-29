@@ -19,11 +19,10 @@ struct MainTabView: View {
     @AppStorage("permissionsAsked") private var permissionsAsked = false
     private var router: NotificationRouter { NotificationRouter.shared }
     @State private var selection: AppTab = .home
-    /// Jam'iya screens with their own bottom button hide the tab bar (`.hidesBenahTabBar()`).
-    @State private var tabBar = TabBarVisibility()
-    /// Bumped when the open tab is tapped again; a new id gives that tab a fresh
-    /// navigation stack, so whatever was opened inside it closes and its first screen shows.
-    @State private var stackIDs: [AppTab: Int] = [:]
+    /// Goes up by one when the open tab is tapped again: its first screen scrolls to the top.
+    @State private var reselects: [AppTab: Int] = [:]
+    /// The pill in the tab bar, shared by every tab's copy of the bar.
+    @State private var tabBarMotion = TabBarMotion()
 
     var body: some View {
         Group {
@@ -86,32 +85,29 @@ struct MainTabView: View {
 
     // MARK: iPhone
 
+    /// The tab bar belongs to each tab's first screen, so a page that opens covers it, and
+    /// sliding back shows it already there, moving with the page underneath.
     private var tabLayout: some View {
-        ZStack(alignment: .bottom) {
-            // The system TabView keeps each tab alive; we hide its own bar.
-            TabView(selection: $selection) {
-                ForEach(AppTab.allCases) { tab in
-                    NavigationStack {
-                        screen(for: tab)
+        // The system TabView keeps each tab alive; we hide its own bar.
+        TabView(selection: $selection) {
+            ForEach(AppTab.allCases) { tab in
+                NavigationStack {
+                    ZStack(alignment: .bottom) {
+                        // The other tabs scroll up themselves; Profile is a List, so it starts again.
+                        screen(for: tab).id(tab == .profile ? reselects[tab, default: 0] : 0)
+                        BenahTabBar(selection: $selection) { reselects[$0, default: 0] += 1 }
+                            .padding(.bottom, Space.s4)
                     }
-                    // Home slides back on its own (HomeView's popToRoot); the other tabs
-                    // get a fresh stack.
-                    .id(tab == .home ? 0 : stackIDs[tab, default: 0])
-                    .tag(tab)
-                    .toolbar(.hidden, for: .tabBar)
+                    .ignoresSafeArea(.keyboard)
+                    .environment(\.tabReselects, reselects[tab, default: 0])
                 }
-            }
-
-            if !tabBar.isHidden {
-                BenahTabBar(selection: $selection) { tab in
-                    // Tapped the tab you're on: back to its first screen.
-                    stackIDs[tab, default: 0] += 1
-                }
-                    .padding(.bottom, Space.s4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                .tag(tab)
+                .toolbar(.hidden, for: .tabBar)
             }
         }
-        .environment(tabBar)
+        .environment(tabBarMotion)
+        // Another tab opened some other way (a tile on Home, a notification).
+        .onChange(of: selection) { _, tab in tabBarMotion.settle(on: tab) }
         .ignoresSafeArea(.keyboard)
     }
 
@@ -147,7 +143,7 @@ struct MainTabView: View {
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
-        case .home: HomeView(selectedTab: $selection, popToRoot: stackIDs[.home, default: 0])
+        case .home: HomeView(selectedTab: $selection)
         case .jamiya: JamiyaHomeView()
         case .lammah: LammahHomeView()
         case .qattah: QattahHomeView()

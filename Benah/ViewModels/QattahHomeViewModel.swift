@@ -14,7 +14,8 @@ import Observation
 /// One card on the Qattah home screen.
 struct QattahRow: Identifiable, Hashable {
     enum Badge: Hashable {
-        case actionNeeded, unpaid, paid, notYet, voteNow, voting, open, closed, finalised
+        /// A payment I recorded is waiting for the host. / Payments are waiting for me, the host.
+        case actionNeeded, unpaid, sent, toCheck, paid, notYet, voteNow, voting, open, closed, finalised
     }
 
     let qattah: Qattah
@@ -136,7 +137,7 @@ final class QattahHomeViewModel {
         }
         switch qattah.kind {
         case .equal, .custom, .itemised:
-            return !qattah.hasPaid(uid)
+            return !qattah.hasPaid(uid) && qattah.waitingPayment(of: uid) == nil
         case .target, .flexible:
             // Contributions are voluntary, so not giving is never "overdue".
             return false
@@ -147,6 +148,7 @@ final class QattahHomeViewModel {
     /// whether they've paid (open or closed alike).
     private func badge(for qattah: Qattah, uid: String) -> QattahRow.Badge? {
         if qattah.hostId == uid {
+            if !qattah.waitingPayments.isEmpty { return .toCheck }
             if qattah.isSettled && qattah.status == .open { return .closed }
             switch qattah.status {
             case .open: return .open
@@ -158,12 +160,14 @@ final class QattahHomeViewModel {
         if qattah.status == .voting { return qattah.votes[uid] == nil ? .voteNow : .voting }
         switch qattah.kind {
         case .equal, .custom:
-            return qattah.hasPaid(uid) ? .paid : .unpaid
+            if qattah.hasPaid(uid) { return .paid }
+            return qattah.waitingPayment(of: uid) != nil ? .sent : .unpaid
         case .itemised:
             if qattah.hasPaid(uid) { return .paid }
             guard qattah.isPicking else { return .unpaid }
             return qattah.isFinished ? nil : .actionNeeded // hasn't chosen yet
         case .target, .flexible:
+            if qattah.waitingPayment(of: uid) != nil { return .sent }
             return (qattah.paid[uid] ?? .zero) > .zero ? .paid : .notYet
         }
     }

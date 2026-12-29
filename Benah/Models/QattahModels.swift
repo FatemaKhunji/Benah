@@ -60,6 +60,11 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     /// The receipt (payments/{id}) saved with the latest payment. The rules use it to check
     /// that a member's `paid` only goes up together with a receipt for exactly that amount.
     var lastPaymentId: String?
+    /// Payments members recorded for the host to check (equal, custom, target, flexible).
+    /// A payment only counts, and raises `paid`, once the host confirms it. nil on older Qattahs.
+    var payments: [String: QattahPayment]? = nil
+    /// The one payment the last save changed (the rules check that only that one did).
+    var paymentEdited: String? = nil
     /// When the host last reminded unpaid members (once an hour at most; the rules check it).
     var lastRemindedAt: Date?
     /// When the host last asked the people who paid if it can be closed; nil = not asked,
@@ -142,9 +147,10 @@ extension Qattah {
     }
 
     enum CloseError: LocalizedError, Equatable {
-        case needsAgreement, alreadyClosed, notAsked
+        case needsAgreement, alreadyClosed, notAsked, paymentsWaiting
         var errorDescription: String? {
             switch self {
+            case .paymentsWaiting: "A payment is waiting for you to check. Answer it first."
             case .needsAgreement: "Someone has paid, so they need to agree before you close it."
             case .alreadyClosed: "This Qattah is already closed."
             case .notAsked: "There's nothing to answer any more."
@@ -154,6 +160,7 @@ extension Qattah {
 
     mutating func close() throws {
         guard status == .open else { throw CloseError.alreadyClosed }
+        guard waitingPayments.isEmpty else { throw CloseError.paymentsWaiting }
         guard stillToAgree.isEmpty else { throw CloseError.needsAgreement }
         status = .closed
     }
@@ -258,6 +265,8 @@ extension Qattah {
         voteOptions = try c.decodeIfPresent([String].self, forKey: .voteOptions) ?? []
         votes = try c.decodeIfPresent([String: Int].self, forKey: .votes) ?? [:]
         linkedLammahId = try c.decodeIfPresent(String.self, forKey: .linkedLammahId)
+        payments = try c.decodeIfPresent([String: QattahPayment].self, forKey: .payments)
+        paymentEdited = try c.decodeIfPresent(String.self, forKey: .paymentEdited)
         lastPaymentId = try c.decodeIfPresent(String.self, forKey: .lastPaymentId)
         lastRemindedAt = try c.decodeIfPresent(Date.self, forKey: .lastRemindedAt)
         closeRequestedAt = try c.decodeIfPresent(Date.self, forKey: .closeRequestedAt)
@@ -373,5 +382,64 @@ extension ReceiptItem {
         let short = ["1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾", "1/5": "⅕", "1/6": "⅙", "1/8": "⅛"]
         guard whole > 0 else { return short[plain] ?? plain }
         return short[plain].map { "\(whole)\($0)" } ?? "\(whole) \(plain)"
+    }
+}
+
+
+// MARK: - Payments the host checks
+
+/// One payment a member recorded in a Qattah: it waits for the host's answer, like a Jam'iya
+/// payment. The reference and screenshot are kept apart (`QattahPaymentProof`).
+/// Firestore path: qattahs/{qattahId} → payments.{id}
+struct QattahPayment: Codable, Identifiable, Hashable, Sendable {
+    enum Status: String, Codable, Sendable { case sent, confirmed, rejected }
+
+    var id: String
+    var payerId: String
+    var amount: Money
+    var method: PaymentRecord.Method
+    var status: Status = .sent
+    var sentAt: Date
+    var answeredAt: Date? = nil
+    /// The host.
+    var answeredBy: String? = nil
+    /// A reference or screenshot was saved with it.
+    var hasProof: Bool = false
+}
+
+/// qattahs/{qattahId}/paymentProofs/{paymentId}: read only by the payer and the host.
+struct QattahPaymentProof: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var payerId: String
+    var reference: String
+    /// A small JPEG as base64 text (a Firestore document holds up to 1 MB).
+    var imageBase64: String?
+    var createdAt: Date = .now
+}
+
+extension Qattah {
+    /// Payments sent and not answered yet, oldest first.
+    var waitingPayments: [QattahPayment] {
+        (payments ?? [:]).values.filter { $0.status == .sent }.sorted { $0.sentAt < $1.sentAt }
+    }
+
+    /// The payment this person sent that the host hasn't answered yet.
+    func waitingPayment(of userId: String) -> QattahPayment? {
+        waitingPayments.first { $0.payerId == userId }
+    }
+
+    /// This person's last payment, if the host said it did not arrive and nothing was sent since.
+    func refusedPayment(of userId: String) -> QattahPayment? {
+        let mine = (payments ?? [:]).values.filter { $0.payerId == userId }.sorted { $0.sentAt < $1.sentAt }
+        guard let last = mine.last, last.status == .rejected else { return nil }
+        return last
+    }
+
+    /// What this person still has to pay or record: their share, less what counts and what is
+    /// waiting for the host's answer.
+    func stillToRecord(_ userId: String) -> Money {
+        guard let share = shares[userId] else { return .zero }
+        let left = share - (paid[userId] ?? .zero) - (waitingPayment(of: userId)?.amount ?? .zero)
+        return left > .zero ? left : .zero
     }
 }

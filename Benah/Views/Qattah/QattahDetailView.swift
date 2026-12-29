@@ -81,6 +81,8 @@ private struct QattahDetailContent: View {
     @State private var confirmAsk = false
     /// Opens the simulated payment sheet (P1): a fixed share, or a contribution (amount typed).
     @State private var paying: PayKind?
+    /// A payment the host is checking (opens the "Confirm payment" screen).
+    @State private var checking: QattahPayment?
 
     private enum PayKind: String, Identifiable {
         case share, contribution, choice
@@ -105,6 +107,8 @@ private struct QattahDetailContent: View {
                 }
                 if qattah.mustAnswerClose(viewModel.uid) { closeRequestCard }
                 summaryCard
+                if !viewModel.paymentsToCheck.isEmpty { paymentsToCheckCard }
+                if viewModel.myWaitingPayment != nil || viewModel.myRefusedPayment != nil { myPaymentCard }
                 if qattah.kind == .itemised {
                     itemsCard
                 }
@@ -167,9 +171,17 @@ private struct QattahDetailContent: View {
                 if kind == .choice {
                     return try await viewModel.payForChoice(amount, method: method, reference: reference, screenshot: screenshot)
                 }
+                // A member's payment waits for the host to confirm it. The host has nobody to
+                // confirm for them, so what the host gives into their own collection counts at once.
+                if !viewModel.isHost {
+                    return try await viewModel.recordPayment(amount, method: method, reference: reference, screenshot: screenshot)
+                }
                 return try await QattahPaymentService(session: viewModel.session)
                     .pay(amount, into: qattah.id, method: method, reference: reference, screenshotBase64: screenshot)
             }
+        }
+        .sheet(item: $checking) { payment in
+            QattahPaymentCheckView(viewModel: viewModel, payment: payment) { checking = nil }
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -233,6 +245,63 @@ private struct QattahDetailContent: View {
                 toasts.show(agrees ? "You agreed to close it" : "It stays open")
             }
         }
+    }
+
+    /// Host: payments members recorded, waiting for the host to say if the money arrived.
+    private var paymentsToCheckCard: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            QattahCardTitle(title: "Payments to check", count: viewModel.paymentsToCheck.count)
+            ForEach(viewModel.paymentsToCheck) { payment in
+                Button { checking = payment } label: {
+                    HStack(spacing: Space.s12) {
+                        PaymentMethodIcon(method: payment.method)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(viewModel.name(for: payment.payerId))
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("\(payment.amount.formatted()) · \(payment.method.title)")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer()
+                        StatusBadge("To check", tone: .warning)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the payment to confirm it")
+            }
+            note("A payment only counts once you confirm you received it.")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
+    }
+
+    /// Member: my payment is waiting for the host, or the host said it didn't arrive.
+    private var myPaymentCard: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            if let waiting = viewModel.myWaitingPayment {
+                HStack {
+                    Text("Waiting for \(viewModel.hostName) to confirm")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    StatusBadge("Sent", tone: .info)
+                }
+                note("You sent \(waiting.amount.formatted()) by \(waiting.method.title). It counts once they confirm.")
+            } else if viewModel.myRefusedPayment != nil {
+                HStack {
+                    Text("\(viewModel.hostName) says it didn't arrive")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    StatusBadge("Not received", tone: .danger)
+                }
+                note("Check your payment, then record it again.")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .benahCard()
     }
 
     /// How much is in. Who paid is in the participants list.
@@ -523,11 +592,20 @@ private struct QattahDetailContent: View {
                 StatusBadge(!hasChosen ? "Not yet" : id == qattah.hostId ? "Chosen" : "Paid",
                             tone: hasChosen ? .success : .neutral)
             } else if isSplit {
-                StatusBadge(qattah.hasPaid(id) ? "Paid" : "Unpaid",
-                            tone: qattah.hasPaid(id) ? .success : .danger)
+                if qattah.hasPaid(id) {
+                    StatusBadge("Paid", tone: .success)
+                } else if qattah.waitingPayment(of: id) != nil {
+                    StatusBadge("Sent", tone: .info)
+                } else {
+                    StatusBadge("Unpaid", tone: .warning)
+                }
             } else if showsAmounts || id == viewModel.uid {
-                StatusBadge(paid > .zero ? "Gave" : "Not yet",
-                            tone: paid > .zero ? .success : .neutral)
+                if paid == .zero, qattah.waitingPayment(of: id) != nil {
+                    StatusBadge("Sent", tone: .info)
+                } else {
+                    StatusBadge(paid > .zero ? "Gave" : "Not yet",
+                                tone: paid > .zero ? .success : .neutral)
+                }
             }
         }
         .accessibilityElement(children: .combine)

@@ -224,7 +224,8 @@ enum UpNextBuilder {
                               progress: .init(done: qattah.participantIds.filter { qattah.shares[$0] != nil }.count,
                                               total: qattah.participantIds.count))
         case .open:
-            guard let share = qattah.shares[uid], !qattah.hasPaid(uid) else { return nil }
+            // A payment I recorded that the host hasn't answered yet: nothing more for me to do.
+            guard let share = qattah.shares[uid], !qattah.hasPaid(uid), qattah.waitingPayment(of: uid) == nil else { return nil }
             let left = share - (qattah.paid[uid] ?? .zero)
             guard left > .zero else { return nil }
             return UpNextItem(id: id, module: .qattah, step: .qattahShare,

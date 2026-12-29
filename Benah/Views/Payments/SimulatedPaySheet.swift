@@ -82,8 +82,8 @@ struct SimulatedPaySheet: View {
                 switch step {
                 case .review: review
                 case .paying: status(icon: nil, title: "Paying…", message: "Please wait a moment.")
-                case .done: status(icon: .check, title: "Payment recorded",
-                                   message: "\(paidAmount.formatted()) to \(paidTo).")
+                case .done: status(icon: .check, title: "Payment sent",
+                                   message: "\(paidAmount.formatted()) to \(paidTo). It counts once they confirm they received it.")
                     .overlay(alignment: .bottom) { receiptCard.padding(.bottom, 120) }
                 case .failed(let message): status(icon: .info, title: "Payment didn't go through",
                                                   message: message)
@@ -112,7 +112,7 @@ struct SimulatedPaySheet: View {
         .alert("Follow your payments", isPresented: $tipAlert) {
             Button("Got it") { dismiss() }
         } message: {
-            Text("You can see all your payments in Profile → Payment history.")
+            Text("Payments appear in Profile → Payment history once they are confirmed.")
         }
     }
 
@@ -181,36 +181,20 @@ struct SimulatedPaySheet: View {
 
     private var methodsCard: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
+            // The same choice as recording a Jam'iya payment: same cards, same icons.
             Text("How did you pay?")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             ForEach([PaymentRecord.Method.benefitPay, .bankTransfer, .cash], id: \.self) { option in
-                Button { method = option } label: {
-                    HStack(spacing: Space.s12) {
-                        Image(systemName: option.symbol)
-                            .foregroundStyle(Color.benah.brandNavy)
-                            .frame(width: 40, height: 40)
-                            .background(Color.benah.brandNavyTint, in: Circle())
-                            .accessibilityHidden(true)
-                        Text(option.title)
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        Spacer()
-                        if method == option {
-                            BenahIconView(.check, size: 18)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+                SelectableCard(isSelected: method == option) { method = option } content: {
+                    PaymentMethodIcon(method: option)
+                    Text(option.title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(method == option ? .isSelected : [])
             }
         }
-        .benahCard()
     }
     
     private var proofCard: some View {
@@ -295,6 +279,7 @@ struct SimulatedPaySheet: View {
         if let receipt {
             VStack(spacing: Space.s8) {
                 LabeledContent("Paid with", value: receipt.method.title)
+                LabeledContent("Status", value: "Waiting for the host")
                 LabeledContent("Time", value: receipt.createdAt.formatted(date: .abbreviated, time: .shortened))
                 LabeledContent("Reference", value: String(receipt.id.prefix(8)).uppercased())
             }
@@ -314,7 +299,7 @@ struct SimulatedPaySheet: View {
         Group {
             switch step {
             case .review:
-                Button("Record \((chosenAmount ?? .zero).formatted())") { startPaying() }
+                Button("Send \((chosenAmount ?? .zero).formatted())") { startPaying() }
                     .buttonStyle(.benah(.primary))
                     .disabled(!canPay)
             case .paying:

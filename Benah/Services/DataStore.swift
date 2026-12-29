@@ -116,6 +116,11 @@ enum FirestorePath {
     static func people(of userId: String) -> String { "users/\(userId)/people" }
     static func savedGroups(of userId: String) -> String { "users/\(userId)/savedGroups" }
     static func notifications(of userId: String) -> String { "users/\(userId)/notifications" }
+    /// An open report about someone (ReportHold), and accounts deleted in the last 30 days.
+    static let reportHolds = "reportHolds"
+    static func reportHold(_ reportId: String) -> String { "reportHolds/\(reportId)" }
+    static let deletedAccounts = "deletedAccounts"
+    static func deletedAccount(_ userId: String) -> String { "deletedAccounts/\(userId)" }
 
     /// Join code (without the dash) → which group it opens. See JoinCode.
     static func joinCode(_ code: String) -> String { "joinCodes/\(code)" }

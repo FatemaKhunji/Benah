@@ -122,8 +122,12 @@ service cloud.firestore {
                          && unchanged('restrictedUntil') && unchanged('restrictionNote'))
                     || (isAdmin() && unchanged('role')
                         && request.resource.data.get('restrictionNote', null) == null);
-      // Delete account: a member removes their own profile (never an admin's, which stays).
-      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member';
+      // Delete account: a member removes their own profile (never an admin's, which stays),
+      // and not while restricted (29 Dec, Sarah). A timed restriction that ended doesn't count.
+      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member'
+        && (resource.data.get('status', 'active') != 'limited'
+            || (resource.data.get('restrictedUntil', null) != null
+                && resource.data.restrictedUntil <= request.time));
 
       match /people/{personId} { allow read, write: if isMe(userId); }
       match /savedGroups/{groupId} { allow read, write: if isMe(userId); }
@@ -979,6 +983,34 @@ service cloud.firestore {
       // Who reported what stays as it was: it decides which payment the admin can see.
       allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId']);
       allow delete: if false;
+    }
+
+    // An open report about someone (29 Dec, Sarah): its reporter saves it right after the
+    // report, naming only the person it's about (never who reported). That person reads it so
+    // Delete account can wait; admins remove it when the report is closed.
+    match /reportHolds/{reportId} {
+      function heldReport() { return get(/databases/$(database)/documents/reports/$(reportId)).data; }
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'userId', 'createdAt'])
+        && request.resource.data.id == reportId
+        && exists(/databases/$(database)/documents/reports/$(reportId))
+        && heldReport().reporterId == uid()
+        && heldReport().status == 'open'
+        && heldReport().get('aboutUserId', null) == request.resource.data.userId;
+      allow get, list: if signedIn() && (resource.data.userId == uid() || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // An account deleted in the last 30 days: only the name and when, written by its owner
+    // just before the profile goes. Only admins read it (Accounts → Users → Deleted) and the
+    // admin app removes it after 30 days.
+    match /deletedAccounts/{userId} {
+      allow create: if isMe(userId)
+        && request.resource.data.keys().hasOnly(['id', 'name', 'deletedAt'])
+        && request.resource.data.id == userId && request.resource.data.name is string;
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
 
     // ---------- Admins ----------

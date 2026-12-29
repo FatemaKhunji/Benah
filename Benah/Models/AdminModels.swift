@@ -715,3 +715,25 @@ enum AdminNoteTemplates {
         return first.lowercased() + note.dropFirst()
     }
 }
+
+/// A report about someone is open (29 Dec, Sarah): saved by the reporter next to the report,
+/// with only the reported person's id, never who reported. That person can read it (so Delete
+/// account can wait), admins remove it when the report is closed. Id = the report's id.
+struct ReportHold: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var userId: String
+    var createdAt: Date = .now
+}
+
+/// Someone deleted their account (29 Dec, Sarah): only the name and when, for admins, so a
+/// report about them makes sense. Shown for 30 days, then removed. Id = their user id.
+struct DeletedAccount: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var deletedAt: Date = .now
+
+    static let shownDays = 30
+    func isRecent(now: Date = .now) -> Bool {
+        deletedAt > now.addingTimeInterval(-Double(Self.shownDays) * 24 * 3600)
+    }
+}

@@ -17,6 +17,11 @@ struct AdminAccountsView: View {
     @State private var searchY: CGFloat = .greatestFiniteMagnitude
     /// Admins tab: show only the deactivated admins (the filter button).
     @State private var onlyDeactivated = false
+    /// Users tab: accounts deleted in the last 30 days (29 Dec, Sarah). The filter only shows
+    /// when there are some.
+    @State private var deleted: [DeletedAccount] = []
+    @State private var onlyDeleted = false
+    private var showsDeletedFilter: Bool { filter == .all && !deleted.isEmpty }
 
     private var deactivatedCount: Int { model?.deactivated.count ?? 0 }
     /// The filter button: super admin, Admins tab, and someone is deactivated.
@@ -41,6 +46,22 @@ struct AdminAccountsView: View {
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                if showsDeletedFilter {
+                    HStack {
+                        Spacer()
+                        Button { onlyDeleted.toggle() } label: {
+                            Label("Deleted · \(deleted.count)",
+                                  systemImage: onlyDeleted ? "line.3.horizontal.decrease.circle.fill"
+                                                           : "line.3.horizontal.decrease.circle")
+                                .benahFont(.labelM)
+                                .foregroundStyle(onlyDeleted ? Color.benah.brandNavy : Color.benah.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(onlyDeleted ? .isSelected : [])
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                }
                 if showsDeactivatedFilter {
                     HStack {
                         Spacer()
@@ -65,6 +86,31 @@ struct AdminAccountsView: View {
             }
 
             let people = model?.shown(listFilter, search: search) ?? []
+            if showsDeletedFilter && onlyDeleted {
+                Section {
+                    let shownDeleted = deleted.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+                    if shownDeleted.isEmpty {
+                        Text("No one matches \"\(search)\".").foregroundStyle(Color.benah.textSecondary)
+                    }
+                    ForEach(shownDeleted) { gone in
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: gone.name.initials).opacity(0.5)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(gone.name)
+                                    .benahFont(.bodyMStrong)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                                Text("Deleted their account on \(gone.deletedAt.formatted(.dateTime.day().month(.abbreviated)))")
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textTertiary)
+                            }
+                            Spacer()
+                            StatusBadge("Deleted", tone: .neutral)
+                        }
+                    }
+                } footer: {
+                    Text("Members delete their own account, only when nothing is running, they aren't restricted and nothing is being looked at. Only the name and date stay, for \(DeletedAccount.shownDays) days.")
+                }
+            } else {
             Section {
                 if model?.isLoading ?? true {
                     AdminSkeletonRows()
@@ -85,6 +131,7 @@ struct AdminAccountsView: View {
             } footer: {
                 Text("Admin accounts are created only in the Firebase console, never in the app.")
             }
+            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -94,10 +141,14 @@ struct AdminAccountsView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")
         .toolbar(.hidden, for: .navigationBar)
-        .refreshable { await model?.load(isSuperAdmin: isSuperAdmin) }
+        .refreshable {
+            await model?.load(isSuperAdmin: isSuperAdmin)
+            deleted = await session.adminService?.recentlyDeleted() ?? []
+        }
         .task(id: isSuperAdmin) {
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
+            deleted = await session.adminService?.recentlyDeleted() ?? []
             if let model { await model.load(isSuperAdmin: isSuperAdmin); return }
             let model = AdminAccountsViewModel(store: session.store)
             self.model = model

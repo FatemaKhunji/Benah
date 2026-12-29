@@ -379,6 +379,11 @@ struct ReportProblemView: View {
                 report.id = newId
                 try await session.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
             }
+            // A hold, so the reported person can't delete their account while it's open.
+            if let about {
+                try? await session.store.set(ReportHold(id: report.id, userId: about),
+                                             at: FirestorePath.reportHold(report.id))
+            }
             toasts.show("Thanks. Your report was sent.")
             dismiss()
         } catch {

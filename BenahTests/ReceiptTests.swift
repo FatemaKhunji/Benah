@@ -631,4 +631,31 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(parsed.service, Money(fils: 350))
         XCTAssertEqual(parsed.total, Money(fils: 4850))
     }
+
+    /// A bilingual order summary whose total is called "Total Paid", with 1 fils of rounding.
+    func testTotalPaidIsTheTotal() {
+        let parsed = scanned([
+            ["Payment / الدفع:", "Apple Pay CREDIT CARD"],
+            ["Item / الصنف", "Unit Price / سعر الوحدة", "Qty / الكمية", "Total / المجموع"],
+            ["Classic Rocket", "2.200 BHD", "x1", "2.200 BHD"], ["Original - أورجنال + Without Jalapeno - بدون هالبينو"],
+            ["Bazooka Golden Box", "3.700 BHD", "x1", "3.700 BHD"], ["Normal - عادي + Kinza Lemon - كينزا ليمون"],
+            ["Bazooka Snack Meal", "2.000 BHD", "x1", "2.000 BHD"], ["Original - أورجنال"],
+            ["VAT / ضريبة القيمة المضافة", "0.718 BHD"], ["Subtotal Include Vat/مبلغ الطلب شامل الضريبة", "7.900 BHD"],
+            ["Delivery Fee / رسوم التوصيل", "0.099 BHD"], ["Total Paid / الإجمالي المدفوع", "8.000 BHD"],
+            ["Prices are 10% VAT Inclusive / الأسعار شاملة ضريبة القيمة المضافة"],
+        ])
+        XCTAssertEqual(parsed.items.map(\.name), ["Classic Rocket", "Bazooka Golden Box", "Bazooka Snack Meal"])
+        XCTAssertEqual(parsed.vat, Money(fils: 718))
+        XCTAssertTrue(parsed.vatIncluded)
+        XCTAssertEqual(parsed.service, Money(fils: 99))
+        XCTAssertEqual(parsed.total, Money(fils: 8000))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    /// "Total paid" can also be the cash that was handed over.
+    func testAPlainTotalIsBetterThanTotalPaid() {
+        let parsed = ReceiptParser.parse(["Pizza  3.000", "Juice  1.000", "Total  4.000", "Total paid  10.000", "Change  6.000"])
+        XCTAssertEqual(parsed.total, Money(fils: 4000))
+        XCTAssertTrue(parsed.addsUp)
+    }
 }

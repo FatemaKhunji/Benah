@@ -64,10 +64,12 @@ enum ReceiptParser {
                                             "الباقي", "باقي", "المتبقي", "متبقي", "المدفوع", "مدفوع", "مسدد", "صرافة", "الاجل",
                                             "الدفع", "بطاقة", "كارت")
     private static let excludedWords = words("excl", "excluding", "exclusive", "before", "without", "قبل", "غير شامل", "بدون")
-    private static let includedWords = words("incl", "including", "inclusive", "included", "inc", "with", "شامل", "شاملة", "تشمل", "يشمل", "مع")
+    private static let includedWords = words("incl", "include", "includes", "including", "inclusive", "included", "inc", "with", "شامل", "شاملة", "تشمل", "يشمل", "مع")
     private static let amountWords = words("amount", "amt", "price", "prices", "value", "sales", "المبلغ", "مبلغ", "السعر", "الاسعار", "القيمة")
     /// Discounts too, but only under the items: "Promo meal" is something to eat.
     private static let promotionWords = words("promo", "promotion", "offer", "loyalty", "reward", "rewards", "عرض")
+    /// "Total paid" is the total, unless a plain "Total" is there too.
+    private static let paidWords = words("paid", "payment", "payments", "المدفوع", "مدفوع", "الدفع", "المسدد")
     private static let tipWords = words("tip", "tips", "بقشيش")
     /// "Delivery  ~~0.590~~  Free".
     private static let freeWords = words("free", "مجانا", "مجاني")
@@ -150,6 +152,8 @@ enum ReceiptParser {
         /// Below the items, with words this app doesn't know: a fee, or a total by another name.
         var unknown: [Amount] = []
         var payments: [Money] = []
+        /// "Total paid": what was charged, or the cash that was given.
+        var paidTotals: [Total] = []
         /// The row of each item.
         var itemRows: [Int] = []
         /// The header has a quantity column after the names. (A column before them needs
@@ -269,6 +273,10 @@ enum ReceiptParser {
                 if row.price < .zero { result.discount = result.discount + amount; discountRow = index }
                 else { services.append(amount) }
             } else if hasWord(paymentWords, in: words) {
+                if saysTotal, hasWord(paidWords, in: words) {
+                    paidTotals.append(Total(amount: amount, isFinal: false, row: index))
+                    isBelowItems = true
+                }
                 if hasWord(tipWords, in: words) { unknown.append(Amount(amount: amount, row: index)) } else { payments.append(amount) }
             } else if saysTotal || (isBareTotal && !isBelowItems) {
                 totals.append(Total(amount: amount, isFinal: false, row: index))
@@ -307,6 +315,7 @@ enum ReceiptParser {
         }
         // Prices with two decimals are rounded to 0.01, dinars to 0.001.
         let hasDinars = rows.contains { $0.range(of: "\\d[.,]\\d{3}(?!\\d)", options: .regularExpression) != nil }
+        if totals.isEmpty { totals = paidTotals }
         func settled(_ draft: ParsedReceipt, services: [Money], totals: [Total]) -> ParsedReceipt {
             var draft = draft
             draft.service = services.reduce(.zero, +)
@@ -326,6 +335,10 @@ enum ReceiptParser {
             var choices = totals.isEmpty ? [] : [totals]
             for amount in paid.sorted(by: { $0.row > $1.row }) where !choices.contains(where: { $0.contains { $0.amount == amount.amount } }) {
                 choices.append([Total(amount: amount.amount, isFinal: false, row: amount.row)])
+            }
+            // No total at all: the amount that was paid, when it is what everything adds up to.
+            if totals.isEmpty {
+                choices += payments.map { [Total(amount: $0, isFinal: false, row: rows.count)] }
             }
             for totals in choices {
                 let lastRow = totals.map(\.row).max() ?? 0
@@ -348,7 +361,7 @@ enum ReceiptParser {
         if usual.addsUp {
             // It agrees with a total in the middle ("Basket total"), but another one follows.
             let row = totals.last { $0.amount == usual.total }?.row ?? 0
-            let later = totals.filter { $0.row > row && $0.amount != usual.total }
+            let later = (totals + paidTotals).filter { $0.row > row && $0.amount != usual.total }
             return later.isEmpty ? usual : solved(result, unknown: unknown, totals: later) ?? usual
         }
         if let receipt = solved(result, unknown: unknown, totals: totals) { return receipt }

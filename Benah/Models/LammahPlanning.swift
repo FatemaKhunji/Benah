@@ -198,12 +198,6 @@ extension Lammah {
         candidateDates = (candidateDates + newDays).sorted()
         placeTimes = (placeTimes + added).sorted { $0.day < $1.day }
         if let asked = askedDates { askedDates = Array(Set(asked + newDays)).sorted() }
-        // The host is free on the days they add.
-        if let mine = availability[hostId] {
-            availability[hostId] = (mine + added).sorted { $0.day < $1.day }
-            unavailableIds?.removeAll { $0 == hostId }
-            skippedIds?.removeAll { $0 == hostId }
-        }
         let again = memberIds.filter { $0 != hostId && availability[$0] != nil }
         unavailableIds?.removeAll { again.contains($0) }
         skippedIds?.removeAll { again.contains($0) }

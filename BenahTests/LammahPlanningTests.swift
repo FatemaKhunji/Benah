@@ -251,7 +251,7 @@ final class LammahPlanningTests: XCTestCase {
         l.addDays(times([2, 1]))
         XCTAssertEqual(l.candidateDates, [day(1), day(2)])
         XCTAssertEqual(l.availability["b"], times([1]))
-        XCTAssertEqual(l.availability["a"], times([1, 2])) // the host is free on the days they add
+        XCTAssertEqual(l.availability["a"], times([1])) // the host picks new days with "Change my picks"
         XCTAssertEqual(l.waitingForAvailability, ["b"])
         XCTAssertEqual(l.addedDays, [day(2)])
     }

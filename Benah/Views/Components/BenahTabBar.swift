@@ -167,36 +167,39 @@ struct BenahTabBar: View {
         .overlay { Capsule().strokeBorder(Color.benah.borderDefault, lineWidth: 1) }
         .elevation(.raised)
         .contentShape(Capsule())
-        .gesture(slide)
+        // First in line: once the finger slides, letting go doesn't also press the tab it started on.
+        .highPriorityGesture(slide)
     }
 
     private func item(_ tab: AppTab) -> some View {
         let isActive = tab == (motion?.nearest ?? selection)
-        return VStack(spacing: 2) {
-            BenahIconView(tab.icon, size: 22)
-            Text(tab.title).benahFont(.labelS).lineLimit(1)
+        return Button { choose(tab) } label: {
+            VStack(spacing: 2) {
+                BenahIconView(tab.icon, size: 22)
+                Text(tab.title).benahFont(.labelS).lineLimit(1)
+            }
+            .foregroundStyle(isActive ? Color.benah.brandNavy : Color.benah.textSecondary)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isActive)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(isActive ? Color.benah.brandNavy : Color.benah.textSecondary)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isActive)
-        .frame(maxWidth: .infinity)
-        .frame(height: 52)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(tab == selection ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { choose(tab) }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(tab == selection ? .isSelected : [])
         .accessibilitySortPriority(Double(-tab.index))
     }
 
-    /// Taps too: a tap is a slide that goes nowhere.
+    /// Only once the finger really moves. Taps belong to the buttons: with no minimum distance this
+    /// took them too, and on a busy phone a very short tap was lost.
     private var slide: some Gesture {
-        DragGesture(minimumDistance: 0)
+        DragGesture(minimumDistance: 8)
             .updating($isTouched) { _, touched, _ in touched = true }
             .onChanged { touch in
                 motion?.finger(at: place(under: touch.location.x))
             }
             .onEnded { touch in
                 let place = Int(place(under: touch.location.x).rounded())
-                choose(AppTab.allCases[min(max(place, 0), AppTab.allCases.count - 1)],
-                       isTap: abs(touch.translation.width) < 10)
+                choose(AppTab.allCases[min(max(place, 0), AppTab.allCases.count - 1)], isTap: false)
             }
     }
 

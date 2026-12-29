@@ -483,32 +483,126 @@ struct JamiyaService {
 
     // MARK: - J7 · Active round
 
-    /// "Remind" for payments and debts, from any button: each member once an hour at most
-    /// (JamiyaRemindLimit). A share that became a debt gets the debt reminder.
-    /// Returns who was really reminded.
-    @discardableResult
-    func remindToPay(_ shares: [JamiyaShare], in jamiya: Jamiya) async -> [String] {
-        guard Connectivity.shared.isOnline else { return [] }
-        let limit = JamiyaRemindLimit.shared
-        let allowed = Set(limit.claim(shares.map(\.memberId), in: jamiya.id, by: me.id))
+    struct RemindResult: Equatable, Sendable {
+        /// Who was really reminded.
         var reminded: [String] = []
-        for share in shares where allowed.contains(share.memberId) && !reminded.contains(share.memberId) {
-            if share.isDebt ? await remindDebt(share, in: jamiya) : await remind([share.memberId], in: jamiya) {
-                reminded.append(share.memberId)
-            } else {
+        /// Somebody wasn't, because they had one less than an hour ago.
+        var tooSoon = false
+    }
+
+    /// "Remind" for payments and debts, from any button: each member once an hour at most, whoever
+    /// sends it (JamiyaRemindLimit). A share that became a debt gets the debt reminder.
+    @discardableResult
+    func remindToPay(_ shares: [JamiyaShare], in jamiya: Jamiya) async -> RemindResult {
+        var result = RemindResult()
+        guard Connectivity.shared.isOnline else { return result }
+        let limit = JamiyaRemindLimit.shared
+        // Marked on this phone first, so a second fast tap finds nobody left.
+        let allowed = Set(limit.claim(shares.map(\.memberId), in: jamiya.id, by: me.id))
+        result.tooSoon = shares.contains { !allowed.contains($0.memberId) }
+        var done: Set<String> = [], isShared = true
+        for share in shares where allowed.contains(share.memberId) && done.insert(share.memberId).inserted {
+            switch await remindOnce(share, in: jamiya, isShared: &isShared) {
+            case .sent: result.reminded.append(share.memberId)
+            case .tooSoon:
+                result.tooSoon = true
                 limit.release(share.memberId, in: jamiya.id, by: me.id)
+            case .failed: limit.release(share.memberId, in: jamiya.id, by: me.id)
             }
         }
-        return reminded
+        return result
+    }
+
+    private enum RemindOutcome { case sent, tooSoon, failed }
+
+    /// The shared time and the notification are saved together, so of two people reminding the
+    /// same member at once only one gets through.
+    /// `isShared` turns false when the server's rules don't know the shared times yet: then, as
+    /// before them, the host and whoever is owed a debt remind with this phone's own limit.
+    private func remindOnce(_ share: JamiyaShare, in jamiya: Jamiya, isShared: inout Bool) async -> RemindOutcome {
+        guard isShared else { return await remindUnshared(share, in: jamiya) }
+        let limit = JamiyaRemindLimit.shared
+        let member = share.memberId
+        // Owed because I covered them: the rules want to see which payment that was.
+        let cover = share.coveredBy == me.id ? share.cover?.id : nil
+        let stamp = PaymentReminder(id: member, lastSentAt: .now, sentBy: me.id, round: share.round, coverId: cover)
+        let note = AppNotification.reminder(share.isDebt ? await debtReminder(share, in: jamiya) : paymentReminder(in: jamiya),
+                                            id: store.newId(), in: jamiya, from: me.id)
+        let path = FirestorePath.paymentReminder(jamiya.id, member)
+
+        // Refused can also mean that the group was being saved at that moment (see
+        // NotificationService.create), so it's tried again shortly after.
+        for delay in [0.3, 1.0, nil] {
+            do {
+                try await store.writeTogether([
+                    BatchWrite(path: path, value: stamp, serverTimeFields: ["lastSentAt"]),
+                    BatchWrite(path: NotificationService.path(member, note.id), value: note),
+                ])
+                limit.note(stamp, of: member, in: jamiya.id, for: me.id)
+                return .sent
+            } catch let error as NSError where error.isPermissionDenied {
+                switch await sharedReminder(of: member, in: jamiya.id) {
+                case .last(let last):
+                    limit.note(last, of: member, in: jamiya.id, for: me.id)
+                    if let last, last.lastSentAt.addingTimeInterval(JamiyaRemindTimes.gap) > .now { return .tooSoon }
+                case .hidden: return .tooSoon
+                case .unknown: break
+                case .notLive:
+                    if delay == 0.3 { break } // asked twice before believing it
+                    isShared = false
+                    limit.setShared(nil, in: jamiya.id, for: me.id)
+                    return await remindUnshared(share, in: jamiya)
+                }
+                guard let delay else { return .failed }
+                try? await Task.sleep(for: .seconds(delay))
+            } catch {
+                return .failed
+            }
+        }
+        return .failed
+    }
+
+    private func remindUnshared(_ share: JamiyaShare, in jamiya: Jamiya) async -> RemindOutcome {
+        guard jamiya.isHost(me.id) || share.isDebt && share.creditorId == me.id else { return .failed }
+        return await (share.isDebt ? remindDebt(share, in: jamiya) : remind([share.memberId], in: jamiya)) ? .sent : .failed
+    }
+
+    private enum SharedReminder {
+        /// The last one, nil when there was none.
+        case last(PaymentReminder?)
+        /// Somebody else sent it, and only the host and the receivers may see when.
+        case hidden
+        /// The rules on the server don't have the shared times yet.
+        case notLive
+        case unknown
+    }
+
+    private func sharedReminder(of member: String, in jamiyaId: String) async -> SharedReminder {
+        do {
+            return .last(try await store.get(PaymentReminder.self, at: FirestorePath.paymentReminder(jamiyaId, member)))
+        } catch let error as NSError where error.isPermissionDenied {
+            // Any member may find that a time doesn't exist, once the rules know them.
+            do {
+                _ = try await store.get(PaymentReminder.self, at: FirestorePath.paymentReminder(jamiyaId, "none"))
+                return .hidden
+            } catch let error as NSError where error.isPermissionDenied {
+                return .notLive
+            } catch { return .unknown }
+        } catch { return .unknown }
+    }
+
+    private func paymentReminder(in jamiya: Jamiya) -> ReminderText {
+        let due = jamiya.dueDate(ofRound: jamiya.currentRound)
+        return ReminderText(title: "Reminder: your \(jamiya.name) payment is unpaid",
+                            body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) \(due < .now ? "was" : "is") due \(due.benahDay).",
+                            event: .paymentReminder)
     }
 
     /// False if it couldn't be sent.
     @discardableResult
     func remind(_ userIds: [String], in jamiya: Jamiya) async -> Bool {
-        let due = jamiya.dueDate(ofRound: jamiya.currentRound)
-        return await notify(userIds, kind: .reminder, title: "Reminder: your \(jamiya.name) payment is unpaid",
-                            body: "Your \(jamiya.monthlyContribution.formatted()) contribution for round \(jamiya.currentRound) \(due < .now ? "was" : "is") due \(due.benahDay).",
-                            jamiya: jamiya, event: .paymentReminder)
+        let text = paymentReminder(in: jamiya)
+        return await notify(userIds, kind: .reminder, title: text.title, body: text.body, jamiya: jamiya, event: text.event)
     }
 
     /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:

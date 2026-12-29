@@ -228,6 +228,7 @@ struct AdminDayPicker: View {
                     ForEach(days, id: \.self) { dayChip($0) }
                 }
                 .padding(.vertical, 2)
+                .padding(.horizontal, 2)
             }
             Button { showCalendar = true } label: {
                 Image(systemName: "calendar")
@@ -241,21 +242,13 @@ struct AdminDayPicker: View {
         }
         .sheet(isPresented: $showCalendar) {
             NavigationStack {
-                VStack {
-                    DatePicker("Date",
-                               selection: Binding(get: { selection ?? days.first ?? .now },
-                                                  set: { selection = Calendar.current.startOfDay(for: $0) }),
-                               in: (days.last ?? .now)...Date.now, displayedComponents: .date)
-                        .datePickerStyle(.graphical)
-                        .tint(Color.benah.brandNavy)
-                        .padding()
-                    Spacer()
-                }
-                .navigationTitle("Pick a date")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showCalendar = false } }
-                }
+                AdminMonthCalendar(days: days, count: count, selection: $selection) { showCalendar = false }
+                    .padding(.horizontal, Space.s16)
+                    .navigationTitle("Pick a date")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showCalendar = false } }
+                    }
             }
             .presentationDetents([.medium, .large])
         }
@@ -296,7 +289,8 @@ struct AdminDayPicker: View {
         return Button { selection = d } label: {
             chipLook(isOn: isOn) {
                 VStack(spacing: 2) {
-                    Text(d.formatted(.dateTime.weekday(.abbreviated))).benahFont(.caption)
+                    Text(Calendar.current.isDateInToday(d) ? "Today" : d.formatted(.dateTime.weekday(.abbreviated)))
+                        .benahFont(.caption)
                     Text(d.formatted(.dateTime.day())).benahFont(.bodyMStrong)
                     Text("\(n)").benahFont(.caption).opacity(0.8)
                 }
@@ -317,5 +311,105 @@ struct AdminDayPicker: View {
         if Calendar.current.isDateInToday(day) { return "Today" }
         if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
         return day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+    }
+}
+
+/// A month calendar for AdminDayPicker (29 Dec, Sarah): only the days that have something
+/// can be tapped (with a dot); the others are grey. The arrows move between those months.
+struct AdminMonthCalendar: View {
+    let days: [Date]
+    let count: (Date) -> Int
+    @Binding var selection: Date?
+    let onPick: () -> Void
+
+    @State private var month: Date = .now
+    private let cal = Calendar.current
+
+    private var months: [Date] {
+        Array(Set(days.compactMap { cal.dateInterval(of: .month, for: $0)?.start })).sorted()
+    }
+    private var shownMonth: Date { cal.dateInterval(of: .month, for: month)?.start ?? month }
+
+    var body: some View {
+        VStack(spacing: Space.s12) {
+            HStack {
+                Text(shownMonth.formatted(.dateTime.month(.wide).year()))
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                let i = months.firstIndex(of: shownMonth)
+                arrow("chevron.left", to: i.flatMap { $0 > 0 ? months[$0 - 1] : nil })
+                arrow("chevron.right", to: i.flatMap { $0 + 1 < months.count ? months[$0 + 1] : nil })
+            }
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(weekdayNames, id: \.self) { name in
+                    Text(name).benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
+                }
+                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
+                    if let day { dayCell(day) } else { Color.clear.frame(height: 44) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, Space.s8)
+        .onAppear { month = selection ?? days.first ?? .now }
+    }
+
+    private func arrow(_ icon: String, to target: Date?) -> some View {
+        Button { if let target { month = target } } label: {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .frame(width: 40, height: 40)
+        }
+        .disabled(target == nil)
+        .foregroundStyle(target == nil ? Color.benah.textTertiary : Color.benah.brandNavy)
+    }
+
+    /// The short weekday names, starting on this phone's first day of the week.
+    private var weekdayNames: [String] {
+        let names = cal.shortStandaloneWeekdaySymbols
+        let first = cal.firstWeekday - 1
+        return Array(names[first...] + names[..<first])
+    }
+
+    /// Empty cells before the 1st, then every day of the month.
+    private var cells: [Date?] {
+        guard let range = cal.range(of: .day, in: .month, for: shownMonth) else { return [] }
+        let lead = (cal.component(.weekday, from: shownMonth) - cal.firstWeekday + 7) % 7
+        let dates = range.compactMap { cal.date(byAdding: .day, value: $0 - 1, to: shownMonth) }
+        return Array(repeating: nil, count: lead) + dates
+    }
+
+    private func dayCell(_ d: Date) -> some View {
+        let has = days.contains { cal.isDate($0, inSameDayAs: d) }
+        let isOn = selection.map { cal.isDate($0, inSameDayAs: d) } ?? false
+        return Button {
+            selection = cal.startOfDay(for: d)
+            onPick()
+        } label: {
+            VStack(spacing: 2) {
+                Text(d.formatted(.dateTime.day()))
+                    .benahFont(has ? .bodyMStrong : .bodyM)
+                Circle()
+                    .fill(has && !isOn ? Color.benah.brandNavy : Color.clear)
+                    .frame(width: 5, height: 5)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(isOn ? Color.benah.textOnBrand
+                             : has ? Color.benah.textPrimary : Color.benah.textTertiary.opacity(0.6))
+            .background(isOn ? Color.benah.brandNavy : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                if cal.isDateInToday(d), !isOn {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.benah.borderStrong, lineWidth: 1)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!has)
+        .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).day().month(.wide)))\(has ? ", \(count(d))" : ", nothing")")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

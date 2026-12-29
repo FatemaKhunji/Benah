@@ -22,7 +22,6 @@ struct NotificationsView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
-    @Environment(\.dismiss) private var dismiss
     /// Bumped by "Try again": restarts the `.task` below, so old listeners are closed first.
     @State private var reloadToken = 0
     @State private var viewModel: NotificationsViewModel?
@@ -44,7 +43,6 @@ struct NotificationsView: View {
     /// A message from the Benah team (a report's outcome, a warning) opens in full here,
     /// instead of jumping to the group.
     @State private var adminMessage: AppNotification?
-    @Environment(TabBarVisibility.self) private var tabBar: TabBarVisibility?
     /// Picking notifications to delete.
     @State private var isSelecting = false
     @State private var selectedIds: Set<String> = []
@@ -54,24 +52,33 @@ struct NotificationsView: View {
     @State private var isDeleting = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            navBar
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.s20) {
-                    if let viewModel {
-                        content(viewModel)
-                    } else {
-                        SkeletonList(rows: 4)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s20) {
+                if let viewModel {
+                    content(viewModel)
+                } else {
+                    SkeletonList(rows: 4)
                 }
-                .padding(.top, Space.s8)
-                .padding(.bottom, 120) // room for the floating tab bar
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity)
             }
+            .padding(.top, Space.s8)
+            .padding(.bottom, Space.s24)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
         }
         .benahScreenBackground()
-        .toolbar(.hidden, for: .navigationBar)
+        // The system's bar, so sliding back from the edge works like everywhere else.
+        .navigationTitle("Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if isSelecting {
+                    Button("Cancel") { stopSelecting() }
+                        .disabled(isDeleting)
+                } else if !visibleIds.isEmpty {
+                    deleteMenu
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting { deleteBar }
         }
@@ -101,9 +108,6 @@ struct NotificationsView: View {
         }
         .sheet(isPresented: $showAccountStatus) { AccountStatusSheet() }
         .sheet(item: $adminMessage) { AdminMessageSheet(notification: $0) }
-        // Back from a group page: nothing above this list hides the tab bar any more, so
-        // make sure it shows again (the group's count could be left behind).
-        .onAppear { if !isSelecting { tabBar?.hidingScreens = 0 } }
         .trackScreen("Notifications")
         .task(id: "\(session.userId ?? "")#\(reloadToken)") {
             // Keep the same view model when coming back to this screen (no skeleton flash).
@@ -111,40 +115,6 @@ struct NotificationsView: View {
             viewModel = model
             await model.start()
         }
-    }
-
-    // MARK: - Nav bar (Figma: round back button + centred title)
-
-    private var navBar: some View {
-        ZStack {
-            Text("Notifications")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            HStack {
-                Button { dismiss() } label: {
-                    BenahIconView(.back, size: 20)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.benah.bgSurface, in: Circle())
-                        .elevation(.card)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Back")
-                Spacer()
-                if isSelecting {
-                    Button("Cancel") { stopSelecting() }
-                        .benahFont(.labelM)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .disabled(isDeleting)
-                } else if !visibleIds.isEmpty {
-                    deleteMenu
-                }
-            }
-        }
-        .frame(height: 52)
-        .padding(.horizontal, Space.s12)
     }
 
     // MARK: - Deleting
@@ -161,9 +131,6 @@ struct NotificationsView: View {
         } label: {
             BenahIconView(.trash, size: 20)
                 .foregroundStyle(Color.benah.textPrimary)
-                .frame(width: 44, height: 44)
-                .background(Color.benah.bgSurface, in: Circle())
-                .elevation(.card)
         }
         .accessibilityLabel("Delete notifications")
     }
@@ -180,8 +147,6 @@ struct NotificationsView: View {
             .buttonStyle(.benah(.destructive))
             .disabled(count == 0 || isDeleting)
         }
-        // The bar takes the tab bar's place while selecting.
-        .hidesBenahTabBar()
     }
 
     private func selectableRow(_ notification: AppNotification, detail: String) -> some View {

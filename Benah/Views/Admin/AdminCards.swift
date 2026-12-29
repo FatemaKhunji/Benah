@@ -110,7 +110,7 @@ struct AdminControlCard: View {
         .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isEnabled ? color.opacity(0.25) : Color.benah.borderDefault, lineWidth: 1)
+                .strokeBorder(isEnabled ? color.opacity(0.25) : Color.benah.borderDefault, lineWidth: 1)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -121,7 +121,8 @@ extension View {
     /// A card inside a List with no white row behind it.
     func adminCardRow() -> some View {
         listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
+            // A little room each side, so a card's border is never cut at the edges.
+            .listRowInsets(EdgeInsets(top: 5, leading: 2, bottom: 5, trailing: 2))
             .listRowSeparator(.hidden)
     }
 }

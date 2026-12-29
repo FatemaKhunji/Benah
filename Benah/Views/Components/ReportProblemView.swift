@@ -160,9 +160,19 @@ struct ReportProblemView: View {
                             NavigationLink {
                                 detailsPage(item)
                             } label: {
-                                Text(item)
-                                    .benahFont(.bodyM)
-                                    .foregroundStyle(mustChooseWho ? Color.benah.textTertiary : Color.benah.textPrimary)
+                                HStack(spacing: Space.s12) {
+                                    let look = ReasonLook(item)
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(mustChooseWho ? Color.benah.bgSunken : look.tint)
+                                        .frame(width: 36, height: 36)
+                                        .overlay {
+                                            Image(systemName: look.icon)
+                                                .foregroundStyle(mustChooseWho ? Color.benah.textTertiary : look.color)
+                                        }
+                                    Text(item)
+                                        .benahFont(.bodyM)
+                                        .foregroundStyle(mustChooseWho ? Color.benah.textTertiary : Color.benah.textPrimary)
+                                }
                             }
                             .disabled(mustChooseWho)
                         }
@@ -305,6 +315,29 @@ struct ReportProblemView: View {
             dismiss()
         } catch {
             toasts.show("Couldn't send. Try again.", tone: .danger)
+        }
+    }
+}
+
+/// An icon and a colour for each reason, so the list is quick to scan: red for scams,
+/// orange for money, blue for information, purple for behaviour, grey for anything else.
+struct ReasonLook {
+    let icon: String
+    let color: Color
+    let tint: Color
+
+    init(_ reason: String) {
+        switch reason {
+        case ReportReason.fakeGroup, ReportReason.fakeProof:
+            (icon, color, tint) = ("exclamationmark.shield", Color.benah.danger, Color.benah.dangerTint)
+        case ReportReason.notPaying, ReportReason.wrongAmount, ReportReason.paidNotConfirmed, ReportReason.legacyPayment:
+            (icon, color, tint) = ("banknote", Color.benah.warning, Color.benah.warningTint)
+        case ReportReason.wrongInfo:
+            (icon, color, tint) = ("info.circle", Color.benah.info, Color.benah.infoTint)
+        case ReportReason.behaviour:
+            (icon, color, tint) = ("person.crop.circle.badge.exclamationmark", Color.benah.jamiya, Color.benah.jamiyaTint)
+        default:
+            (icon, color, tint) = ("ellipsis.bubble", Color.benah.textSecondary, Color.benah.bgSunken)
         }
     }
 }

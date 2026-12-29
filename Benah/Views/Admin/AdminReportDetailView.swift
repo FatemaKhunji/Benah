@@ -361,7 +361,7 @@ struct AdminReportDetailView: View {
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(isOn ? outcomeColor(option) : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+                            .strokeBorder(isOn ? outcomeColor(option) : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
                     }
                     .contentShape(Rectangle())
                 }
@@ -376,7 +376,9 @@ struct AdminReportDetailView: View {
         if chosen?.needsPerson == true {
             Section {
                 if members.isEmpty {
-                    Text(report.groupId == nil ? "This report isn't about a group." : "Loading the members…")
+                    Text(report.groupId == nil ? "This report isn't about a group."
+                         : groupGone ? "The group was deleted and the report names nobody, so there's nobody to choose. Pick No action needed."
+                         : "Loading the members…")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
                     ForEach(members.filter { $0.id != report.reporterId && $0.role != .admin }) { member in

@@ -427,7 +427,7 @@ struct AdminRestrictSheet: View {
                                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .overlay {
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(isOn ? Color.benah.danger : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+                                    .strokeBorder(isOn ? Color.benah.danger : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
                             }
                             .contentShape(Rectangle())
                         }

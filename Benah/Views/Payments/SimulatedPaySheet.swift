@@ -85,8 +85,8 @@ struct SimulatedPaySheet: View {
     }
 
     /// A file from the Files app (a screenshot saved there, a photo).
-    private func loadFile(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result, let url = urls.first else { return }
+    private func loadFile(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
         let opened = url.startAccessingSecurityScopedResource()
         defer { if opened { url.stopAccessingSecurityScopedResource() } }
         if let data = try? Data(contentsOf: url), let image = UIImage(data: data) { use(image) }

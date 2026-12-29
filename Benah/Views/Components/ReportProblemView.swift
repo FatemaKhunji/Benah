@@ -72,10 +72,15 @@ struct ReportProblemView: View {
     private var asksWho: Bool {
         !others.isEmpty && (payment == nil ? target == .person : ReportReason.isAboutPerson(reason))
     }
+    /// "Something else" must say what happened; the other reasons explain themselves.
+    private var needsDetails: Bool { reason == ReportReason.other }
+    private var hasDetails: Bool { !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSend: Bool {
-        !reason.isEmpty && !isSending
+        !reason.isEmpty && !isSending && (!needsDetails || hasDetails)
             && (!asksWho || aboutId != nil || (payment != nil && !ReportReason.needsPerson(reason)))
     }
+    /// A person report: the reasons open once they've chosen who.
+    private var mustChooseWho: Bool { payment == nil && target == .person && !others.isEmpty && aboutId == nil }
 
     var body: some View {
         NavigationStack {
@@ -114,6 +119,12 @@ struct ReportProblemView: View {
 
     /// The reasons, who it's about, details and Send.
     @ViewBuilder private var form: some View {
+                // Said first, in one line: the group never knows.
+                Section {
+                    Label("Anonymous to the group. They won't know you reported it.", systemImage: "eye.slash")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 if payment == nil {
                     Section {
                         choiceRow("The group", isOn: target == .group) {
@@ -129,7 +140,7 @@ struct ReportProblemView: View {
                     }
                 }
 
-                if asksWho {
+                if payment == nil, target == .person, !others.isEmpty {
                     Section {
                         ForEach(others, id: \.self) { id in
                             memberRow(id)
@@ -141,40 +152,86 @@ struct ReportProblemView: View {
                     }
                 }
 
+                // The reasons as a list with arrows (like Instagram's): each opens
+                // "Tell us more", where the report is sent.
                 if !reasons.isEmpty {
                     Section {
                         ForEach(reasons, id: \.self) { item in
-                            choiceRow(item, isOn: reason == item) {
-                                reason = item
-                                if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+                            NavigationLink {
+                                detailsPage(item)
+                            } label: {
+                                Text(item)
+                                    .benahFont(.bodyM)
+                                    .foregroundStyle(mustChooseWho ? Color.benah.textTertiary : Color.benah.textPrimary)
                             }
+                            .disabled(mustChooseWho)
                         }
                     } header: {
                         Text("What's wrong?")
+                    } footer: {
+                        if mustChooseWho { Text("Choose who it's about first.") }
                     }
                 }
+    }
 
+    /// The last step: what they chose, who (from a payment, when it's about a person), a box
+    /// (required for "Something else") and Send.
+    private func detailsPage(_ item: String) -> some View {
+        Form {
+            Section {
+                Text(item)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+            } header: {
+                Text("You're reporting")
+            }
+
+            if payment != nil, ReportReason.isAboutPerson(item), !others.isEmpty {
                 Section {
-                    TextField("Tell us more (optional)", text: $details, axis: .vertical)
-                        .lineLimit(3...6)
+                    ForEach(others, id: \.self) { id in memberRow(id) }
+                } header: {
+                    Text("Who is it about?")
                 } footer: {
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("A Benah administrator will look at it. Its progress shows here, under Report a problem. \(groupName) won't see who reported it.")
-                        if let payment {
-                            Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
-                        }
-                    }
+                    Text("They aren't told who reported them.")
                 }
+            }
 
-                Section {
-                    Button { Task { await send() } } label: {
-                        if isSending { ProgressView() } else { Text("Send report") }
+            Section {
+                TextField(item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
+                          text: $details, axis: .vertical)
+                    .lineLimit(3...8)
+            } header: {
+                Text(item == ReportReason.other ? "What happened?" : "Tell us more")
+            } footer: {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    if item == ReportReason.other {
+                        Text("Write a few words so the Benah team knows what it's about.")
                     }
-                    .buttonStyle(.benah(.destructive))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .disabled(!canSend)
+                    Text("A Benah administrator will look at it. Its progress shows under Report a problem.")
+                    if let payment {
+                        Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
+                    }
                 }
+            }
+
+            Section {
+                Button { Task { await send() } } label: {
+                    if isSending { ProgressView() } else { Text("Send report") }
+                }
+                .buttonStyle(.benah(.destructive))
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .disabled(!canSend)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .benahScreenBackground()
+        .navigationTitle("Tell us more")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if reason != item { reason = item; details = "" }
+            if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+        }
     }
 
     /// Reads my own reports (the rules let me read only mine) and keeps this group's.

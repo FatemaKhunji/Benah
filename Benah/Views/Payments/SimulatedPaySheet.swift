@@ -371,7 +371,7 @@ struct SimulatedPaySheet: View {
         VStack(spacing: Space.s16) {
             if let icon {
                 BenahIconView(icon, size: 44)
-                    .foregroundStyle(step == .done ? Color.benah.info : Color.benah.danger)
+                    .foregroundStyle(step == .done ? Color.benah.warning : Color.benah.danger)
                     .modifier(PopIn())
                     .accessibilityHidden(true)
             } else {

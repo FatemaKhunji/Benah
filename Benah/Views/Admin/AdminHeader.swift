@@ -41,10 +41,12 @@ struct AdminSearchRow: View {
     @Binding var y: CGFloat
 
     var body: some View {
+        // The row settings come last, or the list draws its white box around the field.
         AdminSearchField(text: $text, prompt: prompt)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y = $0 }
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: Space.s8, trailing: 2))
+            .listRowSeparator(.hidden)
     }
 }
 

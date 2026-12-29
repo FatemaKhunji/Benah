@@ -71,11 +71,13 @@ struct AdminReportsView: View {
                     .accessibilityLabel(isSearching ? "Close search" : "Search reports")
                 }
                 .adminListHeaderRow()
+                .listRowSeparator(.hidden)
                 if isSearching {
                     AdminSearchField(text: $search, prompt: "Group, member or reason")
                         .focused($searchFocused)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: Space.s12, leading: 0, bottom: 0, trailing: 0))
+                        .listRowInsets(EdgeInsets(top: Space.s12, leading: 2, bottom: 0, trailing: 2))
+                        .listRowSeparator(.hidden)
                 }
             }
             Section {
@@ -85,7 +87,8 @@ struct AdminReportsView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+                .listRowSeparator(.hidden)
                 // Whose and how far: New · Mine · Done.
                 Picker("Show", selection: $tab) {
                     ForEach(ReportTab.shownTabs) { t in
@@ -95,7 +98,8 @@ struct AdminReportsView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                .listRowInsets(EdgeInsets(top: Space.s8, leading: 2, bottom: 0, trailing: 2))
+                .listRowSeparator(.hidden)
                 if !kind.topics.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Space.s8) {
@@ -105,7 +109,8 @@ struct AdminReportsView: View {
                         }
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 2, bottom: 0, trailing: 2))
+                    .listRowSeparator(.hidden)
                 }
             }
 

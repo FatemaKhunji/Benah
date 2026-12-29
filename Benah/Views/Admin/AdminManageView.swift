@@ -531,6 +531,8 @@ struct AdminActionLogView: View {
     @State private var day: Date?
     /// Words to find in any line: an action, a member's or group's name, an admin.
     @State private var search = ""
+    @State private var choosingAdmin = false
+    @State private var choosingType = false
     @State private var searchY: CGFloat = .greatestFiniteMagnitude
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -541,22 +543,25 @@ struct AdminActionLogView: View {
                             title: "Action log")
                     .adminListHeaderRow()
             }
+            // Search, then Admin and Type, then the days: one block, close together.
             Section {
                 AdminSearchRow(text: $search, prompt: "Actions, names or groups", y: $searchY)
-            }
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(Color.benah.danger)
-            }
-            // Two dropdowns side by side (29 Dec, Sarah): every choice and full name is in the
-            // list, nothing hidden off the side. The super admin also chooses an admin.
-            Section {
                 HStack(spacing: Space.s8) {
                     if isSuperAdmin, admins.count > 1 { adminMenu }
                     typeMenu
                     Spacer(minLength: 0)
                 }
                 .adminCardRow()
+                if !isLoading, !isSearching, !shown.isEmpty {
+                    AdminDayPicker(days: days,
+                                   count: { d in shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count },
+                                   selection: Binding(get: { selectedDay }, set: { day = $0 }))
+                        .adminCardRow()
+                }
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.benah.danger)
             }
             if isLoading {
                 Section { AdminSkeletonRows() }
@@ -578,13 +583,6 @@ struct AdminActionLogView: View {
                         }
                     }
                 } else {
-                    // Choose a day: the days that have actions, newest first, or any date on the calendar.
-                    Section("Date") {
-                        AdminDayPicker(days: days,
-                                       count: { d in shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count },
-                                       selection: Binding(get: { selectedDay }, set: { day = $0 }))
-                            .adminCardRow()
-                    }
                     let picked = selectedDay
                     let onDay = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: picked) }
                     Section {
@@ -606,6 +604,7 @@ struct AdminActionLogView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()
@@ -613,6 +612,8 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
+        .sheet(isPresented: $choosingAdmin) { adminSheet }
+        .sheet(isPresented: $choosingType) { typeSheet }
         // At the top, and it stays there while the page scrolls.
         .adminStickySearch(text: $search, prompt: "Actions, names or groups", rowY: searchY)
     }
@@ -659,35 +660,99 @@ struct AdminActionLogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "Admin: Everyone ▾", a list of the admins with their full names.
+    /// "Everyone ▾": opens the list of admins, each with their picture and full name.
     private var adminMenu: some View {
         let chosen = admins.first { $0.id == onlyAdminId }
-        return Menu {
-            Picker("Admin", selection: $onlyAdminId) {
-                Label("Everyone", systemImage: "person.2").tag(String?.none)
-                ForEach(admins, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-            }
-        } label: {
+        return Button { choosingAdmin = true } label: {
             menuLabel(icon: chosen == nil ? "person.2" : "person.crop.circle",
                       text: chosen.map { chipName($0.name) } ?? "Everyone",
                       color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint, isOn: chosen != nil)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Admin: \(chosen?.name ?? "Everyone")")
     }
 
-    /// "Type: All ▾", the types of action with their icons.
+    /// "All types ▾": opens the types, each with its colour and icon.
     private var typeMenu: some View {
-        Menu {
-            Picker("Type", selection: $category) {
-                Label("All types", systemImage: "list.bullet").tag(LogCategory?.none)
-                ForEach(LogCategory.allCases) { Label($0.title, systemImage: $0.icon).tag(Optional($0)) }
-            }
-        } label: {
+        Button { choosingType = true } label: {
             menuLabel(icon: category?.icon ?? "list.bullet", text: category?.title ?? "All types",
                       color: category?.color ?? Color.benah.brandNavy,
                       tint: category?.tint ?? Color.benah.brandNavyTint, isOn: category != nil)
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Type: \(category?.title ?? "All types")")
+    }
+
+    private var adminSheet: some View {
+        NavigationStack {
+            List {
+                sheetRow(isOn: onlyAdminId == nil, title: "Everyone") {
+                    onlyAdminId = nil; choosingAdmin = false
+                } icon: {
+                    iconTile("person.2", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                }
+                ForEach(admins, id: \.id) { admin in
+                    sheetRow(isOn: onlyAdminId == admin.id, title: admin.name) {
+                        onlyAdminId = admin.id; choosingAdmin = false
+                    } icon: {
+                        AvatarView(initials: admin.name.initials)
+                    }
+                }
+            }
+            .navigationTitle("Admin")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var typeSheet: some View {
+        NavigationStack {
+            List {
+                sheetRow(isOn: category == nil, title: "All types") {
+                    category = nil; choosingType = false
+                } icon: {
+                    iconTile("list.bullet", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                }
+                ForEach(LogCategory.allCases) { c in
+                    sheetRow(isOn: category == c, title: c.title) {
+                        category = c; choosingType = false
+                    } icon: {
+                        iconTile(c.icon, color: c.color, tint: c.tint)
+                    }
+                }
+            }
+            .navigationTitle("Type")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func iconTile(_ name: String, color: Color, tint: Color) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(tint)
+            .frame(width: 36, height: 36)
+            .overlay { Image(systemName: name).foregroundStyle(color) }
+    }
+
+    private func sheetRow<Icon: View>(isOn: Bool, title: String, action: @escaping () -> Void,
+                                      @ViewBuilder icon: () -> Icon) -> some View {
+        Button(action: action) {
+            HStack(spacing: Space.s12) {
+                icon()
+                Text(title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                if isOn {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.benah.brandNavy)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func menuLabel(icon: String, text: String, color: Color, tint: Color, isOn: Bool) -> some View {
@@ -789,7 +854,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .people: Color.benah.danger
-        case .reports: Color.benah.brandNavy
+        case .reports: Color.benah.success
         case .groups: Color.benah.info
         case .app: Color.benah.warning
         case .admins: Color.benah.jamiya
@@ -798,7 +863,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .people: Color.benah.dangerTint
-        case .reports: Color.benah.brandNavyTint
+        case .reports: Color.benah.successTint
         case .groups: Color.benah.infoTint
         case .app: Color.benah.warningTint
         case .admins: Color.benah.jamiyaTint
@@ -811,11 +876,11 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .restrict: ("nosign", Color.benah.danger, Color.benah.dangerTint)
         case .unrestrict: ("checkmark.circle", Color.benah.success, Color.benah.successTint)
         case .warn: ("exclamationmark.triangle", Color.benah.warning, Color.benah.warningTint)
-        case .resolveReport: ("checkmark.seal", Color.benah.brandNavy, Color.benah.brandNavyTint)
-        case .decideAppeal: ("arrow.uturn.backward.circle", Color.benah.brandNavy, Color.benah.brandNavyTint)
-        case .answerQuestion: ("bubble.left", Color.benah.brandNavy, Color.benah.brandNavyTint)
-        case .remindHost: ("bell", Color.benah.warning, Color.benah.brandSaffronTint)
-        case .decidePayment: ("banknote", Color.benah.brandNavy, Color.benah.brandNavyTint)
+        case .resolveReport: ("checkmark.seal", Color.benah.success, Color.benah.successTint)
+        case .decideAppeal: ("arrow.uturn.backward.circle", Color.benah.success, Color.benah.successTint)
+        case .answerQuestion: ("bubble.left", Color.benah.success, Color.benah.successTint)
+        case .remindHost: ("bell", Color.benah.success, Color.benah.successTint)
+        case .decidePayment: ("banknote", Color.benah.success, Color.benah.successTint)
         case .removeMember: ("person.fill.xmark", Color.benah.warning, Color.benah.warningTint)
         case .closeGroup: ("lock", Color.benah.info, Color.benah.infoTint)
         case .deleteGroup: ("trash", Color.benah.danger, Color.benah.dangerTint)

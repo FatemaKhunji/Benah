@@ -146,8 +146,8 @@ struct SimulatedPaySheet: View {
                 switch step {
                 case .review: review
                 case .paying: status(icon: nil, title: "Paying…", message: "Please wait a moment.")
-                case .done: status(icon: .check, title: "Payment sent",
-                                   message: "\(paidAmount.formatted()) to \(paidTo). It counts once they confirm they received it.")
+                case .done: status(icon: .check, title: "Sent to \(hostFirstName ?? "the host")",
+                                   message: "\(paidAmount.formatted()) · \(paidTo).\nIt only counts once \(hostFirstName ?? "the host") confirms they received it.")
                     .overlay(alignment: .bottom) { receiptCard.padding(.bottom, 120) }
                 case .failed(let message): status(icon: .info, title: "Payment didn't go through",
                                                   message: message)
@@ -396,9 +396,8 @@ struct SimulatedPaySheet: View {
         if let receipt {
             VStack(spacing: Space.s8) {
                 LabeledContent("Paid with", value: receipt.method.title)
-                LabeledContent("Status", value: "Waiting for the host")
+                LabeledContent("Status", value: "Waiting for \(hostFirstName ?? "the host") to confirm")
                 LabeledContent("Time", value: receipt.createdAt.formatted(date: .abbreviated, time: .shortened))
-                LabeledContent("Reference", value: String(receipt.id.prefix(8)).uppercased())
             }
             .benahFont(.caption)
             .foregroundStyle(Color.benah.textSecondary)

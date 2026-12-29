@@ -1,0 +1,59 @@
+// QattahMyPaymentSheet.swift
+// What a member sees about the payment they recorded: who they owe, how much, and that the
+// host has not confirmed it yet (or that the host says it did not arrive).
+// The same small sheet as a Jam'iya debt.
+//
+// 📘 Learning note: presentationDetents
+// A sheet can be as tall as its content. `.presentationDetents([.height(…)])` sets that
+// height, so a short message does not open a full-screen sheet.
+
+import SwiftUI
+
+struct QattahMyPaymentSheet: View {
+    let payment: QattahPayment
+    let hostName: String
+    let qattahTitle: String
+    /// The host said it did not arrive.
+    let refused: Bool
+    /// "Record it again" (only when refused).
+    let recordAgain: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    private var first: String { hostName.split(separator: " ").first.map(String.init) ?? hostName }
+
+    var body: some View {
+        VStack(spacing: Space.s20) {
+            VStack(spacing: Space.s4) {
+                AvatarView(initials: hostName.initials, size: .large)
+                    .padding(.bottom, Space.s4)
+                Text(refused ? "\(first) didn't receive it" : "You owe \(first)")
+                    .benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                Text(payment.amount.formatted())
+                    .benahFont(.amountXL).foregroundStyle(Color.benah.textPrimary)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text(qattahTitle)
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+
+            Text(refused
+                 ? "Check it with \(first), then record it again."
+                 : "\(first) hasn't confirmed it yet. It counts once they do.")
+                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+
+            if refused {
+                Button("Record it again") { recordAgain() }
+                    .buttonStyle(.benah(.primary))
+            }
+        }
+        .padding(Space.s20)
+        .frame(maxWidth: .infinity)
+        .benahScreenBackground()
+        .presentationDetents([.height(refused ? 380 : 320)])
+        .presentationDragIndicator(.visible)
+    }
+}

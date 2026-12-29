@@ -83,6 +83,7 @@ private struct QattahDetailContent: View {
     @State private var paying: PayKind?
     /// A payment the host is checking (opens the "Confirm payment" screen).
     @State private var checking: QattahPayment?
+    @State private var showMyPayment = false
 
     private enum PayKind: String, Identifiable {
         case share, contribution, choice
@@ -282,30 +283,53 @@ private struct QattahDetailContent: View {
     }
 
     /// Member: my payment is waiting for the host, or the host said it didn't arrive.
+    /// Looks like a Jam'iya debt: who I owe, the amount, and a small sheet when I tap it.
     private var myPaymentCard: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            if let waiting = viewModel.myWaitingPayment {
-                HStack {
-                    Text("Waiting for \(viewModel.hostName) to confirm")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    StatusBadge("Sent", tone: .info)
+        let payment = viewModel.myWaitingPayment ?? viewModel.myRefusedPayment
+        return Group {
+            if let payment {
+                let refused = viewModel.myWaitingPayment == nil
+                Button { showMyPayment = true } label: {
+                    VStack(alignment: .leading, spacing: Space.s12) {
+                        Text("You owe \(payment.amount.formatted())")
+                            .benahFont(.title3)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: viewModel.hostName.initials)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                                    Text(viewModel.hostName).multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
+                                    Text(payment.amount.formatted()).lineLimit(1).fixedSize()
+                                }
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                Text("\(qattah.title) · \(refused ? "not received" : "sent")")
+                                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                            }
+                            RowArrow()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                note("You sent \(waiting.amount.formatted()) by \(waiting.method.title). It counts once they confirm.")
-            } else if viewModel.myRefusedPayment != nil {
-                HStack {
-                    Text("\(viewModel.hostName) says it didn't arrive")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    StatusBadge("Not received", tone: .danger)
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Opens your payment")
+                .benahCard()
+                .sheet(isPresented: $showMyPayment) {
+                    QattahMyPaymentSheet(payment: payment, hostName: viewModel.hostName,
+                                         qattahTitle: qattah.title, refused: refused) {
+                        showMyPayment = false
+                        // The pay sheet opens once this one has closed.
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(450))
+                            paying = qattah.isPicking ? .choice : .share
+                        }
+                    }
                 }
-                note("Check your payment, then record it again.")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .benahCard()
     }
 
     /// How much is in. Who paid is in the participants list.

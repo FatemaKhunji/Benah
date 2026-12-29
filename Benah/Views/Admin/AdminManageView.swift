@@ -525,8 +525,11 @@ struct AdminActionLogView: View {
     @State private var entries: [AdminAction] = []
     @State private var isLoading = true
     @State private var error: String?
-    /// Only one kind of action (nil = all).
+    /// Only one type of action (nil = all).
     @State private var category: LogCategory?
+    /// The day being looked at (nil until the log loads: then the newest day with actions).
+    @State private var day: Date?
+    @State private var showCalendar = false
 
     var body: some View {
         List {
@@ -552,8 +555,8 @@ struct AdminActionLogView: View {
                     .adminCardRow()
                 }
             }
-            // Kinds of action, each with its colour.
-            Section("Kind") {
+            // Types of action, each with its colour.
+            Section("Type") {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Space.s8) {
                         categoryChip(nil)
@@ -568,17 +571,41 @@ struct AdminActionLogView: View {
             } else if shown.isEmpty {
                 Section {
                     Text(entries.isEmpty ? "Nothing yet. Each restrict, removal, report and announcement is listed here."
-                                         : "Nothing of this kind.")
+                                         : "Nothing of this type.")
                         .foregroundStyle(Color.benah.textSecondary)
                 }
             } else {
-                // One section per day, newest first.
-                ForEach(days, id: \.self) { day in
-                    Section(dayTitle(day)) {
-                        ForEach(shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: day) }) { entry in
-                            logRow(entry)
+                // Choose a day: the days that have actions, newest first, or any date on the calendar.
+                Section("Date") {
+                    HStack(spacing: Space.s8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: Space.s8) {
+                                ForEach(days, id: \.self) { dayChip($0) }
+                            }
+                            .padding(.vertical, 2)
                         }
+                        Button { showCalendar = true } label: {
+                            Image(systemName: "calendar")
+                                .font(.title3)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .frame(width: 48, height: 56)
+                                .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Pick a date")
                     }
+                    .adminCardRow()
+                }
+                let picked = selectedDay
+                let onDay = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: picked) }
+                Section {
+                    if onDay.isEmpty {
+                        Text("No actions on this day.")
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    ForEach(onDay) { logRow($0) }
+                } header: {
+                    Text("\(dayTitle(picked)) · \(onDay.count) \(onDay.count == 1 ? "action" : "actions")")
                 }
             }
             Section {
@@ -596,6 +623,23 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
+        .sheet(isPresented: $showCalendar) {
+            NavigationStack {
+                DatePicker("Date", selection: Binding(get: { selectedDay },
+                                                      set: { day = Calendar.current.startOfDay(for: $0) }),
+                           in: (days.last ?? .now)...Date.now, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(Color.benah.brandNavy)
+                    .padding()
+                    .navigationTitle("Pick a date")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showCalendar = false } }
+                    }
+                Spacer()
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private var shown: [AdminAction] {
@@ -603,6 +647,36 @@ struct AdminActionLogView: View {
             (onlyAdminId == nil || entry.adminId == onlyAdminId)
                 && (category == nil || LogCategory(entry.kind) == category)
         }
+    }
+
+    /// The chosen day, or the newest day that has actions.
+    private var selectedDay: Date { day ?? days.first ?? Calendar.current.startOfDay(for: .now) }
+
+    private func dayChip(_ d: Date) -> some View {
+        let isOn = Calendar.current.isDate(d, inSameDayAs: selectedDay)
+        let count = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count
+        return Button { day = d } label: {
+            VStack(spacing: 2) {
+                Text(d.formatted(.dateTime.weekday(.abbreviated)))
+                    .benahFont(.caption)
+                Text(d.formatted(.dateTime.day()))
+                    .benahFont(.bodyMStrong)
+                Text("\(count)")
+                    .benahFont(.caption)
+                    .opacity(0.8)
+            }
+            .frame(width: 52, height: 64)
+            .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
+            .background(isOn ? Color.benah.brandNavy : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.benah.borderDefault, lineWidth: isOn ? 0 : 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(count) actions")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private var days: [Date] {

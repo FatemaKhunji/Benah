@@ -529,7 +529,9 @@ struct AdminActionLogView: View {
     @State private var category: LogCategory?
     /// The day being looked at (nil until the log loads: then the newest day with actions).
     @State private var day: Date?
-    @State private var showCalendar = false
+    /// Words to find in any line: an action, a member's or group's name, an admin.
+    @State private var search = ""
+    private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         List {
@@ -575,37 +577,35 @@ struct AdminActionLogView: View {
                         .foregroundStyle(Color.benah.textSecondary)
                 }
             } else {
-                // Choose a day: the days that have actions, newest first, or any date on the calendar.
-                Section("Date") {
-                    HStack(spacing: Space.s8) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: Space.s8) {
-                                ForEach(days, id: \.self) { dayChip($0) }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        Button { showCalendar = true } label: {
-                            Image(systemName: "calendar")
-                                .font(.title3)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .frame(width: 48, height: 56)
-                                .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Pick a date")
+                if isSearching {
+                    // A search looks at every day; the results are grouped by day.
+                    if shown.isEmpty {
+                        Section { Text("Nothing matches \u{201C}\(search)\u{201D}.").foregroundStyle(Color.benah.textSecondary) }
                     }
-                    .adminCardRow()
-                }
-                let picked = selectedDay
-                let onDay = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: picked) }
-                Section {
-                    if onDay.isEmpty {
-                        Text("No actions on this day.")
-                            .foregroundStyle(Color.benah.textSecondary)
+                    ForEach(days, id: \.self) { d in
+                        Section(AdminDayPicker.title(d)) {
+                            ForEach(shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }) { logRow($0) }
+                        }
                     }
-                    ForEach(onDay) { logRow($0) }
-                } header: {
-                    Text("\(dayTitle(picked)) · \(onDay.count) \(onDay.count == 1 ? "action" : "actions")")
+                } else {
+                    // Choose a day: the days that have actions, newest first, or any date on the calendar.
+                    Section("Date") {
+                        AdminDayPicker(days: days,
+                                       count: { d in shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count },
+                                       selection: Binding(get: { selectedDay }, set: { day = $0 }))
+                            .adminCardRow()
+                    }
+                    let picked = selectedDay
+                    let onDay = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: picked) }
+                    Section {
+                        if onDay.isEmpty {
+                            Text("No actions on this day.")
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        ForEach(onDay) { logRow($0) }
+                    } header: {
+                        Text("\(AdminDayPicker.title(picked)) · \(onDay.count) \(onDay.count == 1 ? "action" : "actions")")
+                    }
                 }
             }
             Section {
@@ -623,76 +623,26 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
-        .sheet(isPresented: $showCalendar) {
-            NavigationStack {
-                DatePicker("Date", selection: Binding(get: { selectedDay },
-                                                      set: { day = Calendar.current.startOfDay(for: $0) }),
-                           in: (days.last ?? .now)...Date.now, displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .tint(Color.benah.brandNavy)
-                    .padding()
-                    .navigationTitle("Pick a date")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { showCalendar = false } }
-                    }
-                Spacer()
-            }
-            .presentationDetents([.medium, .large])
-        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Search actions, names or groups")
     }
 
     private var shown: [AdminAction] {
-        entries.filter { entry in
+        let words = search.trimmingCharacters(in: .whitespaces)
+        return entries.filter { entry in
             (onlyAdminId == nil || entry.adminId == onlyAdminId)
                 && (category == nil || LogCategory(entry.kind) == category)
+                && (words.isEmpty
+                    || [entry.title, AdminActionLogView.line(for: entry), entry.adminName,
+                     entry.targetName, entry.personName ?? ""]
+                        .contains { $0.localizedCaseInsensitiveContains(words) })
         }
     }
 
     /// The chosen day, or the newest day that has actions.
     private var selectedDay: Date { day ?? days.first ?? Calendar.current.startOfDay(for: .now) }
 
-    private func dayChip(_ d: Date) -> some View {
-        let isOn = Calendar.current.isDate(d, inSameDayAs: selectedDay)
-        let count = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count
-        return Button { day = d } label: {
-            VStack(spacing: 2) {
-                Text(d.formatted(.dateTime.weekday(.abbreviated)))
-                    .benahFont(.caption)
-                Text(d.formatted(.dateTime.day()))
-                    .benahFont(.bodyMStrong)
-                Text("\(count)")
-                    .benahFont(.caption)
-                    .opacity(0.8)
-            }
-            .frame(width: 52, height: 64)
-            .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
-            .background(isOn ? Color.benah.brandNavy : Color.benah.bgSurface,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.benah.borderDefault, lineWidth: isOn ? 0 : 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(count) actions")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-
-    private var days: [Date] {
-        var seen: [Date] = []
-        for entry in shown {
-            let day = Calendar.current.startOfDay(for: entry.createdAt)
-            if seen.last != day { seen.append(day) }
-        }
-        return seen
-    }
-
-    private func dayTitle(_ day: Date) -> String {
-        if Calendar.current.isDateInToday(day) { return "Today" }
-        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
-    }
+    private var days: [Date] { AdminDayPicker.days(of: shown.map(\.createdAt)) }
 
     private func logRow(_ entry: AdminAction) -> some View {
         let look = LogCategory(entry.kind).look(entry.kind)

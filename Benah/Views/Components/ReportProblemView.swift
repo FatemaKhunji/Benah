@@ -29,9 +29,27 @@ struct ReportProblemView: View {
     @State private var mine: [Report] = []
 
     private var names: MemberNames { MemberNames.shared }
-    /// One open report at a time, so the same problem isn't sent again and again: per group
-    /// from the group's menu, per payment from a payment's details.
-    private var openOne: Report? { mine.first { $0.status == .open && $0.paymentId == payment?.id } }
+    /// From a payment's details: one open report per payment, so it isn't sent again and again.
+    private var openOne: Report? {
+        guard payment != nil else { return nil }
+        return mine.first { $0.status == .open && $0.paymentId == payment?.id }
+    }
+    /// From the group's menu (29 Dec, Sarah): one open report per person, and one about the
+    /// group itself. So a member can report Ali and then Sara straight away, but not Ali twice.
+    private func isReported(_ personId: String) -> Bool {
+        mine.contains { $0.status == .open && $0.paymentId == nil && $0.aboutUserId == personId }
+    }
+    private var groupIsReported: Bool {
+        mine.contains { $0.status == .open && $0.paymentId == nil && $0.aboutUserId == nil }
+    }
+    /// The people who can still be reported now.
+    private var reportable: [String] { others.filter { !isReported($0) } }
+    /// Open reports first, then the newest done ones (3 rows at least).
+    private var shownReports: [Report] {
+        let open = mine.filter { $0.status == .open }
+        let done = mine.filter { $0.status != .open }
+        return open + done.prefix(max(0, 3 - open.count))
+    }
 
     /// `reason` and `details` ("Tell us more") are only what the form starts with. Both can be changed.
     init(groupId: String, groupName: String, module: Module? = nil, memberIds: [String] = [],
@@ -87,16 +105,16 @@ struct ReportProblemView: View {
             Form {
                 if !mine.isEmpty {
                     Section {
-                        // The newest 3 are enough; older ones are in the past.
-                        ForEach(mine.prefix(3)) { ReportProgressRow(report: $0) }
+                        ForEach(shownReports) { ReportProgressRow(report: $0) }
                     } header: {
-                        Text(mine.count == 1 ? "Your report" : "Your reports")
+                        Text(shownReports.count == 1 ? "Your report" : "Your reports")
                     } footer: {
                         if openOne != nil {
-                            Text("You can send another report once this one is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
+                            Text("You can report this payment again once this report is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
                         }
                     }
                 }
+                // The updates stay on top, and a new report can still be sent below them.
                 if openOne == nil { form }
             }
             .navigationTitle("Report a problem")
@@ -127,16 +145,18 @@ struct ReportProblemView: View {
                 }
                 if payment == nil {
                     Section {
-                        choiceRow("The group", isOn: target == .group) {
+                        choiceRow("The group", isOn: target == .group,
+                                  note: groupIsReported ? "Already reported" : nil) {
                             if target != .group { target = .group; reason = ""; aboutId = nil }
                         }
                         if !others.isEmpty {
-                            choiceRow("A person in it", isOn: target == .person) {
-                                if target != .person { target = .person; reason = "" }
+                            choiceRow("A person in it", isOn: target == .person,
+                                      note: reportable.isEmpty ? "Everyone is already reported" : nil) {
+                                if target != .person { target = .person; reason = ""; aboutId = nil }
                             }
                         }
                     } header: {
-                        Text("What's it about?")
+                        Text(mine.contains { $0.status == .open } ? "Report something else" : "What's it about?")
                     }
                 }
 
@@ -148,7 +168,9 @@ struct ReportProblemView: View {
                     } header: {
                         Text("Who is it about?")
                     } footer: {
-                        Text("They aren't told who reported them.")
+                        Text(others.contains(where: isReported)
+                             ? "They aren't told who reported them. You can report someone again once their report is dealt with."
+                             : "They aren't told who reported them.")
                     }
                 }
 
@@ -255,33 +277,42 @@ struct ReportProblemView: View {
                   .sorted { $0.createdAt > $1.createdAt }
     }
 
-    private func choiceRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    /// A choice; with a note ("Already reported") it can't be chosen.
+    private func choiceRow(_ title: String, isOn: Bool, note: String? = nil,
+                           action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Space.s12) {
-                RadioMark(isOn: isOn)
-                Text(title).foregroundStyle(Color.benah.textPrimary)
+                RadioMark(isOn: isOn && note == nil)
+                Text(title).foregroundStyle(note == nil ? Color.benah.textPrimary : Color.benah.textTertiary)
                 Spacer()
+                if let note { StatusBadge(note, tone: .warning, showsDot: false) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(note != nil)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// A member with their initials picture, like the payments list and the admin's page.
+    /// Someone with an open report from me (from the group's menu) shows "Already reported".
     private func memberRow(_ id: String) -> some View {
-        Button { aboutId = id } label: {
+        let taken = payment == nil && isReported(id)
+        return Button { aboutId = id } label: {
             HStack(spacing: Space.s12) {
-                RadioMark(isOn: aboutId == id)
+                RadioMark(isOn: aboutId == id && !taken)
                 AvatarView(initials: names.name(id).initials)
+                    .opacity(taken ? 0.5 : 1)
                 Text(names.name(id))
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                    .foregroundStyle(taken ? Color.benah.textTertiary : Color.benah.textPrimary)
                 Spacer()
+                if taken { StatusBadge("Already reported", tone: .warning, showsDot: false) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(taken)
         .accessibilityAddTraits(aboutId == id ? .isSelected : [])
     }
 

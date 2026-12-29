@@ -205,3 +205,117 @@ struct TimelineChip: View {
             .background(tint, in: Capsule())
     }
 }
+
+/// Choose a day (29 Dec, Sarah): a strip of the days that have something on them, newest
+/// first, each with how many, and a calendar for any other date. Used by the action log and
+/// by Average time. With `allTitle`, the strip starts with a chip for every day ("All 30 days").
+struct AdminDayPicker: View {
+    /// The days that have something, newest first.
+    let days: [Date]
+    /// How many things on that day (shown under the date).
+    let count: (Date) -> Int
+    /// The chosen day; nil = every day (only when `allTitle` is given).
+    @Binding var selection: Date?
+    var allTitle: String? = nil
+
+    @State private var showCalendar = false
+
+    var body: some View {
+        HStack(spacing: Space.s8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Space.s8) {
+                    if let allTitle { allChip(allTitle) }
+                    ForEach(days, id: \.self) { dayChip($0) }
+                }
+                .padding(.vertical, 2)
+            }
+            Button { showCalendar = true } label: {
+                Image(systemName: "calendar")
+                    .font(.title3)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 48, height: 64)
+                    .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Pick a date")
+        }
+        .sheet(isPresented: $showCalendar) {
+            NavigationStack {
+                VStack {
+                    DatePicker("Date",
+                               selection: Binding(get: { selection ?? days.first ?? .now },
+                                                  set: { selection = Calendar.current.startOfDay(for: $0) }),
+                               in: (days.last ?? .now)...Date.now, displayedComponents: .date)
+                        .datePickerStyle(.graphical)
+                        .tint(Color.benah.brandNavy)
+                        .padding()
+                    Spacer()
+                }
+                .navigationTitle("Pick a date")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { showCalendar = false } }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func chipLook<Content: View>(isOn: Bool, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .frame(minWidth: 52, minHeight: 64)
+            .padding(.horizontal, 2)
+            .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
+            .background(isOn ? Color.benah.brandNavy : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.benah.borderDefault, lineWidth: isOn ? 0 : 1)
+            }
+    }
+
+    private func allChip(_ title: String) -> some View {
+        let isOn = selection == nil
+        return Button { selection = nil } label: {
+            chipLook(isOn: isOn) {
+                VStack(spacing: 2) {
+                    Image(systemName: "calendar.badge.clock").font(.callout)
+                    Text(title).benahFont(.caption).multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, Space.s8)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func dayChip(_ d: Date) -> some View {
+        let isOn = selection.map { Calendar.current.isDate(d, inSameDayAs: $0) } ?? false
+        let n = count(d)
+        return Button { selection = d } label: {
+            chipLook(isOn: isOn) {
+                VStack(spacing: 2) {
+                    Text(d.formatted(.dateTime.weekday(.abbreviated))).benahFont(.caption)
+                    Text(d.formatted(.dateTime.day())).benahFont(.bodyMStrong)
+                    Text("\(n)").benahFont(.caption).opacity(0.8)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(d.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(n)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// The days that have something, newest first, from a list of dates.
+    static func days(of dates: [Date]) -> [Date] {
+        Array(Set(dates.map { Calendar.current.startOfDay(for: $0) })).sorted(by: >)
+    }
+
+    /// "Today", "Yesterday" or "Monday 28 Dec".
+    static func title(_ day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return "Today" }
+        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+    }
+}

@@ -382,8 +382,17 @@ private struct StatTile: View {
 /// How long members wait: the reports the average is made from, and the maths.
 struct AdminAverageView: View {
     let reports: [Report]
+    /// The day looked at (nil = the whole 30 days), by the day a report was resolved.
+    @State private var day: Date?
 
-    private var counted: [Report] { AdminOverviewViewModel.reportsForAverage(reports) }
+    /// Every report counted in the 30 days.
+    private var all: [Report] { AdminOverviewViewModel.reportsForAverage(reports) }
+    private func resolvedDay(_ r: Report) -> Date { r.resolvedAt ?? r.createdAt }
+    /// The reports of the chosen day, or all of them.
+    private var counted: [Report] {
+        guard let day else { return all }
+        return all.filter { Calendar.current.isDate(resolvedDay($0), inSameDayAs: day) }
+    }
     private var hours: [Double] { counted.map(AdminOverviewViewModel.waitHours) }
     private var total: Double { hours.reduce(0, +) }
     private func text(_ h: Double) -> String { AdminOverviewViewModel.durationText(hours: h) }
@@ -394,9 +403,21 @@ struct AdminAverageView: View {
                 AdminHeader(overline: "How long members wait", title: "Average time")
                     .adminListHeaderRow()
             }
+            if !all.isEmpty {
+                // Same date choice as the action log: the whole 30 days, or one day.
+                Section {
+                    AdminDayPicker(days: AdminDayPicker.days(of: all.map(resolvedDay)),
+                                   count: { d in all.filter { Calendar.current.isDate(resolvedDay($0), inSameDayAs: d) }.count },
+                                   selection: $day, allTitle: "30 days")
+                        .adminCardRow()
+                } header: {
+                    Text("Date resolved")
+                }
+            }
             if counted.isEmpty {
                 Section {
-                    Text("No reports were resolved in the last 30 days.")
+                    Text(all.isEmpty ? "No reports were resolved in the last 30 days."
+                                     : "No reports were resolved on this day.")
                         .foregroundStyle(Color.benah.textSecondary)
                 }
             } else {
@@ -412,7 +433,9 @@ struct AdminAverageView: View {
                         Text(text(average))
                             .benahFont(.amountL)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text("on average, from when a member sends a report to when an admin resolves it.")
+                        Text(day == nil
+                             ? "on average, from when a member sends a report to when an admin resolves it."
+                             : "on average for the reports resolved that day, from when they were sent.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -435,7 +458,9 @@ struct AdminAverageView: View {
                 } header: {
                     Text("How it's worked out")
                 } footer: {
-                    Text("Only reports from the last 30 days. Questions and appeals aren't counted. If this number goes up, members are waiting longer and reports are piling up.")
+                    Text(day == nil
+                         ? "Only reports from the last 30 days. Questions and appeals aren't counted. If this number goes up, members are waiting longer and reports are piling up."
+                         : "Only the reports resolved on this day. Questions and appeals aren't counted.")
                 }
                 Section {
                     ForEach(counted) { report in

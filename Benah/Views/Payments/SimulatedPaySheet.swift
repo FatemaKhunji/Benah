@@ -144,7 +144,7 @@ struct SimulatedPaySheet: View {
             Group {
                 switch step {
                 case .review: review
-                case .paying: status(icon: nil, title: "Paying…", message: "Please wait a moment.")
+                case .paying: status(icon: nil, title: "Sending…", message: "Please wait a moment.")
                 case .done: status(icon: .clock, title: "Waiting for \(hostFirstName ?? "the host") to confirm",
                                    message: "Your payment of \(paidAmount.formatted()) is recorded. It only counts once \(hostFirstName ?? "the host") confirms they received it.")
                     .overlay(alignment: .bottom) { receiptCard.padding(.bottom, 120) }
@@ -388,6 +388,10 @@ struct SimulatedPaySheet: View {
                 LabeledContent("Paid with", value: receipt.method.title)
                 LabeledContent("Status", value: "Sent, not confirmed yet")
                 LabeledContent("Time", value: receipt.createdAt.formatted(date: .abbreviated, time: .shortened))
+                // The reference number the member typed (BenefitPay and bank transfer; cash has none).
+                if let reference = receipt.reference, !reference.isEmpty {
+                    LabeledContent("Reference", value: reference)
+                }
             }
             .benahFont(.caption)
             .foregroundStyle(Color.benah.textSecondary)

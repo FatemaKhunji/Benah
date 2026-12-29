@@ -133,7 +133,8 @@ struct HomeView: View {
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
         .sheet(isPresented: $showInvitations) {
             if let viewModel {
-                InvitationsSheet(jamiyas: viewModel.jamiyaInvitations, lammahs: viewModel.lammahInvitations) {
+                InvitationsSheet(jamiyas: viewModel.jamiyaInvitations, lammahs: viewModel.lammahInvitations,
+                                 qattahs: viewModel.qattahInvitations) {
                     MemberNames.shared.name($0)
                 }
             }

@@ -24,10 +24,14 @@ enum QattahPaymentError: LocalizedError {
     case proofNeeded
     case notHost
     case alreadyAnswered
+    case notJoined
+    case tooMuch
 
     var errorDescription: String? {
         switch self {
         case .closed: "This Qattah is closed. You have not been charged."
+        case .notJoined: "Accept the invitation first. You have not been charged."
+        case .tooMuch: "The most you can pay at once is \(Qattah.maximum.formatted())."
         case .nothingToPay: "There is nothing left to pay."
         case .moreThanDue(let due): "You only owe \(due.formatted())."
         case .amountChanged(let due): "The amount is now \(due.formatted()). You have not been charged. Check it and try again."
@@ -108,6 +112,8 @@ struct QattahPaymentService {
     /// Open, and for a split: not more than what's still owed.
     nonisolated static func check(_ amount: Money, by userId: String, in qattah: Qattah) throws {
         guard qattah.status == .open else { throw QattahPaymentError.closed }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
+        guard amount <= Qattah.maximum else { throw QattahPaymentError.tooMuch }
         if let share = qattah.shares[userId] {
             let due = share - (qattah.paid[userId] ?? .zero)
             guard due > .zero else { throw QattahPaymentError.nothingToPay }
@@ -246,6 +252,7 @@ extension QattahPaymentService {
         guard qattah.isPicking else { return try checkSend(amount, by: userId, in: qattah) }
         guard qattah.status == .open else { throw QattahPaymentError.closed }
         guard userId != qattah.hostId else { throw QattahPaymentError.hostCannotRecord }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
         guard qattah.waitingPayment(of: userId) == nil else { throw QattahPaymentError.alreadyWaiting }
         let due = try qattah.choose(choice ?? [:], by: userId)
         guard due > .zero else { throw QattahPaymentError.nothingToPay }
@@ -258,6 +265,7 @@ extension QattahPaymentService {
         guard amount > .zero else { throw QattahPaymentError.nothingToPay }
         guard qattah.status == .open else { throw QattahPaymentError.closed }
         guard userId != qattah.hostId else { throw QattahPaymentError.hostCannotRecord }
+        guard !qattah.invitedIds.contains(userId) else { throw QattahPaymentError.notJoined }
         guard qattah.waitingPayment(of: userId) == nil else { throw QattahPaymentError.alreadyWaiting }
         guard amount <= Qattah.maximum else { throw QattahPaymentError.moreThanDue(Qattah.maximum) }
         if let share = qattah.shares[userId] {

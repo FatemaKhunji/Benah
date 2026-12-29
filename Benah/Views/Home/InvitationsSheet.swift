@@ -1,7 +1,7 @@
 // InvitationsSheet.swift
 // The envelope button (Home and the Jam'iya tab) and the sheet it opens: every
 // invitation waiting for an answer, each with Decline and Accept.
-// Home shows Jam'iya and Lammah invitations; the Jam'iya tab only Jam'iya ones.
+// Home shows all of them; the Jam'iya, Lammah and Qattah tabs only their own.
 
 import SwiftUI
 
@@ -71,6 +71,8 @@ struct InvitationsButton: View {
 struct InvitationsSheet: View {
     var jamiyas: [Jamiya] = []
     var lammahs: [Lammah] = []
+    /// Collections only: splits add people straight away.
+    var qattahs: [Qattah] = []
     /// The coloured icon that says which module an invitation is from.
     /// Off in the Jam'iya and Lammah tabs, where it would be the same on every card.
     var showsModule = true
@@ -83,7 +85,7 @@ struct InvitationsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: Space.s12) {
-                    if jamiyas.isEmpty && lammahs.isEmpty {
+                    if jamiyas.isEmpty && lammahs.isEmpty && qattahs.isEmpty {
                         VStack(spacing: Space.s8) {
                             Image(systemName: "envelope.open")
                                 .font(.system(size: 32))
@@ -101,6 +103,10 @@ struct InvitationsSheet: View {
                     }
                     ForEach(lammahs) { lammah in
                         LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId),
+                                             showsModule: showsModule)
+                    }
+                    ForEach(qattahs) { qattah in
+                        QattahInvitationCard(qattah: qattah, hostName: hostName(qattah.hostId),
                                              showsModule: showsModule)
                     }
                 }
@@ -125,7 +131,7 @@ struct InvitationsSheet: View {
 // MARK: - Cards
 
 /// Icon tile, name, the detail lines, then Decline · Accept.
-private struct InvitationCardLayout: View {
+struct InvitationCardLayout: View {
     let module: Module
     let title: String
     let details: [String]

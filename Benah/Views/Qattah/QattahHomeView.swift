@@ -26,6 +26,9 @@ struct QattahHomeView: View {
     @State private var filter = QattahHomeSections.Filter.all
     /// The card tapped.
     @State private var openQattah: Qattah?
+    @State private var showInvitations = false
+    /// The circles on a card were tapped: everyone in it, in a sheet.
+    @State private var showPeopleOf: Qattah?
     /// The account the list belongs to.
     @State private var viewModelUserId: String?
 
@@ -47,13 +50,10 @@ struct QattahHomeView: View {
                                            if !session.isLimited && !FeatureFlags.shared.isPaused(.qattah) { showNewQattah = true }
                                        }))
                     } loading: {
-                        VStack(spacing: Space.s12) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                SkeletonBlock(height: 110, cornerRadius: Radius.lg)
-                            }
-                        }
-                        .padding(.top, Space.s8)
+                        QattahHomeSkeleton()
                     }
+                } else {
+                    QattahHomeSkeleton()
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -83,6 +83,10 @@ struct QattahHomeView: View {
         }) {
             NewQattahTypeSheet { chosenKind = $0 }
         }
+        .sheet(isPresented: $showInvitations) {
+            InvitationsSheet(qattahs: viewModel?.invitations ?? [], showsModule: false) { MemberNames.shared.name($0) }
+        }
+        .sheet(item: $showPeopleOf) { QattahPeopleSheet(qattah: $0) }
         // The chosen type's setup, as a normal page (Back returns to the Qattah home).
         .navigationDestination(item: $newKind) { kind in
             // Created: back to the Qattah home, where the new one is listed.
@@ -129,6 +133,8 @@ struct QattahHomeView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                // Same envelope as the Lammah and Jam'iya tabs.
+                InvitationsButton(count: viewModel?.invitations.count ?? 0) { showInvitations = true }
                 // Hidden while the empty screen shows its big "Start a Qattah" button.
                 if showsPlus {
                     Button { showNewQattah = true } label: {
@@ -289,7 +295,9 @@ struct QattahHomeView: View {
                     // Tap opens it; swipe left removes it; press and hold picks several.
                     // (Plain gestures, like the Lammah tab: a NavigationLink took the drag.)
                     SwipeActionsRow(actions: isSelecting ? [] : swipeActions(for: row), style: .square) {
-                        QattahCard(row: row, selection: selectionState(of: row))
+                        QattahCard(row: row, selection: selectionState(of: row)) {
+                            if isSelecting { tap(row) } else { showPeopleOf = row.qattah }
+                        }
                             .onTapGesture { tap(row) }
                             .onLongPressGesture(minimumDuration: 0.4) { longPress(row) }
                             .accessibilityAddTraits(.isButton)
@@ -317,77 +325,123 @@ struct QattahHomeView: View {
     }
 }
 
-/// One Qattah card: icon, title and type; the amount and badge; then, while it's open, how
-/// much is in and who has paid.
+/// One Qattah card: icon, title and type, with the money on the right; the bar; then the
+/// people (tap them to see everyone) and one pill. The arrow is centred at the end.
 struct QattahCard: View {
     let row: QattahRow
     /// While picking several to remove: ticked or not. nil = no circle.
     var selection: Bool? = nil
+    /// The circles were tapped.
+    var onPeople: () -> Void = {}
 
-    private var isLinked: Bool { row.qattah.linkedLammahId != nil }
+    private var qattah: Qattah { row.qattah }
+    private var isLinked: Bool { qattah.linkedLammahId != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(alignment: .top, spacing: Space.s12) {
-                if let selection {
-                    Image(systemName: selection ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 24))
-                        .foregroundStyle(selection ? Color.benah.danger : Color.benah.textTertiary)
-                        .frame(height: 44)
-                        .accessibilityLabel(selection ? "Selected" : "Not selected")
-                }
-                BenahIconView(isLinked ? .link : row.qattah.kind.icon, size: 22)
-                    .foregroundStyle(isLinked ? Color.benah.lammah : Color.benah.qattah)
-                    .frame(width: 44, height: 44)
-                    .background(isLinked ? Color.benah.lammahTint : Color.benah.qattahTint,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.qattah.title)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .lineLimit(1)
-                    Text(row.subtitle)
-                        .benahFont(.caption)
+        HStack(spacing: Space.s12) {
+            if let selection {
+                Image(systemName: selection ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 24))
+                    .foregroundStyle(selection ? Color.benah.danger : Color.benah.textTertiary)
+                    .accessibilityLabel(selection ? "Selected" : "Not selected")
+            }
+            VStack(alignment: .leading, spacing: Space.s12) {
+                titleAndMoney
+                // Nothing to pay yet: what to do, on its own line.
+                if row.amount == nil {
+                    Text(row.note)
+                        .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textSecondary)
-                        .lineLimit(1)
                 }
-                Spacer(minLength: Space.s8)
+                // Finished cards stay short.
+                if !row.isFinished, let percent = qattah.fundedPercent {
+                    QattahBar(percent: percent)
+                }
+                HStack(spacing: Space.s8) {
+                    HStack(spacing: Space.s8) {
+                        PeopleCircles(ids: qattah.peopleCounted)
+                        Text(qattah.peopleText)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    // Opens the list; the rest of the card opens the Qattah.
+                    .contentShape(Rectangle().inset(by: -8)) // easier to tap
+                    .onTapGesture(perform: onPeople)
+                    Spacer(minLength: Space.s4)
+                    pill
+                }
+            }
+            if selection == nil {
                 BenahIconView(.chevron, size: 14)
                     .foregroundStyle(Color.benah.textTertiary)
-                    .frame(height: 44)
                     .accessibilityHidden(true)
-            }
-
-            HStack(spacing: Space.s8) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
-                    if let amount = row.amount {
-                        Text(amount)
-                            .benahFont(.title2)
-                            .foregroundStyle(Color.benah.textPrimary)
-                    }
-                    Text(row.note)
-                        .benahFont(row.amount == nil ? .bodyMStrong : .caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                Spacer(minLength: Space.s4)
-                if let badge = row.badge {
-                    StatusBadge(badge.text, tone: badge.tone)
-                        .fixedSize()
-                }
-            }
-
-            // Finished cards stay short.
-            if !row.isFinished {
-                Divider()
-                QattahProgress(qattah: row.qattah)
             }
         }
         .benahCard()
         .opacity(row.isFinished && selection != true ? 0.55 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Show participants", onPeople)
+    }
+
+    private var titleAndMoney: some View {
+        HStack(spacing: Space.s12) {
+            BenahIconView(isLinked ? .link : qattah.kind.icon, size: 22)
+                .foregroundStyle(isLinked ? Color.benah.lammah : Color.benah.qattah)
+                .frame(width: 44, height: 44)
+                .background(isLinked ? Color.benah.lammahTint : Color.benah.qattahTint,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(qattah.title)
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Text(row.subtitle)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: Space.s4)
+            if let amount = row.amount {
+                VStack(alignment: .trailing, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                        Text("BHD")
+                            .benahFont(.captionStrong)
+                        Text(amount.replacingOccurrences(of: "BHD ", with: ""))
+                            .benahFont(.title2)
+                    }
+                    .foregroundStyle(Color.benah.textPrimary)
+                    Text(row.note)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .lineLimit(1)
+                .fixedSize() // a long title is cut, never the money
+            }
+        }
+    }
+
+    /// What needs you or how it ended; otherwise how much is in.
+    @ViewBuilder
+    private var pill: some View {
+        if let percent = qattah.fundedPercent, showsPercent {
+            StatusBadge("\(percent)%", tone: .qattah, showsDot: false)
+                .fixedSize()
+        } else if let badge = row.badge {
+            StatusBadge(badge.text, tone: badge.tone)
+                .fixedSize()
+        }
+    }
+
+    private var showsPercent: Bool {
+        guard !row.isFinished else { return false }
+        switch row.badge {
+        case nil, .open: return true
+        // Giving to a collection is voluntary, so the goal matters more than my own part.
+        case .paid, .notYet: return qattah.isCollection
+        default: return false
+        }
     }
 }
 

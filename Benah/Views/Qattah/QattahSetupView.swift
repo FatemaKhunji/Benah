@@ -3,8 +3,8 @@
 //
 // One page serves every type, top to bottom:
 //   1. what it is (icon, name, one line)
-//   2. the amount, with "Scan receipt" for the two splits
-//   3. its name
+//   2. its name
+//   3. the amount, with "Scan receipt" for the two splits
 //   4. the participants
 //   5. only when needed: an amount per person, or the scanned items
 
@@ -49,14 +49,14 @@ struct QattahSetupForm: View {
         ScrollView {
             VStack(spacing: Space.s20) {
                 hero
-                if viewModel.kind != .flexible { amountCard }
                 BenahTextField(label: viewModel.isSplit ? "Name" : "Collection name", text: $viewModel.title,
                                placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift")
+                if viewModel.kind != .flexible { amountCard }
                 QattahParticipantsCard(viewModel: viewModel)
                 if viewModel.byItems {
                     ReceiptItemsCard(viewModel: viewModel)
                 } else if viewModel.kind == .custom, !viewModel.selectedIds.isEmpty {
-                    customAmounts
+                    QattahCustomAmounts(viewModel: viewModel)
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -84,20 +84,22 @@ struct QattahSetupForm: View {
                    subtitle: viewModel.savedKind.explanation)
     }
 
-    // MARK: 2. The amount
+    // MARK: 3. The amount
 
     private var amountCard: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             // The same field before and after a scan. When everyone picks items it shows what
             // the items below add up to, so it can't be typed in.
-            BenahTextField(label: viewModel.amountLabel,
-                           text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText,
-                           placeholder: "0.000", prefix: "BHD",
-                           helper: viewModel.byItems ? "Adds up from the items below." : nil,
-                           keyboard: .decimalPad)
+            BenahMoneyField(label: viewModel.amountLabel,
+                            text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText)
                 .allowsHitTesting(!viewModel.byItems)
             if let items = viewModel.amountMismatch {
                 Text("The scanned items add up to \(items.formatted()). Check the total.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            }
+            if viewModel.totalNotFound, !viewModel.byItems {
+                Text("Couldn't find the receipt's total. Check this amount.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.danger)
             }
@@ -118,48 +120,6 @@ struct QattahSetupForm: View {
         .benahCard()
     }
 
-    // MARK: 5. Custom split: an amount per person (Q3)
-
-    private var customAmounts: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Amounts")
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Start with equal shares") { viewModel.startWithEqualShares() }
-                    .benahFont(.labelM)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .disabled(viewModel.amount == nil)
-            }
-            ForEach(viewModel.participantIds, id: \.self) { id in
-                HStack {
-                    Text(viewModel.name(for: id))
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    TextField("0.000", text: customBinding(for: id))
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 120)
-                        .accessibilityLabel("Amount for \(viewModel.name(for: id))")
-                }
-                .benahFont(.bodyM)
-                .frame(minHeight: 36)
-                Divider()
-            }
-            Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
-                .benahFont(.captionStrong)
-                .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
-        }
-        .benahCard()
-    }
-
-    private func customBinding(for id: String) -> Binding<String> {
-        Binding(get: { viewModel.customTexts[id] ?? "" },
-                set: { viewModel.customTexts[id] = $0 })
-    }
-
     // MARK: The button
 
     private var bottomBar: some View {
@@ -168,13 +128,13 @@ struct QattahSetupForm: View {
                 Text(limit)
                     .benahFont(.captionStrong)
                     .foregroundStyle(Color.benah.danger)
-            } else if viewModel.isSplit, let reason = viewModel.validationMessage {
+            } else if let reason = viewModel.validationMessage {
                 // Says why the button is off.
                 Text(reason)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             } else if !viewModel.isSplit {
-                Text("You can end it. Once someone gives, they need to agree first.")
+                Text("Everyone gets an invitation to accept or decline first.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -211,5 +171,51 @@ struct QattahSetupForm: View {
         // While the review sheet is open it shows its own alert.
         Binding(get: { viewModel.errorMessage != nil && !reviewing },
                 set: { if !$0 { viewModel.errorMessage = nil } })
+    }
+}
+
+// MARK: - Custom split: an amount per person (Q3)
+
+/// Also used by "Edit people".
+struct QattahCustomAmounts: View {
+    @Bindable var viewModel: QattahSetupViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack {
+                Text("Amounts")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Start with equal shares") { viewModel.startWithEqualShares() }
+                    .benahFont(.labelM)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .disabled(viewModel.amount == nil)
+            }
+            ForEach(viewModel.participantIds, id: \.self) { id in
+                HStack {
+                    Text(viewModel.name(for: id))
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    MoneyKeypadField(label: "Amount for \(viewModel.name(for: id))", text: amount(of: id), alignment: .right)
+                        .frame(width: 120)
+                }
+                .frame(minHeight: 36)
+                Divider()
+            }
+            Text(viewModel.remaining == .zero ? "Balanced"
+                 : viewModel.remaining > .zero ? "Remaining \(viewModel.remaining.formatted())"
+                 : "\(Money(fils: -viewModel.remaining.fils).formatted()) too much")
+                .benahFont(.captionStrong)
+                .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
+        }
+        .benahCard()
+    }
+
+    private func amount(of id: String) -> Binding<String> {
+        Binding(get: { viewModel.customTexts[id] ?? "" },
+                set: { viewModel.customTexts[id] = $0 })
     }
 }

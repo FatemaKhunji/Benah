@@ -30,6 +30,9 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var kind: Kind
     var hostId: String
     var participantIds: [String]
+    /// Collections: people who haven't accepted yet (they are in `participantIds` too, so
+    /// they can open the invitation). See QattahPeople.swift.
+    var invitedIds: [String] = []
     var status: Status = .open
     var total: Money = .zero
     /// For target collections.
@@ -190,7 +193,7 @@ extension Qattah {
     /// Everyone the progress is about: people who owe something, or everyone in it when
     /// amounts aren't fixed (collections, and receipts still being chosen).
     var peopleCounted: [String] {
-        if isCollection || isPicking { return participantIds }
+        if isCollection || isPicking { return joinedIds }
         return participantIds.filter { (shares[$0] ?? .zero) > .zero }
     }
 
@@ -199,11 +202,9 @@ extension Qattah {
         peopleCounted.filter { isCollection ? (paid[$0] ?? .zero) > .zero : hasPaid($0) }
     }
 
-    /// "2 of 4 paid", "3 contributors".
+    /// "2 of 4 paid", "3 of 8 contributed".
     var peopleText: String {
-        let done = peopleDone.count
-        if isCollection { return done == 1 ? "1 contributor" : "\(done) contributors" }
-        return "\(done) of \(peopleCounted.count) paid"
+        "\(peopleDone.count) of \(peopleCounted.count) \(isCollection ? "contributed" : "paid")"
     }
 
     /// How much of the total (or target) is collected, 0–100. nil when there is no goal.
@@ -251,6 +252,7 @@ extension Qattah {
         kind = try c.decode(Kind.self, forKey: .kind)
         hostId = try c.decode(String.self, forKey: .hostId)
         participantIds = try c.decode([String].self, forKey: .participantIds)
+        invitedIds = try c.decodeIfPresent([String].self, forKey: .invitedIds) ?? []
         status = try c.decodeIfPresent(Status.self, forKey: .status) ?? .open
         total = try c.decodeIfPresent(Money.self, forKey: .total) ?? .zero
         target = try c.decodeIfPresent(Money.self, forKey: .target)

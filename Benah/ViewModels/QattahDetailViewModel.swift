@@ -19,6 +19,8 @@ final class QattahDetailViewModel {
     private(set) var state: LoadState<Qattah> = .loading
     private(set) var isWorking = false
     var errorMessage: String?
+    /// Why "Edit people" couldn't save (shown in its own sheet).
+    var peopleError: String?
 
     let session: AppSession
     private var names: [String: String] = [:]
@@ -314,6 +316,51 @@ final class QattahDetailViewModel {
             body: "Payments and contributions are no longer accepted.",
             groupId: qattah.id, from: uid)
         return true
+    }
+
+    /// Host: add or remove people, until someone else pays. `shares` is for a custom split.
+    /// Returns true when it was saved.
+    func setPeople(_ others: [String], shares: [String: Money]? = nil) async -> Bool {
+        guard isHost else { return false }
+        let path = "\(FirestorePath.qattahs)/\(qattahId)"
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            // Tried on the newest copy first, so nobody is told about a change that can't be made.
+            guard let before = try await session.store.get(Qattah.self, at: path) else { throw DataStoreError.notFound }
+            var after = before
+            try after.setPeople(others, customShares: shares)
+            let removed = before.participantIds.filter { !after.participantIds.contains($0) }
+            let added = after.participantIds.filter { !before.participantIds.contains($0) }
+            // Those removed are told first, while they're still in it (the rules only allow
+            // notifications inside a group).
+            await tell(removed, .general, "You were removed from \(before.title)", "You don't need to do anything.")
+            _ = try await session.store.update(Qattah.self, at: path) { try $0.setPeople(others, customShares: shares) }
+
+            let host = session.currentUser?.fullName ?? "Someone"
+            if after.isCollection {
+                await tell(added, .invitation, "\(host) invited you to \(after.title)",
+                                "Accept or decline. Giving is voluntary.")
+            } else {
+                await tell(added, .paymentDue, "\(host) added you to \(after.title)",
+                                after.isPicking ? "Choose what you had and pay." : "Your share is ready to pay.")
+                for id in after.participantIds where !added.contains(id) && before.shares[id] != after.shares[id] {
+                    await tell([id], .general, "Your share of \(after.title) changed",
+                                    "It is now \((after.shares[id] ?? .zero).formatted()).")
+                }
+            }
+            return true
+        } catch {
+            peopleError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func tell(_ ids: [String], _ kind: AppNotification.Kind, _ title: String, _ body: String) async {
+        let others = ids.filter { $0 != uid }
+        guard !others.isEmpty else { return }
+        try? await session.notifications.send(to: others, kind: kind, module: .qattah, title: title, body: body,
+                                              groupId: qattahId, from: uid)
     }
 
     // MARK: - Receipt (R3–R4): choose what I had, then pay (host: confirm)

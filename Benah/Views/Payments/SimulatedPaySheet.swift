@@ -56,7 +56,6 @@ struct SimulatedPaySheet: View {
     @State private var showTip = false
     @State private var tipAlert = false
     @State private var amountText = ""
-    @FocusState private var amountFocused: Bool
     /// The receipt of the payment that went through.
     @State private var receipt: PaymentRecord?
     /// The amount at the moment Pay was tapped (the caller's amount can change once it's saved).
@@ -200,12 +199,6 @@ struct SimulatedPaySheet: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        // A typed amount: the cursor is ready in the box.
-        .task {
-            guard amount == nil else { return }
-            try? await Task.sleep(for: .milliseconds(450))
-            amountFocused = true
-        }
     }
 
     /// The amount, big, then who gets it (the same look as a Jam'iya payment).
@@ -216,17 +209,14 @@ struct SimulatedPaySheet: View {
                     .benahFont(.amountXL)
                     .foregroundStyle(Color.benah.textPrimary)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                HStack(spacing: Space.s8) {
                     Text("BHD")
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textSecondary)
-                    TextField("0.000", text: $amountText)
-                        .benahFont(.amountL)
-                        .keyboardType(.decimalPad)
-                        .focused($amountFocused)
-                        .tint(Color.benah.brandNavy)
+                    // The keypad is open straight away.
+                    MoneyKeypadField(label: "Amount", text: $amountText, style: .amountL,
+                                     hugsText: true, startsFocused: true)
                         .fixedSize()
-                        .accessibilityLabel("Amount")
                 }
                 quickAmounts
             }

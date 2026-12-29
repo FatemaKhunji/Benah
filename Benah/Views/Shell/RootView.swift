@@ -17,6 +17,7 @@
 // Face ID is offered on the log-in screen only (after Sign out), see LogInView.
 
 import SwiftUI
+import UserNotifications
 
 struct RootView: View {
     @Environment(AppSession.self) private var session
@@ -60,6 +61,9 @@ struct RootView: View {
                     // (their tab, their super admin status).
                     AdminRootView()
                         .id(session.userId)
+                        // Admins have no member notifications list, so no number on the app
+                        // icon either (29 Dec, Sarah).
+                        .task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
                 case .signedIn where session.isNewSignUp && !permissionsAsked:
                     PermissionsView {
                         permissionsAsked = true

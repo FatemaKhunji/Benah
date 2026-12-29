@@ -20,6 +20,12 @@ struct AdminNotificationsView: View {
                     .adminListHeaderRow()
             }
             Section {
+                if notices.contains(where: { $0.date > (seenBefore ?? .distantPast) }) {
+                    // Clears the "New" dots now, not only next time (29 Dec, Sarah).
+                    Button("Mark all as read") { seenBefore = .now }
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.brandNavy)
+                }
                 if notices.isEmpty {
                     Text("Nothing yet. What other admins decided, and pauses or announcements that ended, show here. New reports are in Needs you.")
                         .benahFont(.bodyM)

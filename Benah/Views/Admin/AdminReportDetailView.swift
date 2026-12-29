@@ -448,7 +448,11 @@ struct AdminReportDetailView: View {
             // Ready-made reasons (29 Dec, Sarah): the message already says "Please follow the
             // group's rules", so the note says what they did. The admin can still edit it.
             if outcome != .noAction {
-                AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.behaviour)
+                // The same choices the member had for this reason, so they match.
+                let forReason = AdminNoteTemplates.forMember(reason: report.reason)
+                AdminReasonMenu(note: $note,
+                                reasons: forReason.isEmpty || report.reason == ReportReason.other
+                                    ? AdminNoteTemplates.behaviour : forReason)
             }
         } header: {
             Text("Note (optional)")

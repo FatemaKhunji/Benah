@@ -423,7 +423,10 @@ struct AdminReasonMenu: View {
     var body: some View {
         Menu {
             ForEach(reasons, id: \.self) { text in
-                Button(text) { note = text }
+                // A tick on the one in the note now (29 Dec, Sarah).
+                Button { note = text } label: {
+                    if note == text { Label(text, systemImage: "checkmark") } else { Text(text) }
+                }
             }
         } label: {
             Label(title, systemImage: "text.badge.plus")

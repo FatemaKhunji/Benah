@@ -13,12 +13,16 @@ struct AdminGroupsView: View {
     @Environment(AppSession.self) private var session
     @State private var model: AdminGroupsViewModel?
     @State private var search = ""
+    @State private var searchY: CGFloat = .greatestFiniteMagnitude
 
     var body: some View {
         List {
             Section {
                 AdminHeader(overline: "Every group on Benah", title: "Groups")
                     .adminListHeaderRow()
+            }
+            Section {
+                AdminSearchRow(text: $search, prompt: "Group or host name", y: $searchY)
             }
             Section {
                 Picker("Feature", selection: $module) {
@@ -63,7 +67,7 @@ struct AdminGroupsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
-        .adminPinnedSearch(text: $search, prompt: "Group or host name")
+        .adminStickySearch(text: $search, prompt: "Group or host name", rowY: searchY)
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("")   // the page has its own big title, like the member pages

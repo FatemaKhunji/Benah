@@ -31,20 +31,58 @@ extension View {
     }
 }
 
-extension View {
-    /// The admin search (navy tint), pinned at the top: it stays while the page scrolls.
-    /// Used by Accounts, Groups and the action log.
-    func adminPinnedSearch(text: Binding<String>, prompt: String) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
-            AdminSearchField(text: text, prompt: prompt)
-                .padding(.horizontal, Space.s16)
-                .padding(.vertical, Space.s8)
-                .background(Color.benah.bgCanvas)
-        }
+/// The admin search (29 Dec, Sarah): it sits under the page's title, and once the page
+/// scrolls past it, a copy stays pinned at the top so it's always there.
+/// Used by Accounts, Groups and the action log.
+struct AdminSearchRow: View {
+    @Binding var text: String
+    let prompt: String
+    /// Where the row is on screen, for the pinned copy.
+    @Binding var y: CGFloat
+
+    var body: some View {
+        AdminSearchField(text: $text, prompt: prompt)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y = $0 }
     }
 }
 
-/// A rounded search field inside the page (a hidden bar can't hold .searchable).
+extension View {
+    /// The pinned copy of AdminSearchRow: shown once the row has gone up under the top.
+    func adminStickySearch(text: Binding<String>, prompt: String, rowY: CGFloat) -> some View {
+        modifier(AdminStickySearch(text: text, prompt: prompt, rowY: rowY))
+    }
+}
+
+private struct AdminStickySearch: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+    let rowY: CGFloat
+    /// The top of the page on screen (just under the back button bar).
+    @State private var top: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .top) {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 0)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+                    if rowY < top {
+                        AdminSearchField(text: $text, prompt: prompt)
+                            .padding(.horizontal, Space.s16)
+                            .padding(.top, Space.s4)
+                            .padding(.bottom, Space.s8)
+                            .background(Color.benah.bgCanvas)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: rowY < top)
+            }
+    }
+}
+
+/// A white, rounded search field inside the page (a hidden bar can't hold .searchable).
 struct AdminSearchField: View {
     @Binding var text: String
     let prompt: String
@@ -67,6 +105,10 @@ struct AdminSearchField: View {
         }
         .padding(.horizontal, Space.s12)
         .padding(.vertical, 10)
-        .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.benah.borderDefault, lineWidth: 1)
+        }
     }
 }

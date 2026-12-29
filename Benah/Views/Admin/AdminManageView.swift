@@ -531,6 +531,7 @@ struct AdminActionLogView: View {
     @State private var day: Date?
     /// Words to find in any line: an action, a member's or group's name, an admin.
     @State private var search = ""
+    @State private var searchY: CGFloat = .greatestFiniteMagnitude
     private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
@@ -539,6 +540,9 @@ struct AdminActionLogView: View {
                 AdminHeader(overline: isSuperAdmin ? "Every admin action" : "Your admin actions",
                             title: "Action log")
                     .adminListHeaderRow()
+            }
+            Section {
+                AdminSearchRow(text: $search, prompt: "Actions, names or groups", y: $searchY)
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
@@ -624,7 +628,7 @@ struct AdminActionLogView: View {
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
         // At the top, and it stays there while the page scrolls.
-        .adminPinnedSearch(text: $search, prompt: "Actions, names or groups")
+        .adminStickySearch(text: $search, prompt: "Actions, names or groups", rowY: searchY)
     }
 
     private var shown: [AdminAction] {

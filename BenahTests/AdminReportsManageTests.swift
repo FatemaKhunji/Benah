@@ -261,8 +261,10 @@ final class AdminReportsManageTests: XCTestCase {
 
     // MARK: Remind the host
 
-    func testRemindTheHostOnlyForPaymentReportsOnce() {
-        var paid = report("p"); paid.reason = ReportReason.paidNotConfirmed
+    func testRemindTheHostOnlyForAWrongAmountOnce() {
+        var unconfirmed = report("u"); unconfirmed.reason = ReportReason.paidNotConfirmed
+        XCTAssertFalse(AdminService.canRemindHost(unconfirmed, hostId: "host"), "The receiver answers, not the host")
+        var paid = report("p"); paid.reason = ReportReason.wrongAmount
         XCTAssertTrue(AdminService.canRemindHost(paid, hostId: "host"))
         XCTAssertFalse(AdminService.canRemindHost(paid, hostId: paid.reporterId), "The host reported it")
         paid.hostRemindedAt = base

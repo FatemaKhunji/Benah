@@ -305,7 +305,7 @@ struct AdminReportDetailView: View {
                 Text("Ask the host to check")
             } footer: {
                 if report.hostRemindedAt == nil {
-                Text("\(members.first { $0.id == group.hostId }?.fullName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
+                Text("\(members.first { $0.id == group.hostId }?.fullName ?? "The host") gets a notification to check \(report.reason == ReportReason.wrongAmount ? "the amounts and shares and fix what's wrong" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
                 }
             }
         }

@@ -722,7 +722,7 @@ final class AdminService {
         guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this report first.") }
         guard current?.hostRemindedAt == nil else { throw AdminError.blocked("The host was already reminded.") }
         try await notifications.send(to: [host], kind: .general, module: report.module,
-                                     title: ReportReason.isPayment(report.reason) ? "Please check a payment" : "Please check your group's details",
+                                     title: report.reason == ReportReason.wrongAmount ? "Please check the amounts" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
                                      groupId: report.groupId, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
@@ -738,12 +738,12 @@ final class AdminService {
             return "A member of \(groupName) told us: \"\(report.reason)\". Please check the group's details"
                 + " (name, dates, place or amounts) and fix anything that's wrong."
         }
-        return "A member of \(groupName) told us: \"\(report.reason)\". Please check your payments"
-            + " and confirm any you've received. If something's wrong, talk to the member or use Report a problem."
+        return "A member of \(groupName) told us: \"\(report.reason)\". Please check the amounts and each"
+            + " person's share, and fix anything that's wrong."
     }
 
-    /// Reports where asking the host to check first makes sense: payments (Jam'iya, Qattah)
-    /// and wrong information (any group, Lammah too). Not when the host sent the report.
+    /// Reports where asking the host to check first makes sense: a wrong amount or share, and
+    /// wrong information (any group, Lammah too). Not when the host sent the report.
     nonisolated static func canRemindHost(_ report: Report, hostId: String?) -> Bool {
         guard let hostId, report.status == .open, report.hostRemindedAt == nil else { return false }
         return ReportReason.hostCanCheck(report.reason) && hostId != report.reporterId

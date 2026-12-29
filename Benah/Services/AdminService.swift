@@ -179,9 +179,12 @@ final class AdminService {
         case .qattah(let q):
             _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
         }
+        // A confirmed Lammah that hadn't happened yet is cancelled, so the members hear that.
+        let cancelled = group.upcomingLammahDate
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
-                                      title: "\(group.name) was closed",
-                                      body: "A Benah administrator closed this \(group.module.displayName). It stays in your history."
+                                      title: cancelled == nil ? "\(group.name) was closed" : "\(group.name) was cancelled",
+                                      body: (cancelled.map { "A Benah administrator cancelled this Lammah planned for \($0.formatted(.dateTime.day().month(.abbreviated))). It stays in your history." }
+                                             ?? "A Benah administrator closed this \(group.module.displayName). It stays in your history.")
                                         + (cleanNote.map { " Reason: \($0)" } ?? ""),
                                       groupId: group.id, from: admin.id)
         await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)

@@ -209,6 +209,13 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// A confirmed Lammah whose day hasn't come yet: closing it cancels a real plan.
+    var upcomingLammahDate: Date? {
+        guard case .lammah(let l) = source, !isFinished, let date = l.confirmedDate,
+              date >= Calendar.current.startOfDay(for: .now) else { return nil }
+        return date
+    }
+
     // MARK: What an admin may do (task X3)
     //
     // One rule for all three features: an admin never changes who owes what. While money is

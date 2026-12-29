@@ -78,8 +78,10 @@ struct MoneyKeypadField: UIViewRepresentable {
         field.textAlignment = alignment
         field.autocorrectionType = .no
         field.accessibilityLabel = label
-        // A connected keyboard still gets number-like behaviour.
-        field.keyboardType = content == .money ? .decimalPad : .phonePad
+        // Not .decimalPad or .phonePad: for those the iPad also opens its own floating pad, on
+        // top of ours, and greys ours out. What's typed is cleaned below, so letters stay out.
+        field.keyboardType = .default
+        field.spellCheckingType = .no
         // No shortcuts bar above the keypad on iPad.
         field.inputAssistantItem.leadingBarButtonGroups = []
         field.inputAssistantItem.trailingBarButtonGroups = []

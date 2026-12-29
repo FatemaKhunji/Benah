@@ -292,7 +292,7 @@ struct AdminReportDetailView: View {
                 Text("Ask the host to check")
             } footer: {
                 if report.hostRemindedAt == nil {
-                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
+                Text("\(members.first { $0.id == group.hostId }?.fullName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
                 }
             }
         }
@@ -624,16 +624,16 @@ struct AdminReportDetailView: View {
     private var confirmTitle: String {
         switch outcome {
         case .noAction: "Resolve with no action?"
-        case .warning: "Send \(person?.firstName ?? "them") a warning?"
-        case .restrict: "Restrict \(person?.firstName ?? "them") \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?"
+        case .warning: "Send \(person?.fullName ?? "them") a warning?"
+        case .restrict: "Restrict \(person?.fullName ?? "them") \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?"
         }
     }
 
     private var confirmMessage: String {
         switch outcome {
         case .noAction: "\(report.reporterName) sees it was dealt with in Report a problem."
-        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) sees it was dealt with."
-        case .restrict: "\(person?.firstName ?? "They") can't create, join or accept new groups and get a notification. \(report.reporterName) sees it was dealt with."
+        case .warning: "\(person?.fullName ?? "They") gets a warning notification. \(report.reporterName) sees it was dealt with."
+        case .restrict: "\(person?.fullName ?? "They") can't create, join or accept new groups and gets a notification. \(report.reporterName) sees it was dealt with."
         }
     }
 
@@ -722,7 +722,7 @@ struct AdminReportDetailView: View {
             try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
             AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
                                    by: myId, name: session.currentUser?.fullName)
-            done = lift ? "Lifted. \(person.firstName) was told by a notification." : "Kept. \(person.firstName) was told."
+            done = lift ? "Lifted. \(person.fullName) was told by a notification." : "Kept. \(person.fullName) was told."
             error = nil
         } catch {
             self.error = error.localizedDescription

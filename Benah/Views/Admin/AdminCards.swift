@@ -422,11 +422,9 @@ struct AdminReasonMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(reasons, id: \.self) { text in
-                // A tick on the one in the note now (29 Dec, Sarah).
-                Button { note = text } label: {
-                    if note == text { Label(text, systemImage: "checkmark") } else { Text(text) }
-                }
+            // A Picker inside the menu: iOS puts a tick on the one in the note now (29 Dec, Sarah).
+            Picker(title, selection: $note) {
+                ForEach(reasons, id: \.self) { Text($0).tag($0) }
             }
         } label: {
             Label(title, systemImage: "text.badge.plus")

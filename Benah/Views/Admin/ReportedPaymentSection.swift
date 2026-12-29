@@ -52,7 +52,7 @@ struct ReportedPaymentSection: View {
     }
 
     @ViewBuilder private func details(_ payment: JamiyaPayment, in jamiya: Jamiya) -> some View {
-        let receiver = names.firstName(payment.receiverId)
+        let receiver = names.name(payment.receiverId)
         VStack(alignment: .leading, spacing: 2) {
             Text("\(names.name(payment.payerId)) to \(names.name(payment.receiverId))")
                 .benahFont(.bodyMStrong)
@@ -103,7 +103,7 @@ struct ReportedPaymentSection: View {
                     Button("Not received", role: .destructive) { Task { await decide(false) } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(names.firstName(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
+                    Text("\(names.name(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
                 }
         } else if payment.status == .sent, report.isLinkedToPayment {
             quiet("You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back.")
@@ -115,14 +115,14 @@ struct ReportedPaymentSection: View {
     }
 
     private func status(of payment: JamiyaPayment, in jamiya: Jamiya) -> String {
-        let receiver = names.firstName(payment.receiverId)
+        let receiver = names.name(payment.receiverId)
         if jamiya.decidedByBenah(payment) {
             return "Benah's team decided it \(payment.status == .confirmed ? "was" : "wasn't") received"
         }
         return switch payment.status {
         case .sent: "\(receiver) hasn't answered yet"
-        case .confirmed: "\(names.firstName(payment.answeredBy ?? payment.receiverId)) said it was received"
-        case .rejected: "\(names.firstName(payment.answeredBy ?? payment.receiverId)) said it wasn't received"
+        case .confirmed: "\(names.name(payment.answeredBy ?? payment.receiverId)) said it was received"
+        case .rejected: "\(names.name(payment.answeredBy ?? payment.receiverId)) said it wasn't received"
         }
     }
 

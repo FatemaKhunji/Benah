@@ -22,10 +22,6 @@ struct AppLockView: View {
     @State private var showPad = false
     @State private var counting = false
 
-    /// Navy in light mode and the dark navy the app already uses in dark mode: `brandNavy` turns bright blue in
-    /// dark mode, which is wrong behind a white logo and white text.
-    private static let navy = Color(lightHex: 0x263D60, darkHex: 0x18314B)
-
     private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
 
     private var status: String {
@@ -40,7 +36,8 @@ struct AppLockView: View {
 
     var body: some View {
         ZStack {
-            Self.navy.ignoresSafeArea()
+            // The app's own navy tint: light blue-grey in light mode, the dark navy in dark mode.
+            Color.benah.brandNavyTint.ignoresSafeArea()
             VStack(spacing: Space.s16) {
                 Image("LaunchLogo")
                     .resizable()
@@ -48,10 +45,11 @@ struct AppLockView: View {
                     .frame(width: 72, height: 72)
                     .padding(Space.s16)
                     .background(.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
                     .accessibilityHidden(true)
                 Text(name.isEmpty ? "Welcome back" : "Welcome back, \(name)")
                     .benahFont(.title2)
-                    .foregroundStyle(Color.benah.textOnBrand)
+                    .foregroundStyle(Color.benah.textPrimary)
                 if hasPIN {
                     pinSection
                 } else {
@@ -73,22 +71,22 @@ struct AppLockView: View {
         VStack(spacing: Space.s20) {
             if showPad || !BiometricService.isAvailable {
                 PINPadView(length: BenahPIN.length(for: userId), title: "Enter your PIN",
-                           message: pinMessage, isError: pinMessage != nil, onNavy: true) { checkPIN($0) }
+                           message: pinMessage, isError: pinMessage != nil) { checkPIN($0) }
                 if BiometricService.isAvailable {
                     Button("Use \(BiometricService.available.name)") {
                         showPad = false
                         Task { await unlock() }
                     }
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textOnBrand)
+                    .foregroundStyle(Color.benah.textPrimary)
                 }
             } else {
                 Text(status)
                     .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textOnBrand.opacity(0.8))
+                    .foregroundStyle(Color.benah.textPrimary.opacity(0.8))
                 Button("Use PIN") { showPad = true }
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textOnBrand)
+                    .foregroundStyle(Color.benah.textPrimary)
             }
         }
     }
@@ -126,14 +124,14 @@ struct AppLockView: View {
         VStack(spacing: Space.s16) {
             Text(status)
                 .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textOnBrand.opacity(0.8))
+                .foregroundStyle(Color.benah.textPrimary.opacity(0.8))
             if failed {
                 Button("Unlock") { Task { await unlock() } }
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Self.navy)
+                    .foregroundStyle(Color.benah.textOnBrand)
                     .padding(.horizontal, Space.s24)
                     .padding(.vertical, Space.s12)
-                    .background(.white, in: Capsule())
+                    .background(Color.benah.brandNavy, in: Capsule())
             }
         }
     }

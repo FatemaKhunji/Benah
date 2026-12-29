@@ -624,8 +624,7 @@ struct AdminActionLogView: View {
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
         // At the top, and it stays there while the page scrolls.
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search actions, names or groups")
+        .adminPinnedSearch(text: $search, prompt: "Actions, names or groups")
     }
 
     private var shown: [AdminAction] {

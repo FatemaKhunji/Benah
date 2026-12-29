@@ -31,6 +31,19 @@ extension View {
     }
 }
 
+extension View {
+    /// The admin search (navy tint), pinned at the top: it stays while the page scrolls.
+    /// Used by Accounts, Groups and the action log.
+    func adminPinnedSearch(text: Binding<String>, prompt: String) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            AdminSearchField(text: text, prompt: prompt)
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s8)
+                .background(Color.benah.bgCanvas)
+        }
+    }
+}
+
 /// A rounded search field inside the page (a hidden bar can't hold .searchable).
 struct AdminSearchField: View {
     @Binding var text: String

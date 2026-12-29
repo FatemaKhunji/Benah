@@ -21,9 +21,6 @@ struct AdminGroupsView: View {
                     .adminListHeaderRow()
             }
             Section {
-                AdminSearchField(text: $search, prompt: "Group or host name")
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
                 Picker("Feature", selection: $module) {
                     ForEach(Module.allCases, id: \.self) { m in
                         Text(model.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
@@ -66,6 +63,7 @@ struct AdminGroupsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminPinnedSearch(text: $search, prompt: "Group or host name")
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("")   // the page has its own big title, like the member pages

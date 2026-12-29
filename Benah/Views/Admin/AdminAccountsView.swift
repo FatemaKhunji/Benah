@@ -29,9 +29,6 @@ struct AdminAccountsView: View {
                     .adminListHeaderRow()
             }
             Section {
-                AdminSearchField(text: $search, prompt: "Name, number or email")
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
                 Picker("Show", selection: $filter) {
                     ForEach(AccountFilter.tabs) { option in
                         Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
@@ -88,6 +85,7 @@ struct AdminAccountsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminPinnedSearch(text: $search, prompt: "Name, number or email")
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")

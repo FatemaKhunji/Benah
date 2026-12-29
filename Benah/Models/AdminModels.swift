@@ -675,7 +675,7 @@ enum AdminNoteTemplates {
         "Not paying on time",
         "Not paying their share",
         "Recording payments that weren't made",
-        "Left a Jam'iya after receiving the payout",
+        "Stopped paying after receiving the payout",
         "Sharing other members' details",
         "Fake or misleading information",
         "Spam or unwanted invitations",
@@ -695,7 +695,7 @@ enum AdminNoteTemplates {
         case ReportReason.behaviour:
             ["Rude or hurtful messages to other members", "Spam or unwanted invitations", "Sharing other members' details"]
         case ReportReason.notPaying:
-            ["Not paying on time", "Not paying their share", "Left a Jam'iya after receiving the payout"]
+            ["Not paying on time", "Not paying their share", "Stopped paying after receiving the payout"]
         case ReportReason.fakeProof:
             ["Recording payments that weren't made", "Fake or misleading information"]
         case ReportReason.fakeGroup, ReportReason.wrongInfo:

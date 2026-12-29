@@ -78,7 +78,8 @@ final class AdminAccountsViewModel {
         return users
             .filter { user in
                 switch filter {
-                case .all: true
+                // "Users" are members only: admins are in their own tab (29 Dec, Sarah).
+                case .all: user.role != .admin
                 case .restricted: user.isLimited(at: now)
                 case .admins: user.role == .admin
                 case .deactivated: user.role == .admin && deactivated.contains(user.id)

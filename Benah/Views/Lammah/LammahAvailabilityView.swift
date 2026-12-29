@@ -162,12 +162,13 @@ struct LammahAvailabilityView: View {
             LammahChosenPlaceCard(lammah: lammah)
             LammahSelectAllRow { selectAll() }
                 .disabled(isSaving)
-            LammahCalendar(month: $month,
+            LammahCalendar(style: .compact,
+                           month: $month,
                            isEnabled: { offered.contains(BenahTime.startOfDay($0)) },
                            isSelected: { !answeredWithoutDays && days[$0] != nil },
                            onTap: { day in toggle(day) },
                            selectedLegend: "Your availability",
-                           availableLegend: lammah.approach == .placeFirst ? "Place is free" : "Offered days",
+                           availableLegend: lammah.approach == .placeFirst ? "Place is free" : "Proposed days",
                            pickCount: { pickCount(on: $0) })
             LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
                 .disabled(isSaving)

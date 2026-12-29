@@ -130,7 +130,9 @@ struct LammahSelectAllRow: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             Spacer(minLength: Space.s8)
-            Button(action: onSelectAll) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { onSelectAll() }
+            } label: {
                 Text("Select all")
                     .benahFont(.labelM)
                     .foregroundStyle(Color.benah.brandNavy)
@@ -142,47 +144,57 @@ struct LammahSelectAllRow: View {
     }
 }
 
-/// The two answers that aren't days, side by side under the calendar. Picking one clears the other.
+/// The two answers that aren't days, as two rows of one card under the calendar.
+/// Only one can be on, and tapping it again turns it off.
 struct LammahAnswerOptions: View {
     @Binding var noneWork: Bool
     @Binding var notSure: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            HStack(spacing: Space.s8) {
-                choice("None work for me", icon: .close, isOn: noneWork) {
-                    noneWork.toggle()
-                    if noneWork { notSure = false }
-                }
-                choice("Not sure yet", icon: .clock, isOn: notSure) {
-                    notSure.toggle()
-                    if notSure { noneWork = false }
-                }
+        VStack(spacing: 0) {
+            row("None work for me", detail: "I'm unavailable on the proposed dates.",
+                icon: .calendarMinus, isOn: noneWork) {
+                noneWork.toggle()
+                if noneWork { notSure = false }
             }
-            if notSure {
-                Text("You won't vote. You'll be told what's decided.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
+            // Starts where the text starts, as in an iOS list.
+            Divider().padding(.leading, Space.s16 + 24 + Space.s12)
+            row("Not sure yet", detail: "I won't vote yet.", icon: .clock, isOn: notSure) {
+                notSure.toggle()
+                if notSure { noneWork = false }
             }
         }
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
-    private func choice(_ title: String, icon: BenahIcon, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                BenahIconView(isOn ? .check : icon, size: 14)
-                Text(title)
-                    .benahFont(.labelM)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+    private func row(_ title: String, detail: String, icon: BenahIcon, isOn: Bool,
+                     action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
+            HStack(spacing: Space.s12) {
+                BenahIconView(icon, size: 18)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: Space.s8)
+                RadioView(isSelected: isOn)
             }
-            .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.textPrimary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(isOn ? Color.benah.brandNavySolid : Color.benah.bgSurface, in: Capsule())
-            .overlay { Capsule().strokeBorder(isOn ? Color.clear : Color.benah.borderStrong, lineWidth: 1) }
-            .contentShape(Capsule())
+            .padding(.horizontal, Space.s16)
+            .padding(.vertical, Space.s12)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
@@ -245,6 +257,11 @@ struct LammahSplitPicker: View {
 /// A month of days to tap. The screen decides which days can be tapped, which are picked
 /// and what happens on a tap, so the same grid works for every Lammah calendar.
 struct LammahCalendar: View {
+    /// `.standard`: round days. `.compact`: tighter rows of rounded squares, with the number of
+    /// people inside the square ("When are you free?").
+    enum Style { case standard, compact }
+    var style: Style = .standard
+
     /// Any day in the month being shown.
     @Binding var month: Date
     /// Show the "All" column of checkboxes that pick a whole week.
@@ -256,12 +273,13 @@ struct LammahCalendar: View {
     var onToggleWeek: ([Date], Bool) -> Void = { _, _ in }
     var selectedLegend: String = "Selected"
     var availableLegend: String = "Available"
-    /// How many people picked a day, shown under its number. nil = no counts on this calendar.
+    /// How many people picked a day, shown with its number. nil = no counts on this calendar.
     var pickCount: ((Date) -> Int)? = nil
     /// Grey circles mark the days that can be tapped. Off when every coming day can be.
     var highlightsEnabled: Bool = true
 
     private var calendar: Calendar { BenahTime.calendar }
+    private var isCompact: Bool { style == .compact }
 
     private var firstOfMonth: Date {
         calendar.date(from: calendar.dateComponents([.year, .month], from: month)) ?? month
@@ -294,7 +312,7 @@ struct LammahCalendar: View {
     private let weekdayLetters = ["S", "M", "T", "W", "T", "F", "S"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
+        VStack(alignment: .leading, spacing: isCompact ? Space.s8 : Space.s12) {
             header
             HStack(spacing: 4) {
                 if showsWeekBoxes {
@@ -308,7 +326,7 @@ struct LammahCalendar: View {
             .foregroundStyle(Color.benah.textSecondary)
             .accessibilityHidden(true)
 
-            VStack(spacing: 6) {
+            VStack(spacing: isCompact ? 2 : 6) {
                 ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                     HStack(spacing: 4) {
                         if showsWeekBoxes { weekBox(week) }
@@ -321,8 +339,9 @@ struct LammahCalendar: View {
                 }
             }
             legend
+                .padding(.top, isCompact ? Space.s4 : 0)
         }
-        .padding(Space.s16)
+        .padding(isCompact ? Space.s12 : Space.s16)
         .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
@@ -343,7 +362,7 @@ struct LammahCalendar: View {
         } label: {
             BenahIconView(icon, size: 14)
                 .foregroundStyle(enabled ? Color.benah.textPrimary : Color.benah.textTertiary)
-                .frame(width: 36, height: 36)
+                .frame(width: isCompact ? 32 : 36, height: isCompact ? 32 : 36)
                 .background(Color.benah.bgSunken, in: Circle())
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -363,7 +382,54 @@ struct LammahCalendar: View {
             .accessibilityLabel("Whole week")
     }
 
+    @ViewBuilder
     private func cell(_ day: Date) -> some View {
+        if isCompact { squareCell(day) } else { roundCell(day) }
+    }
+
+    /// Three looks: can't be picked (faded number), proposed (grey square), mine (terracotta).
+    private func squareCell(_ day: Date) -> some View {
+        let enabled = isEnabled(day)
+        let selected = isSelected(day)
+        let count = pickCount?(day) ?? 0
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) { onTap(day) }
+        } label: {
+            VStack(spacing: 0) {
+                Text("\(calendar.component(.day, from: day))")
+                    .benahFont(enabled ? .bodyMStrong : .bodyM)
+                    .foregroundStyle(selected ? Color.benah.textOnBrand
+                                     : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
+                if pickCount != nil && enabled && count > 0 {
+                    HStack(spacing: 2) {
+                        BenahIconView(.user, size: 8)
+                        Text("\(count)").benahFont(.labelS)
+                    }
+                    .foregroundStyle(selected ? Color.benah.textOnBrand : Color.benah.textSecondary)
+                }
+            }
+            .opacity(enabled ? 1 : 0.5)
+            .frame(maxWidth: 40, minHeight: pickCount == nil ? 38 : 42)
+            .background {
+                let square = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                if selected {
+                    square.fill(Color.benah.lammahSolid)
+                } else if enabled && highlightsEnabled {
+                    square.fill(Color.benah.bgSunken)
+                }
+            }
+            // The square is smaller than the tap area around it.
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(day.lammahLongDay)
+        .accessibilityValue(enabled ? pickCount.map { "picked by \($0(day))" } ?? "" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func roundCell(_ day: Date) -> some View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
         return Button { onTap(day) } label: {
@@ -419,7 +485,8 @@ struct LammahCalendar: View {
 
     private func legendItem(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 10, height: 10)
+            RoundedRectangle(cornerRadius: isCompact ? 3 : 5, style: .continuous)
+                .fill(color).frame(width: 10, height: 10)
             Text(text).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
         }
     }

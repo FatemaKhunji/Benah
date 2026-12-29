@@ -257,7 +257,8 @@ struct CreateLammahFlow: View {
                 for day in offeredTimes.keys { myTimes[day] = myTimes[day] ?? offeredParts(on: day) }
             }
             .disabled(isSaving)
-            LammahCalendar(month: $month,
+            LammahCalendar(style: .compact,
+                           month: $month,
                            isEnabled: { offeredTimes[$0] != nil },
                            isSelected: { !noneWork && !notSure && myTimes[$0] != nil },
                            onTap: { day in
@@ -266,7 +267,7 @@ struct CreateLammahFlow: View {
                                if myTimes[day] != nil { myTimes[day] = nil } else { myTimes[day] = offeredParts(on: day) }
                            },
                            selectedLegend: "Your availability",
-                           availableLegend: approach == .dateFirst ? "Picked days" : "Place is free")
+                           availableLegend: approach == .dateFirst ? "Proposed days" : "Place is free")
             LammahAnswerOptions(noneWork: $noneWork, notSure: $notSure)
                 .disabled(isSaving)
             if !noneWork && !notSure && !myTimes.isEmpty {

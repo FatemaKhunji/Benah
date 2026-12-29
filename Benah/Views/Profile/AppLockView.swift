@@ -22,6 +22,10 @@ struct AppLockView: View {
     @State private var showPad = false
     @State private var counting = false
 
+    /// Navy in light mode and the dark navy the app already uses in dark mode: `brandNavy` turns bright blue in
+    /// dark mode, which is wrong behind a white logo and white text.
+    private static let navy = Color(lightHex: 0x263D60, darkHex: 0x18314B)
+
     private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
 
     private var status: String {
@@ -36,7 +40,7 @@ struct AppLockView: View {
 
     var body: some View {
         ZStack {
-            Color.benah.brandNavy.ignoresSafeArea()
+            Self.navy.ignoresSafeArea()
             VStack(spacing: Space.s16) {
                 Image("LaunchLogo")
                     .resizable()
@@ -126,7 +130,7 @@ struct AppLockView: View {
             if failed {
                 Button("Unlock") { Task { await unlock() } }
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.brandNavy)
+                    .foregroundStyle(Self.navy)
                     .padding(.horizontal, Space.s24)
                     .padding(.vertical, Space.s12)
                     .background(.white, in: Capsule())

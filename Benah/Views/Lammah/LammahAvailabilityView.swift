@@ -5,7 +5,7 @@
 //
 // Shown inside LammahDetailView while the Lammah is collecting availability.
 //   Member: tap the days I can make on the calendar (only the days the host offered), change the
-//           parts of a day with the pencil, then "Save my days" (or "Select all days", or tick
+//           parts of a day with the pencil, then "Save" (or "Select all days", or tick
 //           "None of these days work for me" or "Not sure yet"). After saving I stay on the page,
 //           which shows my days and "Change my picks".
 //   Host:   the same, and the host also sees who has shared, "Send a reminder", "Edit free days"
@@ -392,9 +392,7 @@ struct LammahAvailabilityView: View {
     }
 
     private var saveTitle: String {
-        if answeredWithoutDays { return "Send my answer" }
-        let count = sortedDays.count
-        return count == 0 ? "Save my days" : "Save \(count) \(count == 1 ? "day" : "days")"
+        answeredWithoutDays ? "Send my answer" : "Save"
     }
 
     private var needsDecision: Bool { isHost && !showEditor && lammah.needsHostDayDecision }
@@ -667,8 +665,10 @@ struct LammahAvailabilityView: View {
                 .buttonStyle(.benah(.primary))
                 .disabled((days.isEmpty && !answeredWithoutDays) || isSaving)
                 if hasShared {
-                    Button("Cancel") { isEditing = false }
-                        .buttonStyle(.benah(.tertiary))
+                    Button { isEditing = false } label: {
+                        Text("Cancel").foregroundStyle(Color.benah.danger)
+                    }
+                    .buttonStyle(.benah(.tertiary))
                         .disabled(isSaving)
                 }
             }

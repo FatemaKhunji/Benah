@@ -53,7 +53,6 @@ struct JamiyaRoundView: View {
         .benahScreenBackground()
         .navigationTitle("Round \(round)")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya], myId: myId)
         .keepsUpToDate($jamiya)

@@ -50,7 +50,6 @@ struct LammahDetailView: View {
         .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: lammahId) }
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .toolbar {
             if let lammah, let day = lammah.confirmedDate {
                 ToolbarItem(placement: .topBarTrailing) {

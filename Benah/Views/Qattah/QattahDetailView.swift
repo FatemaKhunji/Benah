@@ -48,8 +48,6 @@ struct QattahDetailView: View {
         // Solid bar so the page doesn't scroll under the title (like the Jam'iya page).
         .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        // The buttons are pinned to the bottom, where the tab bar would be.
-        .hidesBenahTabBar()
         .toolbar {
             if viewModel?.qattah != nil {
                 ToolbarItem(placement: .topBarTrailing) {

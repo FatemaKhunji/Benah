@@ -53,7 +53,6 @@ struct JamiyaDetailView: View {
         .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(HidesTabBarUntilLeaving())
         .task { await listen() }
     }
 
@@ -81,97 +80,6 @@ struct JamiyaDetailView: View {
                 isStale = true
                 try? await Task.sleep(for: .seconds(5))
             }
-        }
-    }
-}
-
-/// Hides the floating tab bar like `.hidesBenahTabBar()`, but gives it back as soon as going back
-/// is certain, so it returns together with the page behind. (`.onDisappear` alone runs only once
-/// the page has finished sliding away, so the bar came in late.)
-private struct HidesTabBarUntilLeaving: ViewModifier {
-    @Environment(TabBarVisibility.self) private var tabBar: TabBarVisibility?
-    /// This screen's own 1 in `hidingScreens`: added once, taken back once.
-    @State private var isHiding = false
-
-    func body(content: Content) -> some View {
-        content
-            .background(LeavingWatcher { isLeaving in
-                if isLeaving {
-                    withAnimation(.easeOut(duration: 0.25)) { show() }
-                } else {
-                    hide()
-                }
-            })
-            .onAppear { hide() }
-            .onDisappear { show() }
-    }
-
-    private func hide() {
-        guard !isHiding else { return }
-        isHiding = true
-        tabBar?.hidingScreens += 1
-    }
-
-    private func show() {
-        guard isHiding else { return }
-        isHiding = false
-        if let tabBar { tabBar.hidingScreens = max(0, tabBar.hidingScreens - 1) }
-    }
-}
-
-/// Says when the page it's in is going back: right away for the back arrow, and for a slide from
-/// the edge once the finger lets go far enough. A slide that is let go too early says nothing.
-///
-/// 📘 Learning note: SwiftUI doesn't tell us about a slide in progress, but UIKit does. An
-/// invisible view controller inside the page hears `viewWillDisappear` and asks the transition.
-private struct LeavingWatcher: UIViewControllerRepresentable {
-    let onChange: (Bool) -> Void
-
-    func makeUIViewController(context: Context) -> Watcher { Watcher() }
-    func updateUIViewController(_ watcher: Watcher, context: Context) { watcher.onChange = onChange }
-
-    final class Watcher: UIViewController {
-        var onChange: ((Bool) -> Void)?
-
-        override func viewDidLoad() {
-            super.viewDidLoad()
-            view.isUserInteractionEnabled = false
-            view.backgroundColor = .clear
-        }
-
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            // Not when another page opens on top of this one.
-            guard isGoingBack, let transition = navigation?.transitionCoordinator ?? transitionCoordinator else { return }
-            if transition.isInteractive {
-                transition.notifyWhenInteractionChanges { [weak self] context in
-                    if !context.isCancelled { self?.onChange?(true) }
-                }
-            } else {
-                // After this update, so the page behind has already asked to hide the bar if it does.
-                DispatchQueue.main.async { [weak self] in self?.onChange?(true) }
-            }
-            // Caught and dragged back while it was still moving: this page stays after all.
-            transition.animate(alongsideTransition: nil) { [weak self] context in
-                if context.isCancelled { self?.onChange?(false) }
-            }
-        }
-
-        /// Remembered while on screen: on the way out, the page may already have left its parents.
-        private weak var navigation: UINavigationController?
-        private weak var page: UIViewController?
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            var top: UIViewController = self
-            while let parent = top.parent, !(parent is UINavigationController) { top = parent }
-            page = top
-            navigation = top.parent as? UINavigationController
-        }
-
-        private var isGoingBack: Bool {
-            guard let page, let navigation else { return false }
-            return !navigation.viewControllers.contains(page)
         }
     }
 }

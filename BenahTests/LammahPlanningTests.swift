@@ -75,6 +75,14 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.countedPickers(on: day(1)), ["b"])
     }
 
+    func testAPlaceFirstHostIsNotWaitedForInADateVote() {
+        var l = dateVote(votes: ["b": 1])
+        l.approach = .placeFirst
+        XCTAssertFalse(l.votesOnDate("a"))
+        XCTAssertFalse(l.waitingForDateVote.contains("a"))
+        XCTAssertFalse(l.dateVoterIds.contains("a"))
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

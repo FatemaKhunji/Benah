@@ -133,6 +133,12 @@ struct LammahDateVoteView: View {
                         resultRow(option, maxVotes: lammah.dateVoteOptions.first?.votes ?? 0)
                     }
                 }
+            } else if !iVote {
+                VStack(spacing: Space.s12) {
+                    ForEach(lammah.dateVoteOptions) { option in
+                        resultRow(option, maxVotes: lammah.dateVoteOptions.first?.votes ?? 0)
+                    }
+                }
             } else {
                 if iMustRevote {
                     LammahPlanBanner(title: "It's a tie: choose again", tone: .warning)
@@ -181,7 +187,7 @@ struct LammahDateVoteView: View {
 
     /// Host only: who has voted, and a reminder for the ones who haven't.
     private var progressCard: some View {
-        let voters = lammah.votingMemberIds
+        let voters = lammah.dateVoterIds
         let done = voters.count - lammah.waitingForDateVote.count
         let waitingOthers = lammah.waitingForDateVote.filter { $0 != myId }
         return VStack(alignment: .leading, spacing: Space.s12) {
@@ -192,9 +198,10 @@ struct LammahDateVoteView: View {
                 .tint(Color.benah.lammahSolid)
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
-                ForEach(Array(lammah.memberIds.enumerated()), id: \.element) { index, id in
+                let listed = lammah.memberIds.filter(lammah.votesOnDate)
+                ForEach(Array(listed.enumerated()), id: \.element) { index, id in
                     voterRow(id)
-                        .overlay(alignment: .bottom) { if index < lammah.memberIds.count - 1 { Divider() } }
+                        .overlay(alignment: .bottom) { if index < listed.count - 1 { Divider() } }
                 }
             }
             if !waitingOthers.isEmpty {
@@ -440,7 +447,7 @@ struct LammahDateVoteView: View {
     private var showsBottomBar: Bool {
         if lammah.isDateVoteClosed { return hasDecision }
         if waitingForRevote { return isHost }
-        return !iAmUnavailable && !iSkipped
+        return iVote && !iAmUnavailable && !iSkipped
     }
 
     @ViewBuilder

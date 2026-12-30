@@ -239,8 +239,8 @@ struct LammahHomeView: View {
         case .collectingAvailability:
             return "\(lammah.answeredAvailabilityCount) of \(lammah.memberCount) shared their days"
         case .dateVote:
-            let voted = lammah.memberIds.filter { lammah.hasVotedOnDate($0) }.count
-            return "\(voted) of \(lammah.memberCount) voted"
+            let voters = lammah.memberIds.filter(lammah.votesOnDate)
+            return "\(voters.filter { lammah.hasVotedOnDate($0) }.count) of \(voters.count) voted"
         case .venueVote:
             guard lammah.isVenueVoteOpen else {
                 return lammah.isHost(myId) ? "Add places to vote on" : "Waiting for places to vote on"

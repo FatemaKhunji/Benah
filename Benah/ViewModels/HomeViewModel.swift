@@ -352,10 +352,12 @@ struct HomeActivity: Identifiable, Hashable {
             needsAction = !lammah.hasSharedAvailability(uid)
         case .dateVote:
             let voted = lammah.participantIds.filter { lammah.hasVotedOnDate($0) }.count
-            subtitle = "Date vote · \(voted) of \(total) voted"
+            let voters = lammah.approach == .placeFirst ? total - 1 : total // the host doesn't vote
+            subtitle = "Date vote · \(voted) of \(voters) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnDate(uid) || lammah.needsRevote(uid))
+            needsAction = lammah.votesOnDate(uid) && !lammah.skipped.contains(uid)
+                && (!lammah.hasVotedOnDate(uid) || lammah.needsRevote(uid))
         case .venueVote:
             let day = lammah.confirmedDate.map { "\($0.lammahShortDay) · " } ?? ""
             subtitle = "\(day)Place vote · \(lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }.count) of \(total) voted"

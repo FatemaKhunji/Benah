@@ -20,8 +20,16 @@ struct PaymentDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     /// The picture the share icon sends. It is made again once the other person's name is known.
     @State private var sharePicture: Image?
+    /// A Jam'iya keeps the reference and photo apart from the payment, so they are loaded here.
+    @State private var jamiyaProof: JamiyaPaymentProof?
     private var names: MemberNames { .shared }
     private var record: PaymentRecord { entry.record }
+
+    private var reference: String? { record.reference ?? jamiyaProof?.reference }
+    private var screenshot: UIImage? {
+        (record.screenshotBase64 ?? jamiyaProof?.imageBase64)
+            .flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
+    }
 
     private var otherName: String? { otherId.map { names.name($0) } }
     private var title: String { groupName ?? record.module.displayName }
@@ -66,6 +74,11 @@ struct PaymentDetailView: View {
         .trackScreen("Payment details")
         .task {
             if let otherId { await names.load([otherId], from: session.store) }
+            // Cash has none, and an older payment may not have one: then there is just nothing to show.
+            if record.module == .jamiya, jamiyaProof == nil {
+                jamiyaProof = try? await session.store.get(JamiyaPaymentProof.self,
+                                                           at: FirestorePath.paymentProof(record.groupId, record.id))
+            }
             makeSharePicture()
         }
         // Light or dark mode changed while the screen is open: draw the picture again.
@@ -97,13 +110,13 @@ struct PaymentDetailView: View {
                     Text(record.method.title)
                 })
                 row("Date", Text(dateText))
-                if let reference = record.reference, !reference.isEmpty {
+                if let reference, !reference.isEmpty {
                     row("Reference", Text(reference))
                 }
             }
             .benahCard()
 
-            if let image = record.screenshotBase64.flatMap({ Data(base64Encoded: $0) }).flatMap(UIImage.init(data:)) {
+            if let image = screenshot {
                 if showsScreenshotButton {
                     PaymentScreenshotButton(image: image)
                 } else {

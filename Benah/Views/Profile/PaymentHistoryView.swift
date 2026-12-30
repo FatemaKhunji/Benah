@@ -43,9 +43,9 @@ struct PaymentHistoryView: View {
             PaymentHistorySkeleton()
         } else if let message = viewModel.errorMessage {
             ErrorStateView(message: message) { await viewModel.load() }
-        } else if viewModel.history.records.isEmpty {
+        } else if viewModel.history.isEmpty {
             EmptyStateView(icon: .card, title: "No payments yet",
-                           message: "When you pay in a Jam'iya or a Qattah, it shows up here.")
+                           message: "When you pay or get paid in a Jam'iya or a Qattah, it shows up here.")
         } else {
             List {
                 Section {
@@ -68,19 +68,27 @@ struct PaymentHistoryView: View {
                 Section("Payments") {
                     PaymentFilterBar(
                         module: Binding(get: { viewModel.moduleFilter }, set: { viewModel.moduleFilter = $0 }),
-                        status: Binding(get: { viewModel.statusFilter }, set: { viewModel.statusFilter = $0 })
+                        status: Binding(get: { viewModel.statusFilter }, set: { viewModel.statusFilter = $0 }),
+                        direction: Binding(get: { viewModel.directionFilter }, set: { viewModel.directionFilter = $0 })
                     )
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     let payments = monthPayments(viewModel)
                     if payments.isEmpty {
-                        Text(viewModel.moduleFilter == nil && viewModel.statusFilter == nil
+                        Text(viewModel.moduleFilter == nil && viewModel.statusFilter == nil && viewModel.directionFilter == nil
                              ? "No payments in this month."
                              : "No payments match these filters.")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     } else {
-                        ForEach(payments) { PaymentRow(record: $0, groupName: viewModel.groupNames[$0.groupId]) }
+                        ForEach(payments) { entry in
+                            NavigationLink {
+                                PaymentDetailView(entry: entry, groupName: viewModel.groupNames[entry.record.groupId],
+                                                  otherId: viewModel.counterpartId(of: entry))
+                            } label: {
+                                PaymentRow(entry: entry, groupName: viewModel.groupNames[entry.record.groupId])
+                            }
+                        }
                     }
                 }
             }
@@ -145,10 +153,11 @@ struct PaymentHistoryView: View {
         .buttonStyle(.plain)
     }
 
-    private func monthPayments(_ viewModel: PaymentHistoryViewModel) -> [PaymentRecord] {
-        viewModel.history.payments(inMonthOf: viewModel.selectedMonth,
-                                   module: viewModel.moduleFilter,
-                                   status: viewModel.statusFilter)
+    private func monthPayments(_ viewModel: PaymentHistoryViewModel) -> [PaymentEntry] {
+        viewModel.history.entries(inMonthOf: viewModel.selectedMonth,
+                                  module: viewModel.moduleFilter,
+                                  status: viewModel.statusFilter,
+                                  direction: viewModel.directionFilter)
     }
 
     private func monthPicker(_ viewModel: PaymentHistoryViewModel) -> some View {
@@ -192,20 +201,19 @@ struct PaymentHistoryView: View {
 // MARK: - One payment
 
 private struct PaymentRow: View {
-    let record: PaymentRecord
+    let entry: PaymentEntry
     let groupName: String?
+    private var record: PaymentRecord { entry.record }
+
+    /// The list only shows the name, the amount and the status. Everything else is on the
+    /// payment's own screen, one tap away.
     var body: some View {
         HStack(spacing: Space.s12) {
             PaymentMethodIcon(method: record.method)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Text(detailText)
-                    .accessibilityLabel("\(detailText), \(record.method.title)")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
+            Text(groupName ?? record.module.displayName)
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+                .lineLimit(1)
             Spacer()
             VStack(alignment: .trailing, spacing: Space.s4) {
                 Text(record.amount.formatted())
@@ -218,35 +226,21 @@ private struct PaymentRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var title: String {
-        groupName ?? record.module.displayName
-    }
-
-    private var detailText: String {
-        var parts = [record.module.displayName]
-        if let round = record.round { parts.append("Round \(round)") }
-        parts.append(dateText)
-        return parts.joined(separator: " · ")
-    }
-
-    private var dateText: String {
-        let style = Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: BenahTime.timeZone)
-        return record.createdAt.formatted(style)
-    }
-
     private var statusText: String {
+        if entry.direction == .received { return "Received" }
         switch record.status {
-        case .succeeded: "Paid"
-        case .processing: "Processing"
-        case .failed: "Failed"
+        case .succeeded: return "Paid"
+        case .processing: return "Processing"
+        case .failed: return "Failed"
         }
     }
 
     private var statusTone: BadgeTone {
+        if entry.direction == .received { return .success }
         switch record.status {
-        case .succeeded: .success
-        case .processing: .warning
-        case .failed: .danger
+        case .succeeded: return .success
+        case .processing: return .warning
+        case .failed: return .danger
         }
     }
 }

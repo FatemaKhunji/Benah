@@ -11,6 +11,8 @@ struct QattahEditPeopleSheet: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel: QattahSetupViewModel
+    @State private var search = ContactSearch()
+    @State private var confirmRemoving = false
 
     init(detail: QattahDetailViewModel, qattah: Qattah) {
         self.detail = detail
@@ -19,25 +21,34 @@ struct QattahEditPeopleSheet: View {
     }
 
     private var hasChanges: Bool {
-        viewModel.selectedIds != Set(qattah.participantIds.filter { $0 != qattah.hostId })
+        viewModel.selectedIds != Set(qattah.currentIds.filter { $0 != qattah.hostId })
+    }
+
+    /// In it now, and taken out here.
+    private var removedIds: [String] {
+        qattah.currentIds.filter { $0 != qattah.hostId && !viewModel.selectedIds.contains($0) }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    QattahAddPeople(viewModel: viewModel)
+                    QattahAddPeople(viewModel: viewModel, search: search)
                     if qattah.kind == .custom, !viewModel.selectedIds.isEmpty {
                         QattahCustomAmounts(viewModel: viewModel)
                     }
-                    Text(note)
-                        .benahFont(.caption)
-                        .foregroundStyle(hasChanges && viewModel.peopleProblem != nil ? Color.benah.danger
-                                                                                      : Color.benah.textSecondary)
+                    if hasChanges, let problem = viewModel.peopleError {
+                        QattahFieldError(text: problem)
+                    } else {
+                        Text(note)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
                 }
                 .padding(Space.s20)
             }
             .scrollDismissesKeyboard(.interactively)
+            .contactSuggestions(search)
             .benahScreenBackground()
             .navigationTitle("Edit people")
             .navigationBarTitleDisplayMode(.inline)
@@ -46,11 +57,20 @@ struct QattahEditPeopleSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(detail.isWorking ? "Saving…" : "Save") { save() }
+                    Button(detail.isWorking ? "Saving…" : "Save") {
+                        if removedIds.isEmpty { save() } else { confirmRemoving = true }
+                    }
                         .disabled(!hasChanges || viewModel.peopleProblem != nil || detail.isWorking)
                 }
             }
             .task(id: viewModel.selectedIds) { await viewModel.loadNames() }
+            .alert("Remove \(removedIds.count == 1 ? detail.name(for: removedIds[0]) : "\(removedIds.count) people")?",
+                   isPresented: $confirmRemoving) {
+                Button("Remove", role: .destructive) { save() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(detail.removingNote(removedIds))
+            }
             .alert("Couldn't save", isPresented: Binding(get: { detail.peopleError != nil },
                                                          set: { if !$0 { detail.peopleError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -62,9 +82,8 @@ struct QattahEditPeopleSheet: View {
         .interactiveDismissDisabled(detail.isWorking)
     }
 
-    /// What's wrong, or what saving does.
+    /// What saving does.
     private var note: String {
-        if hasChanges, let problem = viewModel.peopleProblem { return problem }
         switch qattah.kind {
         case .equal:
             guard let share = viewModel.equalShares.values.max() else { return "" }
@@ -81,7 +100,22 @@ struct QattahEditPeopleSheet: View {
             let others = viewModel.participantIds.filter { $0 != qattah.hostId }
             if await detail.setPeople(others, shares: qattah.kind == .custom ? viewModel.customShares : nil) {
                 dismiss()
-                toasts.show("People updated")
+                toasts.showPeopleChange(detail, "People updated")
+            }
+        }
+    }
+}
+
+extension ToastCenter {
+    /// After people changed: with Undo when it can put everything back as it was.
+    func showPeopleChange(_ detail: QattahDetailViewModel, _ text: String) {
+        guard let change = detail.lastPeopleChange else { return show(text) }
+        show(text) {
+            do {
+                try await detail.undo(change)
+                self.show("Undone", tone: .info)
+            } catch {
+                self.show(error.localizedDescription, tone: .danger)
             }
         }
     }

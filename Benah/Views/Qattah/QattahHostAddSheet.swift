@@ -21,9 +21,15 @@ struct QattahHostAddSheet: View {
     @State private var amountText = ""
     @State private var problem: String?
     @State private var busy = false
+    /// Add was tapped without an amount.
+    @State private var showErrors = false
 
     private var amount: Money? { Money(text: amountText) }
     private var isOverMaximum: Bool { (amount ?? .zero) > Qattah.maximum }
+    private var amountError: String? {
+        if isOverMaximum { return "The most you can add at once is \(Qattah.maximum.formatted())." }
+        return showErrors && (amount ?? .zero) <= .zero ? "Enter an amount." : nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -38,13 +44,15 @@ struct QattahHostAddSheet: View {
                                              hugsText: true, startsFocused: true)
                                 .fixedSize()
                         }
+                        .padding(.horizontal, Space.s16)
+                        .padding(.vertical, Space.s4)
+                        .qattahErrorBorder(amountError != nil)
                         quickAmounts
                         Text("to \(qattah.title)")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
-                        if isOverMaximum {
-                            Text("The most you can add at once is \(Qattah.maximum.formatted()).")
-                                .benahFont(.caption).foregroundStyle(Color.benah.danger)
+                        if amountError != nil {
+                            QattahFieldError(text: amountError)
                         } else if let stillNeeded, stillNeeded > .zero {
                             Text("\(stillNeeded.formatted()) still needed.")
                                 .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
@@ -85,7 +93,7 @@ struct QattahHostAddSheet: View {
                         }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(busy || (amount ?? .zero) <= .zero || isOverMaximum)
+                    .disabled(busy)
                 }
             }
         }
@@ -111,6 +119,7 @@ struct QattahHostAddSheet: View {
     }
 
     private func add() async {
+        showErrors = true
         guard let amount, amount > .zero, !isOverMaximum else { return }
         problem = nil
         busy = true

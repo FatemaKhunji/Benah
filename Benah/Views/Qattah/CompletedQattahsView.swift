@@ -62,7 +62,7 @@ struct CompletedQattahsView: View {
                             .foregroundStyle(selectedIds.isEmpty ? Color.benah.textTertiary : Color.benah.danger)
                     }
                     .disabled(selectedIds.isEmpty)
-                    .accessibilityLabel("Delete selected")
+                    .accessibilityLabel("Remove selected")
                     Button { stopSelecting() } label: {
                         BenahIconView(.close, size: 16)
                             .foregroundStyle(Color.benah.textSecondary)
@@ -77,13 +77,15 @@ struct CompletedQattahsView: View {
         .sheet(item: $showPeopleOf) { QattahPeopleSheet(qattah: $0) }
         .alert(removeTitle,
                isPresented: Binding(get: { !toRemove.isEmpty }, set: { if !$0 { toRemove = [] } })) {
-            Button("Delete", role: .destructive) {
+            Button("Remove", role: .destructive) {
                 let items = toRemove
                 Task { await remove(items) }
             }
-            Button("Keep", role: .cancel) { toRemove = [] }
+            Button("Cancel", role: .cancel) { toRemove = [] }
         } message: {
-            Text("They go from your list only. Everyone else still sees them, and the payments stay in your history.")
+            Text(toRemove.count == 1
+                 ? "It goes from your list only. Everyone else still sees it, and the payments stay in your history."
+                 : "They go from your list only. Everyone else still sees them, and the payments stay in your history.")
         }
         .trackScreen("Completed Qattahs")
         // The tab stops listening while this page covers it.
@@ -97,7 +99,7 @@ struct CompletedQattahsView: View {
     private func card(_ row: QattahRow) -> some View {
         // (Plain gestures, like the Lammah tab: a NavigationLink took the drag.)
         SwipeActionsRow(actions: isSelecting ? [] : [
-            SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) { toRemove = [row.qattah] },
+            SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { toRemove = [row.qattah] },
         ], style: .square) {
             QattahCard(row: row, selection: isSelecting ? selectedIds.contains(row.id) : nil) {
                 if isSelecting { tap(row) } else { showPeopleOf = row.qattah }
@@ -113,7 +115,7 @@ struct CompletedQattahsView: View {
     // MARK: - Removing
 
     private var removeTitle: String {
-        toRemove.count == 1 ? "Delete \(toRemove[0].title)?" : "Delete \(toRemove.count) Qattahs?"
+        toRemove.count == 1 ? "Remove \(toRemove[0].title)?" : "Remove \(toRemove.count) Qattahs?"
     }
 
     private func tap(_ row: QattahRow) {
@@ -143,10 +145,27 @@ struct CompletedQattahsView: View {
     private func remove(_ items: [Qattah]) async {
         toRemove = []
         stopSelecting()
+        var removed: [Qattah] = []
         do {
-            for qattah in items { try await viewModel.hide(qattah) }
+            for qattah in items {
+                try await viewModel.hide(qattah)
+                removed.append(qattah)
+            }
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+        guard !removed.isEmpty else { return }
+        let done = removed
+        // The page may be gone by then (nothing left on it): these stay for the undo.
+        let list = viewModel, center = toasts
+        let text = done.count == 1 ? "\(done[0].title) removed" : "\(done.count) Qattahs removed"
+        toasts.show(done.count == items.count ? text : "\(text), the rest couldn't be", reduceMotion: reduceMotion) {
+            do {
+                for qattah in done { try await list.hide(qattah, false) }
+                center.show(done.count == 1 ? "\(done[0].title) is back" : "\(done.count) Qattahs are back", tone: .info)
+            } catch {
+                center.show("Couldn't undo it. Try again later.", tone: .danger)
+            }
         }
     }
 }

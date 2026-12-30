@@ -44,7 +44,7 @@ enum UpNextSync {
                 do {
                     for try await items in store.listen(Qattah.self, in: FirestorePath.qattahs,
                                                         whereArray: "participantIds", contains: uid) {
-                        state.qattahs = items
+                        state.qattahs = items.filter { !$0.hasLeft(uid) }
                         state.publish()
                     }
                 } catch {}

@@ -78,6 +78,11 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     /// People who removed this (finished) Qattah from their own list. It stays for
     /// everyone else, and its payments stay in their history.
     var hiddenFor: [String] = []
+    /// Collections: people who left. They stay in `participantIds`, so what they gave, their
+    /// payment records and the totals stay right. See QattahPeople.swift.
+    var leftIds: [String] = []
+    /// Collections: people who don't want their amount shown in the list of participants.
+    var hiddenAmountIds: [String] = []
     var createdAt: Date = .now
 
     var collected: Money { paid.values.reduce(.zero, +) }
@@ -133,7 +138,7 @@ extension Qattah {
     /// collection never asks: it has no goal to reach, so the host ends it when they like.
     var stillToAgree: [String] {
         guard kind != .flexible, !isSettled else { return [] }
-        return participantIds.filter {
+        return currentIds.filter {
             $0 != hostId && (paid[$0] ?? .zero) > .zero && !closeApprovals.contains($0)
         }
     }
@@ -283,6 +288,8 @@ extension Qattah {
         closeRequestedAt = try c.decodeIfPresent(Date.self, forKey: .closeRequestedAt)
         closeApprovals = try c.decodeIfPresent([String].self, forKey: .closeApprovals) ?? []
         hiddenFor = try c.decodeIfPresent([String].self, forKey: .hiddenFor) ?? []
+        leftIds = try c.decodeIfPresent([String].self, forKey: .leftIds) ?? []
+        hiddenAmountIds = try c.decodeIfPresent([String].self, forKey: .hiddenAmountIds) ?? []
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? .now
     }
 }

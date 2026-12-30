@@ -16,9 +16,13 @@ struct QattahDetailView: View {
     let title: String
 
     @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: QattahDetailViewModel?
     @State private var showReport = false
     @State private var showEditPeople = false
+    @State private var confirmLeave = false
 
     var body: some View {
         Group {
@@ -52,12 +56,16 @@ struct QattahDetailView: View {
             if viewModel?.qattah != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        // Until someone else has paid.
-                        if let viewModel, viewModel.isHost, viewModel.qattah?.canEditPeople == true {
-                            Button { showEditPeople = true } label: { Label("Edit people", systemImage: "person.2") }
-                                .disabled(session.isLimited)
-                        }
+                        if let viewModel { menuItems(viewModel) }
                         ReportProblemMenuItem(isPresented: $showReport)
+                        if let viewModel, viewModel.canLeave {
+                            Button(role: .destructive) {
+                                // A payment waits for the host: say so instead of asking.
+                                if let problem = viewModel.leaveProblem { viewModel.errorMessage = problem } else { confirmLeave = true }
+                            } label: {
+                                Label("Leave Qattah", systemImage: "rectangle.portrait.and.arrow.right")
+                            }
+                        }
                     } label: {
                         BenahIconView(.more, size: 18)
                     }
@@ -76,11 +84,62 @@ struct QattahDetailView: View {
                 QattahEditPeopleSheet(detail: viewModel, qattah: qattah)
             }
         }
+        .alert("Leave Qattah?", isPresented: $confirmLeave) {
+            Button("Leave", role: .destructive) { Task { await leave() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(viewModel?.leavingNote ?? "")
+        }
         .trackScreen("Qattah detail")
         .task(id: qattahId) {
             let model = QattahDetailViewModel(qattahId: qattahId, session: session)
             viewModel = model
             await model.start()
+        }
+    }
+
+    // MARK: ⋯
+
+    @ViewBuilder
+    private func menuItems(_ viewModel: QattahDetailViewModel) -> some View {
+        // Splits only, and only while someone still has to pay.
+        if viewModel.isHost, viewModel.isOpen, !viewModel.unpaidIds.isEmpty {
+            Button {
+                Task { if let text = await viewModel.remind() { toasts.show(text, reduceMotion: reduceMotion) } }
+            } label: {
+                Label("Remind all", systemImage: "bell.badge")
+            }
+            // Off for an hour once everyone was reminded.
+            .disabled(viewModel.remindableIds.isEmpty || viewModel.isWorking || !Connectivity.shared.isOnline)
+        }
+        // Until someone else has paid.
+        if viewModel.isHost, viewModel.qattah?.canEditPeople == true {
+            Button { showEditPeople = true } label: { Label("Edit people", systemImage: "person.2") }
+                .disabled(session.isLimited)
+        }
+        if viewModel.canHideAmount {
+            let hides = viewModel.hidesMyAmount
+            Button {
+                Task { if let text = await viewModel.setHidesMyAmount(!hides) { toasts.show(text, reduceMotion: reduceMotion) } }
+            } label: {
+                Label(hides ? "Show my contribution amount" : "Hide my contribution amount",
+                      systemImage: hides ? "eye" : "eye.slash")
+            }
+        }
+    }
+
+    private func leave() async {
+        guard let viewModel, let title = viewModel.qattah?.title, await viewModel.leave() else { return }
+        // This page is gone by the time Undo is tapped: the service and the toasts aren't.
+        let service = QattahInvitationService(session: session), id = qattahId, toasts = toasts
+        dismiss()
+        toasts.show("You left \(title)", reduceMotion: reduceMotion) {
+            do {
+                try await service.undoLeave(id)
+                toasts.show("You're back in \(title)", tone: .info)
+            } catch {
+                toasts.show("Couldn't undo it. Ask the host to invite you again.", tone: .danger)
+            }
         }
     }
 }
@@ -97,6 +156,10 @@ private struct QattahDetailContent: View {
     /// A payment the host is checking (opens the "Confirm payment" screen).
     @State private var checking: QattahPayment?
     @State private var showMyPayment = false
+    /// The person whose row is slid open.
+    @State private var swiped: String?
+    /// About to be removed, while the confirmation is showing.
+    @State private var removing: String?
 
     private enum PayKind: String, Identifiable {
         case share, contribution, choice
@@ -133,6 +196,21 @@ private struct QattahDetailContent: View {
             .padding(.bottom, Space.s24)
             .frame(maxWidth: 600)
             .frame(maxWidth: .infinity)
+            // A tap anywhere closes the open row, and still does what it does there.
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { closeSwiped() })
+        }
+        .onScrollPhaseChange { _, phase in if phase == .interacting { closeSwiped() } }
+        .task(id: viewModel.isHost) { await viewModel.followReminders() }
+        .alert("Remove \(viewModel.name(for: removing ?? ""))?",
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { id in
+            Button("Remove", role: .destructive) {
+                let name = viewModel.name(for: id)
+                Task { if await viewModel.remove(id) { toasts.showPeopleChange(viewModel, "\(name) removed") } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { id in
+            Text(viewModel.removingNote([id]))
         }
         // Change note 2: the undo bar looks like the app's toasts, but sits at the bottom.
         .overlay(alignment: .bottom) {
@@ -222,7 +300,7 @@ private struct QattahDetailContent: View {
     }
 
     private var closeMessage: String {
-        let after = "Members won't be able to pay or contribute any more."
+        let after = "Members won't be able to pay or contribute any more. You can't undo this."
         if isPicking, !qattah.itemsLeft.isEmpty {
             return "\(qattah.amountLeft.formatted()) of the receipt isn't chosen yet. If you close now, you cover it. \(after)"
         }
@@ -427,25 +505,10 @@ private struct QattahDetailContent: View {
 
     @ViewBuilder
     private var hostButtons: some View {
-        // Once an hour at most, so members aren't flooded.
-        if isSplit, let next = viewModel.nextReminder, !viewModel.unpaidIds.isEmpty {
-            note("Reminder sent. You can remind again at \(next.formatted(date: .omitted, time: .shortened)).")
-        }
         if qattah.closeRequestedAt != nil, !qattah.stillToAgree.isEmpty {
             note("Waiting for \(viewModel.stillToAgreeNames) to agree. Then it closes by itself.")
         }
-        HStack(spacing: Space.s8) {
-            if isSplit {
-                let count = viewModel.unpaidIds.count
-                Button("Remind (\(count))") {
-                    Task {
-                        if let text = await viewModel.remindUnpaid() { toasts.show(text) }
-                    }
-                }
-                .buttonStyle(.benah(.secondary))
-                .disabled(count == 0 || viewModel.nextReminder != nil)
-                .accessibilityLabel(isPicking ? "Remind \(count) who haven't chosen" : "Remind \(count) who haven't paid")
-            }
+        Group {
             if qattah.stillToAgree.isEmpty {
                 Button(isSplit ? "Close Qattah" : "End collection") { confirmClose = true }
                     .buttonStyle(.benah(.destructive))
@@ -504,13 +567,17 @@ private struct QattahDetailContent: View {
 
     // MARK: People
 
-    /// Collections are voluntary, so only the host sees how much each person gave (change note 3).
-    private var showsAmounts: Bool { isSplit || viewModel.isHost }
+    private func closeSwiped() {
+        if swiped != nil { withAnimation(.snappy) { swiped = nil } }
+    }
+
+    /// Collections are voluntary, so only the host sees who gave something (change note 3).
+    private var seesWhoGave: Bool { isSplit || viewModel.isHost }
 
     /// Splits: who still has to pay comes first (the host keeps the top), then the rest
     /// in their original order.
     private var orderedPeople: [String] {
-        guard isSplit else { return qattah.participantIds }
+        guard isSplit else { return qattah.currentIds }
         let unpaid = qattah.participantIds.filter { $0 != qattah.hostId && !qattah.hasPaid($0) }
         let rest = qattah.participantIds.filter { !unpaid.contains($0) && $0 != qattah.hostId }
         return [qattah.hostId] + unpaid + rest
@@ -518,27 +585,53 @@ private struct QattahDetailContent: View {
 
     private var peopleCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            QattahCardTitle(title: "Participants", count: qattah.participantIds.count)
+            QattahCardTitle(title: "Participants", count: qattah.currentIds.count)
             ForEach(orderedPeople, id: \.self) { id in
-                SwipeActionsRow(actions: cashAction(for: id)) { personRow(id) }
+                swipeRow(id)
                 // A collection has no note below, so no line after the last person.
                 if isSplit || id != orderedPeople.last { Divider() }
             }
-            if isPicking {
-                note("Everyone chooses what they had and pays straight away.")
-            } else if viewModel.isHost && isSplit && viewModel.isOpen && !viewModel.unpaidIds.isEmpty {
-                note("Swipe left on a person to mark a cash payment.")
+            if isPicking { note("Everyone chooses what they had and pays straight away.") }
+            if viewModel.isHost && viewModel.isOpen && !viewModel.unpaidIds.isEmpty {
+                note(isPicking ? "Swipe left on a person to remind them."
+                               : "Swipe left on a person to remind them or mark a cash payment.")
+            }
+            if viewModel.isHost, qattah.givenByLeft > .zero {
+                note("The total includes \(qattah.givenByLeft.formatted()) from people who left.")
             }
         }
         .benahCard()
     }
 
-    /// Host: swipe left on someone who hasn't paid to record cash.
-    private func cashAction(for id: String) -> [SwipeAction] {
-        guard viewModel.isHost, viewModel.isOpen, !isPicking, viewModel.unpaidIds.contains(id) else { return [] }
-        return [SwipeAction(title: "Mark paid", icon: .check, tint: Color.benah.success) {
-            Task { await viewModel.markPaid(id) }
-        }]
+    /// Host: slide someone left to remind them, mark cash or remove them, whichever is possible.
+    /// Nothing happens until a button is tapped.
+    @ViewBuilder
+    private func swipeRow(_ id: String) -> some View {
+        let canRemind = viewModel.isHost && viewModel.isOpen && viewModel.unpaidIds.contains(id)
+        let others = otherActions(for: id, isUnpaid: canRemind)
+        if canRemind || !others.isEmpty {
+            RemindSwipeRow(id: id, name: viewModel.name(for: id), isReady: viewModel.nextReminder(for: id) == nil,
+                           openId: $swiped, color: Color.benah.qattahSolid, canRemind: canRemind, others: others,
+                           remind: { Task { if let text = await viewModel.remind(id) { toasts.show(text) } } }) {
+                personRow(id)
+            }
+        } else {
+            personRow(id)
+        }
+    }
+
+    private func otherActions(for id: String, isUnpaid: Bool) -> [SwipeAction] {
+        var actions: [SwipeAction] = []
+        // On a receipt people pay for their own items.
+        if isUnpaid && !isPicking {
+            actions.append(SwipeAction(title: "Mark paid", icon: .check, tint: Color.benah.success) {
+                Task { await viewModel.markPaid(id) }
+            })
+        }
+        if viewModel.canRemove(id) {
+            actions.append(SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { removing = id })
+        }
+        return actions
     }
 
     // MARK: Receipt items (R3)
@@ -616,8 +709,12 @@ private struct QattahDetailContent: View {
                     Text("Hasn't answered yet")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
-                } else if showsAmounts || id == viewModel.uid { // my own amount, always
-                    Text("Gave \(paid.formatted())")
+                } else if qattah.showsAmount(of: id, to: viewModel.uid) { // my own amount, always
+                    Text("Gave \(paid.formatted())" + (id == viewModel.uid && viewModel.hidesMyAmount ? " · hidden from others" : ""))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else if viewModel.isHost {
+                    Text("Amount hidden")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -647,7 +744,7 @@ private struct QattahDetailContent: View {
                 } else {
                     StatusBadge("Unpaid", tone: .warning)
                 }
-            } else if showsAmounts || id == viewModel.uid {
+            } else if seesWhoGave || id == viewModel.uid {
                 if paid == .zero, qattah.waitingPayment(of: id) != nil {
                     waitingBadge
                 } else {
@@ -689,7 +786,7 @@ private struct HowManyRow: View {
             stepButton("plus.circle.fill", "One more \(item.name)", isOn: parts < range.upperBound) { viewModel.step(item, by: 1) }
             Spacer()
             Menu("Share") {
-                ForEach(2...max(2, min(10, viewModel.qattah?.participantIds.count ?? 2)), id: \.self) { people in
+                ForEach(2...max(2, min(10, viewModel.qattah?.currentIds.count ?? 2)), id: \.self) { people in
                     let wanted = wholePieces(parts) + ReceiptItem.partsPerPiece / people
                     Button("One between \(people) people") { viewModel.setParts(wanted, of: item) }
                         .disabled(!range.contains(wanted))

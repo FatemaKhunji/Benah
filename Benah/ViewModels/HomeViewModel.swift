@@ -86,7 +86,7 @@ final class HomeViewModel {
             let stream = session.store.listen(Qattah.self, in: FirestorePath.qattahs,
                                               whereArray: "participantIds", contains: uid)
             for try await items in stream {
-                qattahs = items
+                qattahs = items.filter { !$0.hasLeft(uid) }
                 // Host names for the invitations sheet.
                 let hosts = items.filter { $0.isInvited(uid) }.map(\.hostId)
                 if !hosts.isEmpty { Task { await MemberNames.shared.load(hosts, from: session.store) } }

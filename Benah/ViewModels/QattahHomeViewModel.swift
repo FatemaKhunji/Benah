@@ -15,7 +15,8 @@ struct QattahRow: Identifiable, Hashable {
     enum Badge: Hashable {
         // sent: my payment is waiting for the host. toCheck: payments are waiting for me, the host.
         // Open and closed have no badge: a finished card is faded and in Completed.
-        case unpaid, sent, toCheck, paid, notYet, voteNow, voting
+        // contributed / notContributed: collections, where giving is voluntary.
+        case unpaid, sent, toCheck, paid, contributed, notContributed, voteNow, voting
     }
 
     let qattah: Qattah
@@ -58,8 +59,8 @@ extension Qattah {
     /// Everyone in it, for the circles and the list they open: the host, the others in their
     /// order, and last those who haven't accepted.
     var everyone: [String] {
-        let others = participantIds.filter { $0 != hostId }
-        return participantIds.filter { $0 == hostId }
+        let others = currentIds.filter { $0 != hostId }
+        return currentIds.filter { $0 == hostId }
             + others.filter { !invitedIds.contains($0) } + others.filter { invitedIds.contains($0) }
     }
 }
@@ -113,7 +114,7 @@ final class QattahHomeViewModel {
     /// Each one goes in exactly one section, newest first.
     nonisolated static func makeSections(from qattahs: [Qattah], uid: String) -> QattahHomeSections {
         var sections = QattahHomeSections()
-        let shown = qattahs.filter { !$0.hiddenFor.contains(uid) && !$0.invitedIds.contains(uid) }
+        let shown = qattahs.filter { !$0.hiddenFor.contains(uid) && $0.joinedIds.contains(uid) }
         for qattah in shown.sorted(by: { $0.createdAt > $1.createdAt }) {
             let isHost = qattah.hostId == uid
             let money = money(for: qattah, uid: uid)
@@ -133,19 +134,22 @@ final class QattahHomeViewModel {
     }
 
     /// Removes a finished Qattah from my list only (everyone else still sees it).
-    func hide(_ qattah: Qattah) async throws {
+    /// `isHidden` false is the undo: only my own id changes, whatever happened meanwhile.
+    func hide(_ qattah: Qattah, _ isHidden: Bool = true) async throws {
         guard let uid = session.userId else { return }
         _ = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattah.id)") { latest in
-            if !latest.hiddenFor.contains(uid) { latest.hiddenFor.append(uid) }
+            guard latest.hiddenFor.contains(uid) != isHidden else { return }
+            if isHidden { latest.hiddenFor.append(uid) } else { latest.hiddenFor.removeAll { $0 == uid } }
         }
     }
 
     /// The one badge on a row. The host sees payments to check; a member sees whether
-    /// they've paid (open or closed alike).
+    /// they've paid (open or closed alike). In a collection both see if they gave something.
     private nonisolated static func badge(for qattah: Qattah, uid: String) -> QattahRow.Badge? {
         if qattah.hostId == uid {
             if !qattah.waitingPayments.isEmpty { return .toCheck }
-            return qattah.status == .voting ? .voting : nil
+            if qattah.status == .voting { return .voting }
+            return qattah.isCollection ? contribution(to: qattah, uid: uid) : nil
         }
         if qattah.status == .voting { return qattah.votes[uid] == nil ? .voteNow : .voting }
         switch qattah.kind {
@@ -157,8 +161,14 @@ final class QattahHomeViewModel {
             return .unpaid
         case .target, .flexible:
             if qattah.waitingPayment(of: uid) != nil { return .sent }
-            return (qattah.paid[uid] ?? .zero) > .zero ? .paid : .notYet
+            return contribution(to: qattah, uid: uid)
         }
+    }
+
+    /// Finished, and I gave nothing: nothing to say, because I can't any more.
+    private nonisolated static func contribution(to qattah: Qattah, uid: String) -> QattahRow.Badge? {
+        if (qattah.paid[uid] ?? .zero) > .zero { return .contributed }
+        return qattah.isFinished ? nil : .notContributed
     }
 
     // MARK: - Card text

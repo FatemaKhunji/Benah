@@ -76,7 +76,8 @@ final class QattahHomeSectionsTests: XCTestCase {
     func testTheHostHasNoBadgeUnlessThereIsAPaymentToCheck() {
         for kind in Qattah.Kind.allCases {
             var q = qattah(kind)
-            XCTAssertNil(row(q, "host")?.badge, "\(kind): never unpaid, no Open")
+            // Never unpaid, no Open. In a collection the host can give too.
+            XCTAssertEqual(row(q, "host")?.badge, q.isCollection ? .notContributed : nil, "\(kind)")
             q.payments = waiting("sara", 1000)
             XCTAssertEqual(row(q, "host")?.badge, .toCheck, "\(kind)")
             q.payments = nil
@@ -96,8 +97,36 @@ final class QattahHomeSectionsTests: XCTestCase {
             q.paid["sara"] = Money(fils: 2000)
             XCTAssertEqual(row(q, "sara")?.badge, .paid, "\(kind)")
         }
-        XCTAssertEqual(row(qattah(.target), "sara")?.badge, .notYet, "voluntary: never unpaid")
-        XCTAssertEqual(row(qattah(.flexible), "sara")?.badge, .notYet)
+    }
+
+    func testACollectionSaysIfIGaveSomething() {
+        for kind in [Qattah.Kind.target, .flexible] {
+            for me in ["host", "sara"] {
+                var q = qattah(kind)
+                q.paid["ali"] = Money(fils: 500)
+                XCTAssertEqual(row(q, me)?.badge, .notContributed, "\(kind) \(me): voluntary, never unpaid")
+                q.paid[me] = Money(fils: 1000)
+                XCTAssertEqual(row(q, me)?.badge, .contributed, "\(kind) \(me)")
+                q.paid[me] = nil
+                q.status = .closed
+                XCTAssertNil(row(q, me)?.badge, "\(kind) \(me): too late to give")
+                q.paid[me] = Money(fils: 1000)
+                XCTAssertEqual(row(q, me)?.badge, .contributed, "\(kind) \(me): closed")
+            }
+            var q = qattah(kind)
+            q.payments = waiting("sara", 1000)
+            XCTAssertEqual(row(q, "sara")?.badge, .sent, "only counts once the host confirms it")
+            q.payments?["p"]?.status = .rejected
+            XCTAssertEqual(row(q, "sara")?.badge, .notContributed)
+        }
+    }
+
+    func testOnesILeftAreGone() {
+        var q = qattah(.target)
+        q.leftIds = ["sara"]
+        XCTAssertTrue(sections([q], "sara").isEmpty)
+        XCTAssertEqual(sections([q], "ali").takePart.count, 1)
+        XCTAssertEqual(q.everyone, ["host", "ali"])
     }
 
     func testAFinishedReceiptIChoseNothingFromIsNotUnpaid() {

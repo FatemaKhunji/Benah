@@ -62,7 +62,7 @@ struct QattahInvitationCard: View {
                 Button("Decline", role: .destructive) { send(accept: false) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(hostName) will be notified.")
+                Text("\(hostName) will be notified. To join later you'll need a new invitation.")
             }
     }
 
@@ -87,7 +87,7 @@ struct QattahInvitationView: View {
         InvitationDetailLayout(module: .qattah, title: qattah.title, hostName: hostName, description: "",
                                rows: [
                                    .init(icon: .target, text: qattah.goalText),
-                                   .init(icon: .users, text: "\(qattah.participantIds.count) people, including you"),
+                                   .init(icon: .users, text: "\(qattah.currentIds.count) people, including you"),
                                    .init(icon: .gift, text: "Giving is voluntary. You choose how much."),
                                ],
                                busy: answer.isBusy,

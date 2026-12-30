@@ -218,6 +218,9 @@ struct SimulatedPaySheet: View {
                                      hugsText: true, startsFocused: true)
                         .fixedSize()
                 }
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s4)
+                .qattahErrorBorder(isOverMaximum || (showErrors && (chosenAmount ?? .zero) <= .zero))
                 quickAmounts
             }
             Text("to \(paidTo)")
@@ -229,9 +232,7 @@ struct SimulatedPaySheet: View {
                     .foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
             }
             if showErrors, amount == nil, (chosenAmount ?? .zero) <= .zero {
-                Text("Enter an amount")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.danger)
+                QattahFieldError(text: "Enter an amount")
             }
         }
         .multilineTextAlignment(.center)
@@ -285,8 +286,9 @@ struct SimulatedPaySheet: View {
                     Label("Upload", systemImage: "arrow.up.circle")
                 }
                 .buttonStyle(.benah(.secondary))
+                .qattahErrorBorder(showErrors && needsProof)
                 if showErrors && needsProof {
-                    Text("Upload the payment proof").benahFont(.caption).foregroundStyle(Color.benah.danger)
+                    QattahFieldError(text: "Upload the payment proof")
                 }
             }
             Text(whoSees).benahFont(.caption).foregroundStyle(Color.benah.textTertiary)

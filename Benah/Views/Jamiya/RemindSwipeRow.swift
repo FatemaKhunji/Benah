@@ -15,6 +15,12 @@ struct RemindSwipeRow<Content: View>: View {
     let isReady: Bool
     /// The one open row of the page.
     @Binding var openId: String?
+    /// The button's colour: the module's own.
+    var color = Color.benah.jamiya
+    /// False when this person has nothing to be reminded of: only `others` show.
+    var canRemind = true
+    /// More round buttons after Remind (Qattah: Mark paid, Remove).
+    var others: [SwipeAction] = []
     let remind: () -> Void
     @ViewBuilder let content: Content
 
@@ -23,14 +29,22 @@ struct RemindSwipeRow<Content: View>: View {
     @ScaledMetric(relativeTo: .caption) private var buttonWidth: CGFloat = 116
 
     private var isOpen: Bool { openId == id }
-    private var openWidth: CGFloat { buttonWidth + Space.s12 }
+    private var openWidth: CGFloat {
+        (canRemind ? remindWidth + Space.s12 : 0) + CGFloat(others.count) * (circle + Space.s12)
+    }
+    private let circle: CGFloat = 44
+    /// With very large text it leaves room for the others.
+    private var remindWidth: CGFloat { others.isEmpty ? buttonWidth : min(buttonWidth, 132) }
     private var offset: CGFloat {
         min(0, max(-openWidth - 24, (isOpen ? -openWidth : 0) + (drag ?? 0)))
     }
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            button
+            HStack(spacing: Space.s12) {
+                if canRemind { button }
+                ForEach(others, id: \.title) { otherButton($0) }
+            }
                 .opacity(min(1, -offset / openWidth))
                 .accessibilityHidden(!isOpen)
             content
@@ -39,7 +53,8 @@ struct RemindSwipeRow<Content: View>: View {
                 // Open: a tap closes it (see the page) and opens nothing.
                 .allowsHitTesting(!isOpen)
                 .accessibilityActions {
-                    if isReady { Button("Remind \(name)", action: remind) }
+                    if canRemind && isReady { Button("Remind \(name)", action: remind) }
+                    ForEach(others, id: \.title) { item in Button("\(item.title) \(name)", action: item.action) }
                 }
         }
         .contentShape(Rectangle())
@@ -57,9 +72,9 @@ struct RemindSwipeRow<Content: View>: View {
                 Text(isReady ? "Remind" : "Reminded").benahFont(.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(isReady ? Color.white : Color.benah.textSecondary)
-            .frame(width: buttonWidth)
+            .frame(width: remindWidth)
             .frame(minHeight: 40)
-            .background(isReady ? Color.benah.jamiya : Color.benah.bgSunken, in: Capsule())
+            .background(isReady ? color : Color.benah.bgSunken, in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -67,6 +82,22 @@ struct RemindSwipeRow<Content: View>: View {
         .needsConnection()
         .allowsHitTesting(isOpen)
         .accessibilityLabel(isReady ? "Remind \(name)" : "\(name) was reminded less than an hour ago")
+    }
+
+    private func otherButton(_ item: SwipeAction) -> some View {
+        Button {
+            withAnimation(.snappy) { openId = nil }
+            item.action()
+        } label: {
+            BenahIconView(item.icon, size: 18)
+                .foregroundStyle(Color.white)
+                .frame(width: circle, height: circle)
+                .background(item.tint, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .needsConnection()
+        .allowsHitTesting(isOpen)
+        .accessibilityLabel("\(item.title) \(name)")
     }
 
     private func move(_ distance: CGFloat) {

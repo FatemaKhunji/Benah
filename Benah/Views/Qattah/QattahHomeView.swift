@@ -254,15 +254,28 @@ struct QattahCard: View {
                 titleAndMoney
                 // Finished cards stay short.
                 if !row.isFinished, let percent = qattah.fundedPercent {
-                    QattahBar(percent: percent)
+                    HStack(spacing: Space.s8) {
+                        QattahBar(percent: percent)
+                        // A target's badge says if I gave something, so its percent is here.
+                        if qattah.isCollection {
+                            Text("\(percent)%")
+                                .benahFont(.captionStrong)
+                                .foregroundStyle(Color.benah.qattah)
+                                .fixedSize()
+                        }
+                    }
                 }
-                HStack(spacing: Space.s8) {
-                    PeopleCircles(ids: qattah.everyone)
-                        // Opens the list; the rest of the card opens the Qattah.
-                        .contentShape(Rectangle().inset(by: -8)) // easier to tap
-                        .onTapGesture(perform: onPeople)
-                    Spacer(minLength: Space.s4)
-                    pill
+                // Side by side; with very large text the badge goes under the circles.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s8) {
+                        people
+                        Spacer(minLength: Space.s4)
+                        pill
+                    }
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        people
+                        pill
+                    }
                 }
             }
             if selection == nil {
@@ -276,6 +289,13 @@ struct QattahCard: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Show participants", onPeople)
+    }
+
+    private var people: some View {
+        PeopleCircles(ids: qattah.everyone)
+            // Opens the list; the rest of the card opens the Qattah.
+            .contentShape(Rectangle().inset(by: -8)) // easier to tap
+            .onTapGesture(perform: onPeople)
     }
 
     private var titleAndMoney: some View {
@@ -315,22 +335,12 @@ struct QattahCard: View {
     /// My payment, or payments to check; otherwise how much is in.
     @ViewBuilder
     private var pill: some View {
-        if let percent = qattah.fundedPercent, showsPercent {
-            StatusBadge("\(percent)%", tone: .qattah, showsDot: false)
-                .fixedSize()
-        } else if let badge = row.badge {
+        if let badge = row.badge {
             StatusBadge(badge.text, tone: badge.tone)
                 .fixedSize()
-        }
-    }
-
-    private var showsPercent: Bool {
-        guard !row.isFinished else { return false }
-        switch row.badge {
-        case nil: return true
-        // Giving to a collection is voluntary, so the goal matters more than my own part.
-        case .paid, .notYet: return qattah.isCollection
-        default: return false
+        } else if !row.isFinished, let percent = qattah.fundedPercent {
+            StatusBadge("\(percent)%", tone: .qattah, showsDot: false)
+                .fixedSize()
         }
     }
 }
@@ -342,7 +352,8 @@ extension QattahRow.Badge {
         case .toCheck: "To check"
         case .unpaid: "Unpaid"
         case .paid: "Paid"
-        case .notYet: "Not paid yet"
+        case .contributed: "Contributed"
+        case .notContributed: "Not yet contributed"
         case .voteNow: "Vote now"
         case .voting: "Voting"
         }
@@ -350,10 +361,9 @@ extension QattahRow.Badge {
 
     var tone: BadgeTone {
         switch self {
-        case .voteNow, .toCheck, .unpaid: .warning
+        case .voteNow, .toCheck, .unpaid, .notContributed: .warning
         case .sent: .info
-        case .paid: .success
-        case .notYet: .neutral
+        case .paid, .contributed: .success
         case .voting: .info
         }
     }

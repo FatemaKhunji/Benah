@@ -100,7 +100,7 @@ struct QattahPaymentCheckView: View {
                 Button("Not received", role: .destructive) { Task { await answer(false) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(firstName) will be asked to check it and record it again.")
+                Text("\(firstName) will be asked to check it and record it again. You can't undo this.")
             }
             .alert("Something went wrong", isPresented: Binding(get: { viewModel.errorMessage != nil },
                                                                set: { if !$0 { viewModel.errorMessage = nil } })) {

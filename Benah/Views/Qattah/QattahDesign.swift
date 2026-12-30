@@ -131,3 +131,35 @@ struct PeopleCircles: View {
             .background(Color.benah.bgSurface, in: Circle())
     }
 }
+
+// MARK: - Mistakes (the same look as BenahTextField's error)
+
+/// Red text under a field: what's wrong. Nothing when `text` is nil.
+struct QattahFieldError: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            HStack(alignment: .top, spacing: 6) {
+                BenahIconView(.alert, size: 14)
+                Text(text).benahFont(.caption)
+            }
+            .foregroundStyle(Color.benah.danger)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Error: \(text)")
+        }
+    }
+}
+
+extension View {
+    /// Red border around a field or card with a mistake.
+    func qattahErrorBorder(_ isWrong: Bool, radius: CGFloat = Radius.md) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.benah.danger, lineWidth: 1.5)
+                .opacity(isWrong ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.15), value: isWrong)
+    }
+}

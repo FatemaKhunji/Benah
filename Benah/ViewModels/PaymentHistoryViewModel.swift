@@ -54,22 +54,31 @@ final class PaymentHistoryViewModel {
         selectedMonth = BenahTime.calendar.date(byAdding: .month, value: months, to: selectedMonth) ?? selectedMonth
     }
 
+    /// The grey placeholders show only the first time, while the payments are fetched.
+    /// Pulling down to refresh, or coming back to the screen, keeps what is already shown.
+    private var hasLoaded = false
+
     func load() async {
         guard let uid = session.userId else { return }
-        isLoading = true
+        if !hasLoaded { isLoading = true }
         errorMessage = nil
+        var records: [PaymentRecord] = []
         do {
-            let saved = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
-                                                     whereField: "payerId", equals: uid)
-            let jamiyas = try await session.store.list(Jamiya.self, in: FirestorePath.jamiyas,
-                                                       whereArray: "memberIds", contains: uid)
-            let records = saved + jamiyas.flatMap { Self.records(from: $0, payer: uid) }
+            // Both lists are fetched at the same time.
+            async let saved = session.store.list(PaymentRecord.self, in: FirestorePath.payments,
+                                                 whereField: "payerId", equals: uid)
+            async let jamiyas = session.store.list(Jamiya.self, in: FirestorePath.jamiyas,
+                                                   whereArray: "memberIds", contains: uid)
+            records = try await saved + jamiyas.flatMap { Self.records(from: $0, payer: uid) }
             history = PaymentHistory(records: records)
-            await loadGroupNames(for: records)
+            hasLoaded = true
         } catch {
             errorMessage = "Couldn't load your payments. Check your connection and try again."
         }
+        // The list shows now. The group names ("Family circle") fill in a moment later,
+        // so the placeholders never wait for them.
         isLoading = false
+        await loadGroupNames(for: records)
         await SpendingLimitAlert.check(history: history, session: session)
     }
     
@@ -89,10 +98,16 @@ final class PaymentHistoryViewModel {
 
     /// Looks up each group once, so a payment can say "Family circle" and not only "Jam'iya".
     private func loadGroupNames(for records: [PaymentRecord]) async {
-        var names: [String: String] = [:]
+        var firstOfEach: [PaymentRecord] = []
         var seen = Set<String>()
-        for record in records where seen.insert(record.groupId).inserted {
-            names[record.groupId] = await groupName(for: record)
+        for record in records where seen.insert(record.groupId).inserted { firstOfEach.append(record) }
+        // One look-up per group, all at the same time (they used to run one after another).
+        var names: [String: String] = [:]
+        await withTaskGroup(of: (String, String?).self) { group in
+            for record in firstOfEach {
+                group.addTask { (record.groupId, await self.groupName(for: record)) }
+            }
+            for await (id, name) in group { if let name { names[id] = name } }
         }
         groupNames = names
     }

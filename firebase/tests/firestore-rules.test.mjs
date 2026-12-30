@@ -540,6 +540,24 @@ await t('Alice closes the receipt', 'allow', () => updateDoc(doc(A, 'qattahs/rc1
 await t('Alice changes her choice after closing', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 10 } }));
 await t('Bob adds more after closing', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr5', { i1: 60, i2: 10 }, 4000, 4000, 700));
 
+// A member keeps the items they chose before paying (so the host can't pick them meanwhile)
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  await setDoc(doc(f, 'qattahs/rv1'), { ...rec, shares: {}, picks: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/rv2'), { ...rec, shares: {}, picks: {}, paid: {}, status: 'closed' });
+});
+await t('Bob keeps the items he chose, before paying', 'allow', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300 }));
+await t('Bob keeps items for Carol', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.carol': { i2: 60 }, 'shares.carol': 3850 }));
+await t('Bob keeps items with no share', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 } }));
+await t('Bob keeps nothing', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': {}, 'shares.bob': 3300 }));
+await t('Bob keeps items and marks himself paid', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300, 'paid.bob': 3300 }));
+await t('Bob keeps items and changes the total', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300, total: 1 }));
+await t('Bob keeps items for more than the bill', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 99999 }));
+await t('Bob keeps items in a closed receipt', 'deny', () => updateDoc(doc(B, 'qattahs/rv2'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300 }));
+await t('Alice (host) keeps items without paying', 'deny', () => updateDoc(doc(A, 'qattahs/rv1'), { 'picks.alice': { i2: 30 }, 'shares.alice': 1925 }));
+await t('Dave (not in it) keeps items', 'deny', () => updateDoc(doc(D, 'qattahs/rv1'), { 'picks.dave': { i2: 30 }, 'shares.dave': 1925 }));
+await t('Bob sends the payment for the items he kept', 'allow', () => qsend(B, 'rv1', qpay('rvp1', { amount: 3300 })));
+
 // A receipt the host finalised in an older app version: paid like a split
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/ro1'), { ...rec, claims: { bob: ['i1'] }, shares: { alice: 0, bob: 4950, carol: 2200 }, paid: { alice: 0 } }));
 await t('Bob pays his share of an older receipt', 'allow', () => payQ(B, 'bob', 'ro1', 'ro2', 4950, 4950));

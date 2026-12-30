@@ -60,6 +60,11 @@ struct QattahPaymentCheckView: View {
                     }
                     .benahCard()
 
+                    // A receipt: what they say they had, so the host checks the right items.
+                    QattahPickedItemsCard(title: viewModel.qattah?.hasSeveralPayments(of: payment.payerId) == true
+                                              ? "Everything \(firstName) has chosen" : "What \(firstName) had",
+                                          lines: viewModel.qattah?.pickedLines(of: payment.payerId) ?? [])
+
                     if let image {
                         PaymentScreenshotButton(image: image)
                     } else if payment.hasProof && proof == nil {
@@ -67,7 +72,7 @@ struct QattahPaymentCheckView: View {
                             Button("Couldn't load the reference. Try again") { Task { await loadProof() } }
                                 .buttonStyle(.benah(.secondary))
                         } else {
-                            ProgressView().frame(maxWidth: .infinity)
+                            SkeletonBlock(height: 120, cornerRadius: Radius.lg)
                         }
                     }
                 }

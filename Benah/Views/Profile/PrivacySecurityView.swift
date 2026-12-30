@@ -10,6 +10,8 @@ import SwiftUI
 
 struct PrivacySecurityView: View {
     @Environment(AppSession.self) private var session
+    /// Staff accounts turn this off: only member accounts can be deleted from the app.
+    var showsDelete = true
     @State private var hasPIN = false
     @State private var askPINToRemove = false
     @State private var askPINToTurnOff = false
@@ -25,7 +27,7 @@ struct PrivacySecurityView: View {
                 lockSection
                 signInSection
                 keepsSection
-                deleteSection
+                if showsDelete { deleteSection }
             }
             .padding(Space.s20)
             .frame(maxWidth: 560)
@@ -47,8 +49,12 @@ struct PrivacySecurityView: View {
             }
         }
         .sheet(isPresented: $askPINToTurnOff) {
-            ConfirmPINSheet(title: "Enter your PIN to turn off App lock", note: nil) {
-                Task { await session.setAppLock(false) }
+            ConfirmPINSheet(title: "Enter your PIN to turn off App lock", note: "Your Benah PIN is removed too.") {
+                Task {
+                    await session.setAppLock(false)
+                    BenahPIN.remove(for: uid)
+                    hasPIN = false
+                }
             }
         }
     }
@@ -83,7 +89,8 @@ struct PrivacySecurityView: View {
                 .disabled(!BiometricService.canLock)
             }
             card {
-                NavigationLink { SetPINView() } label: {
+                // A new PIN turns App lock on too. Changing an existing PIN leaves the lock as it is.
+                NavigationLink { SetPINView(turnsOnLock: !hasPIN) } label: {
                     row(icon: "number.circle",
                         title: hasPIN ? "Change Benah PIN" : "Set a Benah PIN",
                         subtitle: hasPIN ? "\(BenahPIN.length(for: uid)) digits. Used when App lock is on."

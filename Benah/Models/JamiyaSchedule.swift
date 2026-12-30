@@ -144,6 +144,119 @@ enum JamiyaListGroup: Equatable, Sendable {
     case invitation, waiting, active, completed
 }
 
+/// The filter button on the Jam'iya tab, with the same names as its sections.
+enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
+    case all = "All", needsAction = "Needs action", inProgress = "In progress", waiting = "Waiting to start"
+    var id: Self { self }
+
+    /// Shown when nothing matches.
+    var emptyText: String {
+        switch self {
+        case .all: "No Jam'iyas yet"
+        case .needsAction: "Nothing for you to do"
+        case .inProgress: "Nothing in progress"
+        case .waiting: "Nothing waiting to start"
+        }
+    }
+
+    /// `swaps`: the Jam'iya's swap requests, once they're loaded.
+    func keeps(_ jamiya: Jamiya, for uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Bool {
+        switch self {
+        case .all: true
+        // Also when someone still owes me: I may have to remind them.
+        case .needsAction: jamiya.needsAction(from: uid, swaps: swaps, now: now) || jamiya.hasMoneyOwed(for: uid, now: now)
+        // Finished but not settled is still in progress: only Completed takes it away.
+        case .inProgress: jamiya.status != .waiting && !jamiya.hasNotStartedYet(now: now) && !jamiya.isPutAway(for: uid, now: now)
+        case .waiting: jamiya.status == .waiting || jamiya.hasNotStartedYet(now: now)
+        }
+    }
+}
+
+extension Jamiya {
+    /// Something only I can do. The most important one gives the card its place, its tag and its line,
+    /// and puts it in the Needs action filter.
+    enum MyAction: Equatable, Sendable {
+        case owe(Money), late, pay(Money), check(Int), chooseTurn, swap
+
+        /// The place among the cards: 1 is in front.
+        var rank: Int {
+            switch self {
+            case .owe, .late: 1
+            case .pay: 2
+            case .check: 3
+            case .chooseTurn: 4
+            case .swap: 5
+            }
+        }
+    }
+
+    /// The most important thing I have to do here, or nil.
+    func myAction(_ uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> MyAction? {
+        if status != .waiting {
+            let iOwe = ledger(now: now).debts(of: uid).filter(\.needsPayment).count
+            if iOwe > 0 { return .owe(monthlyContribution * iOwe) }
+            if isLate(uid, now: now) { return .late }
+            if needsToPay(uid, now: now) && !hasNotStartedYet(now: now) { return .pay(monthlyContribution) }
+            let toCheck = paymentsToAnswer(by: uid).count
+            if toCheck > 0 { return .check(toCheck) }
+        } else if mustChooseTurn(uid) {
+            return .chooseTurn
+        }
+        return swaps.needsMe(uid, in: self) ? .swap : nil
+    }
+
+    /// What needs me first, then running, waiting to start, and finished but not settled.
+    func cardRank(for uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Int {
+        if let action = myAction(uid, swaps: swaps, now: now) { return action.rank }
+        switch status {
+        case .active: return hasNotStartedYet(now: now) ? 7 : 6
+        case .waiting: return 7
+        case .completed: return 8
+        }
+    }
+
+    func needsAction(from uid: String, swaps: [SwapRequest] = [], now: Date = .now) -> Bool {
+        myAction(uid, swaps: swaps, now: now) != nil
+    }
+
+    /// I've joined, and it hasn't started: any free turn can be mine.
+    func mustChooseTurn(_ uid: String) -> Bool {
+        status == .waiting && joinedIds.contains(uid) && turns[uid] == nil && !freeTurns.isEmpty
+    }
+
+    /// My turn can still be swapped with someone's, so there can be swap requests.
+    func canHaveSwaps(_ uid: String) -> Bool {
+        guard let mine = turns[uid], canSwap(round: mine) else { return false }
+        return turns.contains { $0.key != uid && canSwap(round: $0.value) }
+            // Someone without a turn can ask for mine.
+            || status == .waiting && joinedIds.contains { $0 != uid && turns[$0] == nil }
+    }
+
+    /// An open debt, whether I owe it or am owed it. Finished Jam'iyas count too.
+    func hasMoneyOwed(for uid: String, now: Date = .now) -> Bool {
+        let ledger = ledger(now: now)
+        return !ledger.debts(of: uid).isEmpty || !ledger.debts(owedTo: uid).isEmpty
+    }
+
+    /// Finished, and nothing is left for me: it moves from the cards to the "Completed" row.
+    func isPutAway(for uid: String, now: Date = .now) -> Bool {
+        guard status == .completed, !hasMoneyOwed(for: uid, now: now) else { return false }
+        return !(payments ?? [:]).values.contains {
+            $0.status == .sent && [$0.memberId, $0.payerId, $0.receiverId].contains(uid)
+        }
+    }
+}
+
+extension [Jamiya] {
+    /// The cards, front one first. The same rank keeps the order it came in.
+    func inCardOrder(for uid: String, swaps: [String: [SwapRequest]] = [:], now: Date = .now) -> [Jamiya] {
+        enumerated()
+            .map { (rank: $0.element.cardRank(for: uid, swaps: swaps[$0.element.id] ?? [], now: now), place: $0.offset, jamiya: $0.element) }
+            .sorted { ($0.rank, $0.place) < ($1.rank, $1.place) }
+            .map(\.jamiya)
+    }
+}
+
 extension Jamiya {
     func listGroup(for uid: String?) -> JamiyaListGroup {
         if let uid, invited.contains(uid) { return .invitation }
@@ -174,6 +287,12 @@ extension SwapRequest {
     /// turns can still be swapped (not paid out, not completed).
     func isStillValid(in jamiya: Jamiya) -> Bool {
         guard status == .pending else { return false }
+        if asksForTurn {
+            // Only until it starts, while the asker still has none and the month is still theirs.
+            guard let to = toUserIds.first else { return false }
+            return jamiya.status == .waiting && jamiya.joinedIds.contains(fromUserId)
+                && jamiya.turns[fromUserId] == nil && jamiya.turns[to] == toRound
+        }
         guard let fromRound, jamiya.turns[fromUserId] == fromRound else { return false }
         guard jamiya.status != .completed, jamiya.status == .waiting || fromRound > jamiya.currentRound else { return false }
         if kind == .direct {

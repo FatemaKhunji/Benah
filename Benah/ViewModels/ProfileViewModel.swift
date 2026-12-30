@@ -4,6 +4,7 @@
 
 import Foundation
 import Observation
+import UserNotifications
 
 // MARK: - Profile
 
@@ -38,8 +39,9 @@ final class ProfileViewModel {
                                              whereArray: "memberIds", contains: uid)) ?? []
         let lammahs = (try? await store.list(Lammah.self, in: FirestorePath.lammahs,
                                              whereArray: "participantIds", contains: uid)) ?? []
-        let qattahs = (try? await store.list(Qattah.self, in: FirestorePath.qattahs,
-                                             whereArray: "participantIds", contains: uid)) ?? []
+        let qattahs = ((try? await store.list(Qattah.self, in: FirestorePath.qattahs,
+                                             whereArray: "participantIds", contains: uid)) ?? [])
+            .filter { !$0.hasLeft(uid) }
         let hostIds = jamiyas.map(\.hostId) + lammahs.map(\.hostId) + qattahs.map(\.hostId)
         hostingCount = hostIds.filter { $0 == uid }.count
         participatingCount = hostIds.count - hostingCount
@@ -90,6 +92,23 @@ final class PersonalDetailsViewModel {
     private(set) var errorMessage: String?
     /// Turns on after the first Save tap, so errors don't show while typing the first time.
     private(set) var showErrors = false
+    
+    /// The email change needs a recent sign-in: the screen then asks for the password.
+    var askForPassword = false
+    
+    /// Shown inside the password pop-up after a wrong try.
+    var passwordError: String?
+    private var passwordTries = 0
+    
+    private let lockKey = "passwordLockUntil"
+    private let lockSeconds: TimeInterval = 60
+
+    /// A message while the password pop-up is paused, or nil when it can be used.
+    private func pausedMessage() -> String? {
+        guard let until = UserDefaults.standard.object(forKey: lockKey) as? Date, until > .now else { return nil }
+        let minutes = Int((until.timeIntervalSinceNow / 60).rounded(.up))
+        return "Too many wrong passwords. Try again in \(minutes) \(minutes == 1 ? "minute" : "minutes")."
+    }
 
     let phone: String
     private let original: AppUser
@@ -126,10 +145,11 @@ final class PersonalDetailsViewModel {
     /// Under the email field.
     var emailHelper: String? {
         if emailChanged && !trimmed(email).isEmpty {
-            return "We'll send a link. Once you open it, you can log in with this email."
+            return "We'll send a link. After you open it, you'll be asked to log in again, then you can log in with this email."
         }
         if original.email != nil && !emailChanged {
-            return original.isEmailVerified ? "You can log in with this email" : "Open the link we sent to log in with this email"
+            let verified = session.currentUser?.isEmailVerified ?? original.isEmailVerified
+            return verified ? "You can log in with this email" : "Open the link we sent, then log in again to start using this email."
         }
         return "Add it to log in with your email too"
     }
@@ -169,10 +189,48 @@ final class PersonalDetailsViewModel {
             }
             try await session.saveProfile(user)
             return true
+        } catch AuthError.needsFreshCode {
+            if let paused = pausedMessage() {
+                errorMessage = paused
+                return false
+            }
+            errorMessage = nil
+            passwordError = nil
+            passwordTries = 0
+            askForPassword = true
+            return false
         } catch {
             errorMessage = error.localizedDescription
             return false
         }
+    }
+    
+    /// Signs in again with the password the person typed (a fresh sign-in), then saves as before.
+    /// 5 wrong tries pause the pop-up for a minute. The person stays signed in.
+    func confirmPassword(_ password: String) async -> Bool {
+        do {
+            _ = try await session.logIn(phone: original.phone, password: password)
+        } catch {
+            switch error {
+            case AuthError.wrongPassword, AuthError.wrongEmailPassword:
+                passwordTries += 1
+                if passwordTries >= 5 {
+                    UserDefaults.standard.set(Date.now.addingTimeInterval(lockSeconds), forKey: lockKey)
+                    askForPassword = false
+                    errorMessage = pausedMessage()
+                } else {
+                    let left = 5 - passwordTries
+                    passwordError = "That password isn't right. \(left) \(left == 1 ? "try" : "tries") left."
+                }
+            default:
+                passwordError = error.localizedDescription
+            }
+            return false
+        }
+        passwordError = nil
+        askForPassword = false
+        UserDefaults.standard.removeObject(forKey: lockKey)
+        return await save()
     }
     
     /// Names can only hold letters (English or Arabic) and spaces.
@@ -199,10 +257,32 @@ final class PreferencesViewModel {
 
     var language: AppUser.Language { session.currentUser?.language ?? .english }
     
-    var allNotificationsOn: Bool { session.currentUser?.notificationsEnabled ?? true }
+    var allNotificationsOn: Bool { session.currentUser?.allNotificationsOn ?? true }
 
+    /// What the iPhone itself says about notifications for Benah (Settings → Notifications).
+    enum Permission { case unknown, notAsked, denied, allowed }
+    private(set) var permission: Permission = .unknown
+
+    func refreshPermission() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        switch status {
+        case .notDetermined: permission = .notAsked
+        case .denied: permission = .denied
+        default: permission = .allowed
+        }
+    }
+
+    /// The iPhone's own "Allow notifications?" question (only asked once; after "Don't Allow"
+    /// the person has to turn it on in Settings).
+    func allowNotifications() async {
+        let allowed = await NotificationPermission.requestIfNeeded()
+        if allowed, let uid = session.userId { await DeviceRegistry.register(userId: uid, store: session.store) }
+        await refreshPermission()
+    }
+
+    /// All on, or all off. Each topic can still be switched on or off by itself afterwards.
     func setAllNotifications(_ on: Bool) async {
-        await update { $0.notificationsEnabled = on }
+        await update { $0.setOffTopics(on ? [] : Set(NotificationTopic.allCases.map(\.rawValue))) }
     }
 
     func isOn(_ topic: NotificationTopic) -> Bool {
@@ -215,9 +295,9 @@ final class PreferencesViewModel {
 
     func set(_ topic: NotificationTopic, on: Bool) async {
         await update { user in
-            var off = Set(user.disabledNotificationTopics ?? [])
+            var off = user.offTopics
             if on { off.remove(topic.rawValue) } else { off.insert(topic.rawValue) }
-            user.disabledNotificationTopics = off.sorted()
+            user.setOffTopics(off)
         }
     }
 

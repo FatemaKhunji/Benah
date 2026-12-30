@@ -2,13 +2,16 @@
 // Figma: JamiyaList_FatimaAlrafaei_202406461, JamiyaList-NewAccountEmpty_FatimaAlrafaei_202406461
 // Task: J1 · Jam'iya list
 //
-// The Jam'iya tab: title with a + to create, then my Jam'iyas grouped by status.
+// The Jam'iya tab: title with a + to create, then my Jam'iyas as a stack of cards (JamiyaCards.swift),
+// and the finished ones behind one row below it (CompletedJamiyasView).
 // "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
 
 struct JamiyaHomeView: View {
     @Environment(AppSession.self) private var session
+    @Environment(JamiyaWallet.self) private var wallet: JamiyaWallet?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var jamiyas: [Jamiya] = []
     @State private var hasLoaded = false
@@ -20,6 +23,14 @@ struct JamiyaHomeView: View {
     @State private var showJoinWithCode = false
     @State private var openJamiyaId: String?
     @State private var showInvitations = false
+    @State private var filter = JamiyaFilter.all
+    /// Swap requests of the Jam'iyas where a swap is possible. The cards don't wait for them.
+    @State private var swaps: [String: [SwapRequest]] = [:]
+    @State private var showCompleted = false
+    @State private var pull = JamiyaStackPull()
+    /// The order of the cards while a Jam'iya is open: the card has to come back to its own place.
+    @State private var held: [String]?
+    private static let reorder = Animation.spring(duration: 0.5, bounce: 0.08)
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -33,41 +44,8 @@ struct JamiyaHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                // Small coloured caption, big title, round tinted buttons (Home uses the same header).
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("Monthly rotating savings")
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.jamiya)
-                    HStack(alignment: .center) {
-                        Text("Jam'iya")
-                            .benahFont(.title1)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        // Invitations (SF Symbol envelope), with a count badge when there are any.
-                        InvitationsButton(count: invitations.count) { showInvitations = true }
-                        Menu {
-                            Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
-                                .disabled(session.currentUser?.isLimited == true)
-                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
-                                .disabled(session.currentUser?.isLimited == true)
-                        } label: {
-                            BenahIconView(.plus, size: 18)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .frame(width: 36, height: 36)
-                                .background(Color.benah.brandNavyTint, in: Circle())
-                                .frame(width: 44, height: 44) // bigger tap area
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
-                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya) ? 0.4 : 1)
-                        .accessibilityLabel("Create or join a Jam'iya")
-                    }
-                }
-                .padding(.top, Space.s16)
-
-                RestrictedBanner()
-                PausedBanner(module: .jamiya)
+                VStack(alignment: .leading, spacing: Space.s16) { banners }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteBanners($0) }
 
                 if let loadError {
                     ErrorStateView(message: loadError) {
@@ -83,100 +61,199 @@ struct JamiyaHomeView: View {
                 }
 
                 // Invitations: the envelope button beside + (also on Home and in notifications).
-                section("Waiting to start", waiting)
-                section("In progress", active)
-                section("Completed", completed)
+                cards
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
         }
+        .scrollsToTopOnReselect()
+        // Past the top: the cards spread with the finger.
+        .onScrollGeometryChange(for: CGFloat.self) { max(0, -($0.contentOffset.y + $0.contentInsets.top)) }
+            action: { _, distance in pull.distance = distance }
+        // Stays in place, so the cards slide under it.
+        .fixedTabHeader {
+            header.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteHeader($0) }
+        }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openJamiyaId) { id in
-            JamiyaDetailView(jamiyaId: id)
+            JamiyaDetailView(jamiyaId: id, known: jamiyas.first { $0.id == id })
+                .walletBackButton(id) { openJamiyaId = nil }
+        }
+        .navigationDestination(isPresented: $showCompleted) { CompletedJamiyasView(jamiyas: finished, myId: myId ?? "") }
+        // Slid back, left, or another Jam'iya opened from a notification: nothing to fold back into the stack.
+        .onChange(of: openJamiyaId) { _, id in wallet?.pageChanged(to: id) }
+        .onChange(of: holdsOrder) { _, holds in
+            if holds {
+                if held == nil { held = shown.map(\.id) }
+            } else {
+                // Back on the cards: now what needs me moves to the front.
+                withAnimation(reduceMotion ? nil : Self.reorder) { held = nil }
+            }
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(jamiyas: invitations, showsModule: false) { names.name($0) }
+            InvitationsSheet(jamiyas: invitations) { names.name($0) }
         }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow { newId in openJamiyaId = newId }
         }
 
         .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
+        .task(id: swappable) { await listenSwaps() }
         // Opened from a notification (device banner or the in-app list).
         .onChange(of: NotificationRouter.shared.pendingJamiyaId, initial: true) { _, id in
             guard let id else { return }
+            showCompleted = false
             openJamiyaId = id
             NotificationRouter.shared.pendingJamiyaId = nil
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Header
 
-    @ViewBuilder
-    private func section(_ title: String, _ items: [Jamiya]) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.overline)
-                    .foregroundStyle(Color.benah.textSecondary)
+    /// Small coloured caption, big title, round purple buttons (Lammah has the same header).
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text("Monthly rotating savings")
+                .benahFont(.overline)
+                .foregroundStyle(Color.benah.jamiya)
+            HStack(alignment: .center) {
+                Text("Jam'iya")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(items) { jamiya in
-                    Button { openJamiyaId = jamiya.id } label: { card(jamiya) }
-                        .buttonStyle(.plain)
+                Spacer()
+                if !joined.isEmpty { filterMenu }
+                // Invitations (SF Symbol envelope), with a count badge when there are any.
+                InvitationsButton(count: invitations.count, tint: Color.benah.jamiya, fill: Color.benah.jamiyaTint) { showInvitations = true }
+                Menu {
+                    Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
+                        .disabled(session.currentUser?.isLimited == true)
+                    Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                        .disabled(session.currentUser?.isLimited == true)
+                } label: {
+                    BenahIconView(.plus, size: 18)
+                        .foregroundStyle(Color.benah.jamiya)
+                        .frame(width: 36, height: 36)
+                        .background(Color.benah.jamiyaTint, in: Circle())
+                        .frame(width: 44, height: 44) // bigger tap area
+                        .contentShape(Rectangle())
                 }
+                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya))
+                .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.jamiya) ? 0.4 : 1)
+                .accessibilityLabel("Create or join a Jam'iya")
             }
-            .padding(.top, Space.s8)
         }
     }
 
-    private func card(_ jamiya: Jamiya) -> some View {
-        let isHost = jamiya.isHost(myId)
-        return VStack(alignment: .leading, spacing: Space.s12) {
-            // No icon: it was the same on every card in this tab.
-            VStack(alignment: .leading, spacing: 2) {
-                // Only the name shares its row with the badge.
-                HStack(alignment: .top, spacing: Space.s8) {
-                    Text(jamiya.name)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer(minLength: 0)
-                    // No "Participant" badge: the "Hosted by" line below already says it.
-                    if isHost { StatusBadge("Host", tone: .brand).fixedSize() }
+    @ViewBuilder private var banners: some View {
+        RestrictedBanner()
+        PausedBanner(module: .jamiya)
+    }
+
+    // MARK: - Cards
+
+    private var swappable: [String] { (waiting + active).filter { $0.canHaveSwaps(myId ?? "") }.map(\.id).sorted() }
+
+    private func listenSwaps() async {
+        guard let me = session.currentUser else { return }
+        let service = JamiyaService(store: session.store, me: me)
+        await withTaskGroup(of: Void.self) { group in
+            for id in swappable {
+                group.addTask { @MainActor in
+                    do {
+                        for try await items in service.watchSwaps(id) where swaps[id] != items { swaps[id] = items }
+                    } catch {} // no tag, everything else still works
                 }
-                Group {
-                    Text("\(jamiya.monthlyContribution.formatted()) a month")
-                    if !isHost {
-                        Text("Hosted by \(names.name(jamiya.hostId))")
-                    } else if let starts = startText(jamiya) {
-                        Text(starts)
+            }
+        }
+    }
+
+    /// Every Jam'iya I'm in, without the invitations.
+    private var joined: [Jamiya] { waiting + active + completed }
+    /// Finished with nothing left for me: in the Completed row, not in the stack.
+    private var putAway: [Jamiya] { completed.filter { $0.isPutAway(for: myId ?? "") } }
+
+    /// In the Completed row now. A card that was in the stack when a Jam'iya opened stays there until I'm back.
+    private var finished: [Jamiya] {
+        filter == .all ? putAway.filter { held?.contains($0.id) != true } : []
+    }
+
+    /// The cards, most important first: that one is in front.
+    private var shown: [Jamiya] {
+        let me = myId ?? "", all = joined
+        let away = filter == .all ? Set(putAway.map(\.id)) : []
+        let live = all.filter { !away.contains($0.id) && filter.keeps($0, for: me, swaps: swaps[$0.id] ?? []) }
+            .inCardOrder(for: me, swaps: swaps)
+        guard let held else { return live }
+        return held.compactMap { id in all.first { $0.id == id } } + live.filter { !held.contains($0.id) }
+    }
+
+    /// A Jam'iya is open, or a card is still moving.
+    private var holdsOrder: Bool { openJamiyaId != nil || wallet.map { $0.phase != .idle } == true }
+
+    @ViewBuilder private var cards: some View {
+        let items = shown, finished = finished
+        if !items.isEmpty {
+            JamiyaCardStack(jamiyas: items, myId: myId ?? "", swaps: swaps, pull: pull,
+                            onFrame: { wallet?.note($0.id, $1) }) { open($0, from: items) }
+                .animation(reduceMotion ? nil : Self.reorder, value: items.map(\.id))
+                .padding(.top, Space.s8)
+        } else if filter != .all && !joined.isEmpty {
+            Text(filter.emptyText)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .padding(.top, Space.s8)
+        }
+        if !finished.isEmpty {
+            completedRow
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteFooter($0) }
+                .padding(.top, items.isEmpty ? Space.s8 : 0)
+        }
+    }
+
+    private var completedRow: some View {
+        CompletedJamiyasRow(count: finished.count) { showCompleted = true }
+    }
+
+    /// Like Apple Wallet: the card glides to the top and becomes the page. (iPad: a normal page.)
+    private func open(_ jamiya: Jamiya, from items: [Jamiya]) {
+        held = items.map(\.id)
+        guard let wallet else { return openJamiyaId = jamiya.id }
+        let finished = finished
+        wallet.open(jamiya, in: items, myId: myId ?? "", swaps: swaps, pull: pull, reduceMotion: reduceMotion,
+                    header: AnyView(header), banners: AnyView(VStack(alignment: .leading, spacing: Space.s16) { banners }),
+                    footer: finished.isEmpty ? nil : AnyView(completedRow)) {
+            openJamiyaId = jamiya.id
+        }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter) {
+                ForEach(JamiyaFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            BenahIconView(.sliders, size: 18)
+                .foregroundStyle(Color.benah.jamiya)
+                .frame(width: 36, height: 36)
+                .background(Color.benah.jamiyaTint, in: Circle())
+                // A dot while some Jam'iyas are filtered out.
+                .overlay(alignment: .topTrailing) {
+                    if filter != .all {
+                        Circle().fill(Color.benah.jamiya)
+                            .frame(width: 10, height: 10)
+                            .padding(2)
+                            .background(Color.benah.bgCanvas, in: Circle())
+                            .offset(x: 2, y: -2)
                     }
                 }
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-            }
-
-            HStack(spacing: Space.s8) {
-                if jamiya.status == .waiting {
-                    JoinedCircles(initials: jamiya.joinedIds.map { names.name($0).initials },
-                                  places: jamiya.memberCount)
-                }
-                Text(jamiya.cardDetail(for: myId))
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(jamiya.status == .active && jamiya.isLate(myId ?? "") ? Color.benah.danger : Color.benah.textSecondary)
-            }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .multilineTextAlignment(.leading)
-        .benahCard()
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens \(jamiya.name)")
-    }
-
-    /// "Starts 1 Jan" while waiting. Nothing without a date, or once that date has passed.
-    private func startText(_ jamiya: Jamiya) -> String? {
-        guard jamiya.status == .waiting, let start = jamiya.startDate, jamiya.daysUntilStart() >= 0 else { return nil }
-        return "Starts \(start.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))"
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.rawValue)
     }
 
     /// Grey placeholder cards while the list loads (instead of a spinner).
@@ -228,13 +305,12 @@ struct JamiyaHomeView: View {
                 jamiyas = items.sorted { $0.createdAt > $1.createdAt }
                 loadError = nil
                 hasLoaded = true
-                await names.load(items.map(\.hostId), from: session.store)
+                // Hosts (for invitations), and who receives this round (on the front card).
+                await names.load(items.map(\.hostId) + items.compactMap { $0.recipient(ofRound: $0.currentRound) }, from: session.store)
                 if let me = session.currentUser {
                     let service = JamiyaService(store: session.store, me: me)
                     for jamiya in items where jamiya.isDueToStart { await service.autoStartIfDue(jamiya.id) }
                 }
-                // The initials in the "Waiting to start" circles.
-                await names.load(waiting.flatMap { $0.joinedIds.prefix(JoinedCircles.maxCircles) }, from: session.store)
             }
         } catch {
             if !Task.isCancelled {
@@ -243,48 +319,6 @@ struct JamiyaHomeView: View {
             }
             hasLoaded = true
         }
-    }
-}
-
-/// Who has joined, as small overlapping initials, with one dashed circle
-/// while anyone is still missing. More than four people: the first three and "+2" for the rest.
-private struct JoinedCircles: View {
-    static let maxCircles = 4
-
-    let initials: [String]
-    let places: Int
-
-    private var shown: Int { initials.count > Self.maxCircles ? Self.maxCircles - 1 : initials.count }
-    private var hidden: Int { initials.count - shown }
-    private var hasOpenPlaces: Bool { initials.count < places }
-
-    var body: some View {
-        HStack(spacing: -4) {
-            ForEach(0..<shown, id: \.self) { index in
-                AvatarView(initials: initials[index], size: .small)
-                    .background(ring)
-            }
-            if hidden > 0 {
-                Text("+\(hidden)")
-                    .font(.custom("PlusJakartaSans-Bold", size: 10))
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .frame(width: 24, height: 24)
-                    .background(Color.benah.bgSunken, in: Circle())
-                    .background(ring)
-            }
-            if hasOpenPlaces {
-                Circle()
-                    .strokeBorder(Color.benah.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
-                    .frame(width: 24, height: 24)
-                    .background(ring)
-            }
-        }
-        .accessibilityHidden(true) // "2 of 3 joined" is read next to it
-    }
-
-    /// A card-coloured edge that separates overlapping circles.
-    private var ring: some View {
-        Circle().fill(Color.benah.bgSurface).padding(-2)
     }
 }
 

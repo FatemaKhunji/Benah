@@ -229,6 +229,19 @@ final class AppSession {
         try? await store.set(user, at: FirestorePath.user(user.id))
         currentUser = user
     }
+    
+    /// Looks again whether the email link was opened, so Personal details can say "verified".
+    /// Firebase ends the old session once the new email is confirmed, so if that happened the
+    /// person is taken to Log in with a short explanation, instead of seeing a broken screen.
+    func refreshEmailStatus() async {
+        _ = await auth.verifiedLoginEmail()
+        if state == .signedIn, auth.currentUserId == nil {
+            await signOut()
+            signOutNotice = "For your security, please log in again. If you just opened the email link, you can now log in with your new email too."
+            return
+        }
+        await markEmailVerifiedIfConfirmed()
+    }
 
     /// The signed-in user id, if any.
     var userId: String? { auth.currentUserId }
@@ -237,10 +250,12 @@ final class AppSession {
     /// to say their name. RootView shows the "Nice to meet you" step (task A2).
     var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
 
-    /// Agreed to the Jam'iya terms already (creating or joining), so the terms sheet is skipped.
+    /// Agreed to the Jam'iya rules already (creating or joining): once per account, so the
+    /// rules pages are skipped from then on.
     var hasAcceptedTerms: Bool { currentUser?.termsAcceptedAt != nil }
 
-    /// Saves the terms agreement on the profile (Firestore), so it survives a reinstall.
+    /// Saves the agreement on the profile (Firestore), so it survives a reinstall. If saving
+    /// fails, `currentUser` stays as it was and the rules are shown again next time.
     func recordTermsAccepted() async {
         guard var user = currentUser, user.termsAcceptedAt == nil else { return }
         user.termsAcceptedAt = .now

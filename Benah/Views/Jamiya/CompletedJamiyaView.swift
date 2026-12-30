@@ -3,7 +3,7 @@
 // Task: J6 · Member waiting, leave & completed
 //
 // After the last round. While I owe or am owed money: each debt once, then the rounds.
-// Once everything is settled: the trophy and a short summary.
+// The card at the top says how it ended.
 
 import SwiftUI
 
@@ -20,35 +20,17 @@ struct CompletedJamiyaView: View {
 
     var body: some View {
         let state = jamiya.finishedState(for: myId)
-        let isSettled = state == .everyonePaid || state == .allSettled
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                JamiyaTitle(title: jamiya.name, badge: isSettled ? "Completed" : "Money still owed",
-                            badgeTone: isSettled ? .success : .warning)
-                if isSettled {
-                    trophy(state == .everyonePaid ? "Everyone is paid" : "All settled")
-                    summary
-                } else {
-                    let owed = [jamiya].moneyOwed(for: myId)
-                    debts("You owe \(owed.totalIOwe.formatted())", owed.iOwe)
-                    debts("You're owed \(owed.totalOwedToMe.formatted())", owed.owedToMe)
-                }
-                // The host answers for someone else; my own are in the debts above.
-                let checks = CoverDebts(toCheck: jamiya.coverDebts(for: myId).toCheck.filter { $0.creditorId != myId })
-                CoverDebtsRow(debts: checks, myId: myId) {
-                    if let payment = checks.toCheck.first?.waitingPayment { sheet = .payment(payment) }
-                }
-                rounds
-                if state != .myMoneyOwed {
-                    Button("Start a new Jam'iya") { showCreate = true }
-                        .buttonStyle(.benah(.secondary))
-                        .disabled(session.currentUser?.isLimited == true)
-                }
+                JamiyaPageCard(jamiya: jamiya, myId: myId).jamiyaPageCard(jamiya.id)
+                VStack(alignment: .leading, spacing: Space.s16) { belowCard(state) }
+                    .walletPageDetails(jamiya.id)
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
         }
+        .toolbar { JamiyaBarTitle(jamiya: jamiya, myId: myId) }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow()
         }
@@ -58,11 +40,36 @@ struct CompletedJamiyaView: View {
             if id == jamiya.id { NotificationRouter.shared.pendingMoneyOwedJamiyaId = nil }
         }
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
+        .opensNotifiedPayment(in: jamiya, myId: myId, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya])
         // Weekly reminders go on until every debt is settled.
         .task(id: jamiya.id) {
             guard let me = session.currentUser else { return }
             await JamiyaService(store: session.store, me: me).sendPaymentNotices(jamiya)
+        }
+    }
+
+    @ViewBuilder private func belowCard(_ state: Jamiya.FinishedState) -> some View {
+        switch state {
+        case .everyonePaid, .allSettled: yourPayout
+        case .unanswered:
+            // The round below says "To check" or "Sent", and opens it.
+            VStack(spacing: Space.s12) {
+                InfoRow(label: "Total paid out", value: jamiya.totalPaidOut().formatted())
+                yourPayoutRow
+            }
+            .benahCard()
+        case .myMoneyOwed, .owedBetweenOthers:
+            // The card above has the first of these amounts.
+            let owed = [jamiya].moneyOwed(for: myId)
+            debts("You owe", owed.iOwe)
+            debts(owed.iOwe.isEmpty ? "You're owed" : "You're owed \(owed.totalOwedToMe.formatted())", owed.owedToMe)
+        }
+        rounds
+        if state != .myMoneyOwed {
+            Button("Start a new Jam'iya") { showCreate = true }
+                .buttonStyle(.benah(.secondary))
+                .disabled(session.currentUser?.isLimited == true)
         }
     }
 
@@ -90,36 +97,14 @@ struct CompletedJamiyaView: View {
         }
     }
 
-    // MARK: - All settled
-
-    private func trophy(_ text: String) -> some View {
-        VStack(spacing: Space.s8) {
-            BenahIconView(.trophy, size: 28)
-                .foregroundStyle(Color.benah.jamiya)
-                .frame(width: 56, height: 56)
-                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text(text)
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text("\(jamiya.shortMonth(ofRound: 1)) – \(jamiya.shortMonth(ofRound: jamiya.memberCount))")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-        }
-        .multilineTextAlignment(.center)
-        .padding(Space.s20)
-        .frame(maxWidth: .infinity)
-        .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .accessibilityElement(children: .combine)
+    @ViewBuilder private var yourPayout: some View {
+        if jamiya.turns[myId] != nil { yourPayoutRow.benahCard() }
     }
 
-    private var summary: some View {
-        VStack(spacing: Space.s12) {
-            InfoRow(label: "Total paid out", value: jamiya.totalPaidOut().formatted())
-            if let turn = jamiya.turns[myId] {
-                InfoRow(label: "Your payout", value: "\(jamiya.paidOut(inRound: turn).formatted()) · round \(turn)")
-            }
+    @ViewBuilder private var yourPayoutRow: some View {
+        if let turn = jamiya.turns[myId] {
+            InfoRow(label: "Your payout", value: "\(jamiya.paidOut(inRound: turn).formatted()) · round \(turn)")
         }
-        .benahCard()
     }
 
     private var rounds: some View {
@@ -127,7 +112,8 @@ struct CompletedJamiyaView: View {
             Text("All \(jamiya.memberCount) rounds").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(jamiya.allRounds, id: \.self) { round in
-                RoundRow(jamiya: jamiya, round: round, myId: myId, showsMyDebts: false) { openRound = round }
+                RoundRow(jamiya: jamiya, round: round, myId: myId, showsMyDebts: false,
+                         keepsArrowSpace: jamiya.allRounds.contains { jamiya.hasRecord(ofRound: $0) }) { openRound = round }
             }
         }
         .benahCard()

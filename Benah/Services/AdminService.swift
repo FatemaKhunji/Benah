@@ -6,6 +6,7 @@
 //   remove a member from a group           → the group's member list
 //   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
 //   delete a group (fake or test groups)   → the group document and its join code
+//   decide on a reported payment           → the Jam'iya payment nobody answered
 //
 // Each action: the person affected (and the host, for group actions) gets a notification,
 // and one line is added to adminLog (read in Manage). The security rules allow these
@@ -81,7 +82,8 @@ final class AdminService {
     /// Lifts a restriction. Any appeal the member still has open is closed too ("Restriction
     /// lifted"), so it doesn't stay in Reports. `keepingAppeal` is the appeal being decided
     /// right now, which the caller resolves itself.
-    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, now: Date = .now) async throws -> AppUser {
+    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, liftNote: String? = nil,
+                    now: Date = .now) async throws -> AppUser {
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
             Self.lifting(&person)
         }
@@ -97,9 +99,14 @@ final class AdminService {
                                by: me.id, name: me.name)
             }
         }
+        // After an appeal the member hears that it was accepted (29 Dec, Sarah).
         try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
-                                      title: "Your account is active again",
-                                      body: "You can create and join groups again.", from: admin.id)
+                                      title: keepingAppeal == nil ? "Your account is active again" : "Your appeal was accepted",
+                                      body: keepingAppeal == nil
+                                        ? "You can create and join groups again."
+                                        : "A Benah administrator looked at your appeal and lifted your restriction. You can create and join groups again."
+                                          + (liftNote.map { " Note from the team: \($0)" } ?? ""),
+                                      from: admin.id)
         await log(.unrestrict, target: .user, id: user.id, name: user.fullName, note: nil)
         return saved
     }
@@ -178,9 +185,12 @@ final class AdminService {
         case .qattah(let q):
             _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
         }
+        // A confirmed Lammah that hadn't happened yet is cancelled, so the members hear that.
+        let cancelled = group.upcomingLammahDate
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
-                                      title: "\(group.name) was closed",
-                                      body: "A Benah administrator closed this \(group.module.displayName). It stays in your history."
+                                      title: cancelled == nil ? "\(group.name) was closed" : "\(group.name) was cancelled",
+                                      body: (cancelled.map { "A Benah administrator cancelled this Lammah planned for \($0.formatted(.dateTime.day().month(.abbreviated))). It stays in your history." }
+                                             ?? "A Benah administrator closed this \(group.module.displayName). It stays in your history.")
                                         + (cleanNote.map { " Reason: \($0)" } ?? ""),
                                       groupId: group.id, from: admin.id)
         await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
@@ -232,6 +242,46 @@ final class AdminService {
 
     nonisolated static let groupDeletedNote = "The group was deleted"
 
+    /// A report that still matters when its group is gone: it's about a person, who is
+    /// still on Benah (a scammer could delete the group to get away).
+    nonisolated static func mattersWithoutGroup(_ report: Report) -> Bool {
+        report.aboutUserId != nil
+            || [ReportReason.notPaying, ReportReason.fakeProof, ReportReason.behaviour,
+                ReportReason.fakeGroup].contains(report.reason)   // a fake group's host is still on Benah
+    }
+
+    /// The host deleted the group (or it ended and was removed): an open report that isn't
+    /// about a person has nothing left to act on, so it's closed by itself ("The group was
+    /// deleted"). Only when Firestore really says the group is gone, never when offline.
+    func closeIfGroupGone(_ report: Report, now: Date = .now) async -> Bool {
+        guard report.status == .open, !report.isAppeal, !report.isAsk, !Self.mattersWithoutGroup(report),
+              let id = report.groupId, let module = report.module else { return false }
+        let path = switch module {
+        case .jamiya: "\(FirestorePath.jamiyas)/\(id)"
+        case .lammah: "\(FirestorePath.lammahs)/\(id)"
+        case .qattah: "\(FirestorePath.qattahs)/\(id)"
+        }
+        do {
+            let exists: Bool = switch module {
+            case .jamiya: try await store.get(Jamiya.self, at: path) != nil
+            case .lammah: try await store.get(Lammah.self, at: path) != nil
+            case .qattah: try await store.get(Qattah.self, at: path) != nil
+            }
+            guard !exists else { return false }
+        } catch {
+            return false   // couldn't check (offline, or no access): leave it as it is
+        }
+        let me = (id: admin.id, name: admin.fullName)
+        let closed = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            guard saved.status == .open else { return }
+            saved.handlerId = saved.handlerId ?? me.id
+            saved.handlerName = saved.handlerName ?? me.name
+            Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
+                           by: me.id, name: me.name)
+        }
+        return closed != nil
+    }
+
     // Removing someone takes them out of the member list and everything that is theirs only
     // (their turn, votes, availability). Money they already paid stays on record.
 
@@ -276,21 +326,15 @@ final class AdminService {
                  note: String, now: Date = .now) async throws {
         let cleanNote = Self.clean(note)
         if outcome.needsPerson, person == nil { throw AdminError.blocked("Choose who the report is about.") }
-        // Only the admin who took it resolves it (checked on the newest copy, before anything happens).
-        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
-        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
-        guard current?.handlerId == admin.id else {
-            throw AdminError.blocked(current?.handlerId == nil
-                ? "Take this report first."
-                : "\(current?.handlerName ?? "Another admin") is handling this report.")
-        }
+        try await checkIsMine(report)
 
         switch outcome {
         case .noAction:
             break
         case .warning:
             guard let person else { break }
-            try? await notifications.send(to: [person.id], kind: .general, module: report.module,
+            // No module: it's from the Benah team, so it doesn't show the group's icon.
+            try? await notifications.send(to: [person.id], kind: .general, module: nil,
                                           title: "A warning from Benah",
                                           body: Self.warningText(report: report, note: cleanNote),
                                           groupId: report.groupId, referenceId: Self.adminMessageReference,
@@ -311,26 +355,95 @@ final class AdminService {
             // Lifted: "Your account is active again" was already sent by unrestrict.
             if cleanNote != "Restriction lifted" {
                 try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
-                                              title: "We looked at your appeal",
-                                              body: "A Benah administrator looked at your restriction again and kept it."
+                                              title: "Your appeal was looked at",
+                                              body: "A Benah administrator looked at your appeal and your restriction stays"
+                                                + (person?.restrictedUntil.map { " until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? "")
+                                                + ". You can still see your groups and pay what you owe."
                                                 + Self.appealReason(cleanNote),
                                               groupId: nil, referenceId: Self.adminMessageReference,
                                               from: admin.id)
             }
-        } else {
-            try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
-                                          title: "We looked at your report",
-                                          body: "Thank you for telling us about \"\(report.reason)\""
-                                            + (report.groupName.map { " in \($0)" } ?? "") + ". A Benah administrator has dealt with it."
-                                            + Self.moneyAdvice(reason: report.reason, outcome: outcome),
-                                          groupId: report.groupId, referenceId: Self.adminMessageReference,
-                                          from: admin.id)
         }
-        await log(.resolveReport, target: .report, id: report.id, name: report.reason,
+        // A report from a group sends no notification (28 Dec, Sarah): the member sees its
+        // progress, and the bank + 992 advice, when they open Report a problem in that group.
+        // Fewer repeated notifications, and no reason to send the same report again.
+        await log(report.isAppeal ? .decideAppeal : .resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
     
+    /// Only the admin who took it acts on it (checked on the newest copy, before anything happens).
+    private func checkIsMine(_ report: Report) async throws {
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This report is already resolved.") }
+        guard current?.handlerId == admin.id else {
+            throw AdminError.blocked(current?.handlerId == nil
+                ? "Take this report first."
+                : "\(current?.handlerName ?? "Another admin") is handling this report.")
+        }
+    }
+
+    // MARK: - A reported Jam'iya payment
+
+    /// Answers a payment its receiver didn't, from the report about it. The report stays open.
+    /// Returns the Jam'iya as saved.
+    func decide(_ report: Report, received: Bool, now: Date = .now) async throws -> Jamiya {
+        guard report.module == .jamiya, let jamiyaId = report.groupId, let paymentId = report.paymentId else {
+            throw AdminError.blocked("This report isn't about a payment.")
+        }
+        try await checkIsMine(report)
+        let myId = admin.id
+        let jamiya = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(jamiyaId)") { jamiya in
+            try Self.deciding(paymentId, received: received, by: myId, at: now, in: &jamiya)
+        }
+        guard let payment = jamiya.payments?[paymentId] else { return jamiya }
+        let payer = await name(of: payment.payerId), receiver = await name(of: payment.receiverId)
+        let (payerFirst, receiverFirst) = (Self.first(payer), Self.first(receiver))
+        let place = "\(jamiya.name), round \(payment.round)"
+        let event: JamiyaEvent = received ? .paymentConfirmed : .paymentNotReceived
+        let link = JamiyaService.paymentReference(paymentId)
+        try? await notifications.send(to: [payment.payerId], kind: received ? .paymentReceived : .paymentDue, module: .jamiya,
+                                      title: "Benah's team decided \(receiverFirst) \(received ? "received" : "didn't receive") your payment",
+                                      body: received ? place : "Check it, then record it again · \(place)",
+                                      groupId: jamiya.id, referenceId: link, from: myId, event: event)
+        try? await notifications.send(to: [payment.receiverId], kind: .paymentReceived, module: .jamiya,
+                                      title: "Benah's team decided you \(received ? "received" : "didn't receive") \(payerFirst)'s payment",
+                                      body: place, groupId: jamiya.id, referenceId: link, from: myId, event: event)
+        if received, payment.kind == .cover {
+            // The same as when the receiver confirms a cover.
+            try? await notifications.send(to: [payment.memberId], kind: .reminder, module: .jamiya,
+                                          title: "\(payerFirst) covered your payment",
+                                          body: "You now owe \(payerFirst) instead of \(receiverFirst) · \(place)",
+                                          groupId: jamiya.id, referenceId: JamiyaService.moneyOwedReference, from: myId, event: .debt)
+        }
+        await log(.decidePayment, target: .jamiya, id: jamiya.id, name: jamiya.name, personId: payment.payerId, personName: payer,
+                  note: "\(received ? "Received" : "Not received") by \(receiver), round \(payment.round)")
+        return jamiya
+    }
+
+    nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
+                                     in jamiya: inout Jamiya) throws {
+        guard var payment = jamiya.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
+        guard payment.status == .sent else {
+            throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+        }
+        guard jamiya.canDecide(payment, admin: adminId) else {
+            throw AdminError.blocked("You're part of this payment or host this Jam'iya, so another admin has to decide.")
+        }
+        payment.status = received ? .confirmed : .rejected
+        payment.answeredAt = date
+        payment.answeredBy = adminId
+        jamiya.payments?[paymentId] = payment
+        jamiya.paymentEdited = paymentId
+    }
+
+    private func name(of userId: String) async -> String {
+        (try? await store.get(AppUser.self, at: FirestorePath.user(userId)))?.fullName ?? "A member"
+    }
+    nonisolated private static func first(_ name: String) -> String {
+        name == "A member" ? name : name.split(separator: " ").first.map(String.init) ?? name
+    }
+
     /// Answers a question from Profile → Q&A → Ask a question, and tells the person.
     func reply(to report: Report, text: String, now: Date = .now) async throws {
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -362,10 +475,49 @@ final class AdminService {
                   note: String(reply.prefix(120)))
     }
 
+    /// What a member sees in Q&A for a question closed without a reply.
+    nonisolated static let closedQuestionText = "The Benah team closed this question without a reply."
+
+    /// Spam, a test or a question asked twice: close it without answering. Nothing is
+    /// deleted (there's always a record) and no notification is sent; in Profile → Q&A the
+    /// member sees that it was closed, so it doesn't wait forever.
+    func closeQuestion(_ report: Report, now: Date = .now) async throws {
+        let current = try await store.get(Report.self, at: "\(FirestorePath.reports)/\(report.id)")
+        guard current?.status == .open else { throw AdminError.blocked("This question was already answered.") }
+        guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this question first.") }
+        let me = (id: admin.id, name: admin.fullName)
+        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            saved.reply = Self.closedQuestionText
+            saved.repliedAt = now
+            saved.status = .resolved
+            saved.outcome = .noAction
+            saved.adminNote = "Closed without a reply"
+            saved.resolvedAt = now
+            saved.resolvedById = me.id
+            saved.resolvedByName = me.name
+        }
+        await log(.answerQuestion, target: .report, id: report.id, name: report.reason,
+                  personId: report.reporterId, personName: report.reporterName, note: "Closed without a reply")
+    }
+
+    /// Ready answers for questions members often ask. The admin picks one, then can edit it.
+    nonisolated static let savedReplies: [(title: String, text: String)] = [
+        ("Benah doesn't move money",
+         "Benah doesn't hold or send money. You pay each other outside the app (BenefitPay, bank transfer or cash) and record it in Benah, so everyone sees who paid."),
+        ("How to join with a code",
+         "Ask the host for the group's code, then open the feature's tab (Jam'iya, Lammah or Qattah) and tap Join with a code."),
+        ("Why I can't create or join",
+         "Your account may be restricted, or the feature may be paused for a short time. Your current groups and payments still work. You can see the reason in Profile."),
+        ("Change my password",
+         "Go to Profile → Privacy & security → Change password. If you forgot it, use Forgot your password? on the Log in screen."),
+        ("A problem in a group",
+         "Please use Report a problem in that group's menu (⋯). Choose the group or the person, and you can follow its progress there."),
+    ]
+
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
     nonisolated static func appealReason(_ note: String?) -> String {
         guard let note, note.hasPrefix("Kept: ") else { return "" }
-        return " Reason: " + String(note.dropFirst(6))
+        return " Note from the team: " + String(note.dropFirst(6))
     }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
@@ -422,7 +574,10 @@ final class AdminService {
 
     nonisolated static func warningText(report: Report, note: String?) -> String {
         let place = report.groupName.map { " in \($0)" } ?? ""
-        let why = note ?? report.reason
+        // The admin's note may already end with "." or "!": don't add a second one.
+        var why = (note ?? report.reason).trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = why.last, ".!?".contains(last) { why.removeLast() }
+        why = AdminNoteTemplates.afterColon(why)
         return "We received a report about you\(place): \(why). Please follow the group's rules. If it happens again, your account may be restricted."
     }
 
@@ -531,7 +686,8 @@ final class AdminService {
     /// Also the ones sent before adminMessageReference existed (found by their title).
     nonisolated static func isBenahTeamMessage(_ n: AppNotification) -> Bool {
         n.referenceId == adminMessageReference
-            || ["We looked at your report", "A warning from Benah", "We looked at your appeal"].contains(n.title)
+            || ["We looked at your report", "A warning from Benah", "We looked at your appeal",
+                "Your appeal was looked at", "Your appeal was accepted"].contains(n.title)
     }
 
     // MARK: - Group under review
@@ -567,7 +723,7 @@ final class AdminService {
         guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this report first.") }
         guard current?.hostRemindedAt == nil else { throw AdminError.blocked("The host was already reminded.") }
         try await notifications.send(to: [host], kind: .general, module: report.module,
-                                     title: "Please check a payment",
+                                     title: report.reason == ReportReason.wrongAmount ? "Please check the amounts" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
                                      groupId: report.groupId, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
@@ -579,14 +735,19 @@ final class AdminService {
 
     /// What the host reads. It doesn't say who reported it.
     nonisolated static func hostReminderText(report: Report, groupName: String) -> String {
-        "A member of \(groupName) told us: \"\(report.reason)\". Please check your payments"
-            + " and confirm any you've received. If something's wrong, talk to the member or use Report a problem."
+        guard ReportReason.isPayment(report.reason) else {
+            return "A member of \(groupName) told us: \"\(report.reason)\". Please check the group's details"
+                + " (name, dates, place or amounts) and fix anything that's wrong."
+        }
+        return "A member of \(groupName) told us: \"\(report.reason)\". Please check the amounts and each"
+            + " person's share, and fix anything that's wrong."
     }
 
-    /// The payment reports where asking the host makes sense.
+    /// Reports where asking the host to check first makes sense: a wrong amount or share, and
+    /// wrong information (any group, Lammah too). Not when the host sent the report.
     nonisolated static func canRemindHost(_ report: Report, hostId: String?) -> Bool {
         guard let hostId, report.status == .open, report.hostRemindedAt == nil else { return false }
-        return ReportReason.isPayment(report.reason) && hostId != report.reporterId
+        return ReportReason.hostCanCheck(report.reason) && hostId != report.reporterId
     }
 
     // MARK: - Money taken by someone

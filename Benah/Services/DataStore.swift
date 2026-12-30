@@ -70,6 +70,11 @@ protocol DataStore: AnyObject, Sendable {
     /// Qattah payment and its receipt: the person can't end up "paid" without one.
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
+    /// Two documents in one transaction: both change, or neither. Returns the first one.
+    @discardableResult
+    func updateTogether<A: Codable & Sendable, B: Codable & Sendable>(
+        _ first: A.Type, at firstPath: String, _ second: B.Type, at secondPath: String,
+        _ change: @escaping @Sendable (inout A, inout B) throws -> Void) async throws -> A
 
     /// Writes several documents in ONE batch: all are saved or none is. Each listed
     /// `serverTimeFields` field (and `createdAt`) gets the server's clock, the same moment
@@ -124,6 +129,10 @@ enum FirestorePath {
     static func inviteReminder(_ jamiyaId: String, _ memberId: String) -> String {
         "jamiyas/\(jamiyaId)/inviteReminders/\(memberId)"
     }
+    static func paymentReminders(of jamiyaId: String) -> String { "jamiyas/\(jamiyaId)/paymentReminders" }
+    static func paymentReminder(_ jamiyaId: String, _ memberId: String) -> String {
+        "\(paymentReminders(of: jamiyaId))/\(memberId)"
+    }
     static func device(_ userId: String, _ deviceId: String) -> String { "users/\(userId)/devices/\(deviceId)" }
     /// Phone number (8 local digits) → the email that number logs in with. See LoginEmailEntry.
     static func loginEmail(_ digits: String) -> String { "loginEmails/\(digits)" }
@@ -133,6 +142,10 @@ enum FirestorePath {
     static func paymentProof(_ jamiyaId: String, _ paymentId: String) -> String {
         "jamiyas/\(jamiyaId)/paymentProofs/\(paymentId)"
     }
+    static func qattahPaymentProof(_ qattahId: String, _ paymentId: String) -> String {
+        "qattahs/\(qattahId)/paymentProofs/\(paymentId)"
+    }
+    static func qattahReminders(of qattahId: String) -> String { "qattahs/\(qattahId)/paymentReminders" }
     static let lammahs = "lammahs"
     static let qattahs = "qattahs"
     static let joinRequests = "joinRequests"

@@ -15,7 +15,16 @@ enum JamiyaRules {
     static let minMonthly = Money(dinars: 10)
     static let maxMonthly = Money(dinars: 10_000)
     static let descriptionLimit = 120
-    static let nameLimit = 40
+    /// A longer name from before the limit keeps its letters until the host changes it.
+    static let nameLimit = 30
+
+    /// What is wrong with a typed name, or nil. `original`: the name being edited.
+    static func nameProblem(_ name: String, original: String? = nil) -> String? {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        if clean.isEmpty { return "Give your Jam'iya a name" }
+        if clean.count > nameLimit, clean != original { return "Use \(nameLimit) characters or fewer" }
+        return nil
+    }
 
     /// What each member pays a month so that everyone's turn pays out at least `payout`.
     /// Rounded up to a whole fils when it doesn't divide evenly: 1,000 for 3 members = 333.334.
@@ -32,6 +41,11 @@ extension Jamiya {
     /// Members who actually joined (not just invited).
     var joinedIds: [String] { memberIds.filter { !invited.contains($0) } }
     var openPlaces: Int { max(0, memberCount - memberIds.count) }
+    /// "2 open places": the ones with nobody in them, not even someone invited.
+    var placesText: String {
+        if openPlaces > 0 { return "\(openPlaces) open place\(openPlaces == 1 ? "" : "s")" }
+        return joinedIds.count < memberCount ? "All places filled" : "Everyone's in"
+    }
     var allRounds: [Int] { Array(1...max(memberCount, 1)) }
     /// Smallest size the host can change it to before the start: everyone already in it, and never under 3.
     /// Turns above the new size are cleared, so those members pick again.
@@ -72,7 +86,14 @@ extension Jamiya {
             if let myId, !paymentsToAnswer(by: myId).isEmpty { return "\(now) · A payment to check" }
             if let myId, hasDebt(myId) { return "\(now) · You owe money" }
             if let myId, isLate(myId) { return "\(now) · Your payment is late" }
+            if let myId, needsToPay(myId) { return "\(now) · You still need to pay" }
             if let myId, let mine = turns[myId] {
+                // Already over. "You received" only when all of it really reached me.
+                if mine < currentRound {
+                    let shares = ledger().shares(inRound: mine)
+                    let gotAll = !shares.isEmpty && shares.allSatisfy(\.reachedReceiver)
+                    return "\(now) · \(gotAll ? "You received" : "Your turn was") round \(mine)"
+                }
                 // My round is this one: the line already names it.
                 return mine == currentRound && !hasNotStartedYet ? "\(now) · Your turn"
                     : "\(now) · Your turn: round \(mine), \(shortMonth(ofRound: mine))"
@@ -149,7 +170,12 @@ final class MemberNames {
         guard let number = phones[id], !number.isEmpty else { return nil }
         return PhoneFormat.display(number)
     }
-    func firstName(_ id: String) -> String { name(id).split(separator: " ").first.map(String.init) ?? "Member" }
+    /// Shown for someone who deleted their account.
+    static let deleted = "Deleted member"
+
+    func firstName(_ id: String) -> String {
+        name(id) == Self.deleted ? Self.deleted : (name(id).split(separator: " ").first.map(String.init) ?? "Member")
+    }
 
     /// In lists of payments: just "You" for me, so it never wraps.
     func you(_ id: String, me: String?) -> String { id == me ? "You" : name(id) }
@@ -170,9 +196,17 @@ final class MemberNames {
     func load(_ ids: [String], from store: DataStore) async {
         for id in ids where (names[id] == nil || phones[id] == nil) && !loading.contains(id) {
             loading.insert(id)
-            if let user = try? await store.get(AppUser.self, at: FirestorePath.user(id)) {
-                names[id] = user.fullName
-                phones[id] = user.phone
+            do {
+                if let user = try await store.get(AppUser.self, at: FirestorePath.user(id)) {
+                    names[id] = user.fullName
+                    phones[id] = user.phone
+                } else {
+                    // The profile is gone: that person deleted their account.
+                    names[id] = Self.deleted
+                    phones[id] = ""
+                }
+            } catch {
+                // Offline or refused: no name for now, tried again next time.
             }
             loading.remove(id)
         }
@@ -203,6 +237,8 @@ struct InfoRow: View {
     let label: String
     let value: String
     var valueColor: Color = Color.benah.textPrimary
+    /// A payment method's icon before the value.
+    var method: JamiyaPayment.Method? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -210,10 +246,13 @@ struct InfoRow: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             Spacer(minLength: Space.s12)
-            Text(value)
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(valueColor)
-                .multilineTextAlignment(.trailing)
+            HStack(spacing: 6) {
+                if let method { PaymentMethodIcon(method: method.record, style: .inline) }
+                Text(value)
+                    .benahFont(.bodyMStrong)
+                    .multilineTextAlignment(.trailing)
+            }
+            .foregroundStyle(valueColor)
         }
         .accessibilityElement(children: .combine)
     }
@@ -238,35 +277,6 @@ struct BottomActionBar<Content: View>: View {
                     .overlay(alignment: .top) { Divider() }
                     .ignoresSafeArea()
             }
-    }
-}
-
-/// Big screen title with an optional badge on the right, e.g. "Family Circle   • Active".
-struct JamiyaTitle: View {
-    let title: String
-    var subtitle: String? = nil
-    /// Under the title, and only when it says something the page doesn't show already.
-    var badge: String? = nil
-    var badgeTone: BadgeTone = .neutral
-    /// For VoiceOver, when there is no badge.
-    var spokenState: String? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            Text(title)
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityValue(spokenState ?? "")
-            if let subtitle {
-                Text(subtitle)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            if let badge { StatusBadge(badge, tone: badgeTone).lineLimit(1).fixedSize() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -325,6 +335,9 @@ struct BenahTextArea: View {
     var isRequired: Bool = false
     var error: String? = nil
     var maxLength: Int? = nil
+    /// Typing stops here instead of at `maxLength`: for an older text that is longer, so opening
+    /// it never cuts it.
+    var typingLimit: Int? = nil
     /// Show the "0/40" letter counter under the field. The limit still applies when it's hidden.
     var showsCounter: Bool = true
     var singleLine: Bool = false
@@ -342,7 +355,7 @@ struct BenahTextArea: View {
             TextField(placeholder, text: $text, axis: singleLine ? .horizontal : .vertical)
                 .lineLimit(singleLine ? 1...1 : 3...6)
                 .onChange(of: text) { _, newValue in
-                    if let maxLength, newValue.count > maxLength { text = String(newValue.prefix(maxLength)) }
+                    if let most = typingLimit ?? maxLength, newValue.count > most { text = String(newValue.prefix(most)) }
                 }
                 .benahFont(.bodyL)
                 .foregroundStyle(Color.benah.textPrimary)
@@ -515,8 +528,24 @@ struct MemberRow: View {
     var avatarName: String? = nil
     /// Host only, for an invited member who hasn't answered: a small bell to remind them.
     var onRemind: (() -> Void)? = nil
+    /// A small icon before `detail`, only when both fit on one line.
+    var detailMethod: JamiyaPayment.Method? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder private var detailLine: some View {
+        if let detailMethod {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s4) {
+                    PaymentMethodIcon(method: detailMethod.record, style: .inline)
+                    Text(detail).lineLimit(1)
+                }
+                Text(detail)
+            }
+        } else {
+            Text(detail)
+        }
+    }
 
     /// A long badge ("Owes Abdulrahman") or very large text would squeeze the name: the badge goes under it.
     private var badgeBelow: Bool { typeSize.isAccessibilitySize || (badge?.count ?? 0) > 12 }
@@ -535,7 +564,7 @@ struct MemberRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                     if !detail.isEmpty {
-                        Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                        detailLine.benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
                     if badgeBelow { badgeView.padding(.top, 2) }
                 }

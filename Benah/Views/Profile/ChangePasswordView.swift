@@ -53,7 +53,6 @@ struct ChangePasswordView: View {
                 }
             }
             .padding(Space.s20)
-            .padding(.bottom, 80) // room for the floating tab bar
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }

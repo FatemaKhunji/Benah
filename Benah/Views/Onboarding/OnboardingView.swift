@@ -5,7 +5,7 @@
 //
 //   New user (first time on this phone)
 //     Splash → 1. Join the pieces → 2. the logo waves "Ahlan!" →
-//     3. the three feature pages (Jam'iya, Lammah, Qattah) → 4. Welcome → sign up → Home
+//     3. the three feature pages (Jam'iya, Qattah, Lammah) → 4. Welcome → sign up → Home
 //   Returning user, signed out
 //     Splash → 4. Welcome → log in → Home
 //   Returning user, still signed in

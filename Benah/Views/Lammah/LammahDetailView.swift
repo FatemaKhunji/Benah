@@ -50,7 +50,6 @@ struct LammahDetailView: View {
         .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: lammahId) }
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .toolbar {
             if let lammah, let day = lammah.confirmedDate {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -176,6 +175,7 @@ private struct LammahInvitationView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var busy = false
+    @State private var confirmDecline = false
 
     private var names: MemberNames { MemberNames.shared }
 
@@ -191,7 +191,7 @@ private struct LammahInvitationView: View {
                         .benahFont(.title1)
                         .foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
-                    Text("From \(names.name(lammah.hostId))")
+                    Text("Hosted by \(names.name(lammah.hostId))")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -230,13 +230,25 @@ private struct LammahInvitationView: View {
         }
         .safeAreaInset(edge: .bottom) {
             BottomActionBar {
+                if session.isLimited {
+                    Text("Your account is restricted, so you can't accept invitations for now.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
+                }
                 Button("Accept invitation") { Task { await accept() } }
                     .buttonStyle(.benah(.primary))
-                    .disabled(busy)
-                Button("Decline") { Task { await decline() } }
+                    .needsConnection()
+                    .disabled(busy || session.isLimited)
+                Button("Decline") { confirmDecline = true }
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)
             }
+        }
+        .alert("Decline the invitation?", isPresented: $confirmDecline) {
+            Button("Decline", role: .destructive) { Task { await decline() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(names.name(lammah.hostId)) will be notified.")
         }
     }
 
@@ -319,6 +331,11 @@ private struct LammahInvitationView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textPrimary)
         }
+        if let venue = lammah.venues.first { rows.append(.init(icon: .pin, text: venue.name)) }
+        rows.append(.init(icon: .vote, text: lammah.stage == .dateVote
+                          ? "You'll vote on a date."
+                          : "You'll pick the days you're free, then everyone votes."))
+        return rows
     }
 
     private func accept() async {

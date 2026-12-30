@@ -8,6 +8,8 @@
 //   • the payer types it (a contribution):  SimulatedPaySheet(title:, paidTo:, amount: nil) { … }
 
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
 
 /// The pretend bank said no (the "Simulate a declined payment" switch). Nothing is saved.
 private struct SimulatedDecline: LocalizedError {
@@ -24,18 +26,36 @@ struct SimulatedPaySheet: View {
     var amountNote: String? = nil
     /// Target collections: what's still missing, to warn when someone gives more than that.
     var stillNeeded: Money? = nil
+    /// The host's first name: "Send to Huda", and who can see the screenshot.
+    var hostFirstName: String? = nil
     /// Does the saving and returns the receipt (shown on the done screen). Throw to show
     /// the "didn't go through" screen.
-    let onPay: @MainActor (Money, PaymentRecord.Method) async throws -> PaymentRecord?
+    let onPay: @MainActor (Money, PaymentRecord.Method, String?, String?) async throws -> PaymentRecord?
 
     @Environment(\.dismiss) private var dismiss
 
     private enum Step: Equatable { case review, paying, done, failed(String) }
     @State private var step: Step = .review
     /// The last method used is chosen again next time (on this phone).
-    @AppStorage("simulatedPay.lastMethod") private var method: PaymentRecord.Method = .applePay
+    @AppStorage("recordedPay.lastMethod") private var method: PaymentRecord.Method = .benefitPay
+    @State private var reference = ""
+    @State private var screenshot: Data?
+    @State private var picked: PhotosPickerItem?
+    /// Upload: the three ways to add the payment proof.
+    @State private var showSource = false
+    @State private var showLibrary = false
+    @State private var showFiles = false
+    @State private var showCamera = false
+    /// Like the Jam'iya payment: what the screenshot scan filled in, and whether it found nothing.
+    @State private var scannedReference: String?
+    @State private var scan: Task<Void, Never>?
+    @State private var scanFoundNothing = false
+    /// Sending was tapped with something missing: show what.
+    @State private var showErrors = false
+    @Environment(AppSession.self) private var session
+    @State private var showTip = false
+    @State private var tipAlert = false
     @State private var amountText = ""
-    @FocusState private var amountFocused: Bool
     /// The receipt of the payment that went through.
     @State private var receipt: PaymentRecord?
     /// The amount at the moment Pay was tapped (the caller's amount can change once it's saved).
@@ -49,7 +69,66 @@ struct SimulatedPaySheet: View {
 
     private var chosenAmount: Money? { amount ?? Money(text: amountText) }
     private var isOverMaximum: Bool { (chosenAmount ?? .zero) > Self.maximum }
-    private var canPay: Bool { (chosenAmount ?? .zero) > .zero && !isOverMaximum }
+    private var cleanReference: String { reference.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var needsProof: Bool { method != .cash }
+    private var canPay: Bool {
+        (chosenAmount ?? .zero) > .zero && !isOverMaximum
+            && (!needsProof || (!cleanReference.isEmpty && screenshot != nil))
+    }
+
+    private func loadScreenshot(_ item: PhotosPickerItem) async {
+        defer { picked = nil }
+        if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+            use(image)
+        }
+    }
+
+    /// A file from the Files app (a screenshot saved there, a photo).
+    private func loadFile(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        if let data = try? Data(contentsOf: url), let image = UIImage(data: data) { use(image) }
+    }
+
+    /// Keeps the picture (made small enough to save) and reads its reference.
+    private func use(_ image: UIImage) {
+        guard let jpeg = PaymentScreenshot.jpeg(from: image) else { return }
+        screenshot = jpeg
+        readReference(from: image)
+    }
+
+    /// Reads the reference in the background, like the Jam'iya payment. Sending never waits for it,
+    /// and what the member typed is never replaced.
+    private func readReference(from image: UIImage) {
+        forgetScan()
+        scan = Task {
+            let rows = (try? await ReceiptScanner.privateRows(in: image)) ?? []
+            guard !Task.isCancelled else { return }
+            guard let found = ReferenceFinder.reference(in: rows) else {
+                scanFoundNothing = true
+                return
+            }
+            guard step == .review, cleanReference.isEmpty else { return }
+            reference = found
+            scannedReference = found
+        }
+    }
+
+    /// The picture changed or was removed: its reference goes too, unless the member changed it.
+    private func forgetScan() {
+        scan?.cancel()
+        scan = nil
+        scanFoundNothing = false
+        if let scannedReference, reference == scannedReference { reference = "" }
+        scannedReference = nil
+    }
+
+    /// Who can see the screenshot (the same sentence as in a Jam'iya payment).
+    private var whoSees: String {
+        let host = hostFirstName ?? "the host"
+        return "Only you and \(host), the host, can see it. Benah's team can too if the payment is reported."
+    }
 
     /// The note under a typed amount: too much, more than needed, or the caller's note.
     private var typedAmountNote: String? {
@@ -65,9 +144,9 @@ struct SimulatedPaySheet: View {
             Group {
                 switch step {
                 case .review: review
-                case .paying: status(icon: nil, title: "Paying…", message: "Please wait a moment.")
-                case .done: status(icon: .check, title: "Payment sent",
-                                   message: "\(paidAmount.formatted()) to \(paidTo).")
+                case .paying: status(icon: nil, title: "Sending…", message: "Please wait a moment.")
+                case .done: status(icon: .clock, title: "Waiting for \(hostFirstName ?? "the host") to confirm",
+                                   message: "Your payment of \(paidAmount.formatted()) is recorded. It only counts once \(hostFirstName ?? "the host") confirms they received it.")
                     .overlay(alignment: .bottom) { receiptCard.padding(.bottom, 120) }
                 case .failed(let message): status(icon: .info, title: "Payment didn't go through",
                                                   message: message)
@@ -78,12 +157,16 @@ struct SimulatedPaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if step == .review {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { BenahIconView(.close, size: 18) }
+                            .accessibilityLabel("Close")
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { bottomButton }
         }
         .interactiveDismissDisabled(step == .paying)
+        .onDisappear { scan?.cancel() }
         // A small tap on the wrist/phone when it goes through or fails.
         .sensoryFeedback(trigger: step) { _, new in
             switch new {
@@ -93,111 +176,170 @@ struct SimulatedPaySheet: View {
             }
         }
         .presentationDetents([.large])
+        .alert("Follow your payments", isPresented: $tipAlert) {
+            Button("Got it") { dismiss() }
+        } message: {
+            Text("Payments appear in Profile → Payment history once they are confirmed.")
+        }
     }
 
     // MARK: Review
 
     private var review: some View {
         ScrollView {
-            VStack(spacing: Space.s20) {
+            VStack(alignment: .leading, spacing: Space.s20) {
                 amountCard
                 methodsCard
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    Label("Simulated payment. No real money moves.", systemImage: "info.circle")
-                    #if DEBUG
-                    // Test builds only (not in the App Store build): demo the "didn't go through" screen.
-                    Toggle("Simulate a declined payment", isOn: $simulateDecline)
-                    #endif
-                }
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
+                screenshotField
+                // Cash: only the photo (optional), no reference number.
+                if needsProof { referenceField }
             }
             .padding(Space.s20)
             .frame(maxWidth: 600)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        // A typed amount: the cursor is ready in the box.
-        .onAppear { if amount == nil { amountFocused = true } }
     }
 
-    /// The amount, big, like a wallet's pay screen.
+    /// The amount, big, then who gets it (the same look as a Jam'iya payment).
     private var amountCard: some View {
-        VStack(spacing: Space.s12) {
+        VStack(spacing: 2) {
             if let amount {
                 Text(amount.formatted())
-                    .benahFont(.amountL)
+                    .benahFont(.amountXL)
                     .foregroundStyle(Color.benah.textPrimary)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
+                HStack(spacing: Space.s8) {
                     Text("BHD")
                         .benahFont(.bodyMStrong)
                         .foregroundStyle(Color.benah.textSecondary)
-                    TextField("0.000", text: $amountText)
-                        .benahFont(.amountL)
-                        .keyboardType(.decimalPad)
-                        .focused($amountFocused)
+                    // The keypad is open straight away.
+                    MoneyKeypadField(label: "Amount", text: $amountText, style: .amountL,
+                                     hugsText: true, startsFocused: true)
                         .fixedSize()
-                        .accessibilityLabel("Amount")
                 }
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s4)
+                .qattahErrorBorder(isOverMaximum || (showErrors && (chosenAmount ?? .zero) <= .zero))
                 quickAmounts
             }
             Text("to \(paidTo)")
-                .benahFont(.caption)
+                .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             if amount == nil || isOverMaximum, let note = typedAmountNote {
                 Text(note)
                     .benahFont(.caption)
                     .foregroundStyle(isOverMaximum ? Color.benah.danger : Color.benah.textSecondary)
             }
+            if showErrors, amount == nil, (chosenAmount ?? .zero) <= .zero {
+                QattahFieldError(text: "Enter an amount")
+            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .benahCard()
+        .accessibilityElement(children: amount == nil ? .contain : .combine)
     }
 
     private var methodsCard: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            Text("Pay with")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
+            // The same choice as recording a Jam'iya payment: same cards, same icons.
+            Text("How did you pay?")
+                .benahFont(.labelM)
+                .foregroundStyle(Color.benah.textSecondary)
                 .accessibilityAddTraits(.isHeader)
-            ForEach([PaymentRecord.Method.applePay, .benefitPay, .card], id: \.self) { option in
-                Button { method = option } label: {
-                    HStack(spacing: Space.s12) {
-                        Image(systemName: option.symbol)
-                            .foregroundStyle(Color.benah.brandNavy)
-                            .frame(width: 40, height: 40)
-                            .background(Color.benah.brandNavyTint, in: Circle())
-                            .accessibilityHidden(true)
-                        Text(option.title)
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        Spacer()
-                        if method == option {
-                            BenahIconView(.check, size: 18)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
+            ForEach([PaymentRecord.Method.benefitPay, .bankTransfer, .cash], id: \.self) { option in
+                SelectableCard(isSelected: method == option) { method = option } content: {
+                    PaymentMethodIcon(method: option)
+                    Text(option.title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(method == option ? .isSelected : [])
             }
         }
-        .benahCard()
     }
 
-    /// One tap fills the amount: BHD 5, BHD 10, or what's still needed for a target.
-    private var quickAmounts: some View {
-        HStack(spacing: Space.s8) {
-            quickButton("BHD 5", Money(dinars: 5))
-            quickButton("BHD 10", Money(dinars: 10))
-            if let stillNeeded, stillNeeded > .zero {
-                quickButton("What's left", stillNeeded)
+    private var screenshotField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 2) {
+                Text(needsProof ? "Payment proof" : "Payment proof (optional)")
+                    .benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
+                if needsProof {
+                    Text("*").benahFont(.labelM).foregroundStyle(Color.benah.danger).accessibilityHidden(true)
+                }
             }
+            if let screenshot, let image = UIImage(data: screenshot) {
+                HStack(spacing: Space.s12) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: 56, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                        .accessibilityLabel("Your payment proof")
+                    Button("Change") { showSource = true }
+                        .buttonStyle(.benah(.secondary, size: .small, fullWidth: false, hasLargeTapArea: true))
+                    Button("Remove") {
+                        self.screenshot = nil
+                        forgetScan()
+                    }
+                    .buttonStyle(.benah(.tertiary, size: .small, fullWidth: false, hasLargeTapArea: true))
+                }
+            } else {
+                Button { showSource = true } label: {
+                    Label("Upload", systemImage: "arrow.up.circle")
+                }
+                .buttonStyle(.benah(.secondary))
+                .qattahErrorBorder(showErrors && needsProof)
+                if showErrors && needsProof {
+                    QattahFieldError(text: "Upload the payment proof")
+                }
+            }
+            Text(whoSees).benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
+        }
+        // Take a photo, or choose one from Photos or Files.
+        .confirmationDialog("Upload payment proof", isPresented: $showSource, titleVisibility: .visible) {
+            if ReceiptCamera.isAvailable {
+                Button("Take photo") { showCamera = true }
+            }
+            Button("Choose from photos") { showLibrary = true }
+            Button("Choose from files") { showFiles = true }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], onCompletion: loadFile)
+        .fullScreenCover(isPresented: $showCamera) {
+            ReceiptCamera { pages in
+                showCamera = false
+                if let first = pages.first { use(first) }
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Task { await loadScreenshot(item) }
+        }
+    }
+
+    private var referenceField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            BenahTextArea(label: "Reference number",
+                          text: $reference, placeholder: "From your payment receipt",
+                          isRequired: true,
+                          error: showErrors && cleanReference.isEmpty ? "Enter the reference number" : nil,
+                          maxLength: 60, showsCounter: false, singleLine: true)
+                .autocorrectionDisabled()
+            if let scannedReference, reference == scannedReference {
+                Text("Read from your payment proof. Check it's right.")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            } else if scanFoundNothing, needsProof, !showErrors, cleanReference.isEmpty {
+                Text("Couldn't read it. Type it from your receipt.")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+    }
+
+    /// One tap fills what's still needed for a target. (Other collections have no quick amounts.)
+    @ViewBuilder
+    private var quickAmounts: some View {
+        if let stillNeeded, stillNeeded > .zero {
+            quickButton("What's left", stillNeeded)
         }
     }
 
@@ -218,7 +360,7 @@ struct SimulatedPaySheet: View {
         VStack(spacing: Space.s16) {
             if let icon {
                 BenahIconView(icon, size: 44)
-                    .foregroundStyle(step == .done ? Color.benah.success : Color.benah.danger)
+                    .foregroundStyle(step == .done ? Color.benah.info : Color.benah.danger)
                     .modifier(PopIn())
                     .accessibilityHidden(true)
             } else {
@@ -243,8 +385,12 @@ struct SimulatedPaySheet: View {
         if let receipt {
             VStack(spacing: Space.s8) {
                 LabeledContent("Paid with", value: receipt.method.title)
+                LabeledContent("Status", value: "Sent, not confirmed yet")
                 LabeledContent("Time", value: receipt.createdAt.formatted(date: .abbreviated, time: .shortened))
-                LabeledContent("Reference", value: String(receipt.id.prefix(8)).uppercased())
+                // The reference number the member typed (BenefitPay and bank transfer; cash has none).
+                if let reference = receipt.reference, !reference.isEmpty {
+                    LabeledContent("Reference", value: reference)
+                }
             }
             .benahFont(.caption)
             .foregroundStyle(Color.benah.textSecondary)
@@ -259,25 +405,28 @@ struct SimulatedPaySheet: View {
 
     @ViewBuilder
     private var bottomButton: some View {
-        Group {
-            switch step {
-            case .review:
-                Button("Pay \((chosenAmount ?? .zero).formatted())") { startPaying() }
+        if step != .paying {
+            BottomActionBar {
+                switch step {
+                case .review:
+                    Button(hostFirstName.map { "Send to \($0)" } ?? "Send \((chosenAmount ?? .zero).formatted())") {
+                        guard canPay else { showErrors = true; return }
+                        startPaying()
+                    }
                     .buttonStyle(.benah(.primary))
-                    .disabled(!canPay)
-            case .paying:
-                EmptyView()
-            case .done:
-                Button("Done") { dismiss() }
+                case .paying:
+                    EmptyView()
+                case .done:
+                    Button("Done") {
+                        if showTip { tipAlert = true } else { dismiss() }
+                    }
                     .buttonStyle(.benah(.primary))
-            case .failed:
-                Button("Back") { step = .review }
-                    .buttonStyle(.benah(.secondary))
+                case .failed:
+                    Button("Back") { step = .review }
+                        .buttonStyle(.benah(.secondary))
+                }
             }
         }
-        .padding(Space.s20)
-        .frame(maxWidth: 600)
-        .frame(maxWidth: .infinity)
     }
 
     private func startPaying() {
@@ -290,7 +439,13 @@ struct SimulatedPaySheet: View {
                     try await Task.sleep(for: .milliseconds(1200))
                     throw SimulatedDecline()
                 }
-                receipt = try await onPay(pay, method)
+                let ref = needsProof ? cleanReference : ""
+                receipt = try await onPay(pay, method, ref.isEmpty ? nil : ref, screenshot?.base64EncodedString())
+                if session.currentUser?.seenPaymentTip != true, var user = session.currentUser {
+                    showTip = true
+                    user.seenPaymentTip = true
+                    try? await session.saveProfile(user)
+                }
                 step = .done
             } catch {
                 step = .failed(error.localizedDescription)
@@ -339,3 +494,4 @@ private struct PopIn: ViewModifier {
             }
     }
 }
+

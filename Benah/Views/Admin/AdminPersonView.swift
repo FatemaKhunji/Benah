@@ -91,7 +91,7 @@ struct AdminPersonView: View {
                 await restrict(for: length, note: note)
             }
         }
-        .alert("Lift the restriction on \(user.firstName)?", isPresented: $confirmLift) {
+        .alert("Lift the restriction on \(user.fullName)?", isPresented: $confirmLift) {
             Button("Lift restriction") { Task { await lift() } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -115,10 +115,13 @@ struct AdminPersonView: View {
                     .multilineTextAlignment(.center)
                 HStack(spacing: Space.s8) {
                     let status = AdminAccountsViewModel.statusText(for: user)
-                    StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
+                    // A super admin shows one badge, not "Admin" and "Super admin".
                     if staff?.isSuperAdmin == true {
                         StatusBadge("Super admin", tone: .brand)
-                    } else if staff?.isActive == false {
+                    } else {
+                        StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
+                    }
+                    if staff?.isSuperAdmin != true, staff?.isActive == false {
                         StatusBadge("Deactivated", tone: .neutral)
                     }
                 }
@@ -197,10 +200,10 @@ struct AdminPersonView: View {
             LabeledContent("Groups") {
                 Text(loading ? "…" : "\(model?.groups.count ?? 0) (\(model?.hostingCount ?? 0) hosting)")
             }
-            LabeledContent("Reports about \(user.firstName)") {
+            LabeledContent("Reports about \(user.fullName)") {
                 Text(loading ? "…" : "\(model?.reportsAbout.count ?? 0)")
             }
-            LabeledContent("Reports by \(user.firstName)") {
+            LabeledContent("Reports by \(user.fullName)") {
                 Text(loading ? "…" : "\(model?.reportsBy.count ?? 0)")
             }
         }
@@ -225,7 +228,7 @@ struct AdminPersonView: View {
 
     @ViewBuilder private var reports: some View {
         if let reports = model?.reportsAbout, !reports.isEmpty {
-            Section("Reports about \(user.firstName)") {
+            Section("Reports about \(user.fullName)") {
                 ForEach(reports.prefix(10)) { report in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
@@ -272,8 +275,8 @@ struct AdminPersonView: View {
                     Text("This is an administrator account. Ask the super admin to add, deactivate or remove admins.")
                 }
             }
-            .alert(staff?.isActive == false ? "Reactivate \(user.firstName) as an admin?"
-                                            : "Deactivate \(user.firstName) as an admin?",
+            .alert(staff?.isActive == false ? "Reactivate \(user.fullName) as an admin?"
+                                            : "Deactivate \(user.fullName) as an admin?",
                    isPresented: $confirmAccess) {
                 if staff?.isActive == false {
                     Button("Reactivate") { Task { await setAccess(true) } }
@@ -295,6 +298,7 @@ struct AdminPersonView: View {
                     .adminActionButton()
                     .disabled(isWorking)
                 } else {
+                    // The same light-red button as in the Restrict sheet.
                     Button(role: .destructive) { showRestrict = true } label: {
                         Text("Restrict account")
                     }
@@ -302,7 +306,7 @@ struct AdminPersonView: View {
                     .disabled(isWorking)
                 }
             } footer: {
-                Text("Every action asks for Face ID, tells \(user.firstName) by a notification and is saved in the action log.")
+                Text("Every action asks for Face ID, tells \(user.fullName) by a notification and is saved in the action log.")
             }
         }
     }
@@ -330,7 +334,7 @@ struct AdminPersonView: View {
             onChange(user)
             error = nil
             done = (AdminAccountsViewModel.restrictionText(for: user) ?? "Restricted")
-                .replacingOccurrences(of: "Restricted", with: "\(user.firstName) is restricted", options: .anchored)
+                .replacingOccurrences(of: "Restricted", with: "\(user.fullName) is restricted", options: .anchored)
                 + ". They were told by a notification."
             doneIsGood = false
             return true
@@ -353,7 +357,7 @@ struct AdminPersonView: View {
             try await service.setAdminAccess(isOn, for: user)
             staff?.active = isOn
             error = nil
-            done = isOn ? "\(user.firstName) can use the admin screens again." : "\(user.firstName) is deactivated."
+            done = isOn ? "\(user.fullName) can use the admin screens again." : "\(user.fullName) is deactivated."
             doneIsGood = isOn
         } catch {
             self.error = error.localizedDescription
@@ -373,7 +377,7 @@ struct AdminPersonView: View {
             restrictionNote = nil
             onChange(user)
             error = nil
-            done = "The restriction was lifted. \(user.firstName) was told by a notification."
+            done = "The restriction was lifted. \(user.fullName) was told by a notification."
             doneIsGood = true
         } catch {
             self.error = error.localizedDescription
@@ -398,10 +402,19 @@ struct AdminRestrictSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("How long") {
+                Section("How long?") {
                     ForEach(RestrictionLength.allCases) { option in
+                        let isOn = option == length
                         Button { length = option } label: {
-                            HStack {
+                            HStack(spacing: Space.s12) {
+                                RadioMark(isOn: isOn)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color.benah.dangerTint)
+                                    .frame(width: 36, height: 36)
+                                    .overlay {
+                                        Image(systemName: option == .untilLifted ? "lock" : "clock")
+                                            .foregroundStyle(Color.benah.danger)
+                                    }
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(option.title)
                                         .benahFont(.bodyMStrong)
@@ -411,33 +424,45 @@ struct AdminRestrictSheet: View {
                                         .foregroundStyle(Color.benah.textSecondary)
                                 }
                                 Spacer()
-                                if option == length {
-                                    BenahIconView(.check, size: 16).foregroundStyle(Color.benah.brandNavy)
-                                }
                             }
+                            .padding(Space.s12)
+                            .background(isOn ? Color.benah.dangerTint : Color.benah.bgSurface,
+                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(isOn ? Color.benah.danger : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .accessibilityAddTraits(option == length ? .isSelected : [])
+                        .buttonStyle(.plain)
+                        .adminCardRow()
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                 }
 
                 Section {
-                    TextField("e.g. Left a Jam'iya after receiving the payout", text: $note, axis: .vertical)
-                        .lineLimit(2...4)
+                    NoteField(placeholder: "What happened, e.g. not paying on time", text: $note,
+                              color: Color.benah.danger, tint: Color.benah.dangerTint)
+                    AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.behaviour)
                 } header: {
                     Text("Reason (optional)")
                 } footer: {
-                    Text("\(user.firstName) sees this in their notification.")
+                    Text("\(user.fullName) sees this in their notification.")
                 }
 
-                Section("What \(user.firstName) can still do") {
-                    Text("See and pay their current groups.")
+                Section("What \(user.fullName) can still do") {
+                    canRow("See their groups", icon: "eye", allowed: true)
+                    canRow("Pay what they owe", icon: "banknote", allowed: true)
+                    canRow("Keep running the groups they host now", icon: "person.2", allowed: true)
                 }
                 Section("What they can't") {
-                    Text("Create or join new groups.")
+                    canRow("Create a new group", icon: "plus.circle", allowed: false)
+                    canRow("Join with a code", icon: "number", allowed: false)
+                    canRow("Accept an invitation", icon: "envelope.open", allowed: false)
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Restrict \(user.firstName)")
+            .navigationTitle("Restrict \(user.fullName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -446,16 +471,17 @@ struct AdminRestrictSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button { confirm = true } label: {
-                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Restrict account") }
+                    if isWorking { ProgressView().tint(Color.benah.danger) } else { Text("Restrict account") }
                 }
-                .buttonStyle(.benah(.primary))
+                // The same light-red button as on the person's page.
+                .buttonStyle(.benah(.destructive))
                 .disabled(isWorking)
                 .padding(Space.s20)
                 .background(.bar)
             }
         }
         .presentationDetents([.large])
-        .alert("Restrict \(user.firstName) \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?",
+        .alert("Restrict \(user.fullName) \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?",
                isPresented: $confirm) {
             Button("Restrict", role: .destructive) {
                 Task {
@@ -467,8 +493,27 @@ struct AdminRestrictSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\(endText(length)). \(user.firstName) can't create or join groups until then, and is told by a notification.")
+            Text("\(endText(length)). \(user.fullName) can't create, join or accept new groups until then, and is told by a notification.")
         }
+    }
+
+    /// ✓ in green or ✕ in red, with an icon for the thing itself.
+    private func canRow(_ text: String, icon: String, allowed: Bool) -> some View {
+        let color = allowed ? Color.benah.success : Color.benah.danger
+        return HStack(spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(allowed ? Color.benah.successTint : Color.benah.dangerTint)
+                .frame(width: 36, height: 36)
+                .overlay { Image(systemName: icon).foregroundStyle(color) }
+            Text(text)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textPrimary)
+            Spacer()
+            Image(systemName: allowed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(color)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(text): \(allowed ? "still allowed" : "not allowed")")
     }
 
     private func endText(_ option: RestrictionLength) -> String {

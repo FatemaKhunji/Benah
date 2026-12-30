@@ -51,8 +51,7 @@ enum DeviceNotificationContent {
 
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
-        if isFromBenahTeam(notification) { return true }
-        return notification.module == .qattah ? make(for: notification) != nil : kinds.contains(notification.kind)
+        make(for: notification) != nil
     }
 
     /// A message from the Benah team: a report's outcome, a warning, an appeal's decision,
@@ -67,6 +66,7 @@ enum DeviceNotificationContent {
     private static func qattahHeadline(_ kind: AppNotification.Kind) -> String? {
         switch kind {
         case .paymentDue: "New Qattah"
+        case .invitation: "New Qattah invitation"
         case .reminder: "Qattah reminder"
         case .paymentReceived: "Qattah payment"
         case .general: "Qattah update" // closed, fully paid, or a note from an administrator
@@ -88,6 +88,12 @@ enum DeviceNotificationContent {
             // What happened, then what to do. A part that mentions an amount is left out.
             let parts = [notification.title, body].filter { !$0.isEmpty && safe($0) == $0 }
             return (headline, parts.isEmpty ? hidden : parts.joined(separator: ". "))
+        }
+        if let event = notification.jamiyaEvent { return (event.headline, safe(notification.title)) }
+        // Sent by an app version without `event`. (Its "payment due" ones stay in the list: they
+        // can't be told apart from the phone's own reminders.)
+        if notification.module == .jamiya, notification.kind == .paymentReceived {
+            return ("Payment update", safe(notification.title))
         }
         guard kinds.contains(notification.kind) else { return nil }
         // A Lammah invitation also says what it is about (the description opens its body).
@@ -144,6 +150,15 @@ final class LocalNotifier {
 
     /// Asks whether the signed-in person muted a group. Set by MainTabView.
     var isMuted: (String) -> Bool = { _ in false }
+    /// The "Payment reminders" switch in Preferences: only reminders depend on it. Set by MainTabView.
+    var allows: (JamiyaEvent) -> Bool = { _ in true }
+
+    /// Jam'iya events that just arrived. One change (a new round) sends several a moment apart:
+    /// they wait `gathering` for each other, then only the useful ones are announced.
+    private var waiting: [AppNotification] = []
+    private var flushTask: Task<Void, Never>?
+    static let gathering: Duration = .milliseconds(1500)
+    nonisolated static let mostPerJamiya = 2
 
     /// Starts listening for this account (once; calling again for the same account does nothing).
     func start(userId: String, notifications: NotificationService) {
@@ -167,6 +182,9 @@ final class LocalNotifier {
         task?.cancel()
         task = nil
         userId = nil
+        flushTask?.cancel()
+        flushTask = nil
+        waiting = []
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
         center.setBadgeCount(0)
@@ -183,6 +201,94 @@ final class LocalNotifier {
         }
     }
 
+    /// One banner: the notification, and how many more of the same it stands for.
+    struct Alert: Equatable, Sendable {
+        let notification: AppNotification
+        var more = 0
+        var text: (title: String, body: String)? {
+            guard let text = DeviceNotificationContent.make(for: notification) else { return nil }
+            return more == 0 ? text : (text.title, "\(text.body), and \(more) more")
+        }
+        /// Several payments to check: open the Jam'iya, not only one of them.
+        var userInfo: [String: String] {
+            var info = DeviceNotificationContent.userInfo(for: notification)
+            if more > 0, JamiyaService.paymentId(in: notification.referenceId) != nil { info["referenceId"] = "" }
+            return info
+        }
+    }
+
+    /// Jam'iya events that arrived together: the same event once, and the most important
+    /// `mostPerJamiya` for each Jam'iya. The rest stay in the in-app list.
+    nonisolated static func alerts(for items: [AppNotification]) -> [Alert] {
+        var groups: [String] = []
+        for item in items where !groups.contains(item.groupId ?? "") { groups.append(item.groupId ?? "") }
+        return groups.flatMap { (group: String) -> [Alert] in
+            let mine = items.filter { ($0.groupId ?? "") == group }
+            let alerts = JamiyaEvent.allCases.compactMap { (event: JamiyaEvent) -> Alert? in
+                let same = mine.filter { $0.jamiyaEvent == event }
+                return same.first.map { Alert(notification: $0, more: same.count - 1) }
+            }
+            return Array(alerts.prefix(mostPerJamiya))
+        }
+    }
+
+    /// The phone's own reminder (JamiyaReminders) already says this. `shown`: ids on the phone from the
+    /// last day. `coming`: ids it will show within a day.
+    nonisolated static func phoneAlreadySays(_ notification: AppNotification, shown: [String], coming: [String]) -> Bool {
+        guard let event = notification.jamiyaEvent, let groupId = notification.groupId else { return false }
+        func has(_ ids: [String], _ matches: (String) -> Bool) -> Bool {
+            ids.contains { $0.hasPrefix("jamiya-\(groupId)-round-") && matches($0) }
+        }
+        switch event {
+        case .paymentLate: return has(shown + coming) { $0.hasSuffix("-late") }
+        case .weeklyDebtReminder: return has(shown + coming) { $0.contains("-debt-") }
+        // "Due today" at 9 am: only if it was already shown.
+        case .roundStarted, .started: return has(shown) { $0.hasSuffix("-today") }
+        default: return false
+        }
+    }
+
+    private func gather(_ items: [AppNotification]) {
+        waiting += items.filter { $0.jamiyaEvent.map(allows) ?? true }
+        guard !waiting.isEmpty, flushTask == nil else { return }
+        flushTask = Task { [weak self] in
+            // Leaving the app: iOS stops it within seconds, so don't wait.
+            if UIApplication.shared.applicationState == .active { try? await Task.sleep(for: Self.gathering) }
+            guard let self, !Task.isCancelled else { return }
+            let items = self.waiting
+            self.waiting = []
+            self.flushTask = nil
+            await self.announceEvents(items)
+        }
+    }
+
+    private func announceEvents(_ items: [AppNotification]) async {
+        let center = UNUserNotificationCenter.current()
+        let now = Date.now, day: TimeInterval = 24 * 3600
+        let shown = await center.deliveredNotifications().filter { now.timeIntervalSince($0.date) < day }.map(\.request.identifier)
+        let coming = await center.pendingNotificationRequests().filter {
+            ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate().map { $0.timeIntervalSince(now) < day } ?? false
+        }.map(\.identifier)
+        guard userId != nil else { return } // signed out meanwhile
+        for alert in Self.alerts(for: items.filter { !Self.phoneAlreadySays($0, shown: shown, coming: coming) }) {
+            await show(alert, badge: nil)
+        }
+    }
+
+    private func show(_ alert: Alert, badge: Int?) async {
+        guard let text = alert.text else { return }
+        let content = UNMutableNotificationContent()
+        content.title = text.title
+        content.body = text.body
+        content.sound = .default
+        content.badge = badge.map { NSNumber(value: $0) } // nil: leaves it as it is
+        content.threadIdentifier = alert.notification.groupId ?? "benah"
+        content.userInfo = alert.userInfo
+        // The notification's id as the request id: the same one is never shown twice.
+        try? await UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: alert.notification.id, content: content, trigger: nil))
+    }
+
     private func handle(_ items: [AppNotification], userId: String, isFirstSnapshot: Bool) async {
         let center = UNUserNotificationCenter.current()
         let unread = items.filter { !$0.isRead }.count
@@ -192,17 +298,9 @@ final class LocalNotifier {
         Self.remember(items.map(\.id), for: userId)
         guard await NotificationPermission.isAllowed() else { return }
         try? await center.setBadgeCount(unread)
-        for notification in announce {
-            guard let text = DeviceNotificationContent.make(for: notification) else { continue }
-            let content = UNMutableNotificationContent()
-            content.title = text.title
-            content.body = text.body
-            content.sound = .default
-            content.badge = NSNumber(value: unread)
-            content.threadIdentifier = notification.groupId ?? "benah"
-            content.userInfo = DeviceNotificationContent.userInfo(for: notification)
-            // The notification's id as the request id: the same one is never shown twice.
-            try? await center.add(UNNotificationRequest(identifier: notification.id, content: content, trigger: nil))
+        gather(announce.filter { $0.jamiyaEvent != nil })
+        for notification in announce where notification.jamiyaEvent == nil {
+            await show(Alert(notification: notification), badge: unread)
         }
     }
 
@@ -245,6 +343,19 @@ final class NotificationRouter {
     var pendingQuestions = false
     /// A debt notification: once that Jam'iya is open, go straight to Money owed.
     var pendingMoneyOwedJamiyaId: String?
+    /// A payment to check: once that Jam'iya is open, open the payment. Forgotten after a minute.
+    var pendingPayment: PaymentLink?
+
+    struct PaymentLink: Equatable {
+        let jamiyaId: String
+        let paymentId: String
+        var tappedAt = Date.now
+        var isFresh: Bool { Date.now.timeIntervalSince(tappedAt) < 60 }
+    }
+
+    func rememberPayment(_ reference: String?, in jamiyaId: String) {
+        pendingPayment = JamiyaService.paymentId(in: reference).map { PaymentLink(jamiyaId: jamiyaId, paymentId: $0) }
+    }
 
     static func isSwap(_ kind: AppNotification.Kind?) -> Bool {
         switch kind {
@@ -264,6 +375,7 @@ final class NotificationRouter {
                 title: "", body: "", groupId: groupId, referenceId: userInfo["referenceId"] as? String)
         }
         if userInfo["referenceId"] as? String == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
+        if module == .jamiya { rememberPayment(userInfo["referenceId"] as? String, in: groupId) }
         // Older device notifications have no module: they were all Jam'iya ones.
         route(module: module ?? .jamiya, groupId: groupId)
     }
@@ -273,6 +385,7 @@ final class NotificationRouter {
         else { return }
         if module == .jamiya && Self.isSwap(notification.kind) { pendingTurnsJamiyaId = groupId }
         if module == .jamiya && notification.referenceId == JamiyaService.moneyOwedReference { pendingMoneyOwedJamiyaId = groupId }
+        if module == .jamiya { rememberPayment(notification.referenceId, in: groupId) }
         route(module: module, groupId: groupId)
     }
 

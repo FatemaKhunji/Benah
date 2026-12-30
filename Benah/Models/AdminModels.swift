@@ -17,12 +17,16 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
         /// The super admin turned another admin's access off or back on.
         case deactivateAdmin, reactivateAdmin
+        /// Answered a Jam'iya payment its receiver didn't (from a report).
+        case decidePayment
         /// A member's question was answered (only by the admin who took it).
         case answerQuestion
         /// A payment report: the host was asked to check the payment.
         case remindHost
         /// A running group with a problem: nobody new can join while an admin looks at it.
         case startReview, endReview
+        /// An admin decided a member's appeal against their restriction.
+        case decideAppeal
     }
     enum Target: String, Codable, Sendable { case user, jamiya, lammah, qattah, report, app }
 
@@ -205,6 +209,13 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// A confirmed Lammah whose day hasn't come yet: closing it cancels a real plan.
+    var upcomingLammahDate: Date? {
+        guard case .lammah(let l) = source, !isFinished, let date = l.confirmedDate,
+              date >= Calendar.current.startOfDay(for: .now) else { return nil }
+        return date
+    }
+
     // MARK: What an admin may do (task X3)
     //
     // One rule for all three features: an admin never changes who owes what. While money is
@@ -296,6 +307,14 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     }
 
     var canRemoveMembers: Bool { !removableIds.isEmpty }
+    /// Payments come up: a Jam'iya that started, or a Qattah (it collects from the start).
+    var hasMoney: Bool {
+        switch source {
+        case .jamiya(let j): j.status != .waiting
+        case .qattah: true
+        case .lammah: false
+        }
+    }
     var canClose: Bool { closeBlockedReason == nil }
     var canDelete: Bool { deleteBlockedReason == nil }
 
@@ -315,6 +334,7 @@ extension AdminAction {
         case .closeGroup: "Closed a group"
         case .deleteGroup: "Deleted a group"
         case .resolveReport: "Resolved a report"
+        case .decideAppeal: "Looked at an appeal"
         case .warn: "Sent a warning"
         case .pauseFeature: "Paused a feature"
         case .resumeFeature: "Turned a feature back on"
@@ -322,6 +342,7 @@ extension AdminAction {
         case .endAnnouncement: "Ended an announcement"
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
+        case .decidePayment: "Decided on a payment"
         case .answerQuestion: "Answered a question"
         case .remindHost: "Asked a host to check a payment"
         case .startReview: "Put a group under review"
@@ -339,11 +360,16 @@ extension Report.Outcome {
         }
     }
 
-    var detail: String {
+    var detail: String { detail(hasMoney: false) }
+
+    /// `hasMoney`: the group is a running Jam'iya or a Qattah, so payments come up.
+    func detail(hasMoney: Bool) -> String {
         switch self {
-        case .noAction: "Nothing was wrong, or it's already sorted. The reporter is told."
+        case .noAction: "Nothing was wrong, or it's already sorted. The reporter sees it in Report a problem."
         case .warning: "The member gets a warning notification. Nothing else changes."
-        case .restrict: "The member can't create or join groups for a while."
+        case .restrict: hasMoney
+            ? "The member can't create, join or accept new groups for a while. Their current groups keep running and they still pay what they owe."
+            : "The member can't create, join or accept new groups for a while. Their current groups keep working."
         }
     }
 
@@ -639,4 +665,53 @@ struct StaffRecord: Codable, Hashable, Sendable {
 
     var isSuperAdmin: Bool { superAdmin == true }
     var isActive: Bool { active != false }
+}
+
+/// Ready-made reasons an admin can pick, then edit (29 Dec, Sarah). One list for warnings and
+/// restrictions (a report or a person's page) and one for removing a member from a group.
+enum AdminNoteTemplates {
+    static let behaviour = [
+        "Rude or hurtful messages to other members",
+        "Not paying on time",
+        "Not paying their share",
+        "Recording payments that weren't made",
+        "Stopped paying after receiving the payout",
+        "Sharing other members' details",
+        "Fake or misleading information",
+        "Pressuring others to pay, swap turns or leave",
+    ]
+    static let removeMember = [
+        "Joined with a fake name",
+        "Not part of this group",
+        "Asked to be removed",
+        "Rude or hurtful messages to other members",
+        "Pressuring others to pay, swap turns or leave",
+    ]
+
+    /// What a member can pick on "Tell us more" for each reason: the same words the admin
+    /// uses in a warning, so the admin can send it as it is (29 Dec, Sarah).
+    static func forMember(reason: String) -> [String] {
+        switch reason {
+        case ReportReason.behaviour:
+            ["Rude or hurtful messages to other members", "Pressuring others to pay, swap turns or leave", "Sharing other members' details"]
+        case ReportReason.notPaying:
+            ["Not paying on time", "Not paying their share", "Stopped paying after receiving the payout"]
+        case ReportReason.fakeProof:
+            ["Recording payments that weren't made", "Fake or misleading information"]
+        case ReportReason.fakeGroup, ReportReason.wrongInfo:
+            ["Fake or misleading information"]
+        case ReportReason.other:
+            behaviour
+        default:
+            []
+        }
+    }
+
+    /// After a colon in a sentence a ready reason starts with a small letter:
+    /// "…in favourites: rude or hurtful messages…". What an admin typed stays as typed.
+    static func afterColon(_ note: String) -> String {
+        guard let first = note.first, (behaviour + removeMember).contains(where: { note.hasPrefix($0) })
+        else { return note }
+        return first.lowercased() + note.dropFirst()
+    }
 }

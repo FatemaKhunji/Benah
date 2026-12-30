@@ -76,7 +76,9 @@ final class AdminOverviewViewModel {
     /// Loads every number at the same time. Pull to refresh calls it again.
     func loadCounts() async {
         do {
-            async let people = store.count(in: FirestorePath.users)
+            // People = members only, the same as Accounts → Users (admins aren't counted).
+            async let everyone = store.count(in: FirestorePath.users)
+            async let admins = store.count(in: FirestorePath.users, whereField: "role", equals: "admin")
             async let restricted = store.count(in: FirestorePath.users, whereField: "status", equals: "limited")
             async let waiting = store.count(in: FirestorePath.jamiyas, whereField: "status", equals: "waiting")
             async let active = store.count(in: FirestorePath.jamiyas, whereField: "status", equals: "active")
@@ -85,7 +87,8 @@ final class AdminOverviewViewModel {
             async let lammahsAll = store.count(in: FirestorePath.lammahs)
             async let lammahsDone = store.count(in: FirestorePath.lammahs, whereField: "stage", equals: "completed")
             async let qattahs = store.count(in: FirestorePath.qattahs, whereField: "status", equals: "open")
-            counts = try await AdminCounts(people: people, restricted: restricted,
+            let members = try await everyone - admins
+            counts = try await AdminCounts(people: max(members, 0), restricted: restricted,
                                            jamiyasWaiting: waiting, jamiyasActive: active,
                                            lammahs: max(lammahsAll - lammahsDone, 0), qattahsOpen: qattahs)
             countsError = nil
@@ -116,7 +119,8 @@ final class AdminOverviewViewModel {
 
     /// The bell's list.
     func notices(me: String) -> [AdminNotice] {
-        AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now())
+        AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now(),
+                              features: FeatureFlags.shared.status)
     }
 
     /// Keeps `announcements` up to date while the Overview is open (call from `.task`).

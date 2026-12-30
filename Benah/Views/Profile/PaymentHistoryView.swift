@@ -14,6 +14,7 @@ struct PaymentHistoryView: View {
     @Environment(AppSession.self) private var session
     @State private var viewModel: PaymentHistoryViewModel?
     @State private var showMonthPicker = false
+    @State private var showLimit = false
 
     var body: some View {
         Group {
@@ -26,11 +27,13 @@ struct PaymentHistoryView: View {
         .benahScreenBackground()
         .navigationTitle("Payment history")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showLimit) { SpendingLimitSheet() }
         .trackScreen("Payment history")
         .task(id: session.userId) {
             let model = viewModel ?? PaymentHistoryViewModel(session: session)
             viewModel = model
             await model.load()
+            await offerLimitOnce(model)
         }
     }
 
@@ -57,6 +60,7 @@ struct PaymentHistoryView: View {
                             .benahFont(.amountL)
                             .foregroundStyle(Color.benah.textPrimary)
                     }
+                    limitRow(viewModel)
                     ModuleDonutChart(shares: viewModel.history.shares(inMonthOf: viewModel.selectedMonth),
                                      total: viewModel.history.total(inMonthOf: viewModel.selectedMonth))
                 }
@@ -98,6 +102,47 @@ struct PaymentHistoryView: View {
                 }
             }
         }
+    }
+    
+    /// The first time someone opens Payment history with payments in it, offer the monthly limit once.
+    private func offerLimitOnce(_ model: PaymentHistoryViewModel) async {
+        guard var user = session.currentUser, user.seenLimitPrompt != true,
+              !model.history.records.isEmpty else { return }
+        user.seenLimitPrompt = true
+        try? await session.saveProfile(user)
+        try? await Task.sleep(for: .milliseconds(400))
+        if user.monthlyLimit == nil { showLimit = true }
+    }
+    
+    /// "Monthly limit  BHD 50.000" with a bar of how much of it is used in the month you're looking at.
+    private func limitRow(_ viewModel: PaymentHistoryViewModel) -> some View {
+        let limit = session.currentUser?.monthlyLimit
+        let spent = viewModel.history.total(inMonthOf: viewModel.selectedMonth)
+        return Button { showLimit = true } label: {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    Text("Monthly limit")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    HStack(spacing: Space.s4) {
+                        Text(limit?.formatted() ?? "Set a limit")
+                        Image(systemName: "pencil")
+                    }
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.brandNavy)
+                }
+                if let limit, limit > .zero {
+                    ProgressView(value: min(Double(spent.fils) / Double(limit.fils), 1))
+                        .tint(spent >= limit ? Color.benah.danger : Color.benah.brandNavy)
+                    Text(spent >= limit ? "You reached your limit" : "\(spent.formatted()) of \(limit.formatted())")
+                        .benahFont(.caption)
+                        .foregroundStyle(spent >= limit ? Color.benah.danger : Color.benah.textSecondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func monthPayments(_ viewModel: PaymentHistoryViewModel) -> [PaymentRecord] {
@@ -151,11 +196,13 @@ private struct PaymentRow: View {
     let groupName: String?
     var body: some View {
         HStack(spacing: Space.s12) {
+            PaymentMethodIcon(method: record.method)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Text(detailText)
+                    .accessibilityLabel("\(detailText), \(record.method.title)")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }

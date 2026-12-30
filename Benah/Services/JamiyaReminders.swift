@@ -129,12 +129,14 @@ enum JamiyaReminders {
     static func jamiyasChanged(_ newJamiyas: [Jamiya], store newStore: DataStore) {
         jamiyas = newJamiyas
         store = newStore
+        changedMeanwhile = isCatchingUp
         refresh()
     }
 
     /// Makes iOS's list match the plan. One at a time: a newer call replaces an older one.
     static func refresh() {
         guard let user, let jamiyas else { return }
+        catchUp()
         let store = store
         let previous = task
         previous?.cancel()
@@ -155,10 +157,71 @@ enum JamiyaReminders {
         }
     }
 
+    // MARK: Moving on by date
+
+    private static var isCatchingUp = false
+    /// My Jam'iyas changed during a catch-up: look once more after it.
+    private static var changedMeanwhile = false
+    private static var isWaitingForConnection = false
+    private static var newDay: Task<Void, Never>?
+
+    /// The Jam'iyas of mine that are due for something: the next round, finishing, or a notice.
+    /// Not my invitations. Pure, so it can be tested.
+    nonisolated static func due(_ jamiyas: [Jamiya], me: String, now: Date = .now) -> [Jamiya] {
+        jamiyas.filter { $0.joinedIds.contains(me) && ($0.isDueToMoveOn(now: now) || $0.hasNoticesToSend(now: now)) }
+    }
+
+    /// Starts due rounds, finishes finished Jam'iyas and sends the late and debt notices, without
+    /// anyone opening the Jam'iya: when my Jam'iyas load or change, when the app comes back on
+    /// screen, when a new day starts and when the connection is back. Each step is claimed in a
+    /// transaction, so only one phone does it, and nothing is saved for a Jam'iya that isn't due.
+    private static func catchUp() {
+        waitForNewDay()
+        guard !isCatchingUp, let me = user, let store, let mine = jamiyas else { return }
+        let due = due(mine, me: me.id)
+        guard !due.isEmpty else { return }
+        guard Connectivity.shared.isOnline else { return waitForConnection() }
+        isCatchingUp = true
+        Task {
+            let service = JamiyaService(store: store, me: me)
+            for jamiya in due where user?.id == me.id {
+                await service.moveOnIfDue(jamiya)
+                await service.sendAutomaticNotices(jamiya.id)
+            }
+            isCatchingUp = false
+            if changedMeanwhile {
+                changedMeanwhile = false
+                catchUp()
+            }
+        }
+    }
+
+    /// At midnight in Bahrain, while the app stays open.
+    private static func waitForNewDay() {
+        newDay?.cancel()
+        let midnight = BenahTime.today.addingTimeInterval(24 * 3600)
+        newDay = Task {
+            try? await Task.sleep(for: .seconds(midnight.timeIntervalSinceNow + 2))
+            if !Task.isCancelled { refresh() }
+        }
+    }
+
+    private static func waitForConnection() {
+        guard !isWaitingForConnection else { return }
+        isWaitingForConnection = true
+        withObservationTracking { _ = Connectivity.shared.isOnline } onChange: {
+            Task { @MainActor in
+                isWaitingForConnection = false
+                refresh()
+            }
+        }
+    }
+
     /// Signed out: nothing about this account may show on this phone.
     static func signedOut() {
         user = nil
         jamiyas = nil
+        newDay?.cancel()
         let previous = task
         previous?.cancel()
         task = Task {

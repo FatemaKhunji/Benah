@@ -1,6 +1,6 @@
 // SwapViews.swift
 // Swapping turns while the Jam'iya runs, in three simple steps:
-//   1. SwapMyTurnSheet     (⋯ → Swap my turn): ask one member, or anyone earlier / later.
+//   1. SwapMyTurnSheet     ask anyone earlier / later. (One member: Swap on their row, ChooseTurnView.)
 //   2. SwapBanners         the other members see a small card with Accept / Decline.
 //                          A request to one member swaps as soon as they accept.
 //   3. ChooseWhoToSwapView for "anyone earlier / later": the asker picks one of the members
@@ -75,6 +75,8 @@ struct SwapBanners: View {
     @State private var working: String?
     /// The request I'm about to accept: says what changes first.
     @State private var confirming: String?
+    /// Someone without a turn asks for mine: I pick my new month first.
+    @State private var giving: SwapRequest?
 
     private var names: MemberNames { MemberNames.shared }
 
@@ -84,6 +86,7 @@ struct SwapBanners: View {
         ForEach(swaps.incoming(to: myId).filter { $0.isStillValid(in: jamiya) }) { request in
             incomingCard(request)
         }
+        .sheet(item: $giving) { GiveTurnSheet(jamiya: jamiya, request: $0) }
         ForEach(swaps.notChosen(for: myId)) { request in
             NoticeCard(icon: .info,
                        title: "\(names.firstName(request.fromUserId)) swapped with someone else",
@@ -121,8 +124,10 @@ struct SwapBanners: View {
                     .frame(width: 40, height: 40)
                     .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(asker) wants to swap").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    if let mine, let theirs {
+                    Text(request.asksForTurn ? "\(asker) asks for your turn" : "\(asker) wants to swap").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    if let mine, request.asksForTurn {
+                        Text(jamiya.roundText(mine)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    } else if let mine, let theirs {
                         Text("\(jamiya.roundText(mine))  →  \(jamiya.roundText(theirs))")
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
@@ -139,10 +144,14 @@ struct SwapBanners: View {
                 Text("\(asker) chooses from everyone who accepts.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
+            if request.asksForTurn {
+                Text("If you agree, you pick another free month.")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            }
             HStack(spacing: Space.s8) {
                 Button("Decline") { Task { await answer(request, accept: false) } }
-                    .buttonStyle(.benah(.secondary))
-                Button("Accept") { confirming = request.id }
+                    .buttonStyle(.benah(.destructive))
+                Button(request.asksForTurn ? "Agree" : "Accept") { if request.asksForTurn { giving = request } else { confirming = request.id } }
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
             }
@@ -193,7 +202,7 @@ struct SwapMyTurnSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    enum Target: Hashable { case earlier, later, member(String) }
+    enum Target: Hashable { case earlier, later }
 
     @State private var target: Target?
     @State private var message = ""
@@ -234,17 +243,6 @@ struct SwapMyTurnSheet: View {
                         option(.earlier, title: "Anyone earlier", detail: anyoneDetail(earlier), enabled: !earlier.isEmpty)
                         option(.later, title: "Anyone later", detail: anyoneDetail(later), enabled: !later.isEmpty)
 
-                        Text("Or one member").benahFont(.overline).foregroundStyle(Color.benah.textSecondary)
-                            .padding(.top, Space.s8)
-                        ForEach(jamiya.allRounds.filter { $0 != myTurn }, id: \.self) { round in
-                            if let owner = jamiya.recipient(ofRound: round) {
-                                option(.member(owner),
-                                       title: jamiya.roundText(round),
-                                       detail: names.name(owner),
-                                       enabled: jamiya.canSwap(round: round))
-                            }
-                        }
-
                         BenahTextArea(label: "Note (optional)", text: $message,
                                       placeholder: "e.g. I'd prefer a later month", maxLength: 140,
                                       showsCounter: false)
@@ -275,7 +273,6 @@ struct SwapMyTurnSheet: View {
 
     private var sendTitle: String {
         switch target {
-        case .member(let uid): "Ask \(names.firstName(uid))"
         case .earlier: "Ask \(earlier.count) member\(earlier.count == 1 ? "" : "s")"
         case .later: "Ask \(later.count) member\(later.count == 1 ? "" : "s")"
         case nil: "Send"
@@ -322,16 +319,11 @@ struct SwapMyTurnSheet: View {
         isSending = true
         defer { isSending = false }
         do {
-            switch target {
-            case .member(let uid):
-                try await service.requestDirectSwap(in: jamiya, with: uid, message: note, existing: swaps)
-                toasts.show("Asked \(names.firstName(uid)). Turns swap when they accept.", tone: .success, reduceMotion: reduceMotion)
-            case .earlier, .later:
-                let wantsLater = target == .later
-                try await service.requestGroupSwap(in: jamiya, wantsLater: wantsLater, message: note, existing: swaps)
-                toasts.show("Asked \((wantsLater ? later : earlier).count) members. You'll choose from who accepts.",
-                            tone: .success, reduceMotion: reduceMotion)
-            }
+            let wantsLater = target == .later
+            try await service.requestGroupSwap(in: jamiya, wantsLater: wantsLater, message: note, existing: swaps)
+            let asked = (wantsLater ? later : earlier).count
+            toasts.show("Asked \(asked) member\(asked == 1 ? "" : "s"). You'll choose from who accepts.",
+                        tone: .success, reduceMotion: reduceMotion)
             didSend = true
             dismiss()
         } catch {
@@ -407,6 +399,15 @@ struct OutgoingSwapCard: View {
         let myTurn = myId.flatMap { jamiya.turns[$0] }
         Group {
             switch (request.kind, request.status) {
+            case (.direct, .declined) where request.asksForTurn:
+                // Over once I have a turn.
+                if myTurn == nil {
+                    NoticeCard(icon: .info, title: "\(names.firstName(request.toUserIds.first ?? "")) declined",
+                               message: "Pick a free month, or ask someone else.", tone: .warning)
+                }
+            case (.direct, .accepted) where request.asksForTurn:
+                NoticeCard(icon: .check, title: "\(names.firstName(request.toUserIds.first ?? "")) gave you their turn",
+                           message: "Your turn is now \(myTurn.map { jamiya.roundText($0) } ?? "updated").", tone: .success)
             case (.direct, .declined):
                 NoticeCard(icon: .info, title: "\(names.firstName(request.toUserIds.first ?? "")) declined",
                            message: "Your turn stays \(myTurn.map { jamiya.roundText($0) } ?? "the same").", tone: .warning)
@@ -511,7 +512,6 @@ struct ChooseWhoToSwapView: View {
         .benahScreenBackground()
         .navigationTitle("Choose who to swap with")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .alert("Swap with \(selected.map { names.firstName($0) } ?? "")?",
                isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
             Button("Swap") { Task { await swap() } }

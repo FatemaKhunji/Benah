@@ -1,6 +1,6 @@
 // GroupMenu.swift
 // Task G1 (Ghufran Shehab): the "⋯" menu on any group (Jam'iya, Lammah, Qattah).
-// Mute / Unmute, Share invite, Report a problem (red), Leave.
+// Share, Remind everyone unpaid, Add to calendar, Jam'iya rules, Mute / Unmute, Report a problem (red), Leave.
 
 import SwiftUI
 
@@ -15,6 +15,11 @@ struct GroupMenu: View {
     var module: Module? = nil
     /// Jam'iya: opens Turns & swaps (payout schedule, pick a turn, swaps). nil = no item.
     var onSchedule: (() -> Void)? = nil
+    /// Jam'iya: its dates for "Add to calendar". Empty: dimmed. nil = no item.
+    var calendar: [CalendarChoice]? = nil
+    /// Jam'iya: reminds everyone who hasn't paid. nil = no item.
+    var onRemindAll: (() -> Void)? = nil
+    var canRemindAll = false
     /// Jam'iya: the rules everyone accepted.
     var showsJamiyaRules = false
     /// The members, so Report a problem can ask who it's about.
@@ -25,6 +30,7 @@ struct GroupMenu: View {
     @State private var confirmLeave = false
     @State private var showReport = false
     @State private var showRules = false
+    @State private var calendarAdder = CalendarAdder()
 
     private var isMuted: Bool {
         session.currentUser?.hasMuted(groupId) ?? false
@@ -32,6 +38,21 @@ struct GroupMenu: View {
 
     var body: some View {
         Menu {
+            if let shareText {
+                ShareLink(item: shareText) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            if let onRemindAll {
+                Button(action: onRemindAll) { Label("Remind everyone unpaid", systemImage: "bell.badge") }
+                    .disabled(!canRemindAll)
+            }
+            if let calendar {
+                CalendarMenuItem(choices: calendar, adder: calendarAdder, toasts: toasts)
+            }
+            if showsJamiyaRules {
+                Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
+            }
             Button {
                 Task { await toggleMute() }
             } label: {
@@ -41,18 +62,10 @@ struct GroupMenu: View {
                     Label("Mute", systemImage: "bell.slash")
                 }
             }
-            if let shareText {
-                ShareLink(item: shareText) {
-                    Label("Share invite", systemImage: "square.and.arrow.up")
-                }
-            }
             if let onSchedule {
                 Button(action: onSchedule) {
                     Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                 }
-            }
-            if showsJamiyaRules {
-                Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
             }
             // In red at the bottom, like WhatsApp.
             Divider()

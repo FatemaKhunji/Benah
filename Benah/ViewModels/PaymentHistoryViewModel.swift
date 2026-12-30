@@ -70,22 +70,18 @@ final class PaymentHistoryViewModel {
             errorMessage = "Couldn't load your payments. Check your connection and try again."
         }
         isLoading = false
+        await SpendingLimitAlert.check(history: history, session: session)
     }
     
     /// Jam'iya payments live on the Jam'iya itself, so the history always shows their latest answer.
     nonisolated static func records(from jamiya: Jamiya, payer uid: String) -> [PaymentRecord] {
         (jamiya.payments ?? [:]).values.filter { $0.payerId == uid && $0.kind != .forgiven }.map { payment in
-            let method: PaymentRecord.Method = switch payment.method {
-            case .benefitPay: .benefitPay
-            case .bankTransfer: .bankTransfer
-            case .cash: .cash
-            }
             let status: PaymentRecord.Status = switch payment.status {
             case .sent: .processing
             case .confirmed: .succeeded
             case .rejected: .failed
             }
-            return PaymentRecord(id: payment.id, payerId: uid, amount: jamiya.monthlyContribution, method: method,
+            return PaymentRecord(id: payment.id, payerId: uid, amount: jamiya.monthlyContribution, method: payment.method.record,
                                  module: .jamiya, groupId: jamiya.id, round: payment.round, status: status,
                                  createdAt: payment.sentAt)
         }

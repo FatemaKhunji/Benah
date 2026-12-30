@@ -59,6 +59,8 @@ protocol AuthService: AnyObject, Sendable {
     func sendPasswordReset(toEmail email: String) async throws
 
     func signOut() throws
+    /// Removes the signed-in user's login for good (Delete account). Needs a recent sign-in.
+    func deleteCurrentUser() async throws
 }
 
 enum AuthError: LocalizedError {
@@ -186,18 +188,21 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
 
     func setPassword(_ password: String) async throws {
         guard PasswordRules.isValid(password) else { throw AuthError.weakPassword }
-        guard let user = Auth.auth().currentUser, let phone = currentPhoneNumber else {
-            throw AuthError.needsFreshCode
-        }
+        guard let user = Auth.auth().currentUser else { throw AuthError.needsFreshCode }
         do {
-            let hasPassword = user.providerData.contains { $0.providerID == EmailAuthProviderID }
-            if hasPassword {
+            // An account that already has a password (members, and staff who log in with
+            // email and have no phone number) just changes it.
+            if user.providerData.contains(where: { $0.providerID == EmailAuthProviderID }) {
                 try await user.updatePassword(to: password)
             } else {
+                // A number that only ever used SMS codes: add the hidden login address.
+                guard let phone = currentPhoneNumber else { throw AuthError.needsFreshCode }
                 let credential = EmailAuthProvider.credential(withEmail: Self.loginEmail(for: phone),
                                                               password: password)
                 _ = try await user.link(with: credential)
             }
+        } catch let error as AuthError {
+            throw error
         } catch {
             throw Self.map(error)
         }
@@ -214,6 +219,15 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
 
     func signOut() throws {
         try Auth.auth().signOut()
+    }
+
+    func deleteCurrentUser() async throws {
+        guard let user = Auth.auth().currentUser else { throw AuthError.needsFreshCode }
+        do {
+            try await user.delete()
+        } catch {
+            throw Self.map(error)
+        }
     }
 
     /// Turns Firebase's error codes into messages from the Figma screens.

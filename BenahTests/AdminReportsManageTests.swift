@@ -127,7 +127,7 @@ final class AdminReportsManageTests: XCTestCase {
         let showing = Announcement(id: "x", title: "Payments are slow", body: "", adminId: "s", adminName: "S",
                                    endsAt: base.addingTimeInterval(3600))
         let todos = AdminNeedsYou.todos(reports: [mine, appeal, money], announcements: [showing], me: "sarah", now: base)
-        XCTAssertEqual(todos.map(\.kind), [.newReports, .appeals, .mine, .announcement])
+        XCTAssertEqual(todos.map(\.kind), [.newReports, .appeals, .mine], "An announcement isn't a task")
         XCTAssertEqual(todos.first?.detail, "Nobody has taken them yet · 1 about money")
         XCTAssertEqual(todos.first(where: { $0.kind == .mine })?.goal, .reports(.mine))
         XCTAssertTrue(AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base).isEmpty)
@@ -151,17 +151,17 @@ final class AdminReportsManageTests: XCTestCase {
         mineDone.resolvedById = "sarah"
         let fresh = report("n", hoursAgo: 0.5)
         let notices = AdminNeedsYou.notices(reports: [done, mineDone, fresh], announcements: [], me: "sarah", now: base)
-        XCTAssertEqual(notices.first?.reportId, "n", "Newest first")
+        XCTAssertFalse(notices.contains { $0.reportId == "n" }, "New reports are in Needs you, not the bell")
         XCTAssertTrue(notices.contains { $0.kind == .resolved && $0.title == "Fatima Ahmed resolved a report" })
         XCTAssertFalse(notices.contains { $0.kind == .resolved && $0.reportId == "me" }, "Not my own decisions")
-        XCTAssertEqual(AdminNeedsYou.unseenCount(notices, seenAt: base.addingTimeInterval(-3600)), 1)
+        XCTAssertEqual(AdminNeedsYou.unseenCount(notices, seenAt: base.addingTimeInterval(-7200)), 1)
     }
 
     func testAppealsHaveTheirOwnFilterAndReason() {
         var appeal = report("a"); appeal.reason = ReportReason.appeal
         XCTAssertTrue(appeal.isAppeal)
         XCTAssertEqual(AdminReportsView.shown([appeal, report("b")], tab: .all, topic: .appeal, me: "").map(\.id), ["a"])
-        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Reason: Didn't pay twice")
+        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Note from the team: Didn't pay twice")
         XCTAssertEqual(AdminService.appealReason("Restriction kept"), "")
     }
 
@@ -220,7 +220,7 @@ final class AdminReportsManageTests: XCTestCase {
     func testBellDropsReportsSomeoneTook() {
         var taken = report("t", hoursAgo: 1); taken.handlerId = "fatima"
         let notices = AdminNeedsYou.notices(reports: [taken, report("n")], announcements: [], me: "sarah", now: base)
-        XCTAssertEqual(notices.map(\.reportId), ["n"])
+        XCTAssertTrue(notices.isEmpty, "New and taken reports are both in Needs you / Reports")
     }
 
     func testOverviewListMatchesReportsNew() {
@@ -261,8 +261,10 @@ final class AdminReportsManageTests: XCTestCase {
 
     // MARK: Remind the host
 
-    func testRemindTheHostOnlyForPaymentReportsOnce() {
-        var paid = report("p"); paid.reason = ReportReason.paidNotConfirmed
+    func testRemindTheHostOnlyForAWrongAmountOnce() {
+        var unconfirmed = report("u"); unconfirmed.reason = ReportReason.paidNotConfirmed
+        XCTAssertFalse(AdminService.canRemindHost(unconfirmed, hostId: "host"), "The receiver answers, not the host")
+        var paid = report("p"); paid.reason = ReportReason.wrongAmount
         XCTAssertTrue(AdminService.canRemindHost(paid, hostId: "host"))
         XCTAssertFalse(AdminService.canRemindHost(paid, hostId: paid.reporterId), "The host reported it")
         paid.hostRemindedAt = base
@@ -332,7 +334,93 @@ final class AdminReportsManageTests: XCTestCase {
                                 byName: nil, startedAt: base.addingTimeInterval(-7200))
         ended.endedAt = base.addingTimeInterval(-3600)
         status.setPause(.jamiya, ended)
-        let todos = AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status)
-        XCTAssertEqual(todos.map(\.kind), [.watch])
+        // It's news, so it's in the bell, not in Needs you.
+        XCTAssertTrue(AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status).isEmpty)
+        let notices = AdminNeedsYou.notices(reports: [], announcements: [], me: "sarah", now: base, features: status)
+        XCTAssertEqual(notices.map(\.kind), [.pauseEnded])
+        XCTAssertEqual(notices.first?.title, "Jam'iya is working again")
+    }
+
+    func testHandlingAReportAndAQuestionOpensAll() {
+        var mine = report("m"); mine.handlerId = "sarah"
+        var ask = report("q"); ask.handlerId = "sarah"; ask.reason = "Test"; ask.isQuestion = true
+        let todos = AdminNeedsYou.todos(reports: [mine, ask], announcements: [], me: "sarah", now: base)
+        XCTAssertEqual(todos.first { $0.kind == .mine }?.goal, .reports(.mine, .all))
+    }
+
+    func testTwoSpikesAreTwoRows() {
+        var many = (0..<5).map { report("j\($0)", hoursAgo: 0.1) }
+        many += (0..<5).map { i -> Report in var r = report("q\(i)", hoursAgo: 0.1); r.module = .qattah; return r }
+        let spikes = AdminNeedsYou.todos(reports: many, announcements: [], me: "sarah", now: base).filter { $0.kind == .spike }
+        XCTAssertEqual(Set(spikes.map(\.id)).count, spikes.count)
+    }
+}
+
+// MARK: - Pause confirm word
+
+@MainActor
+final class PauseConfirmTests: XCTestCase {
+    func testConfirmWordIgnoresCapitalsAndApostrophes() {
+        XCTAssertEqual(AdminPauseSheet.lettersOnly("jam'iya"), AdminPauseSheet.lettersOnly("JAM'IYA"))
+        XCTAssertEqual(AdminPauseSheet.lettersOnly("JAM\u{2019}IYA"), "JAMIYA")   // the iPhone's curly apostrophe
+        XCTAssertEqual(AdminPauseSheet.lettersOnly("jamiya"), "JAMIYA")
+        XCTAssertNotEqual(AdminPauseSheet.lettersOnly("lammah"), AdminPauseSheet.lettersOnly("QATTAH"))
+    }
+}
+
+// MARK: - Wrong information, waiting groups, What's happening
+
+@MainActor
+final class AdminGroupCheckTests: XCTestCase {
+    func testWrongInformationCanAskTheHostToo() {
+        let r = Report(id: "w", reporterId: "r", reporterName: "Maryam", module: .lammah, groupId: "g",
+                       groupName: "Beach day", aboutUserId: nil, aboutName: nil, reason: ReportReason.wrongInfo)
+        XCTAssertTrue(AdminService.canRemindHost(r, hostId: "host"))
+        XCTAssertTrue(AdminService.hostReminderText(report: r, groupName: "Beach day").contains("details"))
+    }
+
+    func testOnlyReportsAboutAPersonStayWhenTheGroupIsDeleted() {
+        func r(_ reason: String, about: String? = nil) -> Report {
+            Report(id: reason, reporterId: "r", reporterName: "Maryam", module: .jamiya, groupId: "g",
+                   groupName: "Family", aboutUserId: about, aboutName: nil, reason: reason)
+        }
+        XCTAssertTrue(AdminService.mattersWithoutGroup(r(ReportReason.fakeProof)), "a scammer is still on Benah")
+        XCTAssertTrue(AdminService.mattersWithoutGroup(r(ReportReason.behaviour, about: "x")))
+        XCTAssertFalse(AdminService.mattersWithoutGroup(r(ReportReason.wrongInfo)))
+        XCTAssertFalse(AdminService.mattersWithoutGroup(r(ReportReason.wrongAmount)))
+    }
+
+    func testAWaitingJamiyaOffersNoMoneyReasons() {
+        // No money yet (a waiting Jam'iya, or a Lammah): nothing mentions payments.
+        XCTAssertEqual(ReportReason.groupReasons(hasMoney: false),
+                       [ReportReason.fakeGroup, ReportReason.wrongInfo, ReportReason.other])
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false), [ReportReason.behaviour, ReportReason.other])
+        XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.notPaying))
+        XCTAssertTrue(ReportReason.groupReasons(hasMoney: true).contains(ReportReason.wrongAmount))
+    }
+
+    func testWhatsHappeningListsJamiyaPaymentsNewestFirst() {
+        var j = Jamiya(id: "j", name: "Family", hostId: "a", memberIds: ["a", "b", "c"], memberCount: 3,
+                       monthlyContribution: Money(fils: 50_000), joinCode: "J-1", startDate: .now)
+        let old = JamiyaPayment(id: "p1", kind: .share, round: 1, memberId: "b", payerId: "b", receiverId: "a",
+                                method: .cash, status: .confirmed, sentAt: Date(timeIntervalSince1970: 100))
+        let new = JamiyaPayment(id: "p2", kind: .share, round: 1, memberId: "c", payerId: "c", receiverId: "a",
+                                method: .benefitPay, status: .rejected, sentAt: Date(timeIntervalSince1970: 200))
+        j.status = .active
+        j.payments = ["p1": old, "p2": new]
+        let names = ["a": "Ali", "b": "Bader", "c": "Huda"]
+        let events = AdminGroupActivity.events(for: AdminGroup(source: .jamiya(j)), receipts: []) { names[$0] ?? "?" }
+        XCTAssertEqual(events.first?.text, "Huda paid Ali")
+        XCTAssertTrue(events.first?.isWarning ?? false, "Ali said it didn't arrive")
+        XCTAssertEqual(events.count, 2)
+    }
+}
+
+@MainActor
+final class SavedRepliesTests: XCTestCase {
+    func testSavedRepliesAreShortAndSayBenahDoesntMoveMoney() {
+        XCTAssertFalse(AdminService.savedReplies.isEmpty)
+        XCTAssertTrue(AdminService.savedReplies.allSatisfy { $0.text.count <= 500 }, "a reply is at most 500 characters")
+        XCTAssertTrue(AdminService.savedReplies.first?.text.contains("doesn't hold or send money") ?? false)
     }
 }

@@ -86,7 +86,10 @@ final class HomeViewModel {
             let stream = session.store.listen(Qattah.self, in: FirestorePath.qattahs,
                                               whereArray: "participantIds", contains: uid)
             for try await items in stream {
-                qattahs = items
+                qattahs = items.filter { !$0.hasLeft(uid) }
+                // Host names for the invitations sheet.
+                let hosts = items.filter { $0.isInvited(uid) }.map(\.hostId)
+                if !hosts.isEmpty { Task { await MemberNames.shared.load(hosts, from: session.store) } }
                 QattahAutoClose.check(items, me: uid, session: session)
             }
         } catch {
@@ -155,7 +158,13 @@ final class HomeViewModel {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
-    var invitationCount: Int { jamiyaInvitations.count + lammahInvitations.count }
+    /// Qattah collections waiting for my answer.
+    var qattahInvitations: [Qattah] {
+        guard let uid = session.userId else { return [] }
+        return (qattahs ?? []).filter { $0.isInvited(uid) }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var invitationCount: Int { jamiyaInvitations.count + lammahInvitations.count + qattahInvitations.count }
 
     /// Lammahs I'm in (not just invited to) that haven't finished.
     /// A Lammah only counts as finished once its date and time have passed.
@@ -165,7 +174,7 @@ final class HomeViewModel {
     }
 
     private var openQattahs: [Qattah] {
-        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) }
+        (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) && !$0.invitedIds.contains(session.userId ?? "") }
     }
 
     /// The small grey line under each module tile: a count, or "Start new" when there is none.
@@ -202,14 +211,19 @@ final class HomeViewModel {
             row.needsAction = true
             return row
         }
-        return (jamiyaRows + lammahRows).sorted { $0.createdAt > $1.createdAt }
+        let qattahRows = qattahInvitations.map { qattah in
+            var row = HomeActivity(invitation: qattah)
+            row.needsAction = true
+            return row
+        }
+        return (jamiyaRows + lammahRows + qattahRows).sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// "Needs you": money I owe first, so it's never past the 3 rows Home shows, then invitations,
+    /// "Needs you": Jam'iya money first, so it's never past the 3 rows Home shows, then invitations,
     /// then groups waiting for me to do something (pay, vote, share my days).
     var needsYou: [HomeActivity] {
         let finished = Self.finishedNeedingMe(jamiyas ?? [], me: session.userId)
-        return Self.debtsFirst(invitationRows + (allActivities.filter(\.needsAction) + finished).sorted { $0.createdAt > $1.createdAt })
+        return Self.moneyFirst(invitationRows + (allActivities.filter(\.needsAction) + finished).sorted { $0.createdAt > $1.createdAt })
     }
 
     /// Finished Jam'iyas where I still owe money, or have a repayment to check.
@@ -219,8 +233,9 @@ final class HomeViewModel {
             .map { HomeActivity(jamiya: $0, me: uid) }.filter(\.needsAction)
     }
 
-    nonisolated static func debtsFirst(_ rows: [HomeActivity]) -> [HomeActivity] {
-        rows.filter(\.owesMoney) + rows.filter { !$0.owesMoney }
+    /// What I owe, payments waiting for my check, payments I still have to make, then the rest as it was.
+    nonisolated static func moneyFirst(_ rows: [HomeActivity]) -> [HomeActivity] {
+        HomeActivity.MoneyStep.allCases.flatMap { money in rows.filter { $0.money == money } } + rows.filter { $0.money == nil }
     }
 
     /// "In progress": everything else that's running.
@@ -238,7 +253,7 @@ final class HomeViewModel {
             // CHANGED: a Lammah is completed once its date and time have passed.
             + (lammahs ?? []).filter { $0.isOver && $0.listGroup(for: uid) != .invitation }
                 .map { HomeActivity(lammah: $0, me: uid) }
-            + (qattahs ?? []).filter { $0.status == .closed || $0.status == .finalised }
+            + (qattahs ?? []).filter { ($0.status == .closed || $0.status == .finalised) && !$0.invitedIds.contains(uid) }
                 .map { HomeActivity(qattah: $0, me: uid) }
         return rows.map { row in
             var done = row
@@ -267,8 +282,9 @@ struct HomeActivity: Identifiable, Hashable {
     var jamiyaId: String? = nil
     /// Something here waits for me (shown under "Needs you").
     var needsAction = false
-    /// I owe a Jam'iya debt here.
-    var owesMoney = false
+    /// Jam'iya money waiting for me, most urgent first (the order on Home).
+    enum MoneyStep: CaseIterable { case owe, toCheck, toPay }
+    var money: MoneyStep?
     /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
     var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
@@ -292,6 +308,18 @@ struct HomeActivity: Identifiable, Hashable {
         icon = .lammah
         title = lammah.title
         createdAt = lammah.createdAt
+        subtitle = "New invitation"
+        badge = "Invitation"
+        badgeTone = .info
+    }
+
+    /// A Qattah collection invitation I haven't answered yet.
+    init(invitation qattah: Qattah) {
+        id = "invitation-\(qattah.id)"
+        module = .qattah
+        icon = .qattah
+        title = qattah.title
+        createdAt = qattah.createdAt
         subtitle = "New invitation"
         badge = "Invitation"
         badgeTone = .info
@@ -333,7 +361,7 @@ struct HomeActivity: Identifiable, Hashable {
                 (badge, badgeTone) = ("Paid", .success)
             }
             needsAction = toCheck || owes || mustPay
-            owesMoney = owes
+            money = owes ? .owe : toCheck ? .toCheck : mustPay ? .toPay : nil
         }
     }
 
@@ -358,6 +386,13 @@ struct HomeActivity: Identifiable, Hashable {
             badgeTone = .lammah
             needsAction = lammah.votesOnDate(uid) && !lammah.skipped.contains(uid)
                 && (!lammah.hasVotedOnDate(uid) || lammah.needsRevote(uid))
+        case .venueVote where !lammah.isVenueVoteOpen:
+            // No places to vote on yet: only the host can do something.
+            let isHost = lammah.isHost(uid)
+            subtitle = isHost ? "Add places to vote on" : "Waiting for places to vote on"
+            badge = isHost ? "Add places" : "Planning"
+            badgeTone = .lammah
+            needsAction = isHost
         case .venueVote:
             let day = lammah.confirmedDate.map { "\($0.lammahShortDay) · " } ?? ""
             subtitle = "\(day)Place vote · \(lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }.count) of \(total) voted"

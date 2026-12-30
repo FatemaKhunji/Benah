@@ -75,7 +75,6 @@ struct LammahParticipantsView: View {
         .benahScreenBackground()
         .navigationTitle("Participants")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .task(id: lammah.participantIds) { await names.load(lammah.participantIds, from: session.store) }
         .task { await listen() }
         .sheet(isPresented: $showLeave) {

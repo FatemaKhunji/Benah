@@ -4,18 +4,22 @@
 //        (all _FatimaAlrafaei_202406461)
 // Task: J5 · Join with code & request
 //
-// Enter code → preview the group → (Jam'iya: agree to the terms) → you're in.
+// Jam'iya: enter code → preview → agree to the rules (the first time) → the Jam'iya opens.
+// Lammah: enter code → preview → you're in → "Open".
 // No host approval: sharing the code is the host's approval.
 // Opened from the + menu in the Jam'iya and Lammah tabs. Any code works in either:
-// the code says which module it belongs to, and "Open" takes you to that tab.
+// the code says which module it belongs to, and the group opens in that tab.
 // Qattah has no join codes.
 
 import SwiftUI
 
 struct JoinWithCodeFlow: View {
     @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// `.sent` is the "You're in" page, used by Lammah only.
     enum Stage { case enterCode, preview, sent }
 
     @State private var stage: Stage = .enterCode
@@ -48,7 +52,7 @@ struct JoinWithCodeFlow: View {
         }
     }
 
-    // MARK: - Full height: preview and "you're in"
+    // MARK: - Full height: code, preview and "you're in" (Lammah)
 
     private var fullFlow: some View {
         NavigationStack {
@@ -132,10 +136,7 @@ struct JoinWithCodeFlow: View {
             VStack(alignment: .leading, spacing: Space.s12) {
                 HStack(spacing: Space.s12) {
                     AvatarView(initials: hostName.initials)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                        Text("Code \(jamiya.joinCode)").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                    }
+                    Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
                 }
                 Text(jamiya.name).benahFont(.title1).foregroundStyle(Color.benah.jamiya)
                 if !jamiya.description.isEmpty {
@@ -150,7 +151,6 @@ struct JoinWithCodeFlow: View {
                 InfoRow(label: "Monthly contribution", value: jamiya.monthlyContribution.formatted())
                 InfoRow(label: "Contributing members", value: "\(jamiya.memberCount)")
                 InfoRow(label: "Expected payout per turn", value: jamiya.payout.formatted())
-                InfoRow(label: "Frequency", value: "Monthly")
                 InfoRow(label: "Places left", value: "\(jamiya.openPlaces) of \(jamiya.memberCount)")
             }
             .benahCard()
@@ -164,14 +164,15 @@ struct JoinWithCodeFlow: View {
                 NoticeCard(icon: .alert, title: "This Jam'iya is full",
                            message: "Ask \(hostName) if a place opens up.", tone: .warning)
             } else {
-                NoticeCard(icon: .info, title: "You'll join straight away",
-                           message: "Then choose your turn.", tone: .info)
+                NoticeCard(icon: .info, title: "You'll join straight away", tone: .info)
             }
             if let sendError {
                 Text(sendError).benahFont(.caption).foregroundStyle(Color.benah.danger)
             }
         }
     }
+
+    // MARK: - Lammah: you're in
 
     private var sentView: some View {
         VStack(spacing: Space.s16) {
@@ -192,11 +193,8 @@ struct JoinWithCodeFlow: View {
     }
 
     private var sentMessage: String {
-        switch found {
-        case .jamiya(let jamiya): "You've joined \(jamiya.name). Open it to choose your turn."
-        case .lammah(let lammah): "You've joined \(lammah.title). Open it to see the plan."
-        case nil: ""
-        }
+        guard case .lammah(let lammah) = found else { return "" }
+        return "You've joined \(lammah.title). Open it to see the plan."
     }
 
     // MARK: - Lammah preview
@@ -263,8 +261,8 @@ struct JoinWithCodeFlow: View {
                         .buttonStyle(.benah(.primary))
                 } else {
                     Button {
-                        // The rules are accepted for each Jam'iya. Lammah has none.
-                        if case .jamiya = found { showAgreement = true }
+                        // The rules are accepted once per account. Lammah has none.
+                        if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }
@@ -345,7 +343,7 @@ struct JoinWithCodeFlow: View {
     }
 
     private func sendRequest() async {
-        guard let found else { return }
+        guard !isWorking, let found else { return }
         isWorking = true
         defer { isWorking = false }
         do {
@@ -358,7 +356,13 @@ struct JoinWithCodeFlow: View {
                 try await lammahService.joinWithCode(lammah.id)
             }
             Task { await askForNotificationsAtMeaningfulMoment(session) }
-            stage = .sent
+            switch found {
+            case .jamiya(let jamiya):
+                toasts.show("You've joined \(jamiya.name).", tone: .success, reduceMotion: reduceMotion)
+                openFound()
+            case .lammah:
+                stage = .sent
+            }
         } catch {
             sendError = error.localizedDescription
         }

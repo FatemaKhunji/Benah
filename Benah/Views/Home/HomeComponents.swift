@@ -7,7 +7,7 @@
 //   SavedGroupFace    "Your Groups" item                56 pt circle with initials + group name
 //   ActivityRow       "List row · Family Winter Camp"  icon box, title, subtitle, badge, chevron
 //   NotificationRow   "Notification · …"               unread dot, icon/avatar, text
-//   ModuleSegmentedControl  "Segmented control"        All / Jam'iya / Lammah / Qattah
+//   ModuleSegmentedControl  "Segmented control"        All / Jam'iya / Qattah / Lammah
 
 import SwiftUI
 
@@ -31,17 +31,17 @@ struct ModuleTile: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(module.displayName)
                         .benahFont(.title3)
-                        .foregroundStyle(module.color)
+                        .foregroundStyle(module.homeText)
                     Text(subtitle)
                         .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                        .foregroundStyle(module.homeMuted)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(module.tint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .background(module.homeTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -63,7 +63,7 @@ struct AddFace: View {
                 BenahIconView(.plus, size: 20)
                     .foregroundStyle(Color.benah.brandNavy)
                     .frame(width: 56, height: 56)
-                    .background(Color.benah.brandNavyTint, in: Circle())
+                    .background(Color.benah.navyHomeTint, in: Circle())
                 Text("Add")
                     .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                     .foregroundStyle(Color.benah.brandNavy)
@@ -80,7 +80,7 @@ struct SavedGroupFace: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            AvatarView(initials: group.name.initials, size: .large)
+            AvatarView(initials: group.name.initials, size: .large, strong: true)
             Text(group.name)
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
@@ -144,7 +144,7 @@ struct ActivityRow: View {
                     // Just the name. The section already says the status (In progress,
                     // Completed); only something waiting for me keeps its badge ("Pay now").
                     if activity.needsAction {
-                        StatusBadge(activity.badge, tone: activity.badgeTone)
+                        StatusBadge(activity.badge, tone: activity.badgeTone, strong: true)
                             .fixedSize()
                             .padding(.top, 2)
                     }
@@ -174,28 +174,21 @@ struct NotificationRow: View {
     var showsChevron = true
     let onOpen: () -> Void
 
-    /// "<full name> wants to join…" → their initials. Only for notifications about a person.
-    private var personInitials: String? {
-        switch notification.kind {
-        case .joinRequest, .paymentReceived:
-            // The title starts with the person's full name, e.g. "<full name> wants to join…".
-            let words = notification.title.split(separator: " ").prefix(2)
-            guard words.count == 2 else { return nil }
-            return words.compactMap(\.first).map(String.init).joined()
-        default:
-            return nil
-        }
-    }
+    /// The sender's initials. Only for notifications about a person.
+    private var personInitials: String? { notification.personName(in: MemberNames.shared.names)?.initials }
 
     /// Icon used when the notification is not about a person.
     private var icon: BenahIcon {
+        // A warning from the Benah team (Sarah, agreed with Fatima Alrafaei, 28 Dec).
+        if isWarning { return .alert }
         switch notification.kind {
-        case .voteOpen, .voteResults: .vote
-        case .paymentDue, .reminder: .clock
-        case .planConfirmed: .calendar
-        case .accountLimited, .accountRestored: .shield
-        case .general: notification.module?.icon ?? .bell
-        default: notification.module?.icon ?? .bell
+        case .voteOpen, .voteResults: return .vote
+        case .paymentDue, .reminder: return .clock
+        case .planConfirmed: return .calendar
+        case .accountLimited: return .ban          // restricted: red, like the admin's choice
+        case .accountRestored: return .shield
+        case .general: return notification.module?.icon ?? .bell
+        default: return notification.module?.icon ?? .bell
         }
     }
 
@@ -234,6 +227,9 @@ struct NotificationRow: View {
         .accessibilityValue(notification.isRead ? "" : "Unread")
     }
 
+    private var isWarning: Bool { notification.title == "A warning from Benah" }
+    private var isRestricted: Bool { notification.kind == .accountLimited }
+
     @ViewBuilder
     private var leading: some View {
         if let personInitials {
@@ -241,9 +237,11 @@ struct NotificationRow: View {
         } else {
             let module = notification.module
             BenahIconView(icon, size: 20)
-                .foregroundStyle(module?.color ?? Color.benah.brandNavy)
+                .foregroundStyle(isWarning ? Color.benah.warning : isRestricted ? Color.benah.danger
+                                 : module?.color ?? Color.benah.brandNavy)
                 .frame(width: 40, height: 40)
-                .background(module?.tint ?? Color.benah.brandNavyTint,
+                .background(isWarning ? Color.benah.warningTint : isRestricted ? Color.benah.dangerTint
+                            : module?.tint ?? Color.benah.brandNavyTint,
                             in: RoundedRectangle(cornerRadius: 12.5, style: .continuous))
         }
     }
@@ -251,7 +249,7 @@ struct NotificationRow: View {
 
 // MARK: - Segmented control
 
-/// "All · Jam'iya · Lammah · Qattah". `nil` means All.
+/// "All · Jam'iya · Qattah · Lammah". `nil` means All.
 struct ModuleSegmentedControl: View {
     @Binding var selection: Module?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

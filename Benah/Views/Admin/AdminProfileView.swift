@@ -38,14 +38,15 @@ struct AdminProfileView: View {
                     ProfileRow(icon: .sliders, title: "Preferences",
                                subtitle: "\(session.currentUser?.language == .arabic ? "العربية" : "English") · \(appearance.title)")
                 }
+                NavigationLink { TermsView() } label: {
+                    ProfileRow(icon: .receipt, title: "Terms of use")
+                }
             }
 
             Section {
                 Button { confirmSignOut = true } label: {
                     ProfileRow(icon: .logout, title: "Sign out", isDestructive: true)
                 }
-            } footer: {
-                Text("Staff accounts are created only in the Firebase console. To use Benah as a member, sign out and log in with your own mobile number. Forgot your password? Use \"Forgot your password?\" on the Log in screen with your email.")
             }
         }
         .listStyle(.insetGrouped)

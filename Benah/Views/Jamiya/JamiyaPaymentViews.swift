@@ -29,13 +29,45 @@ extension View {
         self.sheet(item: sheet) { item in
             NavigationStack {
                 switch item {
-                case .record(let share): RecordPaymentView(jamiya: jamiya, share: share) { sheet.wrappedValue = nil }
-                case .cover(let share): CoverPaymentView(jamiya: jamiya, share: share) { sheet.wrappedValue = nil }
-                case .payment(let payment): PaymentDetailsView(jamiya: jamiya, payment: payment) { sheet.wrappedValue = nil }
+                case .record(let share), .cover(let share):
+                    RecordPaymentView(jamiya: jamiya, share: share) { sheet.wrappedValue = nil }
+                case .payment(let payment): PaymentDetailsView(jamiya: jamiya, payment: jamiya.latest(payment)) { sheet.wrappedValue = nil }
                 }
             }
             .presentationDragIndicator(.visible)
         }
+    }
+}
+
+/// Opened from a "payment to check" notification: its details, unless another sheet is open.
+private struct OpensNotifiedPayment: ViewModifier {
+    let jamiya: Jamiya
+    let myId: String?
+    @Binding var sheet: JamiyaPaymentSheet?
+
+    private var link: NotificationRouter.PaymentLink? {
+        guard let link = NotificationRouter.shared.pendingPayment, link.jamiyaId == jamiya.id,
+              jamiya.payments?[link.paymentId] != nil else { return nil }
+        return link
+    }
+
+    func body(content: Content) -> some View {
+        // A task, so only the page on screen opens it; the short wait lets that page finish opening.
+        content.task(id: link) {
+            guard let link else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            NotificationRouter.shared.pendingPayment = nil
+            guard link.isFresh, sheet == nil, let myId, let payment = jamiya.payments?[link.paymentId],
+                  [jamiya.hostId, payment.payerId, payment.receiverId].contains(myId) else { return }
+            sheet = .payment(payment)
+        }
+    }
+}
+
+extension View {
+    func opensNotifiedPayment(in jamiya: Jamiya, myId: String?, sheet: Binding<JamiyaPaymentSheet?>) -> some View {
+        modifier(OpensNotifiedPayment(jamiya: jamiya, myId: myId, sheet: sheet))
     }
 }
 
@@ -93,6 +125,11 @@ struct RecordPaymentView: View {
 
     @AppStorage("jamiyaPayment.lastMethod") private var method: JamiyaPayment.Method = .benefitPay
     @State private var reference = ""
+    /// What the last scan of the screenshot filled in. While `reference` still equals it, nobody changed it.
+    @State private var scannedReference: String?
+    @State private var scan: Task<Void, Never>?
+    /// The screenshot was read, and no reference was found in it.
+    @State private var scanFoundNothing = false
     @State private var screenshot: Data?
     @State private var picked: PhotosPickerItem?
     @State private var showErrors = false
@@ -131,21 +168,30 @@ struct RecordPaymentView: View {
                     Text("How did you pay?").benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
                     ForEach(JamiyaPayment.Method.allCases, id: \.self) { option in
                         SelectableCard(isSelected: method == option) { method = option } content: {
+                            PaymentMethodIcon(method: option.record)
                             Text(option.title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                                .padding(.vertical, Space.s4)
                         }
                     }
                 }
 
-                BenahTextArea(label: method.needsProof ? "Reference number" : "Reference number (optional)",
-                              text: $reference, placeholder: "From your payment receipt",
-                              isRequired: method.needsProof,
-                              error: showErrors && method.needsProof && details.cleanReference.isEmpty
-                                ? "Enter the reference number" : nil,
-                              maxLength: 60, showsCounter: false, singleLine: true)
-                    .autocorrectionDisabled()
-
                 screenshotField
+
+                VStack(alignment: .leading, spacing: 6) {
+                    BenahTextArea(label: method.needsProof ? "Reference number" : "Reference number (optional)",
+                                  text: $reference, placeholder: "From your payment receipt",
+                                  isRequired: method.needsProof,
+                                  error: showErrors && method.needsProof && details.cleanReference.isEmpty
+                                    ? "Enter the reference number" : nil,
+                                  maxLength: 60, showsCounter: false, singleLine: true)
+                        .autocorrectionDisabled()
+                    if let scannedReference, reference == scannedReference {
+                        Text("Read from your screenshot. Check it's right.")
+                            .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    } else if scanFoundNothing, method.needsProof, !showErrors, details.cleanReference.isEmpty {
+                        Text("Couldn't read it. Type it from your receipt.")
+                            .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    }
+                }
             }
             .padding(Space.s20)
         }
@@ -170,6 +216,7 @@ struct RecordPaymentView: View {
             guard let item else { return }
             Task { await load(item) }
         }
+        .onDisappear { scan?.cancel() }
     }
 
     private var screenshotField: some View {
@@ -189,7 +236,10 @@ struct RecordPaymentView: View {
                         .accessibilityLabel("Your screenshot")
                     PhotosPicker("Change", selection: $picked, matching: .images)
                         .buttonStyle(.benah(.secondary, size: .small, fullWidth: false, hasLargeTapArea: true))
-                    Button("Remove") { self.screenshot = nil }
+                    Button("Remove") {
+                        self.screenshot = nil
+                        forgetScan()
+                    }
                         .buttonStyle(.benah(.tertiary, size: .small, fullWidth: false, hasLargeTapArea: true))
                 }
             } else {
@@ -206,9 +256,10 @@ struct RecordPaymentView: View {
     }
 
     private var whoSees: String {
-        jamiya.hostId == receiver || jamiya.hostId == myId
+        let who = jamiya.hostId == receiver || jamiya.hostId == myId
             ? "Only you and \(jamiya.hostId == receiver ? names.firstName(receiver) + ", the host," : names.firstName(receiver)) can see it"
             : "Only you, \(names.firstName(receiver)) and the host can see it"
+        return "\(who). Benah's team can too if the payment is reported."
     }
 
     private func load(_ item: PhotosPickerItem) async {
@@ -217,9 +268,36 @@ struct RecordPaymentView: View {
            let jpeg = PaymentScreenshot.jpeg(from: image) {
             screenshot = jpeg
             problem = nil
+            readReference(from: image)
         } else {
             problem = "That picture couldn't be used. Try another one."
         }
+    }
+
+    /// Reads the reference in the background. Sending never waits for it, and what the member
+    /// typed is never replaced.
+    private func readReference(from image: UIImage) {
+        forgetScan()
+        scan = Task {
+            let rows = (try? await ReceiptScanner.privateRows(in: image)) ?? []
+            guard !Task.isCancelled else { return }
+            guard let found = ReferenceFinder.reference(in: rows) else {
+                scanFoundNothing = true
+                return
+            }
+            guard !busy, details.cleanReference.isEmpty else { return }
+            reference = found
+            scannedReference = found
+        }
+    }
+
+    /// The picture changed or was removed: its reference goes too, unless the member changed it.
+    private func forgetScan() {
+        scan?.cancel()
+        scan = nil
+        scanFoundNothing = false
+        if let scannedReference, reference == scannedReference { reference = "" }
+        scannedReference = nil
     }
 
     private func send() async {
@@ -256,7 +334,7 @@ struct PaymentDetailsView: View {
     @State private var showReport = false
     @State private var proof: JamiyaPaymentProof?
     @State private var proofFailed = false
-    @State private var showScreenshot = false
+    @State private var confirmReceipt = false
     @State private var confirmRejection = false
     @State private var problem: String?
     @State private var busy = false
@@ -273,8 +351,10 @@ struct PaymentDetailsView: View {
 
     /// Opened from a round that is over: nothing left to answer.
     private var isConfirmed: Bool { payment.status == .confirmed }
-    /// The receiver (or the host for them) said it didn't arrive. Only to look at.
+    /// The receiver said it didn't arrive, or Benah's team decided so. Only to look at.
     private var isRefused: Bool { payment.status == .rejected }
+    private var byBenah: Bool { jamiya.decidedByBenah(payment) }
+    private var canReport: Bool { jamiya.canReport(payment, by: myId) }
     private var badge: (text: String, tone: BadgeTone)? {
         if isConfirmed { return ("Paid", .success) }
         if isRefused { return ("Not received", .danger) }
@@ -288,11 +368,19 @@ struct PaymentDetailsView: View {
         return jamiya.refusedPayment(of: share, for: myId)
     }
     private var detail: String {
+        if byBenah { return "Benah's team decided it \(isConfirmed ? "was" : "wasn't") received" }
         if isRefused {
             let who = payment.answeredBy ?? payment.receiverId
             return who == myId ? "You said it didn't arrive" : "\(names.firstName(who)) says it didn't arrive"
         }
-        return payment.payerId == myId && !isConfirmed ? "\(receiverName) hasn't confirmed it yet" : says
+        return payment.payerId == myId && !isConfirmed ? jamiya.waitingText(for: payment, me: myId, receiver: receiverName) : says
+    }
+    /// "Ali says they paid you BHD 50.000. Check your bank or BenefitPay first. You can't undo this."
+    private var receiptWarning: String {
+        let amount = jamiya.monthlyContribution.formatted()
+        let said = "\(names.firstName(payment.payerId)) says they paid you \(isRepayment ? "back " : "")\(amount)"
+        return payment.method == .cash ? "\(said) in cash. You can't undo this."
+            : "\(said). Check your bank or BenefitPay first. You can't undo this."
     }
     private var says: String {
         let whom = isReceiver ? "you" : receiverName
@@ -309,7 +397,8 @@ struct PaymentDetailsView: View {
 
     var body: some View {
         // This page stays open after a report: its "sent" message shows here, not behind it.
-        if isRefused { page.toastHost() } else { page }
+        // Not an `if`: the page would start again (and close its screenshot) when the payment is answered.
+        page.toastHost(isOn: canReport)
     }
 
     private var page: some View {
@@ -321,7 +410,7 @@ struct PaymentDetailsView: View {
 
                 VStack(spacing: Space.s12) {
                     if isRepayment { InfoRow(label: "Debt", value: "\(jamiya.name), round \(payment.round)") }
-                    if isRefused {
+                    if isRefused || byBenah {
                         InfoRow(label: "Paid to", value: isReceiver ? "You" : names.name(payment.receiverId))
                         if !isRepayment {
                             InfoRow(label: "For", value: payment.kind == .cover
@@ -329,7 +418,7 @@ struct PaymentDetailsView: View {
                         }
                     }
                     InfoRow(label: "Amount", value: jamiya.monthlyContribution.formatted())
-                    InfoRow(label: "Paid by", value: payment.method.title)
+                    InfoRow(label: "Paid by", value: payment.method.title, method: payment.method)
                     if let reference = proof?.reference, !reference.isEmpty {
                         InfoRow(label: "Reference", value: reference)
                     }
@@ -339,14 +428,7 @@ struct PaymentDetailsView: View {
                 .benahCard()
 
                 if let image {
-                    Button { showScreenshot = true } label: {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .frame(maxWidth: .infinity, maxHeight: 280)
-                            .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Payment screenshot")
-                    .accessibilityHint("Opens it full screen")
+                    PaymentScreenshotButton(image: image)
                 } else if payment.hasProof && proof == nil {
                     if proofFailed {
                         Button("Couldn't load the reference. Try again") { Task { await loadProof() } }
@@ -355,7 +437,7 @@ struct PaymentDetailsView: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                 }
-                if isRefused {
+                if canReport {
                     Button("Report a problem") { showReport = true }
                         .buttonStyle(.benah(.tertiary))
                 }
@@ -369,9 +451,9 @@ struct PaymentDetailsView: View {
             if canAnswer {
                 BottomActionBar {
                     SheetProblem(text: problem)
-                    Button(isReceiver ? "I received it" : "\(receiverName) received it") { Task { await answer(true) } }
+                    Button("I received it") { confirmReceipt = true }
                         .buttonStyle(.benah(.primary))
-                    Button(isReceiver ? "I didn't receive it" : "\(receiverName) didn't receive it") { confirmRejection = true }
+                    Button("I didn't receive it") { confirmRejection = true }
                         .buttonStyle(.benah(.tertiary))
                 }
                 .disabled(busy)
@@ -384,27 +466,25 @@ struct PaymentDetailsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if !isPushed { CloseToolbar(close: onDone) } }
         .navigationDestination(item: $openRefused) {
-            PaymentDetailsView(jamiya: jamiya, payment: $0, isPushed: true, onDone: onDone)
+            PaymentDetailsView(jamiya: jamiya, payment: jamiya.latest($0), isPushed: true, onDone: onDone)
         }
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
-                              memberIds: jamiya.memberIds,
+                              memberIds: jamiya.memberIds, payment: payment,
+                              reason: isRefused ? "" : ReportReason.paidNotConfirmed,
                               details: jamiya.reportLine(for: payment) { names.name($0) })
+        }
+        .alert("Did you get the money?", isPresented: $confirmReceipt) {
+            Button("Yes, I received it") { Task { await answer(true) } }
+            Button("Not yet", role: .cancel) {}
+        } message: {
+            Text(receiptWarning)
         }
         .alert("Not received?", isPresented: $confirmRejection) {
             Button("Not received", role: .destructive) { Task { await answer(false) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("\(names.firstName(payment.payerId)) will be asked to check it and record it again.")
-        }
-        .fullScreenCover(isPresented: $showScreenshot) {
-            NavigationStack {
-                ScrollView([.vertical, .horizontal]) {
-                    if let image { Image(uiImage: image) }
-                }
-                .defaultScrollAnchor(.center)
-                .toolbar { CloseToolbar { showScreenshot = false } }
-            }
         }
         .task { await loadProof() }
     }
@@ -437,6 +517,38 @@ struct PaymentDetailsView: View {
     }
 }
 
+/// A payment's screenshot. A tap opens it full screen. (Also in the admin's report page.)
+struct PaymentScreenshotButton: View {
+    let image: UIImage
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { isOpen = true } label: {
+            Image(uiImage: image).resizable().scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: 280)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Payment screenshot")
+        .accessibilityHint("Opens it full screen")
+        .fullScreenCover(isPresented: $isOpen) {
+            NavigationStack {
+                ScrollView([.vertical, .horizontal]) { Image(uiImage: image) }
+                    .defaultScrollAnchor(.center)
+                    .toolbar { CloseToolbar { isOpen = false } }
+            }
+        }
+    }
+}
+
+extension Jamiya {
+    /// Under a payment that waits for its answer. After 3 days the payer sees why they can report it.
+    func waitingText(for payment: JamiyaPayment, me: String?, receiver: String, now: Date = .now) -> String {
+        payment.payerId == me && isUnanswered(payment, now: now)
+            ? "\(receiver) hasn't answered for \(daysWaited(payment, now: now)) days" : "\(receiver) hasn't confirmed it yet"
+    }
+}
+
 /// In a debt's sheet, or a cover's details: opens the payment that wasn't received.
 private struct RefusedPaymentRow: View {
     let payment: JamiyaPayment
@@ -447,60 +559,6 @@ private struct RefusedPaymentRow: View {
         let whose = payment.payerId == myId ? "Your" : "\(MemberNames.shared.firstName(payment.payerId))'s"
         QuietRow(title: "\(whose) \(payment.kind == .repayment ? "repayment" : "payment")",
                  status: "Not received", color: Color.benah.danger, open: open)
-    }
-}
-
-// MARK: - Cover a late member
-
-struct CoverPaymentView: View {
-    let jamiya: Jamiya
-    let share: JamiyaShare
-    let onDone: () -> Void
-
-    @State private var record = false
-
-    private var names: MemberNames { MemberNames.shared }
-    private var member: String { names.pair(share.memberId, share.receiverId).0 }
-    private var receiver: String { names.pair(share.memberId, share.receiverId).1 }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.s16) {
-                Text("Cover \(member)'s payment?")
-                    .benahFont(.title2).foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text("You pay \(receiver) \(jamiya.monthlyContribution.formatted()) for \(member), on top of your own payment.")
-                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                outcome("Without your help", "\(member) owes \(receiver)",
-                        share.isDebt ? "Until \(member) pays it back" : "After \(jamiya.graceEnd(ofRound: share.round).benahShortDay)")
-                outcome("If you cover it", "\(member) owes you", "Once \(receiver) confirms your payment")
-            }
-            .padding(Space.s20)
-        }
-        .safeAreaInset(edge: .bottom) {
-            BottomActionBar {
-                Button("Cover it and record payment") { record = true }.buttonStyle(.benah(.primary))
-                Button("Not now", action: onDone).buttonStyle(.benah(.tertiary))
-            }
-        }
-        .benahScreenBackground()
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { CloseToolbar(close: onDone) }
-        .navigationDestination(isPresented: $record) {
-            RecordPaymentView(jamiya: jamiya, share: share, onDone: onDone)
-                .navigationBarBackButtonHidden()
-        }
-    }
-
-    private func outcome(_ label: String, _ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).benahFont(.captionStrong).foregroundStyle(Color.benah.jamiya)
-            Text(title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-            Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .benahCard()
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -541,9 +599,11 @@ struct MoneyOwedView: View {
                     .padding(.top, 120)
             } else {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    total(summary)
-                    section(bothWays ? "Owed to you" : nil, summary.owedToMe)
-                    section(bothWays ? "You owe" : nil, summary.iOwe)
+                    // One debt: its row has the amount already.
+                    let isOne = summary.owedToMe.count + summary.iOwe.count == 1
+                    if !isOne { total(summary) }
+                    section(bothWays || isOne ? "Owed to you" : nil, summary.owedToMe)
+                    section(bothWays || isOne ? "You owe" : nil, summary.iOwe)
                 }
                 .padding(Space.s20)
             }
@@ -552,7 +612,6 @@ struct MoneyOwedView: View {
         .benahScreenBackground()
         .navigationTitle("Money owed")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .debtSheet($openDebt, in: jamiyas)
         .task { await listen() }
         .task(id: people) { await names.load(people, from: session.store) }
@@ -575,8 +634,6 @@ struct MoneyOwedView: View {
     /// What I'm owed, with what I owe under it. Only what I owe when nobody owes me.
     private func total(_ summary: MoneyOwedSummary) -> some View {
         let owed = !summary.owedToMe.isEmpty
-        let other = !owed ? "Nobody owes you"
-            : summary.iOwe.isEmpty ? "You don't owe anyone" : "You owe \(summary.totalIOwe.formatted())"
         return VStack(spacing: 2) {
             Text(owed ? "You're owed" : "You owe").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             Text((owed ? summary.totalOwedToMe : summary.totalIOwe).formatted())
@@ -584,7 +641,9 @@ struct MoneyOwedView: View {
                 .foregroundStyle(owed ? Color.benah.success : Color.benah.danger)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text(other).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            if owed && !summary.iOwe.isEmpty {
+                Text("You owe \(summary.totalIOwe.formatted())").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.s12)
@@ -598,9 +657,8 @@ struct MoneyOwedView: View {
                     Text(title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                 }
-                VStack(spacing: Space.s12) {
+                VStack(spacing: Space.s16) {
                     ForEach(debts) { debt in
-                        if debt != debts.first { Divider() }
                         DebtRow(debt: debt, myId: myId) { openDebt = debt }
                     }
                 }
@@ -620,7 +678,8 @@ struct DebtRow: View {
 
     var body: some View {
         let share = debt.share
-        let person = MemberNames.shared.name(share.memberId == myId ? share.creditorId : share.memberId)
+        let iOwe = share.memberId == myId
+        let person = MemberNames.shared.name(iOwe ? share.creditorId : share.memberId)
         let waiting = share.waitingPayment.map { $0.receiverId == myId ? " · to check" : " · sent" } ?? ""
         Button(action: open) {
             HStack(spacing: Space.s12) {
@@ -630,7 +689,8 @@ struct DebtRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s8) {
                         Text(person).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        Text(debt.amount.formatted()).lineLimit(1).fixedSize()
+                        Text(debt.amount.short).lineLimit(1).fixedSize()
+                            .foregroundStyle(iOwe ? Color.benah.danger : Color.benah.textPrimary)
                     }
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
@@ -644,6 +704,7 @@ struct DebtRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(iOwe ? "You owe this" : "Owed to you")
         .accessibilityHint("Opens this debt")
     }
 }
@@ -657,6 +718,8 @@ extension View {
             if let jamiya = jamiyas.first(where: { $0.id == item.jamiyaId }) {
                 if item.share.canBeCovered(by: myId) {
                     CoverSheet(jamiya: jamiya, debt: item)
+                } else if !item.share.isDebt {
+                    ReceiveSheet(jamiya: jamiya, debt: item)
                 } else {
                     DebtSheet(jamiya: jamiya, debt: item)
                 }
@@ -718,7 +781,7 @@ private struct CoverSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// The cover form opens on top of this sheet.
     @State private var form: JamiyaPaymentSheet?
-    @State private var reminded = false
+    @State private var problem: String?
     @State private var busy = false
 
     private var myId: String? { session.currentUser?.id }
@@ -738,32 +801,129 @@ private struct CoverSheet: View {
             if let refused = jamiya.refusedPayment(of: share, for: myId) {
                 RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
             }
+            Text("You pay \(receiver) on top of your own payment. Once \(receiver) confirms it, \(member) owes you.")
+                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: Space.s8) {
+                SheetProblem(text: problem)
                 Button("Cover \(member)'s payment") { form = .cover(share) }
                     .buttonStyle(.benah(.primary))
                 if jamiya.isHost(myId) {
-                    Button(reminded ? "Reminder sent" : "Remind \(member)") { Task { await remind(share) } }
+                    let next = JamiyaRemindLimit.shared.next(share.memberId, in: jamiya.id, by: myId)
+                    Button("Remind \(member)") { Task { await remind(share) } }
                         .buttonStyle(.benah(.tertiary))
-                        .disabled(reminded)
+                        .disabled(next != nil)
                         .needsConnection()
+                    if let next { RemindedNote(next: next) }
                 }
             }
             .disabled(busy)
         }
+        .followsReminders(of: jamiya.id, isOn: jamiya.isHost(myId))
         .jamiyaPaymentSheets(jamiya, sheet: $form)
         // Covered or paid meanwhile: close, but never under an open form.
         .onChange(of: current == nil && form == nil, initial: true) { _, done in if done { dismiss() } }
     }
 
     private func remind(_ share: JamiyaShare) async {
-        guard let me = session.currentUser else { return }
+        guard let me = session.currentUser, !busy else { return }
         busy = true
         defer { busy = false }
-        let service = JamiyaService(store: session.store, me: me)
         // The usual reminder is about this round; a debt names its own round and who is owed.
-        if share.isDebt { await service.remindDebt(share, in: jamiya) } else { await service.remind([share.memberId], in: jamiya) }
-        reminded = true
-        AccessibilityNotification.Announcement("Reminder sent").post()
+        problem = JamiyaRemindLimit.problem(await JamiyaService(store: session.store, me: me).remindToPay([share], in: jamiya))
+        if problem == nil { AccessibilityNotification.Announcement("Reminder sent").post() }
+    }
+}
+
+/// Under a Remind button that was just used: when it can be used again.
+private struct RemindedNote: View {
+    let next: Date
+
+    var body: some View {
+        Text(JamiyaRemindLimit.note(next))
+            .benahFont(.caption)
+            .foregroundStyle(Color.benah.textSecondary)
+            .multilineTextAlignment(.center)
+    }
+}
+
+/// "I received cash", with its question and its error. For whoever is owed.
+private struct ReceivedCashButton: View {
+    let jamiya: Jamiya
+    let share: JamiyaShare
+    var isPrimary = false
+    @Binding var busy: Bool
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var confirm = false
+    @State private var problem: String?
+
+    private var first: String { MemberNames.shared.firstName(share.memberId) }
+
+    var body: some View {
+        SheetProblem(text: problem)
+        Button("I received cash") { confirm = true }
+            .buttonStyle(.benah(isPrimary ? .primary : .secondary))
+            .needsConnection()
+            .alert("Did you get the cash?", isPresented: $confirm) {
+                Button("Yes, I received it") { Task { await save() } }
+                Button("Not yet", role: .cancel) {}
+            } message: {
+                Text("\(first)'s \(jamiya.monthlyContribution.formatted()) for round \(share.round) will be marked as paid. You can't undo this.")
+            }
+    }
+
+    private func save() async {
+        guard !busy, let me = session.currentUser else { return }
+        problem = nil
+        busy = true
+        defer { busy = false }
+        do {
+            try await JamiyaService(store: session.store, me: me).receiveCash(share, in: jamiya.id)
+            toasts.show("\(first)'s payment is marked as paid", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            problem = JamiyaPaymentProblem.text(for: error, couldNot: "save this")
+        }
+    }
+}
+
+/// A payment to me this round that hasn't come yet: I can say I got it in cash.
+/// Closes once it's sent, paid or covered.
+private struct ReceiveSheet: View {
+    let jamiya: Jamiya
+    let debt: JamiyaDebt
+
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var form: JamiyaPaymentSheet?
+    @State private var busy = false
+
+    private var myId: String? { session.currentUser?.id }
+    /// The share as it is now. Nil once there is nothing left to receive.
+    private var current: JamiyaShare? {
+        jamiya.ledger().share(round: debt.share.round, member: debt.share.memberId)
+            .flatMap { jamiya.canReceiveCash($0, by: myId) ? $0 : nil }
+    }
+
+    var body: some View {
+        let share = current ?? debt.share
+        let name = MemberNames.shared.name(share.memberId)
+        let first = MemberNames.shared.firstName(share.memberId)
+        SmallSheet {
+            DebtHeader(person: name, title: share.isDebt ? "\(first) owes you" : "\(first) hasn't paid you yet", debt: debt)
+            if let refused = jamiya.refusedPayment(of: share, for: myId) {
+                RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
+            }
+            VStack(spacing: Space.s8) {
+                ReceivedCashButton(jamiya: jamiya, share: share, isPrimary: true, busy: $busy)
+            }
+            .disabled(busy)
+        }
+        .jamiyaPaymentSheets(jamiya, sheet: $form)
+        .onChange(of: current == nil && form == nil, initial: true) { _, done in if done { dismiss() } }
     }
 }
 
@@ -780,7 +940,6 @@ private struct DebtSheet: View {
     /// The forms open on top of this sheet, which stays open under them.
     @State private var form: JamiyaPaymentSheet?
     @State private var confirmForgive = false
-    @State private var reminded = false
     @State private var problem: String?
     @State private var busy = false
 
@@ -811,6 +970,7 @@ private struct DebtSheet: View {
             }
             .disabled(busy)
         }
+        .followsReminders(of: jamiya.id, isOn: !iOwe)
         .jamiyaPaymentSheets(jamiya, sheet: $form)
         .alert("Forgive this debt?", isPresented: $confirmForgive) {
             Button("Forgive", role: .destructive) { Task { await forgive(share) } }
@@ -826,10 +986,13 @@ private struct DebtSheet: View {
             Button(payment.kind == .repayment ? "Check the repayment" : "Check the payment") { form = .payment(payment) }
                 .buttonStyle(.benah(.primary))
         } else {
-            Button(reminded ? "Reminder sent" : "Remind \(first)") { Task { await remind(share) } }
+            let next = JamiyaRemindLimit.shared.next(share.memberId, in: jamiya.id, by: myId)
+            Button("Remind \(first)") { Task { await remind(share) } }
                 .buttonStyle(.benah(.primary))
-                .disabled(reminded)
+                .disabled(next != nil)
                 .needsConnection()
+            if let next { RemindedNote(next: next) }
+            ReceivedCashButton(jamiya: jamiya, share: share, busy: $busy)
             Button("Forgive this debt") { confirmForgive = true }
                 .buttonStyle(.benah(.tertiary))
                 .needsConnection()
@@ -839,7 +1002,11 @@ private struct DebtSheet: View {
     @ViewBuilder private func owingActions(_ share: JamiyaShare, _ first: String) -> some View {
         if let payment = share.waitingPayment {
             let covered = payment.kind == .cover ? "\(names.firstName(payment.payerId)) covered it. " : ""
-            line("\(covered)\(first) hasn't confirmed it yet")
+            line("\(covered)\(jamiya.waitingText(for: payment, me: myId, receiver: first))")
+            if jamiya.canReport(payment, by: myId) {
+                Button("See the payment") { form = .payment(payment) }
+                    .buttonStyle(.benah(.tertiary))
+            }
         } else {
             if share.rejected != nil {
                 line("\(first) didn't receive it. Check it with them, then record it again.")
@@ -856,11 +1023,11 @@ private struct DebtSheet: View {
     }
 
     private func remind(_ share: JamiyaShare) async {
+        guard let service, !busy else { return }
         busy = true
         defer { busy = false }
-        await service?.remindDebt(share, in: jamiya)
-        reminded = true
-        AccessibilityNotification.Announcement("Reminder sent").post()
+        problem = JamiyaRemindLimit.problem(await service.remindToPay([share], in: jamiya))
+        if problem == nil { AccessibilityNotification.Announcement("Reminder sent").post() }
     }
 
     private func forgive(_ share: JamiyaShare) async {

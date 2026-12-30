@@ -22,16 +22,16 @@ struct QattahParticipantsCard: View {
             }
             .scrollIndicators(.hidden)
 
-            Text("You're always included.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-
-            if viewModel.savedKind == .equal {
-                Divider()
-                QattahValueRow(label: "Share per person", value: viewModel.shareText, isMain: true)
+            if let error = viewModel.peopleError {
+                QattahFieldError(text: error)
+            } else {
+                Text("You're always included.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
         }
         .benahCard()
+        .qattahErrorBorder(viewModel.peopleError != nil, radius: Radius.lg)
         .sheet(isPresented: $addingPeople) { AddPeopleSheet(viewModel: viewModel) }
     }
 
@@ -81,18 +81,20 @@ private struct AddPeopleSheet: View {
     let viewModel: QattahSetupViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @State private var search = ContactSearch()
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s12) {
-                    QattahAddPeople(viewModel: viewModel)
+                    QattahAddPeople(viewModel: viewModel, search: search)
                     Text("Only people with a Benah account can be added.")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
                 .padding(Space.s20)
             }
+            .contactSuggestions(search)
             .benahScreenBackground()
             .navigationTitle("Add people")
             .navigationBarTitleDisplayMode(.inline)

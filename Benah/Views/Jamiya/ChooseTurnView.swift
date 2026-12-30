@@ -4,7 +4,8 @@
 // Task: J4 · Choose turns & start
 //
 // Turns & swaps: one screen for the payout schedule, picking a turn and swaps.
-// Before the start: tap a free turn to pick or move to it; a taken turn offers Swap.
+// The months are a grid. Before the start: tap a free one to pick or move to it, a taken one to ask for a swap
+// (without a turn yet: to ask for that month. If its owner agrees, they pick another one: GiveTurnSheet).
 // After the start: paid rounds are locked, the others offer Swap, plus "anyone
 // earlier or later". Requests to answer are on top, my latest request at the bottom.
 
@@ -17,6 +18,7 @@ struct ChooseTurnView: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var jamiya: Jamiya?
     @State private var selectedTurn: Int?
@@ -24,6 +26,10 @@ struct ChooseTurnView: View {
     @State private var swaps: [SwapRequest] = []
     /// The occupied turn the member is asking to swap into (confirmation sheet).
     @State private var swapTarget: Int?
+    /// The optional note in that sheet.
+    @State private var swapNote = ""
+    /// Without a turn yet: whose month it was when I tapped it, so I never ask someone else.
+    @State private var askedOwner: String?
     @State private var showAnyone = false
     /// A member who accepted my request to anyone: confirm swapping with them.
     @State private var chooseOwner: String?
@@ -48,7 +54,6 @@ struct ChooseTurnView: View {
         .benahScreenBackground()
         .navigationTitle("Turns & swaps")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .task { await listen() }
         .task { await listenSwaps() }
         .navigationDestination(item: $openRound) { round in
@@ -57,6 +62,7 @@ struct ChooseTurnView: View {
         .sheet(item: Binding(get: { swapTarget.map(SwapTarget.init) }, set: { swapTarget = $0?.turn })) { target in
             if let jamiya { swapSheet(target.turn, in: jamiya) }
         }
+        .onChange(of: jamiya) { closeOldAsk() }
         .alert(chooseTitle, isPresented: Binding(get: { chooseOwner != nil }, set: { if !$0 { chooseOwner = nil } })) {
             // Read the member now: closing the alert clears chooseOwner before the Task runs.
             Button("Swap") { let owner = chooseOwner; Task { await completeChosen(owner) } }
@@ -82,12 +88,21 @@ struct ChooseTurnView: View {
         swaps.first { $0.fromUserId == myId && $0.isStillValid(in: jamiya) }
     }
 
-    private func swapState(_ turn: Int, in jamiya: Jamiya) -> TurnRow.SwapState {
+    /// I've joined and have no turn: I can ask for a month that's taken, one at a time.
+    private func askState(_ turn: Int, in jamiya: Jamiya) -> TurnTile.SwapState {
+        guard let myId, jamiya.status == .waiting, jamiya.joinedIds.contains(myId),
+              takenByName(turn, in: jamiya) != nil else { return .none }
+        guard let pending = myPendingRequest(in: jamiya) else { return .canAsk }
+        return pending.toRound == turn ? .requested : .none
+    }
+
+    private func swapState(_ turn: Int, in jamiya: Jamiya) -> TurnTile.SwapState {
+        if let myId, jamiya.turns[myId] == nil { return askState(turn, in: jamiya) }
         guard let myId, let mine = jamiya.turns[myId], jamiya.canSwap(round: mine),
               takenByName(turn, in: jamiya) != nil, jamiya.canSwap(round: turn) else { return .none }
         let owner = jamiya.recipient(ofRound: turn)
         // Checked first: they accepted my request to anyone, so I choose by tapping the
-        // green Swap on their row (even if they also have a request of their own open).
+        // green Swap on their month (even if they also have a request of their own open).
         if let pending = myPendingRequest(in: jamiya) {
             if pending.kind == .group {
                 return owner.map { (pending.acceptedIds ?? []).contains($0) } == true ? .accepted : .none
@@ -133,27 +148,9 @@ struct ChooseTurnView: View {
                                tone: .info)
                 }
 
-                ForEach(jamiya.allRounds, id: \.self) { turn in
-                    TurnRow(turn: turn,
-                            month: jamiya.shortMonth(ofRound: turn),
-                            takenBy: takenByName(turn, in: jamiya),
-                            isSelected: canPick && selectedTurn == turn,
-                            isMine: myTurn == turn,
-                            lockedNote: lockedNote(turn, in: jamiya),
-                            isLocked: !canPickFreeTurn(turn, in: jamiya),
-                            isOver: jamiya.isOver(round: turn),
-                            onOpen: jamiya.isOver(round: turn) && jamiya.hasRecord(ofRound: turn) ? { openRound = turn } : nil,
-                            swapState: swapState(turn, in: jamiya),
-                            onRequestSwap: {
-                                if swapState(turn, in: jamiya) == .accepted {
-                                    chooseOwner = jamiya.recipient(ofRound: turn)
-                                } else {
-                                    swapTarget = turn
-                                }
-                            },
-                            onCancelSwap: { confirmCancel = true }) {
-                        selectedTurn = turn
-                    }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s8), count: typeSize.isAccessibilitySize ? 1 : 3),
+                          spacing: Space.s8) {
+                    ForEach(jamiya.allRounds, id: \.self) { turn in tile(turn, in: jamiya, isMine: myTurn == turn, canPick: canPick) }
                 }
 
                 if canAskAnyone {
@@ -179,6 +176,27 @@ struct ChooseTurnView: View {
             // Shown when picking a first turn, or once a different free turn is tapped.
             if canPick && (myTurn == nil || (selectedTurn != nil && selectedTurn != myTurn)) { pickBar(jamiya) }
         }
+    }
+
+    private func tile(_ turn: Int, in jamiya: Jamiya, isMine: Bool, canPick: Bool) -> some View {
+        let takenBy = takenByName(turn, in: jamiya)
+        let swap = swapState(turn, in: jamiya)
+        let action: (() -> Void)?
+        switch swap {
+        case .canRequest: action = { swapNote = ""; askedOwner = nil; swapTarget = turn }
+        case .canAsk: action = { swapNote = ""; askedOwner = jamiya.recipient(ofRound: turn); swapTarget = turn }
+        case .accepted: action = { chooseOwner = jamiya.recipient(ofRound: turn) }
+        case .requested: action = { confirmCancel = true }
+        case .none:
+            if jamiya.isOver(round: turn) {
+                action = jamiya.hasRecord(ofRound: turn) ? { openRound = turn } : nil
+            } else {
+                action = takenBy == nil && canPickFreeTurn(turn, in: jamiya) ? { selectedTurn = turn } : nil
+            }
+        }
+        return TurnTile(turn: turn, month: jamiya.shortMonth(ofRound: turn), takenBy: takenBy,
+                        isSelected: canPick && selectedTurn == turn, isMine: isMine, lockedNote: lockedNote(turn, in: jamiya),
+                        isOver: jamiya.isOver(round: turn), swapState: swap, action: action)
     }
 
     private func pickBar(_ jamiya: Jamiya) -> some View {
@@ -211,7 +229,8 @@ struct ChooseTurnView: View {
         guard jamiya.status != .waiting else { return nil }
         if jamiya.isOver(round: turn) {
             let unpaid = jamiya.unpaidCount(inRound: turn)
-            return unpaid == 0 ? "Paid out" : "\(unpaid) unpaid"
+            let unanswered = jamiya.unansweredCount(inRound: turn)
+            return unpaid > 0 ? "\(unpaid) unpaid" : unanswered > 0 ? "\(unanswered) not confirmed" : "Paid out"
         }
         return turn == jamiya.currentRound ? "Current" : nil
     }
@@ -227,32 +246,39 @@ struct ChooseTurnView: View {
 
     private func swapSheet(_ turn: Int, in jamiya: Jamiya) -> some View {
         let owner = jamiya.recipient(ofRound: turn) ?? ""
-        let mine = myId.flatMap { jamiya.turns[$0] } ?? 0
+        let mine = myId.flatMap { jamiya.turns[$0] }
+        let month = jamiya.shortMonth(ofRound: turn)
         let ownerName = names.firstName(owner)
-        return VStack(alignment: .leading, spacing: Space.s16) {
-            Text("Ask \(ownerName) to swap?")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("You'd get \(jamiya.roundInText(turn)) and \(ownerName) gets \(jamiya.roundInText(mine)). Nothing changes until \(ownerName) accepts.")
-                .fixedSize(horizontal: false, vertical: true)
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-            Button {
-                guard !isSaving else { return } // one request, however fast the taps
-                isSaving = true
-                Task { await requestSwap(turn) }
-            } label: {
-                if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send swap request") }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                Text(mine == nil ? "Ask \(ownerName) for \(month)?" : "Ask \(ownerName) to swap?")
+                    .benahFont(.title2)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(mine.map { "You'd get \(jamiya.roundInText(turn)) and \(ownerName) gets \(jamiya.roundInText($0)). Nothing changes until \(ownerName) accepts." }
+                     ?? "If \(ownerName) agrees, \(month) is yours and \(ownerName) picks another free month. Nothing changes until then.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                BenahTextArea(label: "Note (optional)", text: $swapNote,
+                              placeholder: "e.g. I'd prefer a later month", maxLength: 140, showsCounter: false)
+                Button {
+                    guard !isSaving else { return } // one request, however fast the taps
+                    isSaving = true
+                    Task { await requestSwap(turn) }
+                } label: {
+                    if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(mine == nil ? "Send request" : "Send swap request") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(isSaving)
+                Button("Cancel") { swapTarget = nil }
+                    .buttonStyle(.benah(.tertiary))
             }
-            .buttonStyle(.benah(.primary))
-            .disabled(isSaving)
-            Button("Cancel") { swapTarget = nil }
-                .buttonStyle(.benah(.tertiary))
+            .padding(Space.s20)
         }
-        .padding(Space.s20)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .presentationDetents([.height(300)])
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .presentationDetents([.height(460), .large])
         .presentationDragIndicator(.visible)
         .benahScreenBackground()
     }
@@ -262,14 +288,32 @@ struct ChooseTurnView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            let request = try await service.requestTurnSwap(turn, in: jamiyaId)
+            let note = swapNote.trimmingCharacters(in: .whitespacesAndNewlines)
+            let asks = myId.flatMap { jamiya?.turns[$0] } == nil
+            let request = if asks, let askedOwner {
+                try await service.askForTurn(turn, of: askedOwner, in: jamiyaId, message: note)
+            } else {
+                try await service.requestTurnSwap(turn, in: jamiyaId, message: note)
+            }
             Task { await askForNotificationsAtMeaningfulMoment(session) }
             swapTarget = nil
             let owner = request.toUserIds.first.map { names.firstName($0) } ?? "They"
-            toasts.show("Swap request sent. \(owner) can accept or decline.", tone: .success, reduceMotion: reduceMotion)
+            toasts.show(asks ? "Request sent. \(owner) can agree or decline." : "Swap request sent. \(owner) can accept or decline.", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
+    }
+
+    /// The month I'm about to ask for changed hands or became free, or I have a turn now.
+    private func closeOldAsk() {
+        guard let turn = swapTarget, let asked = askedOwner, let jamiya, !isSaving else { return }
+        let owner = jamiya.recipient(ofRound: turn)
+        guard owner != asked || jamiya.status != .waiting || myId.flatMap({ jamiya.turns[$0] }) != nil else { return }
+        swapTarget = nil
+        guard owner != asked, owner != myId else { return }
+        let month = jamiya.shortMonth(ofRound: turn)
+        toasts.show(owner == nil ? "\(month) is free now. You can pick it." : "\(month) isn't \(names.firstName(asked))'s any more.",
+                    tone: .info, reduceMotion: reduceMotion)
     }
 
     private var chooseTitle: String {
@@ -297,7 +341,7 @@ struct ChooseTurnView: View {
         guard let service, let jamiya, let request = myPendingRequest(in: jamiya) else { return }
         do {
             try await service.cancel(request, in: jamiyaId)
-            toasts.show("Swap request cancelled. Both turns stay the same.", tone: .info, reduceMotion: reduceMotion)
+            toasts.show(request.asksForTurn ? "Request cancelled." : "Swap request cancelled. Both turns stay the same.", tone: .info, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
@@ -358,136 +402,106 @@ struct ChooseTurnView: View {
     /// so I can move to another one before the Jam'iya starts.
     private func takenByName(_ turn: Int, in jamiya: Jamiya) -> String? {
         guard let owner = jamiya.recipient(ofRound: turn), owner != myId else { return nil }
-        return names.firstName(owner)
+        // The full name, so two people with the same first name aren't mixed up (29 Dec, Sarah).
+        return names.name(owner)
     }
 }
 
-// MARK: - Turn row
+// MARK: - One month
 
-private struct TurnRow: View {
-    enum SwapState { case none, canRequest, requested, accepted }
+/// A month in the grid: mine, free, or whose it is. The whole tile is one button, for the one thing
+/// that can be done with it.
+private struct TurnTile: View {
+    enum SwapState { case none, canRequest, canAsk, requested, accepted }
 
     let turn: Int
     let month: String
     let takenBy: String?
     let isSelected: Bool
-    var isMine: Bool = false
-    var lockedNote: String? = nil
-    var isLocked: Bool = false
-    var isOver: Bool = false
-    /// A round that is over opens its payments.
-    var onOpen: (() -> Void)? = nil
-    var swapState: SwapState = .none
-    var onRequestSwap: () -> Void = {}
-    var onCancelSwap: () -> Void = {}
-    let onSelect: () -> Void
+    let isMine: Bool
+    let lockedNote: String?
+    let isOver: Bool
+    let swapState: SwapState
+    /// Nil: nothing to do here.
+    let action: (() -> Void)?
 
-    private var isTaken: Bool { takenBy != nil }
+    private var isFree: Bool { !isMine && takenBy == nil }
 
-    var body: some View {
-        HStack(spacing: Space.s8) {
-            // Picking a free turn (the whole row).
-            Button(action: { if let onOpen { onOpen() } else if !isTaken && !isLocked { onSelect() } }) {
-                HStack(spacing: Space.s12) {
-                    Text("\(turn)")
-                        .benahFont(.title3)
-                        .foregroundStyle(isTaken && !isMine ? Color.benah.textSecondary : Color.benah.jamiya)
-                        .frame(width: 40, height: 40)
-                        .background(isMine ? Color.benah.bgSurface : (isTaken ? Color.benah.bgSunken : Color.benah.jamiyaTint),
-                                    in: Circle())
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Round \(turn) · \(month)")
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        if isMine {
-                            Text("You")
-                                .benahFont(.captionStrong)
-                                .foregroundStyle(Color.benah.jamiya)
-                        } else if let takenBy {
-                            Text(takenBy).benahFont(.caption)
-                                .foregroundStyle(Color.benah.textSecondary)
-                        } else {
-                            Text("Available")
-                                .benahFont(.captionStrong)
-                                .foregroundStyle(Color.benah.success)
-                        }
-                    }
-                    .multilineTextAlignment(.leading)
-
-                    Spacer(minLength: Space.s8)
-
-                    if let lockedNote {
-                        HStack(spacing: 4) {
-                            if !isOver { BenahIconView(.lock, size: 13) }
-                            Text(lockedNote).benahFont(.captionStrong)
-                        }
-                        .lineLimit(1).fixedSize()
-                        .foregroundStyle(Color.benah.textSecondary)
-                        if onOpen != nil { RowArrow() }
-                    } else if !isTaken && !isLocked {
-                        RadioView(isSelected: isSelected)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // Not .disabled: that greys out the whole schedule. The action already ignores taps.
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Round \(turn), \(month)")
-            .accessibilityHint(onOpen == nil ? "" : "Opens this round")
-            .accessibilityValue(isOver ? "\(isMine ? "You" : takenBy ?? ""), \(lockedNote ?? "")" : isMine ? "Your turn" : (takenBy.map { "Taken by \($0)" } ?? (isSelected ? "Selected" : "Available")))
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-
-            // Asking the member who holds it to swap (separate buttons, not inside the row's).
-            switch swapState {
-            case .none: EmptyView()
-            case .canRequest:
-                swapButton(Color.benah.brandNavy, on: Color.benah.brandNavyTint, padding: Space.s12)
-                    .accessibilityLabel("Request swap for round \(turn)")
-            case .accepted:
-                swapButton(Color.white, on: Color.benah.success, padding: Space.s16)
-                    .accessibilityLabel("Swap with the member who has round \(turn)")
-            case .requested:
-                VStack(alignment: .trailing, spacing: Space.s4) {
-                    StatusBadge("Requested", tone: .info).lineLimit(1).fixedSize()
-                    Button(action: onCancelSwap) {
-                        Text("Cancel")
-                            .benahFont(.captionStrong)
-                            .foregroundStyle(Color.benah.danger)
-                            .frame(minHeight: 28)
-                            .largeTapArea()
-                    }
-                    .buttonStyle(.plain)
-                        .accessibilityLabel("Cancel swap request for round \(turn)")
-                }
-            }
+    private var state: (text: String, color: Color) {
+        switch swapState {
+        case .accepted: return ("Swap", Color.benah.success)
+        case .requested: return ("Requested", Color.benah.info)
+        case .none, .canRequest, .canAsk: break
         }
-        .padding(Space.s16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isMine ? Color.benah.jamiyaTint : Color.benah.bgSurface,
-                    in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(isSelected ? Color.benah.brandNavy : Color.benah.borderDefault,
-                              lineWidth: isSelected ? 2 : 1)
+        if isSelected && !isMine { return ("Selected", Color.benah.brandNavy) }
+        if isFree { return ("Free", Color.benah.success) }
+        return (isMine ? "You" : takenBy ?? "", isMine ? Color.benah.jamiya : Color.benah.textSecondary)
+    }
+
+    private var icon: BenahIcon? {
+        switch swapState {
+        case .canRequest, .canAsk, .accepted: return .swap
+        case .requested: return .close
+        case .none: return isSelected ? .check : lockedNote != nil && !isOver ? .lock : isOver && action != nil ? .chevron : nil
         }
     }
-}
 
-private extension TurnRow {
-    func swapButton(_ color: Color, on background: Color, padding: CGFloat) -> some View {
-        Button(action: onRequestSwap) {
-            Text("Swap")
-                .benahFont(.labelM)
-                .lineLimit(1).fixedSize()
-                .foregroundStyle(color)
-                .padding(.horizontal, padding)
-                .frame(minHeight: 36)
-                .background(background, in: Capsule())
-                .largeTapArea()
+    private var hint: String {
+        switch swapState {
+        case .canRequest: return "Asks \(takenBy ?? "them") to swap"
+        case .canAsk: return "Asks \(takenBy ?? "them") for this month"
+        case .accepted: return "\(takenBy ?? "They") accepted. Swaps with them"
+        case .requested: return "Cancels your swap request"
+        case .none: return action == nil ? "" : isOver ? "Opens this round" : "Chooses this turn"
         }
-        .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        Button { action?() } label: { face }
+            .buttonStyle(.plain)
+            // Not .disabled: that greys out the whole schedule.
+            .allowsHitTesting(action != nil)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Round \(turn), \(month)")
+            .accessibilityValue(spokenState)
+            .accessibilityHint(hint)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityAddTraits(action == nil ? [] : .isButton)
+    }
+
+    private var spokenState: String {
+        let who = isMine ? "Your turn" : takenBy.map { "Taken by \($0)" } ?? (isSelected ? "Selected" : "Free")
+        return [who, swapState == .requested ? "Swap requested" : nil, lockedNote].compactMap(\.self).joined(separator: ", ")
+    }
+
+    private var face: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        return VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text("Round \(turn)").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    Spacer(minLength: 0)
+                    if let icon { BenahIconView(icon, size: 13).foregroundStyle(state.color) }
+                }
+                Text(month).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                Text(state.text).benahFont(.captionStrong).foregroundStyle(state.color)
+                    .padding(.top, Space.s4)
+                if let lockedNote { Text(lockedNote).benahFont(.caption).foregroundStyle(Color.benah.textSecondary) }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(isMine ? Color.benah.jamiyaTint : Color.benah.bgSurface, in: shape)
+            .overlay { shape.strokeBorder(border, lineWidth: isSelected || isMine || swapState == .accepted ? 2 : 1) }
+            // Taken, and nothing to do with it: it steps back.
+            .opacity(action == nil && !isMine && lockedNote == nil ? 0.6 : 1)
+            .contentShape(shape)
+    }
+
+    private var border: Color {
+        if swapState == .accepted { return Color.benah.success }
+        if isMine { return Color.benah.jamiyaSolid }
+        return isSelected ? Color.benah.brandNavy : Color.benah.borderDefault
     }
 }
 

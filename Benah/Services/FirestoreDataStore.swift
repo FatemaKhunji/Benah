@@ -128,6 +128,41 @@ final class FirestoreDataStore: DataStore, @unchecked Sendable {
         try await runUpdate(type, at: path, alsoCreating: extra, change)
     }
 
+    func updateTogether<A: Codable & Sendable, B: Codable & Sendable>(
+        _ first: A.Type, at firstPath: String, _ second: B.Type, at secondPath: String,
+        _ change: @escaping @Sendable (inout A, inout B) throws -> Void) async throws -> A {
+        let refA = db.document(firstPath), refB = db.document(secondPath)
+        let outcome = TransactionOutcome<A>()
+        do {
+            _ = try await db.runTransaction { transaction, errorPointer -> Any? in
+                do {
+                    let snapshotA = try transaction.getDocument(refA), snapshotB = try transaction.getDocument(refB)
+                    guard snapshotA.exists, snapshotB.exists else { throw DataStoreError.notFound }
+                    let originalA = try self.decode(first, from: snapshotA), originalB = try self.decode(second, from: snapshotB)
+                    var a = originalA, b = originalB
+                    try change(&a, &b)
+                    // Only the changed fields, as in `runUpdate`.
+                    let encoder = Firestore.Encoder()
+                    let fieldsA = Self.changes(from: try encoder.encode(originalA), to: try encoder.encode(a))
+                    let fieldsB = Self.changes(from: try encoder.encode(originalB), to: try encoder.encode(b))
+                    if !fieldsA.isEmpty { transaction.updateData(fieldsA, forDocument: refA) }
+                    if !fieldsB.isEmpty { transaction.updateData(fieldsB, forDocument: refB) }
+                    outcome.value = a
+                    outcome.error = nil
+                } catch {
+                    outcome.error = error
+                    errorPointer?.pointee = error as NSError
+                }
+                return nil
+            }
+        } catch {
+            throw outcome.error ?? error
+        }
+        if let error = outcome.error { throw error }
+        guard let value = outcome.value else { throw DataStoreError.notFound }
+        return value
+    }
+
     private func runUpdate<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite?,
                                                   _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
         let ref = db.document(path)

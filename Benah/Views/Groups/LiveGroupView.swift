@@ -58,7 +58,6 @@ struct LiveGroupView: View {
         }
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .safeAreaInset(edge: .bottom) {
             BottomActionBar {
                 Button {

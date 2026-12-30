@@ -16,6 +16,12 @@ struct JamiyaDetailView: View {
     /// The live connection failed: what's shown may be out of date until it reconnects.
     @State private var isStale = false
 
+    /// `known`: the copy the list already has, shown at once instead of the loading shapes.
+    init(jamiyaId: String, known: Jamiya? = nil) {
+        self.jamiyaId = jamiyaId
+        _jamiya = State(initialValue: known)
+    }
+
     var body: some View {
         Group {
             if let jamiya {
@@ -25,9 +31,7 @@ struct JamiyaDetailView: View {
                 case .completed: CompletedJamiyaView(jamiya: jamiya)
                 }
             } else if isGone {
-                ContentUnavailableView("This Jam'iya isn't available",
-                                       systemImage: "person.2.slash",
-                                       description: Text("You left it, the host removed you, or it was cancelled."))
+                gone
             } else {
                 DetailSkeleton()
             }
@@ -53,8 +57,26 @@ struct JamiyaDetailView: View {
         .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .task { await listen() }
+    }
+
+    private var gone: some View {
+        VStack(spacing: Space.s16) {
+            Image(systemName: "person.2.slash")
+                .font(.system(size: 34, weight: .medium))
+                .foregroundStyle(Color.benah.jamiya)
+                .frame(width: 88, height: 88)
+                .background(Color.benah.jamiyaTint, in: Circle())
+                .accessibilityHidden(true)
+            VStack(spacing: Space.s8) {
+                Text("This Jam'iya isn't available").benahFont(.title2).foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("You left it, the host removed you, or it was cancelled.")
+                    .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            }
+            .multilineTextAlignment(.center)
+        }
+        .padding(Space.s24)
     }
 
     private func listen() async {

@@ -398,6 +398,79 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(ReceiptParser.parse(rows).service, Money(fils: 160))
     }
 
+    // MARK: Other currencies and right-to-left tables (from a set of Egyptian receipts)
+
+    /// Rows as they are on the paper, pieces from left to right.
+    private func scanned(_ rows: [[String]], slope: Double = 0) -> ParsedReceipt {
+        var blocks: [ReceiptRows.Block] = []
+        for (row, pieces) in rows.enumerated() {
+            for (column, text) in pieces.enumerated() {
+                let x = Double(column) / Double(pieces.count), width = 0.8 / Double(pieces.count)
+                let y = 0.9 - Double(row) * 0.03 + slope * (x + width / 2)
+                blocks.append(.init(text: text, box: CGRect(x: x, y: y, width: width, height: 0.02), slope: slope))
+            }
+        }
+        return ReceiptParser.parse(ReceiptRows.group(blocks))
+    }
+
+    func testCurrencyNextToThePrice() {
+        let receipt = scanned([["Deli Latte", "1", "LE. 45.00"], ["Parking ticket", "20,00 LE"], ["Total", "EGP 65.00 EGP"]])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [45_000, 20_000])
+        XCTAssertEqual(receipt.total, Money(fils: 65_000))
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testWholeAmountsOnlyWhenTheyAddUp() {
+        let receipt = scanned([["Bill Number :18047"], ["Table :112", "Payment :Cash"], ["Description", "Qty", "Price", "Total"],
+                               ["Nestle Small", "1", "11", "11"], ["Single Turkish", "2", "24", "48"],
+                               ["Service (%)", "12", "7.08"], ["Net Total", "66.08"]])
+        XCTAssertEqual(receipt.items.map(\.name), ["Nestle Small", "Single Turkish"])
+        XCTAssertEqual(receipt.items.map(\.quantity), [1, 2])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [11_000, 48_000])
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testRightToLeftTableInEgyptianSpelling() {
+        let receipt = scanned([["26754", "فاتورة مبيعات رقم"], ["إجمالى", "السعر", "الكمية", "الصنف"],
+                               ["248", "62", "4", "حمالة قطن"], ["165", "55", "3", "بوكسر"],
+                               ["7", "عدد القطع المباعة"], ["413", "إجمالى المبلغ المطلوب"]])
+        XCTAssertEqual(receipt.items.map(\.name), ["حمالة قطن", "بوكسر"])
+        XCTAssertEqual(receipt.items.map(\.quantity), [4, 3])
+        XCTAssertEqual(receipt.total, Money(fils: 413_000))
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testSoldByWeightIsOnePiece() {
+        let receipt = scanned([["قيمة", "كمية", "سعر", "إسم"], ["٣١,٠٣", "٠,٥٣٥", "٥٨,٠٠", "مش لبنانى"],
+                               ["١٠,٠٠", "٢,٠٠٠", "٥,٠٠", "شيبسى"], ["٤١,٠٣", "المطلوب"]])
+        XCTAssertEqual(receipt.items.map(\.quantity), [1, 2])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [31_030, 10_000])
+        XCTAssertTrue(receipt.addsUp)
+    }
+
+    func testTwoFactsOnOneRow() {
+        let receipt = scanned([["الاجمالى", "العدد", "الصنف"], ["21.00", "6", "فانون لايت"], ["6.00", "2", "شيبسي جبنه"],
+                               ["27.00", "الاجمالى", "2", "عدد الاصناف"], ["23.00", "المتبقى", "50.00", "المدفوع"]])
+        XCTAssertEqual(receipt.items.count, 2)
+        XCTAssertEqual(receipt.total, Money(fils: 27_000))
+    }
+
+    func testTotalOnTheRowUnderItsWord() {
+        let receipt = scanned([["1.000", "Mineral Water", "12.950", "12.950"], ["2.000", "Coffee", "10.000", "20.000"],
+                               ["Sub Total", "32.950"], ["FINAL TOTAL"], ["32.950"]])
+        XCTAssertEqual(receipt.items.map(\.quantity), [1, 2])
+        XCTAssertEqual(receipt.items.map(\.name), ["Mineral Water", "Coffee"])
+        XCTAssertEqual(receipt.total, Money(fils: 32_950))
+    }
+
+    func testTiltedPhotoKeepsNamesWithTheirPrices() {
+        let rows = [["Tea", "0.500"], ["Coffee", "1.200"], ["Cake", "2.000"], ["Total", "3.700"]]
+        let receipt = scanned(rows, slope: 0.08)
+        XCTAssertEqual(receipt.items.map(\.name), ["Tea", "Coffee", "Cake"])
+        XCTAssertEqual(receipt.items.map(\.total.fils), [500, 1200, 2000])
+        XCTAssertTrue(receipt.addsUp)
+    }
+
     // MARK: Choosing and paying
 
     private let one = ReceiptItem.partsPerPiece
@@ -498,5 +571,91 @@ final class ReceiptTests: XCTestCase {
     func testPartsAreShownAsFractions() {
         XCTAssertEqual([0, one, one / 2, one * 3 / 2, one / 3, one / 7, one * 8 / 7, 2 * one].map(ReceiptItem.text(parts:)),
                        ["0", "1", "½", "1½", "⅓", "1/7", "1 1/7", "2"])
+    }
+
+    // MARK: Receipts that were read wrong once
+
+    /// Quantities as "1.0", codes and VAT notes under each item, and VAT tables at the end.
+    private let cafeReceipt: [[String]] = [
+        ["Tax Invoice"], ["TRN: 200000000000002"], ["Doc Date:28 Dec 2026"], ["Discount Type:", "-"],
+        ["Item Name", "Qty", "Value"],
+        ["TURKEY.", "1.0", "1.200"], ["DRC009002"], ["@ VAT 10 %"],
+        ["CHICKEN MAYONNAISE.", "1.0", "0.800"], ["DRC009003"], ["@ VAT 10 %"],
+        ["KARAK SAFFRON SMALL", "2.0", "1.000"], ["DRC006021"], ["@ VAT 10 %"],
+        ["Gross Amount", "3.000"], ["Discount", "0.000"], ["Amount Excl. VAT", "2.727"],
+        ["VAT Amount", "0.273"], ["Amount Inc. VAT", "3.000"], ["Change", "0.000"],
+        ["VAT Breakup"], ["VAT%", "Net. Amt", "VAT", "Amount"],
+        ["10 %", "2.727", "0.273", "3.000"], ["0 %", "0.000", "0.000", "0.000"], ["Exempt", "0.000", "0.000", "0.000"],
+        ["Payment Breakup"], ["EazyPay", "3.000"], ["Prices are inclusive of VAT"], ["الاسعار تشمل الضريبة"],
+    ]
+
+    func testQuantitiesWithOneDecimalAndVatTables() {
+        let parsed = scanned(cafeReceipt)
+        XCTAssertEqual(parsed.items.map(\.name), ["TURKEY", "CHICKEN MAYONNAISE", "KARAK SAFFRON SMALL"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [1, 1, 2])
+        XCTAssertEqual(parsed.items.map(\.total.fils), [1200, 800, 1000])
+        XCTAssertEqual(parsed.vat, Money(fils: 273))
+        XCTAssertTrue(parsed.vatIncluded)
+        XCTAssertEqual(parsed.total, Money(fils: 3000))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    private let appOrder: [[String]] = [
+        ["Order summary"],
+        ["1x", "Chicken Mushroom Quesadilla", "BHD 2.350"], ["1x", "Crispy Tempura Prawn Sushi", "BHD 3.500"],
+        ["1x", "Lemon Cheesecake", "BHD 2.200"], ["1x", "Slider Beef With Wedges", "BHD 2.200"],
+        ["See less ^"], ["Subtotal", "BHD 10.250"], ["Voucher/promo code", "Extra Voucher", "-BHD 1.000"],
+        ["Service fee", "BHD 0.308"], ["Delivery fee", "BHD 0.590", "Free"], ["Total", "BHD 9.550"],
+        ["VAT 10% included", "BHD 1.590 off applied"], ["Got it"],
+    ]
+
+    /// A button under the items, a crossed-out fee, and a total rounded by 8 fils.
+    func testDeliveryAppScreenshot() {
+        let parsed = scanned(appOrder)
+        XCTAssertEqual(parsed.items.map(\.name), ["Chicken Mushroom Quesadilla", "Crispy Tempura Prawn Sushi",
+                                                  "Lemon Cheesecake", "Slider Beef With Wedges"])
+        XCTAssertEqual(parsed.service, Money(fils: 308))
+        XCTAssertEqual(parsed.discount, Money(fils: 1000))
+        XCTAssertEqual(parsed.vat, .zero)
+        XCTAssertEqual(parsed.total, Money(fils: 9550))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    /// Words the app doesn't know: the sums show which line is the fee and which the total.
+    func testUnknownWordsAreUnderstoodFromTheSums() {
+        let parsed = scanned([
+            ["Mix Grill", "3.000"], ["Mint Lemonade", "1.500"],
+            ["Food Cost", "4.500"], ["Eco levy", "0.350"], ["Settle", "4.850"], ["WALLET", "4.850"],
+        ])
+        XCTAssertEqual(parsed.items.map(\.name), ["Mix Grill", "Mint Lemonade"])
+        XCTAssertEqual(parsed.service, Money(fils: 350))
+        XCTAssertEqual(parsed.total, Money(fils: 4850))
+    }
+
+    /// A bilingual order summary whose total is called "Total Paid", with 1 fils of rounding.
+    func testTotalPaidIsTheTotal() {
+        let parsed = scanned([
+            ["Payment / الدفع:", "Apple Pay CREDIT CARD"],
+            ["Item / الصنف", "Unit Price / سعر الوحدة", "Qty / الكمية", "Total / المجموع"],
+            ["Classic Rocket", "2.200 BHD", "x1", "2.200 BHD"], ["Original - أورجنال + Without Jalapeno - بدون هالبينو"],
+            ["Bazooka Golden Box", "3.700 BHD", "x1", "3.700 BHD"], ["Normal - عادي + Kinza Lemon - كينزا ليمون"],
+            ["Bazooka Snack Meal", "2.000 BHD", "x1", "2.000 BHD"], ["Original - أورجنال"],
+            ["VAT / ضريبة القيمة المضافة", "0.718 BHD"], ["Subtotal Include Vat/مبلغ الطلب شامل الضريبة", "7.900 BHD"],
+            ["Delivery Fee / رسوم التوصيل", "0.099 BHD"], ["Total Paid / الإجمالي المدفوع", "8.000 BHD"],
+            ["Prices are 10% VAT Inclusive / الأسعار شاملة ضريبة القيمة المضافة"],
+        ])
+        XCTAssertEqual(parsed.items.map(\.name), ["Classic Rocket", "Bazooka Golden Box", "Bazooka Snack Meal"])
+        XCTAssertEqual(parsed.vat, Money(fils: 718))
+        XCTAssertTrue(parsed.vatIncluded)
+        XCTAssertEqual(parsed.service, Money(fils: 99))
+        XCTAssertEqual(parsed.total, Money(fils: 8000))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    /// "Total paid" can also be the cash that was handed over.
+    func testAPlainTotalIsBetterThanTotalPaid() {
+        let parsed = ReceiptParser.parse(["Pizza  3.000", "Juice  1.000", "Total  4.000", "Total paid  10.000", "Change  6.000"])
+        XCTAssertEqual(parsed.total, Money(fils: 4000))
+        XCTAssertTrue(parsed.addsUp)
     }
 }

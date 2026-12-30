@@ -104,7 +104,9 @@ struct LammahDetailView: View {
         } message: {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
-        .lammahDateConfirmedDialog()
+        .lammahDateConfirmedDialog(lammahId)
+        // "This date doesn't suit you": only inside the Lammah it is about.
+        .lammahDateFitPrompt(lammah)
         .sheet(isPresented: $showReport) {
             if let lammah {
                 ReportProblemView(groupId: lammah.id, groupName: lammah.title, module: .lammah,

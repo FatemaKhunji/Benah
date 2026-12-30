@@ -1,33 +1,33 @@
 // LammahDateFitPrompt.swift
 // Tells a member that the set date or time doesn't suit them. It only informs: leaving is up to them,
-// from the Participants page. It sits over the whole app and listens live, so it appears the
-// moment the date is decided, whichever screen the member is on. Only "OK" closes it.
+// from the Participants page. It belongs to the Lammah's own screen: it shows when the member opens
+// that Lammah, or the moment the date is decided while they're in it. Only "OK" answers it.
 
 import SwiftUI
 
 extension View {
-    /// Put once, around the signed-in app.
-    func lammahDateFitPrompt() -> some View { modifier(LammahDateFitPrompt()) }
+    /// Put on the screen of one Lammah, with its live copy.
+    func lammahDateFitPrompt(_ lammah: Lammah?) -> some View { modifier(LammahDateFitPrompt(lammah: lammah)) }
 }
 
 private struct LammahDateFitPrompt: ViewModifier {
+    let lammah: Lammah?
+
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var lammahs: [Lammah] = []
     @State private var busy = false
 
-    /// One at a time: the next one shows once this one is answered.
+    /// This Lammah, while I still haven't seen that its date doesn't suit me.
     private var waiting: Lammah? {
-        guard let myId = session.userId else { return nil }
-        return lammahs.filter { $0.needsDateFitAnswer(myId) }.min { $0.id < $1.id }
+        guard let myId = session.userId, let lammah, lammah.needsDateFitAnswer(myId) else { return nil }
+        return lammah
     }
 
     func body(content: Content) -> some View {
         content
             .lammahPopup(isPresented: .constant(waiting != nil), mustAnswer: true) { popup }
-            .task(id: session.userId) { await listen() }
     }
 
     @ViewBuilder
@@ -56,17 +56,6 @@ private struct LammahDateFitPrompt: ViewModifier {
             return "\(lammah.title) is on \(day) at \(parts.summary), a time you didn't say you're free."
         }
         return "\(lammah.title) is on \(day), a day you didn't say you're free."
-    }
-
-    private func listen() async {
-        lammahs = []
-        guard let myId = session.userId else { return }
-        do {
-            for try await items in session.store.listen(Lammah.self, in: FirestorePath.lammahs,
-                                                        whereArray: "participantIds", contains: myId) {
-                lammahs = items
-            }
-        } catch {}
     }
 
     private func acknowledge(_ lammah: Lammah) async {

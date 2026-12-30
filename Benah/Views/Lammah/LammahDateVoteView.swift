@@ -623,6 +623,7 @@ struct LammahDateVoteView: View {
             // The screen switches to the next step by itself, so the dialog is kept outside this view.
             let next = lammah.confirmedVenueId == nil ? "Next, choose where to meet." : "Everything is set. See the plan."
             LammahDateConfirmedNotice.shared.current = LammahDateConfirmedNotice.Notice(
+                lammahId: lammah.id,
                 heading: "Date confirmed",
                 message: "\(lammah.title) is on \(day.lammahLongDay). All \(lammah.memberIds.count) members have been notified. \(next)")
         } catch {
@@ -641,6 +642,8 @@ final class LammahDateConfirmedNotice {
     static let shared = LammahDateConfirmedNotice()
 
     struct Notice: Equatable {
+        /// The Lammah it is about: it shows on that Lammah's screen only.
+        let lammahId: String
         let heading: String
         let message: String
     }
@@ -649,9 +652,11 @@ final class LammahDateConfirmedNotice {
 }
 
 private struct LammahDateConfirmedDialog: ViewModifier {
+    let lammahId: String
+
     func body(content: Content) -> some View {
         content.overlay {
-            if let notice = LammahDateConfirmedNotice.shared.current {
+            if let notice = LammahDateConfirmedNotice.shared.current, notice.lammahId == lammahId {
                 ZStack {
                     Color.benah.backdrop
                         .ignoresSafeArea()
@@ -686,5 +691,7 @@ private struct LammahDateConfirmedDialog: ViewModifier {
 
 extension View {
     /// Shows the "Date confirmed" dialog after the host confirms a date. Put it once on the detail screen.
-    func lammahDateConfirmedDialog() -> some View { modifier(LammahDateConfirmedDialog()) }
+    func lammahDateConfirmedDialog(_ lammahId: String) -> some View {
+        modifier(LammahDateConfirmedDialog(lammahId: lammahId))
+    }
 }

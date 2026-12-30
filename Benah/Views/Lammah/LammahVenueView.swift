@@ -682,6 +682,7 @@ struct LammahVenueView: View {
         showPopup = false
         // The screen switches to the plan by itself, so the dialog is kept outside this view.
         LammahDateConfirmedNotice.shared.current = LammahDateConfirmedNotice.Notice(
+            lammahId: lammah.id,
             heading: "Place confirmed",
             message: "\(title) is at \(venue.name). All \(count) members have been notified. Everything is set. See the plan.")
     }

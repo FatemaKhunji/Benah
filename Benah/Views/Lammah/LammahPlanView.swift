@@ -272,17 +272,34 @@ struct LammahPlanView: View {
 
     private var goingIds: [String] { lammah.attendingIds }
 
+    /// An icon with a number or a few words beside it.
+    private func countLabel(_ icon: BenahIcon, _ text: String, color: Color,
+                            style: BenahTextStyle = .labelM) -> some View {
+        HStack(spacing: 6) {
+            BenahIconView(icon, size: style == .title3 ? 18 : 14)
+            Text(text).benahFont(style)
+        }
+        .foregroundStyle(color)
+    }
+
     private var whoIsComing: some View {
         let adults = goingIds.count
         let kids = goingIds.reduce(0) { $0 + (lammah.childrenCount[$1] ?? 0) }
         return VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                Text(kids > 0 ? "\(adults) \(adults == 1 ? "adult" : "adults") + \(kids) \(kids == 1 ? "child" : "children")"
-                              : "\(adults) coming")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.textSecondary)
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    countLabel(.users, "\(adults + kids)", color: Color.benah.brandNavy, style: .title3)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(adults + kids) coming")
+                }
+                HStack(spacing: Space.s16) {
+                    countLabel(.user, "\(adults) \(adults == 1 ? "adult" : "adults")", color: Color.benah.brandNavy)
+                    if kids > 0 {
+                        countLabel(.child, "\(kids) \(kids == 1 ? "child" : "children")", color: Color.benah.lammah)
+                    }
+                }
             }
             VStack(spacing: 0) {
                 ForEach(Array(goingIds.enumerated()), id: \.element) { index, id in
@@ -293,12 +310,14 @@ struct LammahPlanView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                         Spacer(minLength: 0)
                         if let count = lammah.childrenCount[id], count > 0 {
-                            Text("+\(count) \(count == 1 ? "child" : "children")")
-                                .benahFont(.caption)
-                                .foregroundStyle(Color.benah.textSecondary)
+                            countLabel(.child, "+\(count) \(count == 1 ? "child" : "children")",
+                                       color: Color.benah.lammah, style: .caption)
+                                .padding(.horizontal, Space.s12)
+                                .padding(.vertical, Space.s8)
+                                .background(Color.benah.bgSunken, in: Capsule())
                         }
                     }
-                    .padding(.vertical, Space.s8)
+                    .padding(.vertical, Space.s12)
                     .overlay(alignment: .bottom) { if index < goingIds.count - 1 { Divider() } }
                 }
             }

@@ -951,8 +951,12 @@ service cloud.firestore {
       match /paymentProofs/{paymentId} {
         function proofQattah() { return getAfter(/databases/$(database)/documents/qattahs/$(qattahId)).data; }
         function proof() { return request.resource.data; }
+        // ... and the admin who took an open report about this payment, sent by its payer or
+        // the host (30 Dec, Sarah), like a Jam'iya payment.
         allow get: if signedIn() && (resource.data.payerId == uid()
-          || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid());
+          || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid()
+          || (isAdmin() && (tookReportBy(resource.data.payerId, qattahId, paymentId)
+              || tookReportBy(get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId, qattahId, paymentId))));
         allow list, update, delete: if false;
         allow create: if signedIn() && savedWithItsPayment();
         function savedWithItsPayment() {

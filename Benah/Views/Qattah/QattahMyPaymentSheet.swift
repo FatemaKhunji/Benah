@@ -17,6 +17,8 @@ struct QattahMyPaymentSheet: View {
     let refused: Bool
     /// "Record it again" (only when refused).
     let recordAgain: () -> Void
+    /// Report a problem about this payment (30 Dec, Sarah): the admin who takes it can see it.
+    var onReport: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -49,11 +51,16 @@ struct QattahMyPaymentSheet: View {
                 Button("Record it again") { recordAgain() }
                     .buttonStyle(.benah(.primary))
             }
+            if let onReport {
+                Button("Report a problem") { onReport() }
+                    .buttonStyle(.benah(.tertiary))
+                    .foregroundStyle(Color.benah.danger)
+            }
         }
         .padding(Space.s20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .benahScreenBackground()
-        .presentationDetents([.height(refused ? 380 : 340)])
+        .presentationDetents([.height((refused ? 380 : 340) + (onReport == nil ? 0 : 56))])
         .presentationBackground(Color.benah.bgCanvas)
         .presentationDragIndicator(.visible)
     }

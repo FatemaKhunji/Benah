@@ -510,7 +510,46 @@ struct LammahAvailabilityView: View {
                            selectedLegend: "Your choice",
                            availableLegend: "Can be chosen",
                            pickCount: { lammah.availableMembers(on: $0).count })
+            if tied.contains(where: { !notFree(on: $0).isEmpty }) { notFreeCard(tied) }
         }
+    }
+
+    /// People in the Lammah who didn't say they're free on `day`.
+    private func notFree(on day: Date) -> [String] {
+        let free = Set(lammah.availableMembers(on: day))
+        return lammah.memberIds.filter { !free.contains($0) }
+    }
+
+    /// For the host, when a day doesn't suit everyone: how many aren't free on it, and who.
+    private func notFreeCard(_ days: [Date]) -> some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Not free")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(days.sorted(), id: \.self) { day in
+                let people = notFree(on: day)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    HStack {
+                        Text(day.lammahShortDay)
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Spacer(minLength: Space.s8)
+                        Text(people.isEmpty ? "Everyone is free" : "\(people.count) not free")
+                            .benahFont(.captionStrong)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    if !people.isEmpty {
+                        Text(people.map { names.display($0, me: myId) }.joined(separator: ", "))
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .benahCard()
     }
 
     private func startTimeVote() async {

@@ -51,7 +51,7 @@ enum AdminNoticePrefs {
         case .resolved: isOn(resolvedKey, in: defaults)
         case .pauseEnded: isOn(pausesKey, in: defaults)
         case .announcementEnded: isOn(announcementsKey, in: defaults)
-        case .newReport, .newAppeal, .newQuestion: true
+        case .newReport, .newAppeal, .newQuestion, .pauseByAdmin: true
         }
     }
 }

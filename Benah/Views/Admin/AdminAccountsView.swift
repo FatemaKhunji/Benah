@@ -82,8 +82,6 @@ struct AdminAccountsView: View {
                         }
                     }
                 }
-            } footer: {
-                Text("Admin accounts are created only in the Firebase console, never in the app.")
             }
         }
         .listStyle(.insetGrouped)

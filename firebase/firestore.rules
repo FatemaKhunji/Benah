@@ -198,8 +198,8 @@ service cloud.firestore {
     match /joinCodes/{code} {
       allow get: if signedIn();
       allow list: if false;
-      allow create: if signedIn() && request.resource.data.hostId == uid();
-      allow update: if signedIn() && resource.data.hostId == uid();
+      allow create: if signedIn() && request.resource.data.hostId == uid() && qattahCodeOK(code);
+      allow update: if signedIn() && resource.data.hostId == uid() && qattahCodeOK(code);
       // The host, or an admin deleting the group it opens (X3).
       allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
@@ -641,6 +641,45 @@ service cloud.firestore {
     }
 
     // ---------- Qattah ----------
+    // Joining with a code (Q-7K2Q9): only where a new person doesn't change what others owe.
+    // That's the two collections, and a receipt where everyone picks their items.
+    function supportsCode(q) {
+      return q.get('linkedLammahId', null) == null
+        && (q.kind in ['target', 'flexible']
+            || (q.kind == 'itemised' && (q.get('shares', {}).size() == 0 || q.get('picks', {}).size() > 0)));
+    }
+    function codeFieldOK(q) {
+      return q.get('joinCode', null) == null
+        || (supportsCode(q) && q.joinCode is string && q.joinCode.matches('^Q-[A-Z2-9]{5}$'));
+    }
+    // The host of an older Qattah gives it a code once. It never changes after that.
+    function joinCodeKept() {
+      return unchanged('joinCode')
+        || (resource.data.get('joinCode', null) == null && resource.data.status == 'open'
+            && codeFieldOK(request.resource.data));
+    }
+    // An entry in joinCodes for a Qattah: only its host's, and only for the code it really has.
+    function qattahCodeOK(code) {
+      return request.resource.data.get('module', '') != 'qattah'
+        || isCodeOf(getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId)).data, code);
+    }
+    function isCodeOf(q, code) {
+      return q.hostId == uid() && supportsCode(q) && q.get('joinCode', '').replace('-', '') == code;
+    }
+    // Open to new people: whoever has the code sees the preview and can join.
+    function openToCode(q) {
+      return q.status == 'open' && q.get('joinCode', null) != null && supportsCode(q);
+    }
+    // Only my own id is added: nobody's items, shares or payments change.
+    function joinsQattahWithCode() {
+      let before = resource.data.participantIds;
+      let after = request.resource.data.participantIds;
+      return notLimited() && !paused('qattah') && openToCode(resource.data)
+        && changed().hasOnly(['participantIds']) && after is list
+        && !(uid() in before) && uid() in after
+        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before);
+    }
+
     // Amounts are whole fils. Payments are simulated, but the records must stay honest:
     // a member's `paid` only goes up together with a receipt (payments/{id}) saved in the
     // same transaction, for exactly that amount. Only the host closes it or marks cash.
@@ -670,7 +709,7 @@ service cloud.firestore {
         && q.get('picks', {}).size() == 0
         && q.get('closeApprovals', []).size() == 0
         && q.get('leftIds', []).size() == 0 && q.get('hiddenAmountIds', []).size() == 0
-        && invitationsAreNew(q)
+        && invitationsAreNew(q) && codeFieldOK(q)
         && !('lastPaymentId' in q);
     }
 
@@ -695,6 +734,7 @@ service cloud.firestore {
       return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'invitedIds', 'linkedLammahId', 'createdAt',
                                 'total', 'items', 'extras', 'discount', 'includedVat', 'claims',
                                 'leftIds', 'hiddenAmountIds'])
+        && joinCodeKept()
         && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
     }
 
@@ -960,12 +1000,15 @@ service cloud.firestore {
 
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
+      allow get: if signedIn() && openToCode(resource.data);
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
                                             || memberLeaves() || memberHidesAmount()
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
-                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite())) || isAdmin());
+                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))
+                                      || joinsQattahWithCode() || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()

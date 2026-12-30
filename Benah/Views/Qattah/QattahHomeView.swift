@@ -10,6 +10,9 @@ struct QattahHomeView: View {
     @Environment(AppSession.self) private var session
     @State private var viewModel: QattahHomeViewModel?
     @State private var showNewQattah = false
+    @State private var showJoinWithCode = false
+    /// True until the join sheet is completely gone: opening a page before that can be lost.
+    @State private var joinSheetIsUp = false
     /// The type picked in the sheet, opened as a page once the sheet has closed.
     @State private var chosenKind: Qattah.Kind?
     /// The setup page being shown (a normal page in this tab, not inside the sheet).
@@ -42,6 +45,9 @@ struct QattahHomeView: View {
                                        primary: ("Start a Qattah", {
                                            // Restricted or paused: the note above explains why nothing opens.
                                            if !session.isLimited && !FeatureFlags.shared.isPaused(.qattah) { showNewQattah = true }
+                                       }),
+                                       secondary: ("Join with a code", {
+                                           if !session.isLimited && !FeatureFlags.shared.blocks(.qattah, .join) { openJoinWithCode() }
                                        }))
                     } loading: {
                         QattahHomeSkeleton()
@@ -70,12 +76,7 @@ struct QattahHomeView: View {
         .navigationDestination(item: $openQattahId) { id in
             QattahDetailView(qattahId: id, title: "Qattah")
         }
-        .onChange(of: NotificationRouter.shared.pendingQattahId, initial: true) { _, id in
-            guard let id else { return }
-            showCompleted = false
-            openQattahId = id
-            NotificationRouter.shared.pendingQattahId = nil
-        }
+        .onChange(of: NotificationRouter.shared.pendingQattahId, initial: true) { openPending() }
         // Slides up from the bottom; the chosen type then opens as a normal page.
         // Opening the page waits until the sheet is gone, or the push can be lost.
         .sheet(isPresented: $showNewQattah, onDismiss: {
@@ -83,6 +84,12 @@ struct QattahHomeView: View {
             chosenKind = nil
         }) {
             NewQattahTypeSheet { chosenKind = $0 }
+        }
+        .sheet(isPresented: $showJoinWithCode, onDismiss: {
+            joinSheetIsUp = false
+            openPending() // the Qattah just joined
+        }) {
+            JoinWithCodeFlow()
         }
         .sheet(isPresented: $showInvitations) {
             InvitationsSheet(qattahs: viewModel?.invitations ?? [], showsModule: false) { MemberNames.shared.name($0) }
@@ -103,6 +110,19 @@ struct QattahHomeView: View {
             }
             await viewModel?.start()
         }
+    }
+
+    private func openJoinWithCode() {
+        joinSheetIsUp = true
+        showJoinWithCode = true
+    }
+
+    /// Opens the Qattah a notification or a join code asked for.
+    private func openPending() {
+        guard !joinSheetIsUp, let id = NotificationRouter.shared.pendingQattahId else { return }
+        showCompleted = false
+        openQattahId = id
+        NotificationRouter.shared.pendingQattahId = nil
     }
 
     /// The "+" shows once there are Qattahs to list (not while loading or empty).
@@ -128,7 +148,12 @@ struct QattahHomeView: View {
                                   tint: Color.benah.qattah, fill: Color.benah.qattahTint) { showInvitations = true }
                 // Hidden while the empty screen shows its big "Start a Qattah" button.
                 if showsPlus {
-                    Button { showNewQattah = true } label: {
+                    Menu {
+                        Button { showNewQattah = true } label: { Label("Create Qattah", systemImage: "plus") }
+                            .disabled(session.isLimited)
+                        Button { openJoinWithCode() } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                            .disabled(session.isLimited)
+                    } label: {
                         BenahIconView(.plus, size: 18)
                             .foregroundStyle(Color.benah.qattah)
                             .frame(width: 36, height: 36)
@@ -136,10 +161,9 @@ struct QattahHomeView: View {
                             .frame(width: 44, height: 44) // bigger tap area
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
                     .disabled(session.isLimited || FeatureFlags.shared.isPaused(.qattah))
                     .opacity(session.isLimited || FeatureFlags.shared.isPaused(.qattah) ? 0.4 : 1)
-                    .accessibilityLabel("New Qattah")
+                    .accessibilityLabel("Create or join a Qattah")
                 }
             }
             .frame(minHeight: 44) // the title stays put when the + appears

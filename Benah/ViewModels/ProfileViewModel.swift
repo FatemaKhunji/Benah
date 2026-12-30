@@ -39,8 +39,9 @@ final class ProfileViewModel {
                                              whereArray: "memberIds", contains: uid)) ?? []
         let lammahs = (try? await store.list(Lammah.self, in: FirestorePath.lammahs,
                                              whereArray: "participantIds", contains: uid)) ?? []
-        let qattahs = (try? await store.list(Qattah.self, in: FirestorePath.qattahs,
-                                             whereArray: "participantIds", contains: uid)) ?? []
+        let qattahs = ((try? await store.list(Qattah.self, in: FirestorePath.qattahs,
+                                             whereArray: "participantIds", contains: uid)) ?? [])
+            .filter { !$0.hasLeft(uid) }
         let hostIds = jamiyas.map(\.hostId) + lammahs.map(\.hostId) + qattahs.map(\.hostId)
         hostingCount = hostIds.filter { $0 == uid }.count
         participatingCount = hostIds.count - hostingCount

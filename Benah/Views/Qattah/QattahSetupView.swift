@@ -44,19 +44,28 @@ struct QattahSetupForm: View {
 
     @Environment(ToastCenter.self) private var toasts
     @State private var reviewing = false
+    @State private var confirmRemoveReceipt = false
 
     var body: some View {
+        ScrollViewReader { page in
+            form.safeAreaInset(edge: .bottom) { bottomBar(page) }
+        }
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(spacing: Space.s20) {
                 hero
                 BenahTextField(label: viewModel.isSplit ? "Name" : "Collection name", text: $viewModel.title,
-                               placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift")
-                if viewModel.kind != .flexible { amountCard }
-                QattahParticipantsCard(viewModel: viewModel)
+                               placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift",
+                               error: viewModel.titleError)
+                    .id(QattahSetupViewModel.Part.name)
+                if viewModel.kind != .flexible { amountCard.id(QattahSetupViewModel.Part.amount) }
+                QattahParticipantsCard(viewModel: viewModel).id(QattahSetupViewModel.Part.people)
                 if viewModel.byItems {
-                    ReceiptItemsCard(viewModel: viewModel)
+                    ReceiptItemsCard(viewModel: viewModel).id(QattahSetupViewModel.Part.items)
                 } else if viewModel.kind == .custom, !viewModel.selectedIds.isEmpty {
-                    QattahCustomAmounts(viewModel: viewModel)
+                    QattahCustomAmounts(viewModel: viewModel).id(QattahSetupViewModel.Part.amounts)
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -66,9 +75,14 @@ struct QattahSetupForm: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .task(id: viewModel.selectedIds) { await viewModel.loadNames() }
-        .safeAreaInset(edge: .bottom) { bottomBar }
         .sheet(isPresented: $reviewing) {
             QattahReviewSheet(viewModel: viewModel) { send() }
+        }
+        .alert("Remove the receipt?", isPresented: $confirmRemoveReceipt) {
+            Button("Remove", role: .destructive) { removeReceipt() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The amount and everything read from the receipt go away.")
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -91,24 +105,21 @@ struct QattahSetupForm: View {
             // The same field before and after a scan. When everyone picks items it shows what
             // the items below add up to, so it can't be typed in.
             BenahMoneyField(label: viewModel.amountLabel,
-                            text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText)
+                            text: viewModel.byItems ? .constant(viewModel.receiptTotal.plainText) : $viewModel.amountText,
+                            error: viewModel.amountError)
                 .allowsHitTesting(!viewModel.byItems)
             if let items = viewModel.amountMismatch {
-                Text("The scanned items add up to \(items.formatted()). Check the total.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.danger)
+                QattahFieldError(text: "The scanned items add up to \(items.formatted()). Check the total.")
             }
             if viewModel.totalNotFound, !viewModel.byItems {
-                Text("Couldn't find the receipt's total. Check this amount.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.danger)
+                QattahFieldError(text: "Couldn't find the receipt's total. Check this amount.")
             }
             if viewModel.isSplit {
                 HStack {
                     ReceiptScanButton(viewModel: viewModel)
                     Spacer()
                     if !viewModel.items.isEmpty || viewModel.byItems {
-                        Button("Remove") { viewModel.removeReceipt() }
+                        Button("Remove") { confirmRemoveReceipt = true }
                             .benahFont(.labelM)
                             .foregroundStyle(Color.benah.danger)
                             .frame(minHeight: 44)
@@ -122,27 +133,24 @@ struct QattahSetupForm: View {
 
     // MARK: The button
 
-    private var bottomBar: some View {
+    /// Always on: with something missing, a tap turns those fields red and goes to the first one.
+    private func bottomBar(_ page: ScrollViewProxy) -> some View {
         VStack(spacing: Space.s8) {
-            if let limit = viewModel.overLimitMessage {
-                Text(limit)
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.danger)
-            } else if let reason = viewModel.validationMessage {
-                // Says why the button is off.
-                Text(reason)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            } else if !viewModel.isSplit {
+            if !viewModel.isSplit {
                 Text("Everyone gets an invitation to accept or decline first.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
             Button(buttonTitle) {
+                guard viewModel.check() else {
+                    if let part = viewModel.firstProblem { withAnimation { page.scrollTo(part, anchor: .center) } }
+                    UIAccessibility.post(notification: .announcement, argument: viewModel.validationMessage ?? "")
+                    return
+                }
                 if viewModel.isSplit { reviewing = true } else { send() }
             }
             .buttonStyle(.benah(.primary))
-            .disabled(!viewModel.canCreate)
+            .disabled(viewModel.isSaving)
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, Space.s20)
@@ -155,6 +163,14 @@ struct QattahSetupForm: View {
     private var buttonTitle: String {
         if viewModel.isSplit { return "Review payment requests" }
         return viewModel.isSaving ? "Creating…" : "Create collection"
+    }
+
+    private func removeReceipt() {
+        let receipt = viewModel.removeReceipt(), toasts = toasts
+        toasts.show("Receipt removed") {
+            if viewModel.putBack(receipt) { toasts.show("The receipt is back", tone: .info) }
+            else { toasts.show("Can't undo: something else was entered since.", tone: .danger) }
+        }
     }
 
     private func send() {
@@ -201,17 +217,23 @@ struct QattahCustomAmounts: View {
                     Spacer()
                     MoneyKeypadField(label: "Amount for \(viewModel.name(for: id))", text: amount(of: id), alignment: .right)
                         .frame(width: 120)
+                        .padding(.horizontal, Space.s8)
+                        .frame(minHeight: 36)
+                        .qattahErrorBorder(viewModel.isInvalidShare(id), radius: Radius.sm)
                 }
                 .frame(minHeight: 36)
                 Divider()
             }
-            Text(viewModel.remaining == .zero ? "Balanced"
-                 : viewModel.remaining > .zero ? "Remaining \(viewModel.remaining.formatted())"
-                 : "\(Money(fils: -viewModel.remaining.fils).formatted()) too much")
-                .benahFont(.captionStrong)
-                .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
+            if let error = viewModel.sharesError {
+                QattahFieldError(text: error)
+            } else {
+                Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
+                    .benahFont(.captionStrong)
+                    .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.textSecondary)
+            }
         }
         .benahCard()
+        .qattahErrorBorder(viewModel.sharesError != nil, radius: Radius.lg)
     }
 
     private func amount(of id: String) -> Binding<String> {

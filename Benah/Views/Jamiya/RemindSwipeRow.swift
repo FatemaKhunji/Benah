@@ -85,7 +85,7 @@ struct RemindSwipeRow<Content: View>: View {
 }
 
 /// Starts only when the finger goes left, or either way on an open row.
-private struct LeftSwipe: UIGestureRecognizerRepresentable {
+struct LeftSwipe: UIGestureRecognizerRepresentable {
     let isOpen: Bool
     let moved: (CGFloat) -> Void
     let ended: (_ distance: CGFloat, _ speed: CGFloat) -> Void

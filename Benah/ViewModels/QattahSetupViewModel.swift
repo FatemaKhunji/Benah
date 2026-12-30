@@ -87,8 +87,9 @@ final class QattahSetupViewModel {
         self.session = session
         title = qattah.title
         amountText = qattah.total.plainText
-        selectedIds = Set(qattah.participantIds.filter { $0 != qattah.hostId })
+        selectedIds = Set(qattah.currentIds.filter { $0 != qattah.hostId })
         customTexts = qattah.shares.mapValues(\.plainText)
+        showErrors = true // it's filled in already
     }
 
     // MARK: - What the screen shows
@@ -207,8 +208,34 @@ final class QattahSetupViewModel {
         return true
     }
 
-    /// As if nothing was scanned: the bill total is empty again too.
-    func removeReceipt() {
+    /// Everything a scan filled in, so removing it can be undone.
+    struct Receipt {
+        fileprivate let amountText: String, byItems: Bool, items: [DraftItem]
+        fileprivate let vatText: String, serviceText: String, discountText: String
+        fileprivate let vatIncluded: Bool, vatNeedsCheck: Bool, scannedTotal: Money?, totalNotFound: Bool
+    }
+
+    /// Puts a removed receipt back, unless another one was scanned or typed since.
+    func putBack(_ receipt: Receipt) -> Bool {
+        guard items.isEmpty, amountText.isEmpty else { return false }
+        amountText = receipt.amountText
+        byItems = receipt.byItems
+        items = receipt.items
+        (vatText, serviceText, discountText) = (receipt.vatText, receipt.serviceText, receipt.discountText)
+        vatIncluded = receipt.vatIncluded
+        vatNeedsCheck = receipt.vatNeedsCheck // after vatIncluded, which clears it
+        scannedTotal = receipt.scannedTotal
+        totalNotFound = receipt.totalNotFound
+        return true
+    }
+
+    /// As if nothing was scanned: the bill total is empty again too. Returns what was there.
+    @discardableResult
+    func removeReceipt() -> Receipt {
+        let removed = Receipt(amountText: amountText, byItems: byItems, items: items, vatText: vatText,
+                              serviceText: serviceText, discountText: discountText, vatIncluded: vatIncluded,
+                              vatNeedsCheck: vatNeedsCheck, scannedTotal: scannedTotal, totalNotFound: totalNotFound)
+        defer { showErrors = false } // the amount is empty because of this, not a mistake
         amountText = ""
         byItems = false
         items = []
@@ -216,6 +243,7 @@ final class QattahSetupViewModel {
         vatIncluded = false
         scannedTotal = nil
         totalNotFound = false
+        return removed
     }
 
     /// A new empty line, for the edit sheet. It's only added when saved.
@@ -246,8 +274,19 @@ final class QattahSetupViewModel {
         return qattah
     }
 
-    func delete(_ item: DraftItem) {
-        items.removeAll { $0.id == item.id }
+    /// Returns where it was, for the undo.
+    @discardableResult
+    func delete(_ item: DraftItem) -> Int? {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return nil }
+        items.remove(at: index)
+        return index
+    }
+
+    /// Undo of `delete`. False when the receipt itself is gone meanwhile.
+    func putBack(_ item: DraftItem, at index: Int) -> Bool {
+        guard byItems, !items.contains(where: { $0.id == item.id }) else { return false }
+        items.insert(item, at: min(index, items.count))
+        return true
     }
 
     /// Why "Create" is disabled, in words. nil when everything is ready.
@@ -276,52 +315,114 @@ final class QattahSetupViewModel {
 
     /// What's wrong with one line of the receipt.
     static func problem(with item: DraftItem) -> String? {
-        if let problem = nameProblem(item.name, what: "every item", most: longestItemName) { return problem }
+        nameProblem(item.name, what: "every item", most: longestItemName) ?? priceProblem(item) ?? quantityProblem(item)
+    }
+
+    static func priceProblem(_ item: DraftItem) -> String? {
         guard let price = item.price, price > .zero else { return "Enter a price like 1.500." }
+        return nil
+    }
+
+    static let quantities = 1...999
+    static func quantityProblem(_ item: DraftItem) -> String? {
+        if !quantities.contains(item.quantity) { return "The quantity must be from 1 to 999." }
         if (item.lineTotal ?? .zero) > Qattah.maximum { return "This line is more than \(Qattah.maximum.formatted())." }
         return nil
     }
 
     private var receiptProblem: String? {
-        if items.isEmpty { return "Add at least one item." }
-        if items.count > Self.mostItems { return "A receipt can have \(Self.mostItems) items at most." }
+        if let itemsProblem { return itemsProblem }
         if let item = items.first(where: { Self.problem(with: $0) != nil }), let problem = Self.problem(with: item) {
             return item.name.trimmingCharacters(in: .whitespaces).isEmpty ? problem : "\(item.name): \(problem)"
         }
-        if [vatText, serviceText, discountText].contains(where: { !$0.isEmpty && Money(text: $0) == nil }) {
-            return "Check the VAT, service and discount amounts."
-        }
-        if vat >= itemsTotal { return "The VAT can't be as much as the items." }
-        if discount >= itemsTotal + extras { return "The discount can't be more than the bill." }
-        if receiptTotal > Qattah.maximum { return Self.tooBig }
+        return vatError ?? serviceError ?? discountError ?? (receiptTotal > Qattah.maximum ? Self.tooBig : nil)
+    }
+
+    private var itemsProblem: String? {
+        if items.isEmpty { return "Add at least one item." }
+        if items.count > Self.mostItems { return "A receipt can have \(Self.mostItems) items at most." }
         return nil
     }
 
     /// What's wrong with the people or their amounts (also used by "Edit people").
-    var peopleProblem: String? {
+    var peopleProblem: String? { whoProblem ?? sharesProblem }
+
+    private var whoProblem: String? {
         if selectedIds.isEmpty { return "Choose at least one person." }
         if participantIds.count > Qattah.maximumPeople { return "A Qattah can have \(Qattah.maximumPeople) people at most." }
         if savedKind == .equal, let amount, amount.fils < participantIds.count {
             return "The total is too small to split between \(participantIds.count) people."
         }
-        if savedKind == .custom {
-            if !invalidCustomIds.isEmpty { return "Check the amounts: use numbers like 12.500." }
-            if remaining > .zero { return "Amounts must add up to the total: \(remaining.formatted()) left." }
-            if remaining < .zero { return "Amounts are \(Money(fils: -remaining.fils).formatted()) over the total." }
-            if customShares.allSatisfy({ $0.key == hostId || $0.value == .zero }) {
-                return "Give at least one other person an amount."
-            }
+        return nil
+    }
+
+    private var sharesProblem: String? {
+        guard savedKind == .custom else { return nil }
+        if !invalidCustomIds.isEmpty { return "Check the amounts: use numbers like 12.500." }
+        if remaining > .zero { return "Amounts must add up to the total: \(remaining.formatted()) left." }
+        if remaining < .zero { return "Amounts are \(Money(fils: -remaining.fils).formatted()) over the total." }
+        if customShares.allSatisfy({ $0.key == hostId || $0.value == .zero }) {
+            return "Give at least one other person an amount."
         }
         return nil
     }
 
-    /// Shown in red above the button when the amount is over the limit.
-    var overLimitMessage: String? {
-        let total = byItems ? receiptTotal : (amount ?? .zero)
-        return total > Qattah.maximum ? Self.tooBig : nil
+    private static let tooBig = "The most a Qattah can be is \(Qattah.maximum.formatted())."
+
+    // MARK: - What's shown in red, under each field
+
+    /// Create was tapped with something missing. Before that an empty form isn't red; only
+    /// something typed wrong is.
+    private(set) var showErrors = false
+
+    var titleError: String? {
+        guard showErrors || !title.isEmpty else { return nil }
+        return Self.nameProblem(title, what: "it", most: Self.longestTitle)
     }
 
-    private static let tooBig = "The most a Qattah can be is \(Qattah.maximum.formatted())."
+    /// By items, the amount is what the lines add up to.
+    var amountError: String? {
+        if byItems { return receiptTotal > Qattah.maximum ? Self.tooBig : nil }
+        guard needsAmount else { return nil }
+        guard let amount, amount > .zero else { return showErrors ? "Enter the \(amountLabel.lowercased())." : nil }
+        return amount > Qattah.maximum ? Self.tooBig : nil
+    }
+
+    var peopleError: String? { showErrors || !selectedIds.isEmpty ? whoProblem : nil }
+
+    /// Too much is wrong straight away; too little only once Create was tapped.
+    var sharesError: String? { showErrors || remaining < .zero || !invalidCustomIds.isEmpty ? sharesProblem : nil }
+    func isInvalidShare(_ userId: String) -> Bool { invalidCustomIds.contains(userId) }
+
+    var itemsError: String? { showErrors ? itemsProblem : nil }
+
+    var vatError: String? {
+        if !vatText.isEmpty && Money(text: vatText) == nil { return "Enter an amount like 1.500." }
+        return vat > .zero && vat >= itemsTotal ? "The VAT can't be as much as the items." : nil
+    }
+    var serviceError: String? {
+        !serviceText.isEmpty && Money(text: serviceText) == nil ? "Enter an amount like 1.500." : nil
+    }
+    var discountError: String? {
+        if !discountText.isEmpty && Money(text: discountText) == nil { return "Enter an amount like 1.500." }
+        return discount > .zero && discount >= itemsTotal + extras ? "The discount can't be more than the bill." : nil
+    }
+
+    /// The parts of the page, to scroll to the first one that needs fixing.
+    enum Part: Hashable { case name, amount, people, amounts, items }
+    var firstProblem: Part? {
+        if Self.nameProblem(title, what: "it", most: Self.longestTitle) != nil { return .name }
+        if needsAmount, (amount ?? .zero) <= .zero || (amount ?? .zero) > Qattah.maximum { return .amount }
+        if whoProblem != nil { return .people }
+        if byItems, receiptProblem != nil { return .items }
+        return sharesProblem == nil ? nil : .amounts
+    }
+
+    /// Create was tapped: true when everything is right, otherwise what's wrong turns red.
+    func check() -> Bool {
+        showErrors = true
+        return validationMessage == nil
+    }
 
     var canCreate: Bool { validationMessage == nil && !isSaving }
 

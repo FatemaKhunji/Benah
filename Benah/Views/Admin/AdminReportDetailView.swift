@@ -70,7 +70,8 @@ struct AdminReportDetailView: View {
         // The member chose a ready reason: it's already in the note for a warning or restriction.
         .onChange(of: chosen) {
             if chosen != nil, chosen != .noAction, note.isEmpty,
-               AdminNoteTemplates.behaviour.contains(report.details) {
+               (AdminNoteTemplates.forMember(reason: report.reason, module: report.module)
+                + AdminNoteTemplates.behaviour).contains(report.details) {
                 note = report.details
             }
         }
@@ -475,10 +476,9 @@ struct AdminReportDetailView: View {
             // group's rules", so the note says what they did. The admin can still edit it.
             if outcome != .noAction {
                 // The same choices the member had for this reason, so they match.
-                let forReason = AdminNoteTemplates.forMember(reason: report.reason)
-                AdminReasonMenu(note: $note,
-                                reasons: forReason.isEmpty || report.reason == ReportReason.other
-                                    ? AdminNoteTemplates.behaviour : forReason)
+                // The same choices the member had for this reason and feature, so they match.
+                let forReason = AdminNoteTemplates.forMember(reason: report.reason, module: report.module)
+                AdminReasonMenu(note: $note, reasons: forReason.isEmpty ? AdminNoteTemplates.behaviour : forReason)
             }
         } header: {
             Text("Note (optional)")

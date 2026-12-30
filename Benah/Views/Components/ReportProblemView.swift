@@ -250,7 +250,7 @@ struct ReportProblemView: View {
                 NoteField(placeholder: item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
                           text: $details)
                 // The same words the admin uses in a warning (29 Dec, Sarah). Still editable.
-                let suggestions = AdminNoteTemplates.forMember(reason: item)
+                let suggestions = AdminNoteTemplates.forMember(reason: item, module: module)
                 if !suggestions.isEmpty {
                     AdminReasonMenu(note: $details, reasons: suggestions, title: "Choose what happened")
                 }

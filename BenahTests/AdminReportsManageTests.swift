@@ -394,7 +394,9 @@ final class AdminGroupCheckTests: XCTestCase {
         // No money yet (a waiting Jam'iya, or a Lammah): nothing mentions payments.
         XCTAssertEqual(ReportReason.groupReasons(hasMoney: false),
                        [ReportReason.fakeGroup, ReportReason.wrongInfo, ReportReason.other])
-        XCTAssertEqual(ReportReason.personReasons(hasMoney: false), [ReportReason.behaviour, ReportReason.other])
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false), [ReportReason.other])
+        XCTAssertFalse(ReportReason.personReasons(hasMoney: true).contains(ReportReason.behaviour),
+                       "No chat in Benah: behaviour can't be checked, so it isn't offered")
         XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.notPaying))
         XCTAssertTrue(ReportReason.groupReasons(hasMoney: true).contains(ReportReason.wrongAmount))
     }
@@ -422,5 +424,18 @@ final class SavedRepliesTests: XCTestCase {
         XCTAssertFalse(AdminService.savedReplies.isEmpty)
         XCTAssertTrue(AdminService.savedReplies.allSatisfy { $0.text.count <= 500 }, "a reply is at most 500 characters")
         XCTAssertTrue(AdminService.savedReplies.first?.text.contains("doesn't hold or send money") ?? false)
+    }
+
+    func testReadyReasonsAreMadeForEachFeature() {
+        let qattah = AdminNoteTemplates.forMember(reason: ReportReason.wrongAmount, module: .qattah)
+        XCTAssertTrue(qattah.contains("I was charged for something I didn't order"))
+        let lammah = AdminNoteTemplates.forMember(reason: ReportReason.wrongInfo, module: .lammah)
+        XCTAssertEqual(lammah, ["The place is wrong or doesn't exist", "Wrong date or time"])
+        XCTAssertTrue(AdminNoteTemplates.forMember(reason: ReportReason.notPaying, module: .jamiya)
+            .contains("Stopped paying after receiving the payout"))
+        XCTAssertTrue(AdminNoteTemplates.forMember(reason: ReportReason.other, module: .jamiya).isEmpty,
+                      "Something else: the member writes it")
+        XCTAssertEqual(AdminNoteTemplates.afterColon("Wrong date or time"), "wrong date or time")
+        XCTAssertFalse(AdminNoteTemplates.behaviour.contains { $0.contains("Rude") })
     }
 }

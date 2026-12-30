@@ -670,47 +670,66 @@ struct StaffRecord: Codable, Hashable, Sendable {
 /// Ready-made reasons an admin can pick, then edit (29 Dec, Sarah). One list for warnings and
 /// restrictions (a report or a person's page) and one for removing a member from a group.
 enum AdminNoteTemplates {
+    // 30 Dec (Sarah): only what an admin can check in Benah (payments, shares, the group's
+    // details). Nothing about behaviour: there's no chat, swap requests are one at a time,
+    // reminders once an hour, and nobody can be pushed out of a running Jam'iya.
+
+    /// Warning or restriction from a person's page (any feature).
     static let behaviour = [
-        "Rude or hurtful messages to other members",
         "Not paying on time",
         "Not paying their share",
-        "Recording payments that weren't made",
         "Stopped paying after receiving the payout",
-        "Sharing other members' details",
+        "Recording payments that weren't made",
+        "Fake screenshot or reference",
         "Fake or misleading information",
-        "Pressuring others to pay, swap turns or leave",
+        "Collecting money outside Benah",
     ]
     static let removeMember = [
         "Joined with a fake name",
         "Not part of this group",
         "Asked to be removed",
-        "Rude or hurtful messages to other members",
-        "Pressuring others to pay, swap turns or leave",
     ]
 
-    /// What a member can pick on "Tell us more" for each reason: the same words the admin
-    /// uses in a warning, so the admin can send it as it is (29 Dec, Sarah).
-    static func forMember(reason: String) -> [String] {
-        switch reason {
-        case ReportReason.behaviour:
-            ["Rude or hurtful messages to other members", "Pressuring others to pay, swap turns or leave", "Sharing other members' details"]
-        case ReportReason.notPaying:
+    /// What a member can pick on "Tell us more", made for each feature and reason. The admin
+    /// sees the same list, so the warning matches what the member chose.
+    static func forMember(reason: String, module: Module?) -> [String] {
+        switch (reason, module) {
+        case (ReportReason.notPaying, .qattah):
+            ["Not paying their share", "Not paying on time"]
+        case (ReportReason.notPaying, _):
             ["Not paying on time", "Not paying their share", "Stopped paying after receiving the payout"]
-        case ReportReason.fakeProof:
-            ["Recording payments that weren't made", "Fake or misleading information"]
-        case ReportReason.fakeGroup, ReportReason.wrongInfo:
-            ["Fake or misleading information"]
-        case ReportReason.other:
-            behaviour
+        case (ReportReason.fakeProof, _):
+            ["Recording payments that weren't made", "Fake screenshot or reference"]
+        case (ReportReason.wrongAmount, .qattah):
+            ["My share is more than it should be", "The split isn't fair", "I was charged for something I didn't order"]
+        case (ReportReason.wrongAmount, _):
+            ["The monthly contribution is wrong", "The payout is wrong"]
+        case (ReportReason.fakeGroup, .lammah):
+            ["The gathering isn't real", "Collecting money outside Benah"]
+        case (ReportReason.fakeGroup, _):
+            ["The group isn't real", "Collecting money outside Benah"]
+        case (ReportReason.wrongInfo, .lammah):
+            ["The place is wrong or doesn't exist", "Wrong date or time"]
+        case (ReportReason.wrongInfo, .qattah):
+            ["The total or the items are wrong", "Fake or misleading information"]
+        case (ReportReason.wrongInfo, _):
+            ["The start date or payment day is wrong", "Fake or misleading information"]
         default:
-            []
+            []   // "Something else": the member writes it
         }
     }
 
+    /// Every ready reason, to know when a note is one of them.
+    private static var all: [String] {
+        let reasons = ReportReason.payment + [ReportReason.fakeGroup, ReportReason.wrongInfo]
+        let modules: [Module?] = [.jamiya, .lammah, .qattah]
+        return behaviour + removeMember + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }
+    }
+
     /// After a colon in a sentence a ready reason starts with a small letter:
-    /// "…in favourites: rude or hurtful messages…". What an admin typed stays as typed.
+    /// "…in favourites: not paying on time…". What an admin typed stays as typed.
     static func afterColon(_ note: String) -> String {
-        guard let first = note.first, (behaviour + removeMember).contains(where: { note.hasPrefix($0) })
+        guard let first = note.first, all.contains(where: { note.hasPrefix($0) })
         else { return note }
         return first.lowercased() + note.dropFirst()
     }

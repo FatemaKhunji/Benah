@@ -176,7 +176,7 @@ struct LammahAvailabilityView: View {
                 .disabled(isSaving)
             LammahCalendar(style: .compact,
                            month: $month,
-                           isEnabled: { offered.contains(BenahTime.startOfDay($0)) },
+                           isEnabled: { offered.contains(BenahTime.startOfDay($0)) && (canPick($0) || days[$0] != nil) },
                            isSelected: { !answeredWithoutDays && days[$0] != nil },
                            onTap: { day in toggle(day) },
                            selectedLegend: "Your availability",
@@ -204,7 +204,10 @@ struct LammahAvailabilityView: View {
     }
 
     /// Offered days that can still be picked.
-    private var openDays: [Date] { offered.filter { $0 >= BenahTime.today } }
+    private var openDays: [Date] { offered.filter(canPick) }
+
+    /// The host can't pick today.
+    private func canPick(_ day: Date) -> Bool { isHost ? day > BenahTime.today : day >= BenahTime.today }
 
     private var allOfferedSelected: Bool {
         !answeredWithoutDays && !openDays.isEmpty && openDays.allSatisfy { days[$0] != nil }
@@ -231,7 +234,7 @@ struct LammahAvailabilityView: View {
     private func selectAll() {
         noneWork = false
         notSure = false
-        for day in offered where day >= BenahTime.today {
+        for day in offered where canPick(day) {
             days[day] = days[day] ?? lammah.offeredParts(on: day)
         }
     }
@@ -525,7 +528,7 @@ struct LammahAvailabilityView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             LammahCalendar(month: $month,
-                           isEnabled: { tied.contains(BenahTime.startOfDay($0)) },
+                           isEnabled: { tied.contains(BenahTime.startOfDay($0)) && canPick($0) },
                            isSelected: { drawPick == BenahTime.startOfDay($0) },
                            onTap: { drawPick = BenahTime.startOfDay($0) },
                            selectedLegend: "Your choice",

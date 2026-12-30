@@ -440,6 +440,7 @@ struct LammahCalendar: View {
     private func cell(_ day: Date) -> some View {
         let enabled = isEnabled(day)
         let selected = isSelected(day)
+        let isToday = calendar.isDate(day, inSameDayAs: BenahTime.today)
         return Button {
             withAnimation(.snappy(duration: 0.2)) { onTap(day) }
         } label: {
@@ -461,11 +462,18 @@ struct LammahCalendar: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.bgSunken)
                 }
             }
+            // Today is ringed, whether or not it can be picked.
+            .overlay {
+                if isToday {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.benah.brandNavy, lineWidth: 2)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel(day.lammahLongDay)
+        .accessibilityLabel(isToday ? "Today, \(day.lammahLongDay)" : day.lammahLongDay)
         .accessibilityValue(enabled ? pickCount.map { "picked by \($0(day))" } ?? "" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -475,6 +483,11 @@ struct LammahCalendar: View {
             legendItem(Color.benah.lammahSolid, selectedLegend)
             if highlightsEnabled { legendItem(Color.benah.bgSunken, availableLegend) }
             if showsWeekBoxes { legendItem(Color.benah.brandNavySolid, "Whole week") }
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 3).strokeBorder(Color.benah.brandNavy, lineWidth: 2)
+                    .frame(width: 12, height: 12)
+                Text("Today").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            }
         }
         .accessibilityHidden(true)
     }

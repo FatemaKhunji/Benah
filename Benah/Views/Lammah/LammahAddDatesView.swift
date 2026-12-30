@@ -76,7 +76,8 @@ struct LammahAddDatesView: View {
                     }
                     LammahCalendar(style: .compact,
                                    month: $month,
-                                   isEnabled: { $0 >= BenahTime.today },
+                                   // Today can't be added. If it's already offered it can still be taken off.
+                                   isEnabled: { $0 > BenahTime.today || ($0 == BenahTime.today && isOffered($0)) },
                                    isSelected: { isOffered($0) },
                                    onTap: { toggle($0) },
                                    selectedLegend: "Offered days",

@@ -18,6 +18,12 @@ struct AdminPersonView: View {
     @Environment(AppSession.self) private var session
     /// Their groups: only one feature (nil = all).
     @State private var groupFilter: Module?
+    /// Which tile is open: their groups, reports about them, or reports they sent.
+    @State private var tab: PersonTab = .groups
+    /// Reports: All / Open / Resolved.
+    @State private var reportFilter: ReportFilter = .all
+    enum PersonTab { case groups, about, sent }
+    enum ReportFilter: String, CaseIterable { case all = "All", open = "Open", resolved = "Resolved" }
     @State private var model: AdminPersonViewModel?
     /// For an administrator's page: their lines in the action log, newest first.
     @State private var staffLog: [AdminAction]?
@@ -59,8 +65,13 @@ struct AdminPersonView: View {
             // Another admin's activity is only for the super admin (or yourself).
             if isAdmin { if canSeeStaffLog { staffActivity } } else { numbers }
             if !isAdmin {
-                groups
-                reports
+                switch tab {
+                case .groups: groups
+                case .about: reportList(model?.reportsAbout ?? [], title: "Reports about \(user.fullName)",
+                                        empty: "No reports about \(user.fullName).", byLine: true)
+                case .sent: reportList(model?.reportsBy ?? [], title: "Reports sent by \(user.fullName)",
+                                       empty: "\(user.fullName) hasn't sent any reports.", byLine: false)
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -203,20 +214,45 @@ struct AdminPersonView: View {
             let loading = model?.isLoading ?? true
             let about = model?.reportsAbout.count ?? 0
             HStack(spacing: Space.s12) {
-                AdminInfoTile(icon: .users, label: "\(model?.hostingCount ?? 0) hosting",
-                              value: loading ? "…" : "\(model?.groups.count ?? 0) groups")
-                AdminInfoTile(icon: .flag, label: "about them",
-                              value: loading ? "…" : "\(about) \(about == 1 ? "report" : "reports")",
-                              color: about > 0 ? Color.benah.danger : Color.benah.success,
-                              tint: about > 0 ? Color.benah.dangerTint : Color.benah.successTint)
-                AdminInfoTile(icon: .send, label: "sent by them",
-                              value: loading ? "…" : "\(model?.reportsBy.count ?? 0) sent")
+                tileButton(.groups) {
+                    AdminInfoTile(icon: .users, label: "\(model?.hostingCount ?? 0) hosting",
+                                  value: loading ? "…" : "\(model?.groups.count ?? 0) groups",
+                                  isSelected: tab == .groups)
+                }
+                tileButton(.about) {
+                    AdminInfoTile(icon: .flag, label: "about them",
+                                  value: loading ? "…" : "\(about) \(about == 1 ? "report" : "reports")",
+                                  color: about > 0 ? Color.benah.danger : Color.benah.success,
+                                  tint: about > 0 ? Color.benah.dangerTint : Color.benah.successTint,
+                                  isSelected: tab == .about)
+                }
+                tileButton(.sent) {
+                    AdminInfoTile(icon: .send, label: "sent by them",
+                                  value: loading ? "…" : "\(model?.reportsBy.count ?? 0) sent",
+                                  isSelected: tab == .sent)
+                }
             }
             .adminCardRow()
         }
     }
 
+    /// Tap a tile to see its list under the tiles (30 Dec, Sarah).
+    private func tileButton(_ t: PersonTab, @ViewBuilder _ tile: () -> some View) -> some View {
+        Button {
+            tab = t
+            reportFilter = .all
+        } label: { tile() }
+            .buttonStyle(.plain)
+    }
+
     @ViewBuilder private var groups: some View {
+        if model?.isLoading == false, model?.groups.isEmpty == true {
+            Section("Groups") {
+                Text("\(user.fullName) isn't in any group.")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        }
         if let all = model?.groups, !all.isEmpty {
             // Sorted by feature with counts, newest first, so a busy member's groups are easy
             // to look through (30 Dec, Sarah).
@@ -266,27 +302,80 @@ struct AdminPersonView: View {
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
-    @ViewBuilder private var reports: some View {
-        if let reports = model?.reportsAbout, !reports.isEmpty {
-            Section("Reports about \(user.fullName)") {
-                ForEach(reports.prefix(10)) { report in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(report.reason)
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer()
-                            StatusBadge(report.status == .open ? "Open" : "Resolved",
-                                        tone: report.status == .open ? .warning : .neutral, showsDot: false)
-                        }
-                        Text(reportLine(report))
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
+    /// Reports about them or sent by them, filtered All / Open / Resolved, each opening
+    /// the report itself.
+    @ViewBuilder
+    private func reportList(_ all: [Report], title: String, empty: String, byLine: Bool) -> some View {
+        if model?.isLoading ?? true {
+            Section { AdminSkeletonRows(count: 2) }
+        } else if all.isEmpty {
+            Section(title) {
+                Text(empty)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        } else {
+            let shown = all.filter {
+                switch reportFilter {
+                case .all: true
+                case .open: $0.status == .open
+                case .resolved: $0.status != .open
+                }
+            }.sorted { $0.createdAt > $1.createdAt }
+            Section {
+                HStack(spacing: Space.s8) {
+                    ForEach(ReportFilter.allCases, id: \.self) { f in
+                        let n = f == .all ? all.count : all.filter { (f == .open) == ($0.status == .open) }.count
+                        reportChip(f, count: n)
                     }
-                    .accessibilityElement(children: .combine)
+                    Spacer()
+                }
+                .adminCardRow()
+            } header: {
+                Text(title)
+            }
+            Section {
+                if shown.isEmpty {
+                    Text("None \(reportFilter == .open ? "open" : "resolved").")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                ForEach(shown) { report in
+                    NavigationLink { AdminReportDetailView(report: report) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(report.reason)
+                                    .benahFont(.bodyMStrong)
+                                    .foregroundStyle(Color.benah.textPrimary)
+                                Spacer()
+                                StatusBadge(report.status == .open ? "Open" : "Resolved",
+                                            tone: report.status == .open ? .warning : .neutral, showsDot: false)
+                            }
+                            Text(reportLine(report, byLine: byLine))
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                 }
             }
         }
+    }
+
+    private func reportChip(_ f: ReportFilter, count: Int) -> some View {
+        let isOn = reportFilter == f
+        let color = f == .open ? Color.benah.warning : Color.benah.brandNavy
+        let tint = f == .open ? Color.benah.warningTint : Color.benah.brandNavyTint
+        return Button { reportFilter = f } label: {
+            Text("\(f.rawValue) · \(count)")
+                .benahFont(.labelM)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
+                .background(isOn ? color : tint, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     @ViewBuilder private var actions: some View {
@@ -351,8 +440,10 @@ struct AdminPersonView: View {
         }
     }
 
-    private func reportLine(_ report: Report) -> String {
-        var parts = ["By \(report.reporterName)"]
+    private func reportLine(_ report: Report, byLine: Bool = true) -> String {
+        var parts: [String] = []
+        if byLine { parts.append("By \(report.reporterName)") }
+        else if let about = report.aboutName, !about.isEmpty { parts.append("About \(about)") }
         if let group = report.groupName, !group.isEmpty { parts.append(group) }
         parts.append(report.createdAt.formatted(.relative(presentation: .named)))
         return parts.joined(separator: " · ")

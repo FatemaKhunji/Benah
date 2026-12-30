@@ -17,6 +17,9 @@ struct AdminAccountsView: View {
     @State private var searchY: CGFloat = .greatestFiniteMagnitude
     /// Admins tab: show only the deactivated admins (the filter button).
     @State private var onlyDeactivated = false
+    /// The sort button beside the tabs (30 Dec, Sarah).
+    @State private var sort: AccountSort = .name
+    enum AccountSort: String, CaseIterable { case name = "Name A–Z", newest = "Newest joined", oldest = "Oldest joined" }
 
     private var deactivatedCount: Int { model?.deactivated.count ?? 0 }
     /// The filter button: super admin, Admins tab, and someone is deactivated.
@@ -41,6 +44,23 @@ struct AdminAccountsView: View {
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                HStack {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(AccountSort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                    } label: {
+                        Label(sort.rawValue, systemImage: "arrow.up.arrow.down")
+                            .benahFont(.labelM)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .foregroundStyle(Color.benah.brandNavy)
+                            .background(Color.benah.brandNavyTint, in: Capsule())
+                    }
+                    Spacer()
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
                 if showsDeactivatedFilter {
                     HStack {
                         Spacer()
@@ -64,7 +84,13 @@ struct AdminAccountsView: View {
                     .foregroundStyle(Color.benah.danger)
             }
 
-            let people = model?.shown(listFilter, search: search) ?? []
+            let people = (model?.shown(listFilter, search: search) ?? []).sorted {
+                switch sort {
+                case .name: $0.fullName.localizedCaseInsensitiveCompare($1.fullName) == .orderedAscending
+                case .newest: $0.createdAt > $1.createdAt
+                case .oldest: $0.createdAt < $1.createdAt
+                }
+            }
             Section {
                 if model?.isLoading ?? true {
                     AdminSkeletonRows()
@@ -80,6 +106,9 @@ struct AdminAccountsView: View {
                             AdminPersonRow(user: person,
                                            isDeactivated: model?.deactivated.contains(person.id) ?? false)
                         }
+                        // The same line under every row, from the left edge (it was cut short
+                        // under some names).
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     }
                 }
             }

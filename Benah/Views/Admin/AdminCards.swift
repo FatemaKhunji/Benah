@@ -45,6 +45,8 @@ struct AdminInfoTile: View {
     let value: String
     var color: Color = Color.benah.brandNavy
     var tint: Color = Color.benah.brandNavyTint
+    /// A tile that opens its list: outlined in its colour while chosen.
+    var isSelected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -64,7 +66,12 @@ struct AdminInfoTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .benahCard()
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                .strokeBorder(isSelected ? color : .clear, lineWidth: 2)
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

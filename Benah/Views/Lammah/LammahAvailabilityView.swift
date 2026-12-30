@@ -565,6 +565,7 @@ struct LammahAvailabilityView: View {
             ForEach(days.sorted(), id: \.self) { day in
                 let count = notFree(on: day).count
                 HStack(spacing: Space.s12) {
+                    dayTile(day, isMine: false)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(day.lammahShortDay)
                             .benahFont(.bodyM)

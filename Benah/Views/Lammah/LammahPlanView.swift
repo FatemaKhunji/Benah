@@ -7,7 +7,7 @@
 // What every member sees once the date and place are fixed, host included: one page, top to bottom:
 //   • when and where (the Lammah's details)
 //   • the costs, only when the place costs money (above the attendance question)
-//   • "Are you coming?" with the children count
+//   • the children question
 // The host gets exactly that page until they answer. Then their page opens: who has answered
 // (LammahAttendanceCard) in place of the question, and "Confirm everything" at the bottom.
 // Once everything is confirmed this is the full details page, with no button at the bottom.
@@ -23,11 +23,11 @@ struct LammahPlanView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var busy = false
-    /// My answer while I'm choosing: starts as my saved answer, or "coming" before I answer.
-    @State private var coming = true
+    /// My answer while I'm choosing: starts as my saved answer, or "no children".
+    @State private var hasKids = false
     @State private var children = 0
     @State private var didLoad = false
-    /// Host: I tapped "Change my attendance".
+    /// Host: I tapped "Change my answer".
     @State private var isChanging = false
     @State private var confirmAll = false
 
@@ -38,32 +38,29 @@ struct LammahPlanView: View {
     private var isMember: Bool { myId.map { lammah.memberIds.contains($0) } ?? false }
     /// The host answers once, then the question is replaced by who is coming.
     private var showsForm: Bool {
-        isMember && !isCompleted && !lammah.isFinalised && (!isHost || savedAnswer == nil || isChanging)
+        isMember && !isCompleted && (!lammah.isFinalised || !hasAnswered) && (!isHost || !hasAnswered || isChanging)
     }
     private var isWeighted: Bool { lammah.confirmedVenue?.cost?.split == .weighted }
 
-    /// My saved answer, nil before I answer.
-    private var savedAnswer: Bool? { myId.flatMap { lammah.attendance?[$0] } }
+    private var hasAnswered: Bool { myId.flatMap { lammah.attendance?[$0] } != nil }
     private var savedChildren: Int { myId.flatMap { lammah.childrenCount[$0] } ?? 0 }
+    private var chosenChildren: Int { hasKids ? children : 0 }
     /// Nothing to save: I answered already and haven't changed it.
-    private var isUnchanged: Bool {
-        guard let savedAnswer else { return false }
-        return savedAnswer == coming && (!coming || savedChildren == children)
-    }
+    private var isUnchanged: Bool { hasAnswered && savedChildren == chosenChildren }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
-                if !lammah.isFinalised && !isCompleted { LammahAgreedDateBanner(lammah: lammah) }
+                if !lammah.isFinalised && !isCompleted && lammah.dateAgreedWithoutVote {
+                    LammahAgreedDateBanner(lammah: lammah)
+                }
                 whenAndWhere
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.
                 if lammah.isFinalised { whoIsComing }
-                // Costs (only when there are any) sit above the attendance question.
-                costsCard
                 if showsForm {
-                    LammahAttendanceForm(coming: $coming, children: $children, isWeighted: isWeighted)
+                    LammahAttendanceForm(hasKids: $hasKids, children: $children, isWeighted: isWeighted)
                 }
                 if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
                     LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
@@ -84,15 +81,19 @@ struct LammahPlanView: View {
             Button("Not yet", role: .cancel) {}
         } message: {
             Text(lammah.hasCosts
-                 ? "Attendance will be fixed and everyone will see their share of the costs."
-                 : "Attendance will be fixed and everyone will be told it's all set.")
+                 ? "The numbers will be fixed and everyone will see their share of the costs."
+                 : "The numbers will be fixed and everyone will be told it's all set.")
         }
         .onAppear {
             guard !didLoad else { return }
             didLoad = true
-            coming = savedAnswer ?? true
-            children = savedChildren
+            resetAnswer()
         }
+    }
+
+    private func resetAnswer() {
+        hasKids = savedChildren > 0
+        children = max(savedChildren, 1)
     }
 
     // MARK: - Details
@@ -165,76 +166,80 @@ struct LammahPlanView: View {
                     }
                 }
             }
+            costsRows
         }
         .benahCard()
     }
 
     // MARK: - Costs (only when the Lammah costs money)
 
-    /// Compact: the total first, then what it is made of. The place's name isn't repeated
-    /// (it is in the details above). Each person's share appears once everything is confirmed.
+    /// The costs, in the same box as the date and place. Compact: the total first, then what it
+    /// is made of. The place's name isn't repeated (it is in the details above). Each person's share appears once everything is confirmed.
     @ViewBuilder
-    private var costsCard: some View {
+    private var costsRows: some View {
         if lammah.hasCosts {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack {
-                    Text("Costs").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    if lammah.linkedQattahId != nil { StatusBadge("Linked Qattah", tone: .qattah) }
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lammah.sharedTotal.formatted())
-                        .benahFont(.amountM)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text(splitSentence)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-
-                Divider()
-                if let cost = lammah.confirmedVenue?.cost {
-                    costRow("Place", cost.price.formatted())
-                    if let deposit = cost.deposit {
-                        costRow("Deposit", deposit.formatted())
+            Divider()
+            HStack(alignment: .top, spacing: Space.s12) {
+                LammahIconTile(icon: .banknote, size: 40)
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    HStack {
+                        Text("Costs").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                        Spacer()
+                        if lammah.linkedQattahId != nil { StatusBadge("Linked Qattah", tone: .qattah) }
                     }
-                    if let insurance = cost.insurance {
-                        costRow("Insurance", insurance.formatted() + " · returned after")
-                    }
-                }
-                ForEach(lammah.optionalCosts) { item in
-                    costRow(item.title, item.amount.formatted() + (item.isShared ? "" : " each"))
-                }
 
-                if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(lammah.sharedTotal.formatted())
+                            .benahFont(.amountM)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Text(splitSentence)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+
                     Divider()
-                    costRow("Your share", share.formatted(), strong: true)
-                }
+                    if let cost = lammah.confirmedVenue?.cost {
+                        costRow("Place", cost.price.formatted())
+                        if let deposit = cost.deposit {
+                            costRow("Deposit", deposit.formatted())
+                        }
+                        if let insurance = cost.insurance {
+                            costRow("Insurance", insurance.formatted() + " · returned after")
+                        }
+                    }
+                    ForEach(lammah.optionalCosts) { item in
+                        costRow(item.title, item.amount.formatted() + (item.isShared ? "" : " each"))
+                    }
 
-                // Only Lammahs collected before Live groups have a linked Qattah.
-                if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
-                    NavigationLink {
-                        QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
-                    } label: {
-                        linkLabel("Open Qattah")
+                    if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
+                        Divider()
+                        costRow("Your share", share.formatted(), strong: true)
                     }
-                    .buttonStyle(.plain)
-                } else if isHost && !showsForm {
-                    Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
-                    NavigationLink {
-                        LammahCostsSetupView(lammah: lammah)
-                    } label: {
-                        linkLabel("Edit costs")
+
+                    // Only Lammahs collected before Live groups have a linked Qattah.
+                    if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
+                        NavigationLink {
+                            QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
+                        } label: {
+                            linkLabel("Open Qattah")
+                        }
+                        .buttonStyle(.plain)
+                    } else if isHost && !showsForm {
+                        Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
                     }
-                    .buttonStyle(.plain)
+                    if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
+                        NavigationLink {
+                            LammahCostsSetupView(lammah: lammah)
+                        } label: {
+                            linkLabel("Edit costs")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            .benahCard()
         }
     }
 
@@ -265,19 +270,36 @@ struct LammahPlanView: View {
 
     // MARK: - Who is coming (after the host confirmed everything)
 
-    private var goingIds: [String] { lammah.memberIds.filter { lammah.attendance?[$0] == true } }
+    private var goingIds: [String] { lammah.attendingIds }
+
+    /// An icon with a number or a few words beside it.
+    private func countLabel(_ icon: BenahIcon, _ text: String, color: Color,
+                            style: BenahTextStyle = .labelM) -> some View {
+        HStack(spacing: 6) {
+            BenahIconView(icon, size: style == .title3 ? 18 : 14)
+            Text(text).benahFont(style)
+        }
+        .foregroundStyle(color)
+    }
 
     private var whoIsComing: some View {
         let adults = goingIds.count
         let kids = goingIds.reduce(0) { $0 + (lammah.childrenCount[$1] ?? 0) }
         return VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                Text(kids > 0 ? "\(adults) \(adults == 1 ? "adult" : "adults") + \(kids) \(kids == 1 ? "child" : "children")"
-                              : "\(adults) coming")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.textSecondary)
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    countLabel(.users, "\(adults + kids)", color: Color.benah.brandNavy, style: .title3)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(adults + kids) coming")
+                }
+                HStack(spacing: Space.s16) {
+                    countLabel(.user, "\(adults) \(adults == 1 ? "adult" : "adults")", color: Color.benah.brandNavy)
+                    if kids > 0 {
+                        countLabel(.childFace, "\(kids) \(kids == 1 ? "child" : "children")", color: Color.benah.lammah)
+                    }
+                }
             }
             VStack(spacing: 0) {
                 ForEach(Array(goingIds.enumerated()), id: \.element) { index, id in
@@ -288,12 +310,14 @@ struct LammahPlanView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                         Spacer(minLength: 0)
                         if let count = lammah.childrenCount[id], count > 0 {
-                            Text("+\(count) \(count == 1 ? "child" : "children")")
-                                .benahFont(.caption)
-                                .foregroundStyle(Color.benah.textSecondary)
+                            countLabel(.childFace, "+\(count) \(count == 1 ? "child" : "children")",
+                                       color: Color.benah.lammah, style: .caption)
+                                .padding(.horizontal, Space.s12)
+                                .padding(.vertical, Space.s8)
+                                .background(Color.benah.bgSunken, in: Capsule())
                         }
                     }
-                    .padding(.vertical, Space.s8)
+                    .padding(.vertical, Space.s12)
                     .overlay(alignment: .bottom) { if index < goingIds.count - 1 { Divider() } }
                 }
             }
@@ -306,10 +330,10 @@ struct LammahPlanView: View {
     @ViewBuilder
     private var bottomBar: some View {
         // Nothing left to do once everything is confirmed.
-        if isMember && !lammah.isFinalised {
+        if isMember && (!lammah.isFinalised || showsForm) {
             BottomActionBar {
-                if isHost && !showsForm {
-                    // Only once every member has said if they are coming.
+                if isHost && !showsForm && !lammah.isFinalised {
+                    // Only once every member has answered about children.
                     Button {
                         confirmAll = true
                     } label: {
@@ -321,22 +345,21 @@ struct LammahPlanView: View {
                     Button {
                         Task {
                             // Everyone stays on the plan after answering.
-                            guard await saveAttendance() else { return }
+                            guard await saveChildren() else { return }
                             isChanging = false
                         }
                     } label: {
                         if busy {
                             ProgressView().tint(Color.benah.textOnBrand)
                         } else {
-                            Text(savedAnswer == nil ? "Confirm my attendance" : "Update my attendance")
+                            Text(hasAnswered ? "Update" : "Confirm")
                         }
                     }
                     .buttonStyle(.benah(.primary))
                     .disabled(busy || isUnchanged)
                     if isHost && isChanging {
                         Button("Cancel") {
-                            coming = savedAnswer ?? true
-                            children = savedChildren
+                            resetAnswer()
                             isChanging = false
                         }
                         .buttonStyle(.benah(.tertiary))
@@ -350,15 +373,14 @@ struct LammahPlanView: View {
     // MARK: - Actions
 
     /// Saves my answer. Returns true when it was saved.
-    private func saveAttendance() async -> Bool {
+    private func saveChildren() async -> Bool {
         guard let me = session.currentUser else { return false }
         busy = true
         defer { busy = false }
         do {
             try await LammahService(store: session.store, me: me)
-                .setAttendance(lammah.id, coming: coming, children: coming ? children : 0)
-            toasts.show(coming ? "Got it, you're coming." : "Got it, you're not coming.",
-                        tone: .success, reduceMotion: reduceMotion)
+                .setChildren(lammah.id, children: chosenChildren)
+            toasts.show("Got it, thank you.", tone: .success, reduceMotion: reduceMotion)
             return true
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

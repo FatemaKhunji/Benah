@@ -8,6 +8,8 @@ import SwiftUI
 
 struct LammahEditDatesView: View {
     let lammah: Lammah
+    /// Choosing new dates: nothing is picked to begin with.
+    var startsEmpty = false
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -30,6 +32,13 @@ struct LammahEditDatesView: View {
     @State private var removeAfterSheet: Date?
     @State private var isSaving = false
     @State private var didLoad = false
+    /// Days offered before that weren't part of the tie: picking one again is confirmed first.
+    @State private var dropped: [Date: [DayPart]] = [:]
+    @State private var dayToAddBack: Date?
+
+    private var isCollecting: Bool { lammah.stage == .collectingAvailability }
+    private var minimumDays: Int { isCollecting ? 1 : 2 }
+    private var nextStep: String { isCollecting ? "picks their free days again" : "votes again" }
 
     private var pickedList: [DayTimes] {
         picked.map { DayTimes(day: $0.key, parts: $0.value) }.sorted { $0.day < $1.day }
@@ -40,13 +49,13 @@ struct LammahEditDatesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
                     VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("Change the dates")
+                        Text("Edit free days")
                             .benahFont(.title1)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Text(lammah.approach == .placeFirst
-                             ? "Add or remove days the place is free, then everyone votes again."
-                             : "Add or remove days, then everyone votes again.")
+                             ? "Add or remove days the place is free, then everyone \(nextStep)."
+                             : "Add or remove days, then everyone \(nextStep).")
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
@@ -57,8 +66,9 @@ struct LammahEditDatesView: View {
                     if !picked.isEmpty {
                         DayTimesList(items: pickedList) { editing = Editing(day: $0.day) }
                     }
-                    if picked.count < 2 {
-                        hint("Keep at least two days so there is something to vote on.")
+                    if picked.count < minimumDays {
+                        hint(isCollecting ? "Pick at least one day."
+                             : "Keep at least two days so there is something to vote on.")
                     } else if picked.count > 10 {
                         hint("Pick 10 days or fewer.")
                     }
@@ -81,10 +91,10 @@ struct LammahEditDatesView: View {
                     Button {
                         Task { await save() }
                     } label: {
-                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Start the vote again") }
+                        if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text(isCollecting ? "Save the new dates" : "Open a vote") }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(picked == original || !(2...10).contains(picked.count) || isSaving)
+                    .disabled(picked == original || !(minimumDays...10).contains(picked.count) || isSaving)
                 }
             }
             .sheet(item: $editing, onDismiss: {
@@ -106,6 +116,16 @@ struct LammahEditDatesView: View {
             } message: {
                 Text("Nobody will be able to vote for it.")
             }
+            .alert("Select \(dayToAddBack?.lammahShortDay ?? "this day") again?",
+                   isPresented: Binding(get: { dayToAddBack != nil }, set: { if !$0 { dayToAddBack = nil } })) {
+                Button("Select it") {
+                    if let day = dayToAddBack { picked[day] = dropped[day] }
+                    dayToAddBack = nil
+                }
+                Button("Cancel", role: .cancel) { dayToAddBack = nil }
+            } message: {
+                Text("It wasn't one of the tied dates. Are you sure you want to select it again?")
+            }
         }
         .toastHost()
         .onAppear { load() }
@@ -120,6 +140,8 @@ struct LammahEditDatesView: View {
     private func toggle(_ day: Date) {
         if picked[day] != nil {
             remove(day)
+        } else if original[day] == nil, dropped[day] != nil {
+            dayToAddBack = day
         } else {
             // A day that was in the vote comes back with its time.
             picked[day] = original[day] ?? DayPart.allCases
@@ -134,15 +156,25 @@ struct LammahEditDatesView: View {
     private func load() {
         guard !didLoad else { return }
         didLoad = true
+        if startsEmpty { return }
         // In a vote these are the days being voted on. Before the first vote, the days that
         // would go into it.
-        let inVote = lammah.stage == .dateVote || lammah.suggestedVoteDays.isEmpty
+        // After a tie, only the tied days start selected.
+        let tied = lammah.tiedDates
+        let inVote = !tied.isEmpty ? tied
+            : lammah.stage == .dateVote || lammah.suggestedVoteDays.isEmpty
             ? lammah.candidateDates : lammah.suggestedVoteDays
         for date in inVote {
             let day = BenahTime.startOfDay(date)
             if day >= BenahTime.today { picked[day] = lammah.offeredParts(on: day) }
         }
         original = picked
+        if !tied.isEmpty {
+            for date in lammah.allAskedDates {
+                let day = BenahTime.startOfDay(date)
+                if day >= BenahTime.today && picked[day] == nil { dropped[day] = lammah.offeredParts(on: day) }
+            }
+        }
         month = picked.keys.min() ?? BenahTime.today
     }
 
@@ -152,7 +184,8 @@ struct LammahEditDatesView: View {
         defer { isSaving = false }
         do {
             try await LammahService(store: session.store, me: me).editDates(lammah.id, days: pickedList)
-            toasts.show("The new vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+            toasts.show(isCollecting ? "Dates saved. Everyone has been asked to pick again."
+                        : "The new vote is open. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
             dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

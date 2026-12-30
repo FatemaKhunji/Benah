@@ -124,6 +124,13 @@ final class HomeViewModel {
     var firstName: String { session.currentUser?.firstName ?? "there" }
     var initials: String { session.currentUser?.initials ?? "?" }
 
+    /// Everyone in my dated Lammahs, until 3 days after each one, unless I saved them already.
+    var liveGroups: [LammahLiveGroup] {
+        guard let uid = session.userId else { return [] }
+        return LammahLiveGroup.unsaved(LammahLiveGroup.groups(from: lammahs ?? [], userId: uid),
+                                       saved: savedGroups)
+    }
+
     /// True until all three module lists have answered once (shows the skeleton).
     var isLoading: Bool { jamiyas == nil || lammahs == nil || qattahs == nil }
 
@@ -370,12 +377,15 @@ struct HomeActivity: Identifiable, Hashable {
             subtitle = "Planning · \(lammah.availability.count) of \(total) shared availability"
             badge = "Planning"
             badgeTone = .lammah
-            needsAction = lammah.availability[uid] == nil
+            needsAction = !lammah.hasSharedAvailability(uid)
         case .dateVote:
-            subtitle = "Date vote · \(lammah.dateVotes.count) of \(total) voted"
+            let voted = lammah.participantIds.filter { lammah.hasVotedOnDate($0) }.count
+            let voters = lammah.participantIds.filter(lammah.votesOnDate).count
+            subtitle = "Date vote · \(voted) of \(voters) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = lammah.dateVotes[uid] == nil || lammah.needsRevote(uid)
+            needsAction = lammah.votesOnDate(uid) && !lammah.skipped.contains(uid)
+                && (!lammah.hasVotedOnDate(uid) || lammah.needsRevote(uid))
         case .venueVote where !lammah.isVenueVoteOpen:
             // No places to vote on yet: only the host can do something.
             let isHost = lammah.isHost(uid)
@@ -384,10 +394,11 @@ struct HomeActivity: Identifiable, Hashable {
             badgeTone = .lammah
             needsAction = isHost
         case .venueVote:
-            subtitle = "Place vote · \(lammah.venueVotes.count) of \(total) voted"
+            let day = lammah.confirmedDate.map { "\($0.lammahShortDay) · " } ?? ""
+            subtitle = "\(day)Place vote · \(lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }.count) of \(total) voted"
             badge = "Voting"
             badgeTone = .lammah
-            needsAction = lammah.venueVotes[uid] == nil || lammah.needsRevote(uid)
+            needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnVenue(uid) || lammah.needsRevote(uid))
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
             subtitle = "\(date) · \(total) going"

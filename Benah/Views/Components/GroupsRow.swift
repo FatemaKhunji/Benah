@@ -66,7 +66,7 @@ struct GroupsRow: View {
                 if !live.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
                         Circle().fill(Color.benah.success).frame(width: 8, height: 8)
-                        Text("Live group from your Lammah. It's removed a day after it ends.")
+                        Text("Live group from your Lammah. It's removed 3 days after it ends.")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

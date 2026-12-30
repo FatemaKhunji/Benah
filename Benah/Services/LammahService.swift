@@ -29,8 +29,6 @@ enum LammahRules {
     static let descriptionLimit = 120
     static let placeNameLimit = 60
     static let areaLimit = 40
-    /// Fewest people a Lammah must invite when it is created (the host not counted).
-    static let minInvites = 3
     /// Most people one Lammah can invite (the host not counted).
     static let maxInvites = 50
     /// How far ahead the calendar goes.
@@ -57,36 +55,42 @@ struct LammahService {
         /// People first: the parts of each candidate day that could work (all day unless changed).
         var candidateTimes: [DayTimes] = []
         var myAvailability: [DayTimes] = []
+        /// People first: I'm not sure yet, so I'm not counted either way.
+        var skipsVote = false
         var venue: Venue? = nil
         var placeTimes: [DayTimes] = []
     }
 
     /// Saves the new Lammah, its join code and the invitations.
     /// Both ways start by collecting everyone's free days (the host's are already in).
-    /// Place first offers the days the place is free, and the place is already chosen.
+    /// Place first offers the days the place is free, and the place is already chosen: the host
+    /// picked those days because they suit them, so they aren't asked for free days.
     func create(_ new: NewLammah) async throws -> Lammah {
         try await PauseCheck.ensureAllowed(.lammah, .create, me: me, store: store)
         var seen: Set<String> = [me.id] // never the host, never the same person twice
         let invitees = new.invitees.filter { seen.insert($0).inserted }
-        guard invitees.count >= LammahRules.minInvites else {
-            throw LammahError.invalid("Invite at least \(LammahRules.minInvites) people")
-        }
         guard invitees.count <= LammahRules.maxInvites else {
             throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
         }
         var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())
-        lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
-        if new.myAvailability.isEmpty { lammah.unavailableIds = [me.id] }
+        if new.approach == .dateFirst {
+            lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
+            if new.skipsVote { lammah.skippedIds = [me.id] }
+            else if new.myAvailability.isEmpty { lammah.unavailableIds = [me.id] }
+        }
         switch new.approach {
         case .dateFirst:
             lammah.candidateDates = new.candidateDates.map(BenahTime.startOfDay).sorted()
             lammah.placeTimes = new.candidateTimes.sorted { $0.day < $1.day }
         case .placeFirst:
             let times = new.placeTimes.sorted { $0.day < $1.day }
+            guard (2...10).contains(times.count) else { throw LammahError.invalid("Pick 2 to 10 days") }
             lammah.placeTimes = times
             lammah.candidateDates = times.map(\.day)
+            // The host is free on every day and time they offer.
+            lammah.availability = [me.id: times]
             if let venue = new.venue {
                 lammah.venues = [venue]
                 lammah.confirmedVenueId = venue.id
@@ -159,7 +163,8 @@ struct LammahService {
     private func notifyInvited(_ userIds: [String], lammah: Lammah) async {
         guard !userIds.isEmpty else { return }
         let place = lammah.confirmedVenue.map { " at \($0.name)" } ?? ""
-        let ask = "Pick the days you're free\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
+        let task = lammah.stage == .dateVote ? "Vote on a day" : "Pick the days you're free"
+        let ask = "\(task)\(place)\(lammah.dateRangeText.map { ", \($0)" } ?? "")."
         // What the Lammah is about comes first, when the host wrote something.
         let body = lammah.description.isEmpty ? ask : "\(lammah.description)\n\(ask)"
         try? await NotificationService(store: store)

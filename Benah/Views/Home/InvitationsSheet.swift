@@ -79,6 +79,9 @@ struct InvitationsSheet: View {
     /// The coloured icon that says which module an invitation is from.
     /// Off in the Lammah tab, where it would be the same on every card.
     var showsModule = true
+    /// A Lammah card was tapped. The screen behind closes this sheet and opens the details
+    /// as a full page, so joining never leaves the Lammah inside a pop-up.
+    var onOpenLammah: (String) -> Void = { _ in }
     let hostName: (String) -> String
 
     /// Title bar plus the cards, so the sheet is only as tall as it needs to be.
@@ -112,7 +115,9 @@ struct InvitationsSheet: View {
                     }
                     ForEach(lammahs) { lammah in
                         LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId),
-                                             showsModule: showsModule)
+                                             showsModule: showsModule) {
+                            onOpenLammah(lammah.id)
+                        }
                     }
                     ForEach(qattahs) { qattah in
                         QattahInvitationCard(qattah: qattah, hostName: hostName(qattah.hostId),
@@ -312,6 +317,7 @@ private struct LammahInvitationCard: View {
     let lammah: Lammah
     let hostName: String
     let showsModule: Bool
+    let onOpen: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -325,6 +331,7 @@ private struct LammahInvitationCard: View {
                              showsModule: showsModule,
                              about: lammah.description,
                              busy: busy,
+                             onOpen: onOpen,
                              onDecline: { confirmDecline = true },
                              onAccept: { Task { await accept() } })
             .alert("Decline the invitation?", isPresented: $confirmDecline) {

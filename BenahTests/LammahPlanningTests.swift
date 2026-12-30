@@ -33,6 +33,96 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(LammahNotificationResult.of(l, topic: .attendance, me: "b"), .alreadyDone(.attendance))
     }
 
+    // MARK: - A time that doesn't suit
+
+    func testAMemberIsToldWhenTheSetTimeIsNotOneTheyGave() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1], [.asr]),
+                                                  "c": times([1], [.maghrib])])
+        l.stage = .confirmed
+        l.confirmedDate = day(1)
+        l.confirmedParts = [.maghrib]
+        XCTAssertTrue(l.needsDateFitAnswer("b"))
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+        XCTAssertFalse(l.needsDateFitAnswer("a"))
+    }
+
+    func testTheHostIsToldOnlyAboutATimeThatAVoteSettledOn() {
+        var l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.maghrib])])
+        l.stage = .confirmed
+        l.confirmedDate = day(1)
+        l.confirmedParts = [.maghrib]
+        XCTAssertFalse(l.needsDateFitAnswer("a"))
+        l.timeVotes = ["b": DayPart.maghrib.rawValue]
+        XCTAssertTrue(l.needsDateFitAnswer("a"))
+        XCTAssertTrue(l.timeNotGiven("a", .maghrib, on: day(1)))
+        XCTAssertFalse(l.timeNotGiven("a", .asr, on: day(1)))
+    }
+
+    func testAPlaceFirstHostIsFreeOnTheDaysTheyAdd() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.approach = .placeFirst
+        l.addDays(times([2]))
+        XCTAssertEqual(l.availability["a"], times([1, 2]))
+        XCTAssertEqual(l.waitingForAvailability, ["b"])
+        l.removeDays([day(1), day(2)])
+        XCTAssertFalse((l.staleAvailabilityIds ?? []).contains("a"))
+    }
+
+    func testPlaceFirstCalendarsDoNotCountTheHost() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        XCTAssertEqual(l.countedPickers(on: day(1)).sorted(), ["a", "b"])
+        l.approach = .placeFirst
+        XCTAssertEqual(l.countedPickers(on: day(1)), ["b"])
+    }
+
+    func testAPlaceFirstHostVotesOnADateDrawButNotOnTheTime() {
+        var l = dateVote(votes: ["b": 1])
+        l.approach = .placeFirst
+        XCTAssertTrue(l.votesOnDate("a"))
+        XCTAssertTrue(l.waitingForDateVote.contains("a"))
+        l.timeVoteDay = day(1)
+        XCTAssertFalse(l.votesOnDate("a"))
+        XCTAssertFalse(l.waitingForDateVote.contains("a"))
+    }
+
+    // MARK: - No good time
+
+    func testABigClashInTimesMakesTheHostEdit() {
+        let l = lammah(candidates: [1, 2], answers: [
+            "a": times([1], [.asr]) + times([2], [.isha]),
+            "b": times([1], [.isha]) + times([2], [.asr]),
+            "c": times([1]) + times([2], [.dhuhr]),
+            "d": times([1], [.morning]) + times([2])
+        ])
+        XCTAssertEqual(l.bestTimeCount, 2)
+        XCTAssertTrue(l.hasNoWorkableTime)
+    }
+
+    func testATimeThatSuitsMostPeopleIsNotABigClash() {
+        let l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.asr]),
+                                                  "c": times([1], [.isha])])
+        XCTAssertFalse(l.hasNoWorkableTime)
+    }
+
+    func testNoVoteWithMoreTiedDaysThanVoters() {
+        let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
+        XCTAssertFalse(two.canVoteOnDraw)
+        let three = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3]),
+                                                            "c": times([1, 2, 3])])
+        XCTAssertTrue(three.canVoteOnDraw)
+    }
+
+    // MARK: - Removing a suggested place
+
+    func testRemovingASuggestionKeepsOtherVotes() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1]), "c": times([1])])
+        l.venues = [Venue(id: "v1", name: "Farm", suggestedBy: "a"), Venue(id: "v2", name: "Chalet", suggestedBy: "b")]
+        l.venueVotes = ["a": "v1", "b": "v2"]
+        XCTAssertEqual(l.removeVenueKeepingVotes("v2"), ["b"])
+        XCTAssertEqual(l.venues.map(\.id), ["v1"])
+        XCTAssertEqual(l.venueVotes, ["a": "v1"])
+    }
+
     // MARK: - Choosing again after a tie
 
     func testAnOutsiderVotingAgainBreaksTheTie() {
@@ -55,14 +145,11 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - Going on without someone
 
-    func testSomeoneLeftOutIsAskedWhileTheOthersVote() {
+    func testNobodyIsToldAnythingBeforeThereIsADate() {
         var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": []])
         l.stage = .dateVote
         XCTAssertFalse(l.needsDateFitAnswer("c"))
         l.movedOnWithoutIds = ["c"]
-        XCTAssertTrue(l.needsDateFitAnswer("c"))
-        XCTAssertFalse(l.needsDateFitAnswer("b"))
-        l.stayingIds = ["c"]
         XCTAssertFalse(l.needsDateFitAnswer("c"))
     }
 
@@ -84,22 +171,22 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.datePlan, .confirm(day(2)))
     }
 
-    func testSeveralDaysEveryoneIsFreeGoToAVote() {
+    func testSeveralDaysEveryoneIsFreeAreADraw() {
         let l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2, 3]), "b": times([2, 3]), "c": times([2, 3, 4])])
-        XCTAssertEqual(l.datePlan, .vote([day(2), day(3)]))
+        XCTAssertEqual(l.datePlan, .draw([day(2), day(3)]))
     }
 
     func testWithNoCommonDayTheFewestDaysThatIncludeEveryoneAreOffered() {
         // A free 1,2 · B free 2,4 · C free 1,3 → days 1 and 2 include all three.
         let l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 4]), "c": times([1, 3])])
-        XCTAssertEqual(l.datePlan, .noCommonDay([day(1), day(2)]))
+        XCTAssertEqual(l.datePlan, .draw([day(1), day(2)]))
         XCTAssertEqual(l.suggestedVoteDays, [day(1), day(2)])
     }
 
     func testFewestDaysPrefersTheDaysMostPeopleAreFree() {
-        // A free 1,2 · B free 2,3 · C free 3,4 → 2 and 3 (also 1+3 and 2+4 would work, but fewer are free).
-        let l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2]), "b": times([2, 3]), "c": times([3, 4])])
-        XCTAssertEqual(l.datePlan, .noCommonDay([day(2), day(3)]))
+        // Day 1 alone is picked most, but C needs day 3.
+        let l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2]), "b": times([1]), "c": times([3])])
+        XCTAssertEqual(l.datePlan, .noCommonDay(day(1)))
     }
 
     func testNothingIsDecidedUntilTheHostChoosesWhenThereIsNoCommonDay() {
@@ -117,11 +204,12 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.needsHostDayDecision)
     }
 
-    func testEveryoneFreeOnADayButAtDifferentTimesIsNotAgreement() {
+    func testOneDayEveryoneIsFreeAtDifferentTimesIsTheHostsDecision() {
         let l = lammah(candidates: [1, 2], answers: ["a": times([1], [.morning]), "b": times([1], [.isha]),
                                                      "c": times([1, 2], [.morning, .isha])])
-        // Everyone is free on day 1 but no time works for all, so it is voted on, not picked.
-        XCTAssertEqual(l.datePlan, .vote([day(1)]))
+        // Everyone is free on day 1 but no time works for all, so the host decides.
+        XCTAssertEqual(l.datePlan, .timeClash(day(1)))
+        XCTAssertTrue(l.needsHostDayDecision)
     }
 
     func testMembersWhoCannotMakeAnyDayDoNotBlockAgreement() {
@@ -138,12 +226,187 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - Applying the plan
 
-    func testApplyingAVoteOpensTheDateVoteOnThoseDays() {
-        var l = lammah(candidates: [1, 2, 3, 4], answers: ["a": times([1, 2, 3]), "b": times([2, 3]), "c": times([2, 3, 4])])
+    func testADrawWaitsForTheHost() {
+        var l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([2, 3])])
         l.applyDatePlan()
-        XCTAssertEqual(l.stage, .dateVote)
-        XCTAssertEqual(l.candidateDates, [day(2), day(3)])
-        XCTAssertTrue(l.dateVotes.isEmpty)
+        XCTAssertEqual(l.stage, .collectingAvailability)
+        XCTAssertEqual(l.availabilityDrawDays, [day(2), day(3)])
+    }
+
+    func testATieEveryoneIsFreeOn() {
+        let l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2])])
+        XCTAssertTrue(l.everyoneIsFree(onAll: l.availabilityDrawDays))
+        XCTAssertTrue(l.membersWithNone(of: l.availabilityDrawDays).isEmpty)
+    }
+
+    func testATieWhereEveryonePickedOneOfTheDays() {
+        let l = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        XCTAssertFalse(l.everyoneIsFree(onAll: l.availabilityDrawDays))
+        XCTAssertTrue(l.membersWithNone(of: l.availabilityDrawDays).isEmpty)
+    }
+
+    func testATieSomeonePickedNoneOf() {
+        let l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": times([3])])
+        XCTAssertEqual(l.availabilityDrawDays, [day(1), day(2)])
+        XCTAssertEqual(l.membersWithNone(of: l.availabilityDrawDays), ["c"])
+    }
+
+    func testVotingForAnUnsuitableDayMeansNoStayOrLeaveMessage() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([1])])
+        l.stage = .dateVote
+        l.dateVotes = ["a": day(2), "b": day(2)]
+        l.confirmDay(day(2))
+        XCTAssertTrue(l.dayDoesNotSuit("b", day(2)))
+        XCTAssertFalse(l.needsDateFitAnswer("b"))
+    }
+
+    func testRemovingTheOnlyPersonWaitedForSelectsTheAgreedDay() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([2])])
+        l.participantIds.append("c")
+        l.removePerson("c")
+        l.applyDatePlan()
+        XCTAssertEqual(l.confirmedDate, day(2))
+    }
+
+    func testOnePersonWithDifferentDaysLeavesATieForTheHost() {
+        let l = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2]), "b": times([1, 2]), "c": times([3])])
+        XCTAssertTrue(l.needsHostDayDecision)
+        XCTAssertEqual(l.availabilityDrawDays, [day(1), day(2)])
+        XCTAssertFalse(l.everyoneIsFree(onAll: l.availabilityDrawDays))
+    }
+
+    // MARK: - "Not sure yet"
+
+    func testSomeoneNotSureIsNeitherWaitedForNorCounted() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([2]), "c": []])
+        l.skippedIds = ["c"]
+        XCTAssertTrue(l.waitingForAvailability.isEmpty)
+        XCTAssertEqual(l.datePlan, .confirm(day(2)))
+        XCTAssertFalse(l.votingMemberIds.contains("c"))
+        l.applyDatePlan()
+        XCTAssertEqual(l.confirmedDate, day(2))
+        XCTAssertFalse(l.needsDateFitAnswer("c"))
+    }
+
+    // MARK: - Voting on the time
+
+    private func timeVote(votes: [String: DayPart], people: [String]) -> Lammah {
+        var answers: [String: [DayTimes]] = [:]
+        for person in people { answers[person] = times([1], [.morning]) }
+        answers[people[0]] = times([1], [.morning, .isha])
+        var l = lammah(candidates: [1], answers: answers)
+        l.stage = .dateVote
+        l.timeVoteDay = day(1)
+        l.timeVotes = votes.mapValues(\.rawValue)
+        return l
+    }
+
+    func testTheLeadingTimeIsSelectedBeforeAVoteThatCouldTie() {
+        var l = timeVote(votes: ["a": .morning, "b": .morning, "c": .isha], people: ["a", "b", "c", "d"])
+        l.settleDateVote()
+        XCTAssertEqual(l.confirmedDate, day(1))
+        XCTAssertEqual(l.confirmedParts, [.morning])
+    }
+
+    func testOnlyTheTimesPeopleAddedAreOptions() {
+        var answers: [String: [DayTimes]] = [:]
+        for person in ["a", "b", "c", "d", "e"] { answers[person] = times([1], DayPart.allCases) }
+        answers["f"] = times([1], [.asr])
+        answers["g"] = times([1], [.isha])
+        var l = lammah(candidates: [1], answers: answers)
+        l.stage = .dateVote
+        l.timeVoteDay = day(1)
+        XCTAssertEqual(l.timeOptions, [.asr, .isha])
+    }
+
+    func testTheLastVoterCannotTieTheTime() {
+        let l = timeVote(votes: ["a": .morning], people: ["a", "b"])
+        XCTAssertTrue(l.wouldCauseTimeTie("b", voting: .isha))
+        XCTAssertFalse(l.wouldCauseTimeTie("b", voting: .morning))
+    }
+
+    // MARK: - The host adds days
+
+    func testRemovingADayTakesItOffEveryonesPicks() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([2])])
+        XCTAssertEqual(l.removeDays([day(2)]).sorted(), ["a", "b"])
+        XCTAssertEqual(l.candidateDates, [day(1)])
+        XCTAssertEqual(l.availableMembers(on: day(1)), ["a"])
+        XCTAssertTrue(l.hasSharedAvailability("a"))
+        XCTAssertFalse(l.hasSharedAvailability("b"))
+    }
+
+    func testAddedDaysKeepEarlierAnswersAndAskMembersToLookAgain() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.addDays(times([2, 1]))
+        XCTAssertEqual(l.candidateDates, [day(1), day(2)])
+        XCTAssertEqual(l.availability["b"], times([1]))
+        XCTAssertEqual(l.availability["a"], times([1])) // the host picks new days with "Change my picks"
+        XCTAssertEqual(l.waitingForAvailability, ["b"])
+        XCTAssertEqual(l.addedDays, [day(2)])
+    }
+
+    // MARK: - Children
+
+    func testEveryoneInTheLammahIsCountedAsComing() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.childrenCount = ["b": 2]
+        XCTAssertEqual(l.attendingIds, ["a", "b"])
+        XCTAssertEqual(l.childrenComing, 2)
+    }
+
+    // MARK: - The last vote
+
+    private func voting(_ candidates: [Int], _ votes: [String: Int], people: [String]) -> Lammah {
+        var l = lammah(candidates: candidates, answers: ["a": times(candidates)])
+        l.participantIds = people
+        l.stage = .dateVote
+        l.dateVotes = votes.mapValues(day)
+        return l
+    }
+
+    func testTheLastVoterCannotCauseATie() {
+        let l = voting([1, 2], ["a": 1, "b": 1, "c": 2], people: ["a", "b", "c", "d"])
+        XCTAssertTrue(l.wouldCauseTie("d", voting: day(2)))
+        XCTAssertFalse(l.wouldCauseTie("d", voting: day(1)))
+    }
+
+    func testWithThreeOptionsOnlyAChoiceThatLeavesATieIsBlocked() {
+        let l = voting([1, 2, 3], ["a": 1, "b": 2], people: ["a", "b", "c"])
+        XCTAssertTrue(l.wouldCauseTie("c", voting: day(3)))
+        XCTAssertFalse(l.wouldCauseTie("c", voting: day(1)))
+        XCTAssertFalse(l.wouldCauseTie("c", voting: day(2)))
+    }
+
+    func testSomeoneWhoIsNotLastIsNotBlocked() {
+        let l = voting([1, 2], ["a": 1], people: ["a", "b", "c"])
+        XCTAssertFalse(l.wouldCauseTie("b", voting: day(2)))
+    }
+
+    func testTheLeadingDayIsSelectedBeforeAVoteThatCouldTie() {
+        var l = voting([1, 2], ["a": 1, "b": 1, "c": 2], people: ["a", "b", "c", "d"])
+        XCTAssertEqual(l.daySelectedBeforeLastVote, day(1))
+        l.settleDateVote()
+        XCTAssertEqual(l.confirmedDate, day(1))
+    }
+
+    func testTheLastPersonStillVotesWhenTheyCannotCauseATie() {
+        let ahead = voting([1, 2], ["a": 1, "b": 1], people: ["a", "b", "c"])
+        XCTAssertNil(ahead.daySelectedBeforeLastVote)
+        let level = voting([1, 2], ["a": 1, "b": 2], people: ["a", "b", "c"])
+        XCTAssertNil(level.daySelectedBeforeLastVote)
+    }
+
+    // MARK: - A day that doesn't suit
+
+    func testADayAddedLaterIsNotCountedAsUnsuitable() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1])])
+        XCTAssertFalse(l.dayDoesNotSuit("a", day(1)))
+        XCTAssertTrue(l.dayDoesNotSuit("a", day(2)))
+        l.rememberAskedDays()
+        l.candidateDates = [day(1), day(3)]
+        XCTAssertFalse(l.dayDoesNotSuit("a", day(3)))
+        XCTAssertTrue(l.dayDoesNotSuit("a", day(2)))
     }
 
     func testApplyingAgreementConfirmsTheDayAndMovesToThePlace() {
@@ -207,16 +470,19 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - Live groups
 
-    func testLiveGroupIsForTheHostAndGoesADayAfterTheLammahEnds() {
+    func testLiveGroupIsForEveryMemberAndGoesThreeDaysAfterTheLammah() {
         var l = dateVote(votes: [:])
         l.confirmDay(day(2))
         let host = l.hostId
-        XCTAssertEqual(LammahLiveGroup.groups(from: [l], hostId: host, now: day(2)).first?.personIds,
+        let member = l.memberIds.first { $0 != host } ?? ""
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], userId: host, now: day(2)).first?.personIds,
                        l.memberIds.filter { $0 != host })
-        // Still there during the day after, gone once 24 hours have passed.
-        XCTAssertEqual(LammahLiveGroup.groups(from: [l], hostId: host, now: day(3)).count, 1)
-        XCTAssertTrue(LammahLiveGroup.groups(from: [l], hostId: host, now: day(4)).isEmpty)
-        XCTAssertTrue(LammahLiveGroup.groups(from: [l], hostId: "someone-else", now: day(2)).isEmpty)
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], userId: member, now: day(2)).first?.personIds,
+                       l.memberIds.filter { $0 != member })
+        // The Lammah is on day 2: still there on day 5, gone on day 6.
+        XCTAssertEqual(LammahLiveGroup.groups(from: [l], userId: host, now: day(5)).count, 1)
+        XCTAssertTrue(LammahLiveGroup.groups(from: [l], userId: host, now: day(6)).isEmpty)
+        XCTAssertTrue(LammahLiveGroup.groups(from: [l], userId: "someone-else", now: day(2)).isEmpty)
     }
 
     // MARK: - Times that can be picked
@@ -322,6 +588,43 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.stage, .dateVote)
     }
 
+    func testTheLeadingPlaceIsSelectedBeforeAVoteThatCouldTie() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2"])
+        XCTAssertEqual(l.venueSelectedBeforeLastVote, "v1")
+        l.settleVenueVote()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+    }
+
+    func testTheLastVoterCannotTieThePlaces() {
+        let l = venueVote(votes: ["a": "v1", "b": "v2", "c": "v3"])
+        XCTAssertFalse(l.wouldCauseVenueTie("d", voting: "v1"))
+        XCTAssertNil(l.venueSelectedBeforeLastVote)
+        let leading = venueVote(votes: ["a": "v1", "b": "v1", "c": "v2"])
+        XCTAssertTrue(leading.wouldCauseVenueTie("d", voting: "v2"))
+    }
+
+    func testTheLastAnswerCannotBeNoPreferenceWhenThatLeavesATie() {
+        var l = venueVote(votes: [:])
+        l.venueSkippedIds = ["a", "b", "c"]
+        XCTAssertTrue(l.wouldCauseVenueTie("d", voting: nil))
+        XCTAssertFalse(l.wouldCauseVenueTie("d", voting: "v1"))
+    }
+
+    func testSomeoneNotSureIsNotAskedToVoteOnThePlace() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1"])
+        l.skippedIds = ["d"]
+        XCTAssertEqual(l.askedToVoteIds, ["a", "b", "c"])
+        XCTAssertTrue(l.waitingForVenueVote.isEmpty)
+    }
+
+    func testSomeoneWithNoPreferenceIsNotWaitedFor() {
+        var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1"])
+        l.venueSkippedIds = ["d"]
+        XCTAssertTrue(l.waitingForVenueVote.isEmpty)
+        l.settleVenueVote()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+    }
+
     func testPlaceVoteWithAClearWinnerIsConfirmedByTheApp() {
         var l = venueVote(votes: ["a": "v1", "b": "v1", "c": "v1", "d": "v2"])
         l.settleVenueVote()
@@ -389,7 +692,7 @@ final class LammahPlanningTests: XCTestCase {
         l.finalisedAt = .now
         XCTAssertTrue(l.sharesVisible)
         l.attendance = ["a": true]
-        XCTAssertFalse(l.sharesVisible)                     // someone has not answered
+        XCTAssertTrue(l.sharesVisible)                      // a late joiner doesn't hide them
         XCTAssertEqual(l.waitingForAttendance, ["b"])
     }
 
@@ -428,8 +731,7 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - Invite limits
 
-    func testInviteLimitsAreThreeToFifty() {
-        XCTAssertEqual(LammahRules.minInvites, 3)
+    func testThereIsAnInviteMaximumButNoMinimum() {
         XCTAssertEqual(LammahRules.maxInvites, 50)
     }
 }

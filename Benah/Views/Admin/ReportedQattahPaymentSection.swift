@@ -2,17 +2,22 @@
 // Sarah Aljannusani (30 Dec): "The payment" in AdminReportDetailView for a report opened from a
 // Qattah payment, like the Jam'iya one (ReportedPaymentSection). Only the admin who took the
 // report sees the reference and screenshot (the security rules check the report too).
-// Only the host answers a Qattah payment, so here it's only to look at.
+// The host answers a Qattah payment; when they don't (or members disagree), the admin who took
+// the report decides from the proof (31 Dec, Sarah), like a Jam'iya payment.
 
 import SwiftUI
 
 struct ReportedQattahPaymentSection: View {
     let report: Report
-    let group: AdminGroup?
+    @Binding var group: AdminGroup?
 
     @Environment(AppSession.self) private var session
     @State private var proof: QattahPaymentProof?
     @State private var proofFailed = false
+    @State private var asksReceived = false
+    @State private var asksNotReceived = false
+    @State private var isWorking = false
+    @State private var problem: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var qattah: Qattah? {
@@ -69,13 +74,50 @@ struct ReportedQattahPaymentSection: View {
         } else {
             ProgressView().frame(maxWidth: .infinity)
         }
-        if payment.status == .sent {
-            quiet("Only the host can say if it arrived. You can remind the host, warn, or restrict.")
+        if let problem { quiet(problem) }
+        let host = names.name(qattah.hostId)
+        let mine = session.currentUser?.id
+        if report.status == .open, report.handlerId == mine, report.isLinkedToPayment,
+           let mine, AdminService.canDecide(payment, in: qattah, admin: mine) {
+            Button("\(host) received it") { asksReceived = true }
+                .disabled(isWorking)
+                .alert("\(host) received it?", isPresented: $asksReceived) {
+                    Button("Yes, received") { Task { await decide(true) } }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("The payment will count as paid. Both of them are told. You can't undo this.")
+                }
+            Button("\(host) didn't receive it") { asksNotReceived = true }
+                .disabled(isWorking)
+                .alert("\(host) didn't receive it?", isPresented: $asksNotReceived) {
+                    Button("Not received", role: .destructive) { Task { await decide(false) } }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("\(names.name(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
+                }
+        } else if payment.status == .sent, report.handlerId == mine {
+            quiet("You're part of this payment or host this Qattah, so another admin has to decide. Give the report back.")
+        }
+    }
+
+    private func decide(_ received: Bool) async {
+        guard let service = session.adminService else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            group = AdminGroup(source: .qattah(try await service.decideQattah(report, received: received)))
+            problem = nil
+        } catch {
+            problem = (error as? AdminError)?.errorDescription ?? "Couldn't save your decision. Try again."
+            if let latest = await service.group(for: report) { group = latest }
         }
     }
 
     private func status(of payment: QattahPayment, in qattah: Qattah) -> String {
         let host = names.name(qattah.hostId)
+        if let by = payment.answeredBy, by != qattah.hostId {
+            return "Benah's team decided it \(payment.status == .confirmed ? "was" : "wasn't") received"
+        }
         return switch payment.status {
         case .sent: "\(host) hasn't answered yet"
         case .confirmed: "\(host) said it was received"

@@ -106,3 +106,40 @@ final class QattahPaymentWaitingTests: XCTestCase {
             Money(fils: 3000), for: ["a": ReceiptItem.partsPerPiece], by: "host", in: &q))
     }
 }
+
+/// The admin who took a report about a Qattah payment decides it (31 Dec, Sarah).
+final class QattahAdminDecisionTests: XCTestCase {
+    private func split(with payment: QattahPayment) -> Qattah {
+        var q = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "host", participantIds: ["host", "bob"])
+        q.total = Money(dinars: 20)
+        q.shares = ["host": Money(dinars: 10), "bob": Money(dinars: 10)]
+        q.paid = ["host": Money(dinars: 10)]
+        q.payments = [payment.id: payment]
+        return q
+    }
+    private let payment = QattahPayment(id: "p1", payerId: "bob", amount: Money(dinars: 10), method: .benefitPay,
+                                        status: .sent, sentAt: .now)
+
+    func testReceivedCountsAsPaid() throws {
+        var q = split(with: payment)
+        try AdminService.decidingQattah("p1", received: true, by: "admin", at: .now, in: &q)
+        XCTAssertEqual(q.payments?["p1"]?.status, .confirmed)
+        XCTAssertEqual(q.payments?["p1"]?.answeredBy, "admin")
+        XCTAssertEqual(q.paid["bob"], Money(dinars: 10))
+        XCTAssertEqual(q.lastPaymentId, "p1")
+    }
+
+    func testNotReceivedChangesOnlyTheAnswer() throws {
+        var q = split(with: payment)
+        try AdminService.decidingQattah("p1", received: false, by: "admin", at: .now, in: &q)
+        XCTAssertEqual(q.payments?["p1"]?.status, .rejected)
+        XCTAssertNil(q.paid["bob"])
+    }
+
+    func testTheHostOrPayerCannotDecideAsAdmin() {
+        let q = split(with: payment)
+        XCTAssertFalse(AdminService.canDecide(payment, in: q, admin: "host"))
+        XCTAssertFalse(AdminService.canDecide(payment, in: q, admin: "bob"))
+        XCTAssertTrue(AdminService.canDecide(payment, in: q, admin: "admin"))
+    }
+}

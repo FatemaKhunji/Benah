@@ -425,6 +425,85 @@ final class AdminService {
         return jamiya
     }
 
+    // MARK: - A reported Qattah payment (31 Dec, Sarah)
+
+    /// Like a Jam'iya payment: the host didn't answer (or members disagree), so the admin who
+    /// took the report decides from the proof. "Received" counts it as paid and saves its receipt.
+    func decideQattah(_ report: Report, received: Bool, now: Date = .now) async throws -> Qattah {
+        guard report.module == .qattah, let qattahId = report.groupId, let paymentId = report.paymentId else {
+            throw AdminError.blocked("This report isn't about a payment.")
+        }
+        try await checkIsMine(report)
+        let myId = admin.id
+        let path = "\(FirestorePath.qattahs)/\(qattahId)"
+        guard let current = try await store.get(Qattah.self, at: path),
+              let payment = current.payments?[paymentId] else {
+            throw AdminError.blocked("This payment isn't there any more.")
+        }
+        guard Self.canDecide(payment, in: current, admin: myId) else {
+            throw AdminError.blocked(payment.status == .sent
+                ? "You're part of this payment or host this Qattah, so another admin has to decide."
+                : "This payment was answered meanwhile. Nothing was changed.")
+        }
+        let edit: @Sendable (inout Qattah) throws -> Void = { qattah in
+            try Self.decidingQattah(paymentId, received: received, by: myId, at: now, in: &qattah)
+        }
+        let saved: Qattah
+        if received {
+            // The receipt keeps the reference and screenshot, as when the host confirms.
+            let proof = payment.hasProof
+                ? try? await store.get(QattahPaymentProof.self, at: FirestorePath.qattahPaymentProof(qattahId, paymentId))
+                : nil
+            let receipt = PaymentRecord(id: paymentId, payerId: payment.payerId, amount: payment.amount,
+                                        method: payment.method, module: .qattah, groupId: qattahId,
+                                        status: .succeeded, recordedBy: myId,
+                                        reference: proof?.reference, screenshotBase64: proof?.imageBase64)
+            saved = try await store.update(Qattah.self, at: path,
+                                           alsoCreating: BatchWrite(path: "\(FirestorePath.payments)/\(paymentId)", value: receipt),
+                                           edit)
+        } else {
+            saved = try await store.update(Qattah.self, at: path, edit)
+        }
+        let payer = await name(of: payment.payerId), host = await name(of: saved.hostId)
+        let link = QattahPaymentService.paymentReference(paymentId)
+        try? await notifications.send(to: [payment.payerId], kind: received ? .paymentReceived : .paymentDue, module: .qattah,
+                                      title: "Benah's team decided \(Self.first(host)) \(received ? "received" : "didn't receive") your payment",
+                                      body: received ? saved.title : "Check it, then record it again · \(saved.title)",
+                                      groupId: saved.id, referenceId: link, from: myId)
+        try? await notifications.send(to: [saved.hostId], kind: .paymentReceived, module: .qattah,
+                                      title: "Benah's team decided you \(received ? "received" : "didn't receive") \(Self.first(payer))'s payment",
+                                      body: saved.title, groupId: saved.id, referenceId: link, from: myId)
+        await log(.decidePayment, target: .qattah, id: saved.id, name: saved.title, personId: payment.payerId, personName: payer,
+                  note: "\(received ? "Received" : "Not received") by \(host), \(payment.amount.formatted())")
+        return saved
+    }
+
+    /// Only a payment nobody answered yet, never by the host or the payer.
+    nonisolated static func canDecide(_ payment: QattahPayment, in qattah: Qattah, admin: String) -> Bool {
+        payment.status == .sent && ![qattah.hostId, payment.payerId].contains(admin)
+    }
+
+    nonisolated static func decidingQattah(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
+                                           in qattah: inout Qattah) throws {
+        guard var p = qattah.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
+        guard canDecide(p, in: qattah, admin: adminId) else {
+            throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+        }
+        p.status = received ? .confirmed : .rejected
+        p.answeredAt = date
+        p.answeredBy = adminId
+        qattah.payments?[paymentId] = p
+        qattah.paymentEdited = paymentId
+        if received {
+            let have = qattah.paid[p.payerId] ?? .zero
+            if let share = qattah.shares[p.payerId], have + p.amount > share {
+                throw AdminError.blocked("This is more than they owe. Nothing was changed.")
+            }
+            qattah.paid[p.payerId] = have + p.amount
+            qattah.lastPaymentId = paymentId
+        }
+    }
+
     nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
                                      in jamiya: inout Jamiya) throws {
         guard var payment = jamiya.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }

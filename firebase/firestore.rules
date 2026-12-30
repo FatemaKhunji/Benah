@@ -1091,10 +1091,8 @@ service cloud.firestore {
 
     // ---------- Payments (simulated: no real money) ----------
     match /payments/{paymentId} {
-      // Your own payments; a list query must filter on payerId == me. A Qattah host also
-      // reads the receipts they saved (recordedBy == me), for "Received" in Payment history.
-      allow read: if signedIn() && (resource.data.payerId == uid()
-                                    || resource.data.get('recordedBy', '') == uid() || isAdmin());
+      // Your own payments; a list query must filter on payerId == me.
+      allow read: if signedIn() && (resource.data.payerId == uid() || isAdmin());
       // Your own payment, for a real amount. A Qattah receipt is saved in the same
       // transaction as the Qattah's `paid[you]` going up by exactly this amount, into a
       // Qattah you're in that is still open (see memberPays).
@@ -1104,8 +1102,22 @@ service cloud.firestore {
         && request.resource.data.amount <= 10000000 // BHD 10,000 at most (Qattah.maximum)
         && ((request.resource.data.payerId == uid()
              && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
-            || isCashReceipt() || isConfirmedReceipt(paymentId));
+            || isCashReceipt() || isConfirmedReceipt(paymentId) || isAdminDecidedReceipt(paymentId));
       allow update, delete: if false;
+    }
+    // The admin who took a report about a Qattah payment decided it was received (31 Dec,
+    // Sarah): its receipt, saved with that answer. Never the admin's own or their Qattah.
+    function isAdminDecidedReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return isAdmin() && p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId != uid()
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].answeredBy == uid()
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount
+        && (tookReportBy(p.payerId, p.groupId, paymentId) || tookReportBy(get(q).data.hostId, p.groupId, paymentId));
     }
     // The host saves the receipt of a payment they just confirmed (see answersQattahPayment).
     function isConfirmedReceipt(paymentId) {
@@ -1222,7 +1234,9 @@ service cloud.firestore {
       return request.resource.data.get(m + 'Paused', false) != true
         && (!(pz.get('create', false) == true || pz.get('join', false) == true)
             || (resource != null && resource.data.get(m + 'Pause', {}) == pz)
-            || (pz.get('until', null) != null && pz.until <= request.time + duration.value(65, 'm')));
+            || (pz.get('until', null) != null && pz.until <= request.time + duration.value(65, 'm')
+                // ... and only for new accounts: stopping everyone is the super admin's (31 Dec, Sarah).
+                && pz.get('scope', 'everyone') == 'newAccounts'));
     }
     match /announcements/{announcementId} {
       allow read: if signedIn();

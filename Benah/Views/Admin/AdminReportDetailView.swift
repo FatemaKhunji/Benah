@@ -276,7 +276,7 @@ struct AdminReportDetailView: View {
         }
         if report.handlerId != nil, report.handlerId == myId {
             ReportedPaymentSection(report: report, group: $group)
-            ReportedQattahPaymentSection(report: report, group: group)
+            ReportedQattahPaymentSection(report: report, group: $group)
             if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
         } else if report.handlerId == nil, report.paymentId != nil {
             Text("Take this report to see the payment.").foregroundStyle(Color.benah.textSecondary)

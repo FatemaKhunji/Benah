@@ -19,8 +19,6 @@ struct QattahRow: Identifiable, Hashable {
     }
 
     let qattah: Qattah
-    /// The type, and for a member who it's from: "Equal split", "From Maryam · Receipt".
-    let subtitle: String
     /// The big amount: "BHD 12.000". nil = only `note` is shown.
     let amount: String?
     /// What it is: "of 24.000", "your share", "Choose what you had and pay".
@@ -66,7 +64,7 @@ final class QattahHomeViewModel {
     private(set) var invitations: [Qattah] = []
 
     private let session: AppSession
-    /// userId → full name, so rows can say "From Maryam Ali".
+    /// userId → full name, so an invitation can say who it's from.
     private var names: MemberNames { MemberNames.shared }
 
     init(session: AppSession) {
@@ -111,7 +109,6 @@ final class QattahHomeViewModel {
             let isHost = qattah.hostId == uid
             let money = money(for: qattah, uid: uid)
             let row = QattahRow(qattah: qattah,
-                                subtitle: subtitle(for: qattah, uid: uid),
                                 amount: money.amount, note: money.note,
                                 badge: badge(for: qattah, uid: uid),
                                 isFinished: qattah.isFinished)
@@ -180,11 +177,6 @@ final class QattahHomeViewModel {
 
     // MARK: - Card text
 
-    private func subtitle(for qattah: Qattah, uid: String) -> String {
-        let kind = Self.kindLabel(qattah)
-        return qattah.hostId == uid ? kind : "From \(names.names[qattah.hostId] ?? "the host") · \(kind)"
-    }
-
     /// The money line: the host sees what came in, a member sees their own share.
     private func money(for qattah: Qattah, uid: String) -> (amount: String?, note: String) {
         let collected = qattah.collected.formatted()
@@ -199,17 +191,6 @@ final class QattahHomeViewModel {
                 return (nil, qattah.isFinished ? "You didn't choose anything" : "Choose what you had and pay")
             }
             return ((qattah.shares[uid] ?? .zero).formatted(), qattah.hasPaid(uid) ? "you paid" : "your share")
-        }
-    }
-
-    private static func kindLabel(_ qattah: Qattah) -> String {
-        if qattah.linkedLammahId != nil { return "Lammah costs" }
-        switch qattah.kind {
-        case .equal: return "Equal split"
-        case .custom: return "Custom split"
-        case .target: return "Target collection"
-        case .flexible: return "Flexible collection"
-        case .itemised: return "Receipt"
         }
     }
 

@@ -121,7 +121,8 @@ struct PeopleCircles: View {
                 }
             }
         }
-        .accessibilityHidden(true) // the count is written next to them
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ids.count == 1 ? "1 participant" : "\(ids.count) participants")
     }
 
     /// The card's colour around each circle, so they stay apart.

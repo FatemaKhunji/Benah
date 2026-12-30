@@ -367,8 +367,10 @@ private struct QattahDetailContent: View {
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             Spacer(minLength: Space.s4)
-            StatusBadge(qattah.isFinished ? "Closed" : "Open", tone: qattah.isFinished ? .neutral : .success)
-                .fixedSize()
+            if qattah.isFinished {
+                StatusBadge("Closed", tone: .neutral)
+                    .fixedSize()
+            }
         }
         .benahCard()
         .accessibilityElement(children: .combine)
@@ -525,14 +527,13 @@ private struct QattahDetailContent: View {
             QattahCardTitle(title: "Participants", count: qattah.participantIds.count)
             ForEach(orderedPeople, id: \.self) { id in
                 SwipeActionsRow(actions: cashAction(for: id)) { personRow(id) }
-                Divider()
+                // A collection has no note below, so no line after the last person.
+                if isSplit || id != orderedPeople.last { Divider() }
             }
             if isPicking {
                 note("Everyone chooses what they had and pays straight away.")
             } else if viewModel.isHost && isSplit && viewModel.isOpen && !viewModel.unpaidIds.isEmpty {
                 note("Swipe left on a person to mark a cash payment.")
-            } else if !isSplit {
-                note("Contributions are voluntary.")
             }
         }
         .benahCard()
@@ -555,8 +556,9 @@ private struct QattahDetailContent: View {
                             count: qattah.items.count)
             if isPicking && viewModel.isOpen {
                 note("Choose how many you had. Shared one? Tap Share and pick your part.")
-                note(viewModel.isHost ? "You paid the bill, so there's nothing to pay: just confirm what you had."
-                                      : "Your price includes your part of VAT, service and discount. You can add more items later.")
+                if !viewModel.isHost {
+                    note("Your price includes your part of VAT, service and discount. You can add more items later.")
+                }
             }
             ForEach(qattah.items) { item in
                 VStack(alignment: .leading, spacing: Space.s8) {

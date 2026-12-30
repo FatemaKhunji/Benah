@@ -36,7 +36,6 @@ private struct QattahCardSkeleton: View {
             SkeletonBlock(height: 6, cornerRadius: 3)
             HStack(spacing: Space.s4) {
                 ForEach(0..<3, id: \.self) { _ in SkeletonBlock(width: 24, height: 24, cornerRadius: 12) }
-                SkeletonBlock(width: 90, height: 12)
                 Spacer(minLength: Space.s4)
                 SkeletonBlock(width: 48, height: 24, cornerRadius: 12)
             }

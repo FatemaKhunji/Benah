@@ -135,14 +135,15 @@ struct QattahHomeView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 // Same envelope as the Lammah and Jam'iya tabs.
-                InvitationsButton(count: viewModel?.invitations.count ?? 0) { showInvitations = true }
+                InvitationsButton(count: viewModel?.invitations.count ?? 0,
+                                  tint: Color.benah.qattah, fill: Color.benah.qattahTint) { showInvitations = true }
                 // Hidden while the empty screen shows its big "Start a Qattah" button.
                 if showsPlus {
                     Button { showNewQattah = true } label: {
                         BenahIconView(.plus, size: 18)
-                            .foregroundStyle(Color.benah.brandNavy)
+                            .foregroundStyle(Color.benah.qattah)
                             .frame(width: 36, height: 36)
-                            .background(Color.benah.brandNavyTint, in: Circle())
+                            .background(Color.benah.qattahTint, in: Circle())
                             .frame(width: 44, height: 44) // bigger tap area
                             .contentShape(Rectangle())
                     }
@@ -268,9 +269,19 @@ struct QattahHomeView: View {
             }
         } label: {
             BenahIconView(.sliders, size: 18)
-                .foregroundStyle(filter == .all ? Color.benah.brandNavy : Color.benah.qattah)
+                .foregroundStyle(Color.benah.qattah)
                 .frame(width: 36, height: 36)
-                .background(filter == .all ? Color.clear : Color.benah.qattahTint, in: Circle())
+                .background(Color.benah.qattahTint, in: Circle())
+                // A dot while some Qattahs are filtered out, like the Jam'iya tab.
+                .overlay(alignment: .topTrailing) {
+                    if filter != .all {
+                        Circle().fill(Color.benah.qattah)
+                            .frame(width: 10, height: 10)
+                            .padding(2)
+                            .background(Color.benah.bgCanvas, in: Circle())
+                            .offset(x: 2, y: -2)
+                    }
+                }
                 .frame(width: 44, height: 36)
                 .contentShape(Rectangle())
         }
@@ -359,17 +370,10 @@ struct QattahCard: View {
                     QattahBar(percent: percent)
                 }
                 HStack(spacing: Space.s8) {
-                    HStack(spacing: Space.s8) {
-                        PeopleCircles(ids: qattah.peopleCounted)
-                        Text(qattah.peopleText)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    // Opens the list; the rest of the card opens the Qattah.
-                    .contentShape(Rectangle().inset(by: -8)) // easier to tap
-                    .onTapGesture(perform: onPeople)
+                    PeopleCircles(ids: qattah.peopleCounted)
+                        // Opens the list; the rest of the card opens the Qattah.
+                        .contentShape(Rectangle().inset(by: -8)) // easier to tap
+                        .onTapGesture(perform: onPeople)
                     Spacer(minLength: Space.s4)
                     pill
                 }
@@ -398,7 +402,7 @@ struct QattahCard: View {
                 Text(qattah.title)
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
-                Text(row.subtitle)
+                Text(qattah.kind.title)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }

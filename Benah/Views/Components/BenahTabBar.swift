@@ -1,6 +1,7 @@
 // BenahTabBar.swift
 // The floating "glass" tab bar at the bottom of the main screens.
-// Five tabs: Home, Jam'iya, Lammah, Qattah, Profile. One navy-tint pill marks the active tab:
+// Five tabs: Home, Jam'iya, Lammah, Qattah, Profile. One pill marks the active tab,
+// in that module's own colour (navy for Home and Profile):
 // a tap glides it over, and a finger sliding along the bar carries it with it. The page opens on release.
 //
 // 📘 Learning note
@@ -33,6 +34,20 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .profile: .user
         }
     }
+
+    /// nil for Home and Profile, which use the brand navy.
+    private var module: Module? {
+        switch self {
+        case .home, .profile: nil
+        case .jamiya: .jamiya
+        case .lammah: .lammah
+        case .qattah: .qattah
+        }
+    }
+
+    /// The icon and text while this tab is active, and the pill behind them.
+    var color: Color { module?.color ?? Color.benah.brandNavy }
+    var tint: Color { module?.tint ?? Color.benah.brandNavyTint }
 }
 
 /// Where the pill is, shared by the bars of all five tabs, so it carries on moving when the page changes.
@@ -147,6 +162,9 @@ struct BenahTabBar: View {
         return reduceMotion ? Double(motion.nearest.index) : motion.place.value(at: now)
     }
 
+    /// The tab under the pill: the open one, or the nearest while a finger slides.
+    private var active: AppTab { motion?.nearest ?? selection }
+
     private func bar(place: Double, lift: Double) -> some View {
         HStack(spacing: 0) {
             ForEach(tabs) { tab in item(tab) }
@@ -154,7 +172,10 @@ struct BenahTabBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(alignment: .leading) {
             // Under a finger the pill turns to glass.
-            Capsule().fill(Color.benah.brandNavyTint.opacity(1 - 0.5 * lift))
+            // Its colour follows the tab it is nearest to, also while sliding.
+            Capsule().fill(active.tint)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: active)
+                .opacity(1 - 0.5 * lift)
                 .background { if lift > 0.01 { Color.clear.glassEffect(.clear, in: .capsule).opacity(lift) } }
                 .frame(width: slot, height: 52)
                 .scaleEffect(1 + 0.1 * lift)
@@ -172,13 +193,13 @@ struct BenahTabBar: View {
     }
 
     private func item(_ tab: AppTab) -> some View {
-        let isActive = tab == (motion?.nearest ?? selection)
+        let isActive = tab == active
         return Button { choose(tab) } label: {
             VStack(spacing: 2) {
                 BenahIconView(tab.icon, size: 22)
                 Text(tab.title).benahFont(.labelS).lineLimit(1)
             }
-            .foregroundStyle(isActive ? Color.benah.brandNavy : Color.benah.textSecondary)
+            .foregroundStyle(isActive ? tab.color : Color.benah.textSecondary)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isActive)
             .frame(maxWidth: .infinity)
             .frame(height: 52)

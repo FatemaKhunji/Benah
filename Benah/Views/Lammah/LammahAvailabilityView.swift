@@ -447,7 +447,7 @@ struct LammahAvailabilityView: View {
         let everyone = lammah.everyoneIsFree(onAll: tied)
         LammahPopupHeader(
             title: "It's a draw",
-            message: "\(tied.map(\.lammahShortDay).joined(separator: " and ")) were picked by the same number of people"
+            message: "\(tied.map { lammah.dayAndTime($0) }.joined(separator: " and ")) were picked by the same number of people"
                 + (everyone ? ", and they suit everyone." : ". They don't suit everyone.")
                 + (lammah.canVoteOnDraw ? "" : " There are more days than voters, so there's no vote."))
         if lammah.canVoteOnDraw {
@@ -531,7 +531,9 @@ struct LammahAvailabilityView: View {
                            selectedLegend: "Your choice",
                            availableLegend: "Can be chosen",
                            pickCount: { lammah.countedPickers(on: $0).count })
-            if tied.contains(where: { !notFree(on: $0).isEmpty }) { notFreeCard(tied) }
+            if tied.contains(where: { !notFree(on: $0).isEmpty || lammah.leadingParts(on: $0).isTimeSet }) {
+                notFreeCard(tied)
+            }
         }
     }
 
@@ -539,6 +541,11 @@ struct LammahAvailabilityView: View {
     private func notFree(on day: Date) -> [String] {
         let free = Set(lammah.availableMembers(on: day))
         return lammah.memberIds.filter { !free.contains($0) }
+    }
+
+    /// Not free on `day`, or free but not at the time that day drew on.
+    private func notFreeThen(_ day: Date) -> [String] {
+        lammah.memberIds.filter { notFree(on: day).contains($0) || lammah.missedTime($0, on: day) != nil }
     }
 
     /// The question before the host's Submit: what is being chosen and who it doesn't suit.
@@ -566,16 +573,16 @@ struct LammahAvailabilityView: View {
     /// open in their own list, however many there are.
     private func notFreeCard(_ days: [Date]) -> some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            Text("Not free")
+            Text(days.contains { !notFreeThen($0).isEmpty } ? "Not free" : "Tied days")
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(days.sorted(), id: \.self) { day in
-                let count = notFree(on: day).count
+                let count = notFreeThen(day).count
                 HStack(spacing: Space.s12) {
                     LammahDayTile(day: day, isMine: false)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(day.lammahShortDay)
+                        Text(lammah.dayAndTime(day))
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textPrimary)
                         Text(count == 0 ? "Everyone is free" : "\(count) not free")
@@ -791,7 +798,7 @@ struct LammahAvailabilityView: View {
             BottomActionBar {
                 Button {
                     guard let day = drawPick else { return }
-                    unsuitable = confirmChoice(day.lammahShortDay, notFree: notFree(on: day)) { await chooseDrawDay() }
+                    unsuitable = confirmChoice(lammah.dayAndTime(day), notFree: notFreeThen(day)) { await chooseDrawDay() }
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Submit") }
                 }

@@ -408,7 +408,7 @@ extension LammahService {
             guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
             let leftOut = lammah.membersWithNone(of: lammah.availabilityDrawDays)
             lammah.movedOnWithoutIds = leftOut.isEmpty ? nil : leftOut
-            lammah.confirmDay(day)
+            lammah.confirmDay(day, parts: lammah.leadingParts(on: day))
         }
         await notifyDateSet(day, lammah: lammah)
     }
@@ -646,7 +646,7 @@ extension LammahService {
                          body: next, lammah: lammah)
         } else if !lammah.dateVoteTieDays.isEmpty {
             // Tied: only the host is told, because only the host chooses.
-            let days = lammah.dateVoteTieDays.map(\.lammahShortDay).joined(separator: " and ")
+            let days = lammah.dateVoteTieDays.map { lammah.dayAndTime($0) }.joined(separator: " and ")
             await notify([lammah.hostId], kind: .voteResults, title: "It's a tie in \(lammah.title)",
                          body: "\(days) have the same votes. Choose one.", lammah: lammah)
         }
@@ -662,7 +662,7 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .dateVote,
                   lammah.dateVoteTieDays.map(BenahTime.startOfDay).contains(day) else { throw LammahError.wrongStage }
-            lammah.confirmDay(day)
+            lammah.confirmDay(day, parts: lammah.leadingParts(on: day))
         }
         await notifyDateSet(day, lammah: lammah)
     }

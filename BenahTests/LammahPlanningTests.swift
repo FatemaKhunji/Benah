@@ -113,6 +113,18 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertTrue(l.canVoteOnTime)
     }
 
+    func testTiedDaysCarryTheTimeThatWasPickedMost() {
+        let l = lammah(candidates: [1, 2], answers: [
+            "a": times([1], [.asr]) + times([2], [.isha]),
+            "b": times([1], [.asr]) + times([2], [.isha]),
+            "c": times([1], [.asr]) + times([2], [.dhuhr])
+        ])
+        XCTAssertEqual(l.leadingParts(on: day(1)), [.asr])
+        XCTAssertEqual(l.leadingParts(on: day(2)), [.isha])
+        XCTAssertEqual(l.missedTime("c", on: day(2)), .isha)
+        XCTAssertNil(l.missedTime("a", on: day(2)))
+    }
+
     func testNoVoteWithMoreTiedDaysThanVoters() {
         let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
         XCTAssertFalse(two.canVoteOnDraw)

@@ -563,10 +563,35 @@ extension Lammah {
         }
     }
 
-    /// The times shown for a day on the vote: the ones everyone shares, else what was offered.
+    /// The time (or times) most people picked for `day`: the time a tied day stands for. All of
+    /// the offered times when nobody picked one.
+    func leadingParts(on day: Date) -> [DayPart] {
+        let start = BenahTime.startOfDay(day)
+        let lists = availableMembers(on: day).compactMap { id in
+            (availability[id] ?? []).first { BenahTime.startOfDay($0.day) == start }?.parts
+        }
+        let offered = offeredParts(on: day)
+        let counts = offered.map { part in lists.filter { $0.contains(part) }.count }
+        guard let top = counts.max(), top > 0 else { return offered }
+        return zip(offered, counts).filter { $0.1 == top }.map(\.0)
+    }
+
+    /// "Thu 31 Dec · Isha", or only the day when no time was picked.
+    func dayAndTime(_ day: Date) -> String {
+        let parts = leadingParts(on: day)
+        return parts.isTimeSet ? "\(day.lammahShortDay) · \(parts.summary)" : day.lammahShortDay
+    }
+
+    /// The day's time, when they picked other times for that day and not this one.
+    func missedTime(_ userId: String, on day: Date) -> DayPart? {
+        let parts = leadingParts(on: day)
+        guard parts.isTimeSet, parts.allSatisfy({ timeNotGiven(userId, $0, on: day) }) else { return nil }
+        return parts.first
+    }
+
+    /// The times shown for a day on the vote.
     func voteTimes(on day: Date) -> DayTimes {
-        let shared = sharedParts(on: day)
-        return DayTimes(day: BenahTime.startOfDay(day), parts: shared.isEmpty ? offeredParts(on: day) : shared)
+        DayTimes(day: BenahTime.startOfDay(day), parts: leadingParts(on: day))
     }
 
     /// Acts on `datePlan` once everyone has answered: confirms the one day everyone agrees on,
@@ -633,7 +658,7 @@ extension Lammah {
         }
         // One vote left that could level the lead: the leading day is selected now.
         if let day = daySelectedBeforeLastVote {
-            confirmDay(day)
+            confirmDay(day, parts: leadingParts(on: day))
             return
         }
         // Invited people who haven't joined yet still get to vote, so nothing is decided before they do.
@@ -642,7 +667,7 @@ extension Lammah {
         let options = dateVoteOptions
         guard let top = options.first, top.votes > 0,
               options.filter({ $0.votes == top.votes }).count == 1 else { return }
-        confirmDay(top.day)
+        confirmDay(top.day, parts: leadingParts(on: top.day))
     }
 
     /// Same for the place vote: a clear winner is confirmed by the app, a tie is left to the host.

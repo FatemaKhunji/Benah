@@ -491,8 +491,10 @@ extension Lammah {
 
     /// A big clash in the times: more than half are free on a day, but no single time suits
     /// more than half. Nothing can be chosen or voted on: the host has to edit the free days.
+    /// Not when everyone is free on one day at different times: those times can be voted on.
     var hasNoWorkableTime: Bool {
         guard needsHostDayDecision else { return false }
+        if case .timeClash = datePlan { return false }
         let members = membersWithDays
         let bestDay = candidateDates.map { day in availableMembers(on: day).filter(members.contains).count }.max() ?? 0
         return bestDay * 2 > members.count && bestTimeCount * 2 <= members.count

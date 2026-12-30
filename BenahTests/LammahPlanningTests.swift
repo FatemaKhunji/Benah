@@ -104,6 +104,15 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.hasNoWorkableTime)
     }
 
+    func testSameDaySplitBetweenTwoTimesOpensAVote() {
+        let l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.asr]),
+                                                  "c": times([1], [.isha]), "d": times([1], [.isha])])
+        XCTAssertEqual(l.timeClashDay, day(1))
+        XCTAssertEqual(l.timeOptions, [.asr, .isha])
+        XCTAssertFalse(l.hasNoWorkableTime)
+        XCTAssertTrue(l.canVoteOnTime)
+    }
+
     func testNoVoteWithMoreTiedDaysThanVoters() {
         let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
         XCTAssertFalse(two.canVoteOnDraw)

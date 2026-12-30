@@ -91,7 +91,10 @@ struct QattahPaymentCheckView: View {
             .navigationTitle("Confirm payment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { onDone() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { onDone() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                }
             }
             .alert("Confirm payment received", isPresented: $confirmReceipt) {
                 Button("Confirm") { Task { await answer(true) } }

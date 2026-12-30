@@ -68,6 +68,13 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse((l.staleAvailabilityIds ?? []).contains("a"))
     }
 
+    func testPlaceFirstCalendarsDoNotCountTheHost() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        XCTAssertEqual(l.countedPickers(on: day(1)).sorted(), ["a", "b"])
+        l.approach = .placeFirst
+        XCTAssertEqual(l.countedPickers(on: day(1)), ["b"])
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

@@ -74,6 +74,13 @@ extension Lammah {
         return memberIds.filter { $0 != hostId && !skipped.contains($0) && !free.contains($0) }
     }
 
+    /// Who the small numbers on the calendars count. In Place first the days are the host's
+    /// own offer, so only the members' picks are counted.
+    func countedPickers(on day: Date) -> [String] {
+        let free = availableMembers(on: day)
+        return approach == .placeFirst ? free.filter { $0 != hostId } : free
+    }
+
     var allAskedDates: [Date] { askedDates ?? candidateDates }
 
     /// Call before replacing `candidateDates`.

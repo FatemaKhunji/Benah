@@ -198,7 +198,7 @@ struct LammahAvailabilityView: View {
     /// Everyone else's saved picks, plus mine as it is on screen.
     private func pickCount(on day: Date) -> Int {
         let day = BenahTime.startOfDay(day)
-        let others = lammah.availableMembers(on: day).filter { $0 != myId }.count
+        let others = lammah.countedPickers(on: day).filter { $0 != myId }.count
         return others + (!answeredWithoutDays && days[day] != nil ? 1 : 0)
     }
 
@@ -530,7 +530,7 @@ struct LammahAvailabilityView: View {
                            onTap: { drawPick = BenahTime.startOfDay($0) },
                            selectedLegend: "Your choice",
                            availableLegend: "Can be chosen",
-                           pickCount: { lammah.availableMembers(on: $0).count })
+                           pickCount: { lammah.countedPickers(on: $0).count })
             if tied.contains(where: { !notFree(on: $0).isEmpty }) { notFreeCard(tied) }
         }
     }

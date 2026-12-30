@@ -1,6 +1,6 @@
 // BenahTabBar.swift
 // The floating "glass" tab bar at the bottom of the main screens.
-// Five tabs: Home, Jam'iya, Lammah, Qattah, Profile. One navy-tint pill marks the active tab:
+// Five tabs: Home, Jam'iya, Qattah, Lammah, Profile. One navy-tint pill marks the active tab:
 // a tap glides it over, and a finger sliding along the bar carries it with it. The page opens on release.
 //
 // 📘 Learning note
@@ -10,7 +10,7 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, jamiya, lammah, qattah, profile
+    case home, jamiya, qattah, lammah, profile
     var id: String { rawValue }
     var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 

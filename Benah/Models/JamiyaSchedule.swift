@@ -146,7 +146,7 @@ enum JamiyaListGroup: Equatable, Sendable {
 
 /// The filter button on the Jam'iya tab, with the same names as its sections.
 enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
-    case all = "All", needsAction = "Needs action", waiting = "Waiting to start"
+    case all = "All", needsAction = "Needs action", inProgress = "In progress", waiting = "Waiting to start"
     var id: Self { self }
 
     /// Shown when nothing matches.
@@ -154,6 +154,7 @@ enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .all: "No Jam'iyas yet"
         case .needsAction: "Nothing for you to do"
+        case .inProgress: "Nothing in progress"
         case .waiting: "Nothing waiting to start"
         }
     }
@@ -164,6 +165,8 @@ enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: true
         // Also when someone still owes me: I may have to remind them.
         case .needsAction: jamiya.needsAction(from: uid, swaps: swaps, now: now) || jamiya.hasMoneyOwed(for: uid, now: now)
+        // Finished but not settled is still in progress: only Completed takes it away.
+        case .inProgress: jamiya.status != .waiting && !jamiya.hasNotStartedYet(now: now) && !jamiya.isPutAway(for: uid, now: now)
         case .waiting: jamiya.status == .waiting || jamiya.hasNotStartedYet(now: now)
         }
     }
@@ -225,6 +228,8 @@ extension Jamiya {
     func canHaveSwaps(_ uid: String) -> Bool {
         guard let mine = turns[uid], canSwap(round: mine) else { return false }
         return turns.contains { $0.key != uid && canSwap(round: $0.value) }
+            // Someone without a turn can ask for mine.
+            || status == .waiting && joinedIds.contains { $0 != uid && turns[$0] == nil }
     }
 
     /// An open debt, whether I owe it or am owed it. Finished Jam'iyas count too.
@@ -282,6 +287,12 @@ extension SwapRequest {
     /// turns can still be swapped (not paid out, not completed).
     func isStillValid(in jamiya: Jamiya) -> Bool {
         guard status == .pending else { return false }
+        if asksForTurn {
+            // Only until it starts, while the asker still has none and the month is still theirs.
+            guard let to = toUserIds.first else { return false }
+            return jamiya.status == .waiting && jamiya.joinedIds.contains(fromUserId)
+                && jamiya.turns[fromUserId] == nil && jamiya.turns[to] == toRound
+        }
         guard let fromRound, jamiya.turns[fromUserId] == fromRound else { return false }
         guard jamiya.status != .completed, jamiya.status == .waiting || fromRound > jamiya.currentRound else { return false }
         if kind == .direct {

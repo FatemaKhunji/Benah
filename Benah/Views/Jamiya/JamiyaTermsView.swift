@@ -66,7 +66,8 @@ enum JamiyaTerms {
 
 /// Option C3: one key point per card, swiped or stepped through with "Next";
 /// the last card lists the main rules, with "Agree and create / join" and "Decline".
-/// All the rules open on their own sheet. Shown for every Jam'iya.
+/// All the rules open on their own sheet. 
+/// Agreed to once per account (`AppSession.hasAcceptedTerms`).
 struct JamiyaTermsSheet: View {
     let purpose: JamiyaTerms.Purpose
     let onAgree: () -> Void

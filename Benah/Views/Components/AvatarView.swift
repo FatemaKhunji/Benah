@@ -13,6 +13,8 @@ struct AvatarView: View {
     let initials: String
     var tone: Tone? = nil
     var size: Size = .medium
+    /// Home's stronger colours.
+    var strong = false
 
     /// If no tone is given, choose one from the initials so the same person
     /// always gets the same colour on every screen.
@@ -24,6 +26,16 @@ struct AvatarView: View {
 
     private var colors: (bg: Color, fg: Color) {
         let c = Color.benah
+        if strong {
+            switch resolvedTone {
+            case .navy: return (c.navyHomeTint, c.brandNavy)
+            case .saffron: return (c.saffronHomeTint, c.warningHomeText)
+            case .coral: return (c.lammahHomeTint, c.lammahHomeText)
+            case .teal: return (c.qattahHomeTint, c.qattahHomeText)
+            case .blue: return (c.infoHomeTint, c.infoHomeText)
+            case .sand: return (c.sandHomeTint, c.sandHomeText)
+            }
+        }
         switch resolvedTone {
         case .navy: return (c.brandNavyTint, c.brandNavy)
         case .saffron: return (c.brandSaffronTint, c.warning)

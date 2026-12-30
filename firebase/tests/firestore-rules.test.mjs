@@ -874,6 +874,102 @@ await t('Alice adds Erin to a receipt', 'allow', () => updateDoc(doc(A, 'qattahs
 await t('Alice edits the people of a Lammah cost', 'deny', () => updateDoc(doc(A, 'qattahs/pe4'), { ...half, paid: {} }));
 await t('Alice edits the people of a closed Qattah', 'deny', () => updateDoc(doc(A, 'qattahs/pe5'), half));
 
+// Any member who has joined adds people to a waiting Jam'iya, always as invited
+const ap = { ...jam, memberCount: 6, memberIds: ['alice', 'bob', 'carol'], invitedIds: ['carol'], turns: { alice: 1, bob: 2 } };
+const fresh = (id, o = {}) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), `jamiyas/${id}`), { ...ap, ...o }));
+const add = (d, id, people, o = {}) => updateDoc(doc(d, `jamiyas/${id}`), { memberIds: [...ap.memberIds, ...people], invitedIds: ['carol', ...people], ...o });
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'users/lim'), { ...profile('lim'), status: 'limited' });
+  await setDoc(doc(ctx.firestore(), 'appConfig/features'), { jamiyaPaused: false });
+});
+await fresh('ap1'); await fresh('ap2', { status: 'active', startDate: past, currentRound: 1 });
+await fresh('ap3', { memberIds: [...ap.memberIds, 'lim'] });
+await fresh('ap4', { memberIds: ['alice', 'bob'], invitedIds: [] });
+await t('Add people: Carol, still invited', 'deny', () => add(C, 'ap1', ['mona']));
+await t('Add people: someone outside', 'deny', () => add(db('zoe'), 'ap1', ['mona']));
+await t('Add people: someone outside adds herself as invited', 'deny', () => add(db('zoe'), 'ap1', ['zoe']));
+await t('Add people: signed out', 'deny', () => add(anon, 'ap1', ['mona']));
+await t('Add people: after the start', 'deny', () => add(B, 'ap2', ['mona']));
+await t('Add people: more than the places', 'deny', () => add(B, 'ap1', ['m1', 'm2', 'm3', 'm4']));
+await t('Add people: without inviting them', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { memberIds: [...ap.memberIds, 'mona'] }));
+await t('Add people: one invited, one straight in', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { memberIds: [...ap.memberIds, 'mona', 'dana'], invitedIds: ['carol', 'mona'] }));
+await t('Add people: invited but not in the members', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { invitedIds: ['carol', 'mona'] }));
+await t('Add people: makes a joined member invited again', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { memberIds: [...ap.memberIds, 'mona'], invitedIds: ['carol', 'mona', 'alice'] }));
+await t('Add people: the same person twice', 'deny', () => add(B, 'ap1', ['mona', 'mona']));
+await t('Add people: takes Carol out', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { memberIds: ['alice', 'bob', 'mona'], invitedIds: ['mona'] }));
+await t('Add people: accepts for Carol', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { memberIds: [...ap.memberIds, 'mona'], invitedIds: ['mona'] }));
+await t('Add people: gives them a turn', 'deny', () => add(B, 'ap1', ['mona'], { 'turns.mona': 3 }));
+await t('Add people: raises the places', 'deny', () => add(B, 'ap1', ['mona'], { memberCount: 9 }));
+await t('Add people: changes the name', 'deny', () => add(B, 'ap1', ['mona'], { name: 'X' }));
+await t('Add people: a restricted member', 'deny', () => updateDoc(doc(db('lim'), 'jamiyas/ap3'), { memberIds: [...ap.memberIds, 'lim', 'mona'], invitedIds: ['carol', 'mona'] }));
+await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'appConfig/features'), { jamiyaPaused: true }));
+await t('Add people: while Jam\'iya is paused', 'deny', () => add(B, 'ap1', ['mona']));
+await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'appConfig/features'), { jamiyaPaused: false }));
+await t('Add people: Bob, a member', 'allow', () => add(B, 'ap1', ['mona', 'dana']));
+await t('Add people: Bob tells Mona', 'allow', () => setDoc(doc(B, 'users/mona/notifications/ap'), { id: 'ap', kind: 'invitation', module: 'jamiya', groupId: 'ap1', fromUserId: 'bob', title: 'Bob invited you', body: '', isRead: false }));
+await t('Add people: Bob tells someone he did not add', 'deny', () => setDoc(doc(B, 'users/zoe/notifications/ap'), { id: 'ap', kind: 'invitation', module: 'jamiya', groupId: 'ap1', fromUserId: 'bob', title: 'Bob invited you', body: '', isRead: false }));
+await t('Add people: Mona accepts for herself', 'allow', () => updateDoc(doc(db('mona'), 'jamiyas/ap1'), { invitedIds: ['carol', 'dana'] }));
+await t('Add people: Bob removes Dana', 'deny', () => updateDoc(doc(B, 'jamiyas/ap1'), { memberIds: arrayRemove('dana'), invitedIds: ['carol'] }));
+await t('Add people: Alice (host) removes Dana', 'allow', () => updateDoc(doc(A, 'jamiyas/ap1'), { memberIds: arrayRemove('dana'), invitedIds: ['carol'] }));
+await t('Add people: the first one, with nobody invited yet', 'allow', () => updateDoc(doc(B, 'jamiyas/ap4'), { memberIds: ['alice', 'bob', 'mona'], invitedIds: ['mona'] }));
+
+// Without a turn: ask for someone's month. If they agree, they take a free one
+const gv = { ...jam, memberCount: 6, memberIds: ['alice', 'bob', 'carol', 'dave', 'erin'], invitedIds: ['erin'], turns: { alice: 1, bob: 2 } };
+const ask = (from, to, toRound, o = {}) => ({ id: 'x', fromUserId: from, toUserIds: [to], kind: 'direct', status: 'pending', toRound, createdAt: serverTimestamp(), ...o });
+const room = (id, o = {}, r = {}) => env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), `jamiyas/${id}`), { ...gv, ...o });
+  await setDoc(doc(ctx.firestore(), `jamiyas/${id}/swapRequests/r`), ask('carol', 'bob', 2, r));
+});
+const give = (d, id, turns, { j = {}, r = { status: 'accepted', acceptedBy: 'bob' } } = {}) => {
+  const b = writeBatch(d);
+  b.update(doc(d, `jamiyas/${id}`), { ...Object.fromEntries(Object.entries(turns).map(([k, v]) => [`turns.${k}`, v])), turnRequest: 'r', ...j });
+  if (r) b.update(doc(d, `jamiyas/${id}/swapRequests/r`), r);
+  return b.commit();
+};
+await room('g1');
+const mk = (d, id, r) => setDoc(doc(d, `jamiyas/g1/swapRequests/${id}`), r);
+await t('Ask for a month: Carol, without a turn, asks Bob', 'allow', () => mk(C, 'a1', ask('carol', 'bob', 2)));
+await t('Ask for a month: one Bob does not hold', 'deny', () => mk(C, 'a2', ask('carol', 'bob', 3)));
+await t('Ask for a month: Alice, who has a turn, leaves hers out', 'deny', () => mk(A, 'a3', ask('alice', 'bob', 2)));
+await t('Ask for a month: Erin, only invited', 'deny', () => mk(db('erin'), 'a4', ask('erin', 'bob', 2)));
+await t('Ask for a month: someone outside', 'deny', () => mk(db('zoe'), 'a5', ask('zoe', 'bob', 2)));
+await t('Ask for a month: two people at once', 'deny', () => mk(C, 'a6', ask('carol', 'bob', 2, { toUserIds: ['bob', 'alice'] })));
+await t('Ask for a month: Carol asks as Dave', 'deny', () => mk(C, 'a7', ask('dave', 'bob', 2)));
+await t('Ask for a month: a free one', 'deny', () => mk(C, 'a8', ask('carol', 'dave', 5)));
+await room('g2', { status: 'active', currentRound: 1, startDate: past });
+await t('Ask for a month: after the start', 'deny', () => setDoc(doc(C, 'jamiyas/g2/swapRequests/a9'), ask('carol', 'bob', 2)));
+await t('Give my month: after the start', 'deny', () => give(B, 'g2', { carol: 2, bob: 4 }));
+await t('Give my month: Alice\'s instead', 'deny', () => give(B, 'g1', { carol: 1, bob: 4 }));
+await t('Give my month: taking one that is taken', 'deny', () => give(B, 'g1', { carol: 2, bob: 1 }));
+await t('Give my month: keeping it too', 'deny', () => give(B, 'g1', { carol: 2 }));
+await t('Give my month: left without a turn', 'deny', () => give(B, 'g1', { carol: 2, bob: deleteField() }));
+await t('Give my month: out of range', 'deny', () => give(B, 'g1', { carol: 2, bob: 7 }));
+await t('Give my month: round 0', 'deny', () => give(B, 'g1', { carol: 2, bob: 0 }));
+await t('Give my month: to Dave, who did not ask', 'deny', () => give(B, 'g1', { dave: 2, bob: 4 }));
+await t('Give my month: Dave gets one too', 'deny', () => give(B, 'g1', { carol: 2, bob: 4, dave: 5 }));
+await t('Give my month: moving Alice as well', 'deny', () => give(B, 'g1', { carol: 2, bob: 4, alice: 5 }));
+await t('Give my month: changing the name too', 'deny', () => give(B, 'g1', { carol: 2, bob: 4 }, { j: { name: 'X' } }));
+await t('Give my month: request left open', 'deny', () => give(B, 'g1', { carol: 2, bob: 4 }, { r: null }));
+await t('Give my month: request declined instead', 'deny', () => give(B, 'g1', { carol: 2, bob: 4 }, { r: { status: 'declined' } }));
+await t('Give my month: Carol takes it herself', 'deny', () => give(C, 'g1', { carol: 2, bob: 4 }));
+await t('Give my month: Dave does it for Bob', 'deny', () => give(D, 'g1', { carol: 2, bob: 4 }));
+await room('g3', { turns: { alice: 1, bob: 2, carol: 3 } });
+await t('Give my month: Carol has a turn now', 'deny', () => give(B, 'g3', { carol: 2, bob: 4 }));
+await room('g4', { invitedIds: ['carol'] });
+await t('Give my month: to someone only invited', 'deny', () => give(B, 'g4', { carol: 2, bob: 4 }));
+await room('g5', {}, { status: 'cancelled' });
+await t('Give my month: the request was cancelled', 'deny', () => give(B, 'g5', { carol: 2, bob: 4 }));
+await t('Give my month: Bob agrees and takes month 4', 'allow', () => give(B, 'g1', { carol: 2, bob: 4 }));
+await t('Give my month: a second time', 'deny', () => give(B, 'g1', { carol: 4, bob: 5 }));
+await room('g6', { turns: { alice: 1, bob: 2 } }, { toUserIds: ['alice'], toRound: 1 });
+await t('Give my month: Alice, the host, agrees', 'allow', () => give(A, 'g6', { carol: 1, alice: 6 }, { r: { status: 'accepted', acceptedBy: 'alice' } }));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const many = Array.from({ length: 24 }, (_, i) => `p${i + 1}`);
+  await setDoc(doc(ctx.firestore(), 'jamiyas/g24'), { ...gv, hostId: 'p1', memberCount: 24, memberIds: many, invitedIds: [], turns: Object.fromEntries(many.slice(0, 23).map((p, i) => [p, i + 1])) });
+  await setDoc(doc(ctx.firestore(), 'jamiyas/g24/swapRequests/r'), ask('p24', 'p9', 9));
+});
+await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', { p24: 9, p9: 24 }, { r: { status: 'accepted', acceptedBy: 'p9' } }));
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

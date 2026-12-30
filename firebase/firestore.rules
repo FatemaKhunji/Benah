@@ -239,12 +239,14 @@ service cloud.firestore {
       function editsJamiya() {
         return hostEdits()
           || joinsWithCode()
+          || addsPeople()
           || acceptsInvitation()
           || declinesOrLeaves()
           || choosesOwnTurn()
           || paysOwnContribution()
           || movesOnByDate()
           || swapsTurns()
+          || givesMyTurn()
           || startsOnStartDate()
           || recordsNoticeSent();
       }
@@ -272,6 +274,21 @@ service cloud.firestore {
           && changed().hasOnly(['memberIds', 'rulesAccepted']) && acceptsOwnRules()
           && data().memberIds.toSet().difference(old().memberIds.toSet()) == [uid()].toSet()
           && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
+      }
+
+      // Any member who has joined adds people before the start, while there are places. They're
+      // only invited (in both lists), so each still accepts for themselves. Nobody is removed.
+      function addsPeople() {
+        let was = old().memberIds;
+        let wasInvited = old().get('invitedIds', []);
+        let now = data().memberIds;
+        return changed().hasOnly(['memberIds', 'invitedIds'])
+          && isMember() && !(uid() in wasInvited)
+          && old().status == 'waiting' && notLimited() && !paused('jamiya')
+          && now.size() > was.size() && now.size() <= old().memberCount
+          && now.toSet().size() == now.size() && now.hasAll(was)
+          && data().invitedIds.toSet().size() == data().invitedIds.size() && data().invitedIds.hasAll(wasInvited)
+          && data().invitedIds.toSet().difference(wasInvited.toSet()) == now.toSet().difference(was.toSet());
       }
 
       // Invited member accepts: removes only themselves from invitedIds. A restricted
@@ -412,6 +429,25 @@ service cloud.firestore {
           && data().turns.values().toSet() == old().turns.values().toSet();
       }
 
+      // Someone without a turn asked for my month and I agree: they get it and I take a free one.
+      // Saved together with their request being accepted (turnRequest is that request).
+      function givesMyTurn() {
+        return changed().hasOnly(['turns', 'turnRequest']) && old().status == 'waiting' && isMember()
+          && agreesTo(/databases/$(database)/documents/jamiyas/$(jamiyaId)/swapRequests/$(data().turnRequest));
+      }
+      function agreesTo(request) {
+        let ask = get(request).data;
+        let mine = old().turns[uid()];
+        let now = data().turns;
+        return ask.status == 'pending' && getAfter(request).data.status == 'accepted'
+          && ask.toUserIds == [uid()] && ask.toRound == mine && ask.get('fromRound', null) == null
+          && ask.fromUserId in old().memberIds && !(ask.fromUserId in old().get('invitedIds', []))
+          && turnsChanged().addedKeys() == [ask.fromUserId].toSet() && now[ask.fromUserId] == mine
+          && turnsChanged().changedKeys() == [uid()].toSet() && turnsChanged().removedKeys().size() == 0
+          && now[uid()] is int && now[uid()] >= 1 && now[uid()] <= old().memberCount
+          && uniqueTurns();
+      }
+
       // Automatic start: any member, only on or after the start date, only when full,
       // without changing a turn someone already chose.
       function startsOnStartDate() {
@@ -535,9 +571,16 @@ service cloud.firestore {
         // request, the turn the other member holds now).
         allow create: if signedIn() && memberOfParent() && newRequest().fromUserId == uid()
           && newRequest().status == 'pending'
-          && newRequest().get('fromRound', -1) == parentData().turns.get(uid(), -2)
+          && (asksForTurn(parentData()) || (newRequest().get('fromRound', -1) == parentData().turns.get(uid(), -2)
           && (!('toRound' in newRequest())
-              || newRequest().toRound == parentData().turns.get(newRequest().toUserIds[0], -2));
+              || newRequest().toRound == parentData().turns.get(newRequest().toUserIds[0], -2))));
+        // I've joined and have no turn yet: I ask one person for the month they hold now.
+        function asksForTurn(jamiya) {
+          let ask = newRequest();
+          return jamiya.status == 'waiting' && !('fromRound' in ask) && ask.kind == 'direct'
+            && !(uid() in jamiya.turns) && !(uid() in jamiya.get('invitedIds', []))
+            && ask.toUserIds.size() == 1 && ask.toRound == jamiya.turns.get(ask.toUserIds[0], -2);
+        }
         // Only the people in it answer or cancel it, only while it's pending, and nobody
         // rewrites who asked whom for which turns.
         allow update: if signedIn() && memberOfParent()

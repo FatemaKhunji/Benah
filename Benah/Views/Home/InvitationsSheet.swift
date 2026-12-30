@@ -77,12 +77,15 @@ struct InvitationsSheet: View {
     /// Collections only: splits add people straight away.
     var qattahs: [Qattah] = []
     /// The coloured icon that says which module an invitation is from.
-    /// Off in the Jam'iya and Lammah tabs, where it would be the same on every card.
+    /// Off in the Lammah tab, where it would be the same on every card.
     var showsModule = true
     let hostName: (String) -> String
 
     /// Title bar plus the cards, so the sheet is only as tall as it needs to be.
     @State private var fittedHeight: CGFloat = 320
+    /// The Jam'iya whose card was tapped. It opens once this sheet has closed.
+    @State private var toOpen: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -102,7 +105,10 @@ struct InvitationsSheet: View {
                     }
                     ForEach(jamiyas) { jamiya in
                         JamiyaInvitationCard(jamiya: jamiya, hostName: hostName(jamiya.hostId),
-                                             showsModule: showsModule)
+                                             showsModule: showsModule) {
+                            toOpen = jamiya.id
+                            dismiss()
+                        }
                     }
                     ForEach(lammahs) { lammah in
                         LammahInvitationCard(lammah: lammah, hostName: hostName(lammah.hostId),
@@ -128,6 +134,10 @@ struct InvitationsSheet: View {
         }
         .presentationDetents([.height(fittedHeight)])
         .presentationDragIndicator(.visible)
+        // Same path as a tapped notification: the Jam'iya tab opens it, also from Home.
+        .onDisappear {
+            if let toOpen { NotificationRouter.shared.pendingJamiyaId = toOpen }
+        }
     }
 }
 
@@ -142,31 +152,64 @@ struct InvitationCardLayout: View {
     /// What it is about, in the host's words (Lammah). Empty = not shown.
     var about = ""
     let busy: Bool
+    /// Opens the invitation's own page. Nil = the card doesn't open.
+    var onOpen: (() -> Void)?
     let onDecline: () -> Void
     let onAccept: () -> Void
     @Environment(AppSession.self) private var session
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            HStack(alignment: .top, spacing: Space.s12) {
-                if showsModule {
-                    ModuleIconTile(module: module)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(module.displayName)
+        if let onOpen {
+            card.contentShape(Rectangle()).onTapGesture { if !busy { onOpen() } }
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder private var top: some View {
+        if let onOpen {
+            Button(action: onOpen) {
+                HStack(spacing: Space.s8) {
+                    summary
+                    BenahIconView(.chevron, size: 13)
+                        .foregroundStyle(Color.benah.textTertiary)
+                        .accessibilityHidden(true)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    ForEach(details, id: \.self) { line in
-                        Text(line)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .accessibilityHint("Opens the invitation")
+        } else {
+            summary
+        }
+    }
+
+    private var summary: some View {
+        HStack(alignment: .top, spacing: Space.s12) {
+            if showsModule {
+                ModuleIconTile(module: module)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(module.displayName)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                ForEach(details, id: \.self) { line in
+                    Text(line)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            top
             if !about.isEmpty {
                 Text(about)
                     .benahFont(.bodyM)
@@ -183,6 +226,9 @@ struct InvitationCardLayout: View {
                     .disabled(session.isLimited)
             }
             .disabled(busy)
+            // A tap on a dimmed button doesn't open the card behind it.
+            .contentShape(Rectangle())
+            .onTapGesture {}
             if session.isLimited {
                 Text("Your account is restricted, so you can't accept invitations for now.")
                     .benahFont(.caption)
@@ -197,6 +243,7 @@ private struct JamiyaInvitationCard: View {
     let jamiya: Jamiya
     let hostName: String
     let showsModule: Bool
+    let onOpen: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -210,6 +257,7 @@ private struct JamiyaInvitationCard: View {
                              details: ["\(jamiya.monthlyContribution.formatted()) a month", "Hosted by \(hostName)"],
                              showsModule: showsModule,
                              busy: busy,
+                             onOpen: onOpen,
                              onDecline: { confirmDecline = true },
                              onAccept: {
                                  // Paused for me? Say so now, not after the 5 rule pages.
@@ -219,8 +267,8 @@ private struct JamiyaInvitationCard: View {
                                                  tone: .danger, reduceMotion: reduceMotion)
                                      return
                                  }
-                                 // The rules are accepted for each Jam'iya.
-                                 showAgreement = true
+                                 // The rules are accepted once per account.
+                                 if session.hasAcceptedTerms { Task { await accept() } } else { showAgreement = true }
                              })
             .sheet(isPresented: $showAgreement) {
                 JamiyaTermsSheet(purpose: .join) { Task { await accept() } }
@@ -234,7 +282,7 @@ private struct JamiyaInvitationCard: View {
     }
 
     private func accept() async {
-        guard let me = session.currentUser else { return }
+        guard !busy, let me = session.currentUser else { return }
         busy = true
         defer { busy = false }
         do {
@@ -405,8 +453,8 @@ struct ModuleIconTile: View {
 
     var body: some View {
         BenahIconView(module.icon, size: size * 0.5)
-            .foregroundStyle(module.color)
+            .foregroundStyle(module.homeText)
             .frame(width: size, height: size)
-            .background(module.tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(module.homeTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

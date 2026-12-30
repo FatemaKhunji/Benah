@@ -8,7 +8,7 @@
 //          ·               ·
 //       ·      [ Benah B ]     ·      ← the B never moves
 //          ·               ·
-//    (Qattah)  · · · · ·  (Lammah)    ← one lap every 18 s, icons stay upright
+//    (Lammah)  · · · · ·  (Qattah)    ← one lap every 18 s, icons stay upright
 //
 // On arrival the three dots come out of the B one after another, then start circling.
 // No sound: the splash already plays Benah's sound, and Welcome is a quiet screen.
@@ -30,7 +30,7 @@ struct WelcomeOrbitLogo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date.now
 
-    private static let modules: [Module] = [.jamiya, .lammah, .qattah]
+    private static let modules: [Module] = [.jamiya, .qattah, .lammah]
     /// Seconds for one full lap.
     private static let lapSeconds: Double = 18
     private static let orbitRadius: CGFloat = 112

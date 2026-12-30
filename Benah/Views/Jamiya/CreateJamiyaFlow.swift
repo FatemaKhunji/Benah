@@ -117,7 +117,9 @@ struct CreateJamiyaFlow: View {
     private var payout: Money? { amountProblem == nil ? monthly.map { $0 * memberCount } : nil }
 
     private var nameError: String? {
-        showErrors && name.trimmingCharacters(in: .whitespaces).isEmpty ? "Give your Jam'iya a name" : nil
+        guard let problem = JamiyaRules.nameProblem(name, original: editing?.name) else { return nil }
+        // Too long shows straight away; an empty name only after Next.
+        return showErrors || !name.trimmingCharacters(in: .whitespaces).isEmpty ? problem : nil
     }
 
     private var amountProblem: String? {
@@ -233,7 +235,8 @@ struct CreateJamiyaFlow: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             BenahTextArea(label: "Jam'iya name", text: $name, placeholder: "e.g. Family Circle",
-                          isRequired: true, error: nameError, maxLength: JamiyaRules.nameLimit, singleLine: true)
+                          isRequired: true, error: nameError, maxLength: JamiyaRules.nameLimit,
+                          typingLimit: max(JamiyaRules.nameLimit, editing?.name.count ?? 0), singleLine: true)
             BenahTextArea(label: "Description (optional)", text: $details,
                           placeholder: "e.g. Family savings",
                           maxLength: JamiyaRules.descriptionLimit)
@@ -506,7 +509,7 @@ struct CreateJamiyaFlow: View {
     private func validate(_ current: Int) -> Bool {
         switch current {
         case 1:
-            guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { showErrors = true; return false }
+            guard JamiyaRules.nameProblem(name, original: editing?.name) == nil else { showErrors = true; return false }
         case 2:
             guard amountProblem == nil else {
                 showErrors = true
@@ -527,8 +530,8 @@ struct CreateJamiyaFlow: View {
             } else if invitees.count > memberCount - 1 {
                 toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
             } else {
-                // The rules are accepted for each Jam'iya.
-                showAgreement = true
+                // The rules are accepted once per account.
+                if session.hasAcceptedTerms { await save() } else { showAgreement = true }
             }
         } else {
             withAnimation { step = min(step + 1, lastStep) }
@@ -547,9 +550,9 @@ struct CreateJamiyaFlow: View {
     }
 
     private func save() async {
-        guard let me = session.currentUser, let monthly, validate(1), validate(2) else { return }
+        guard !isSaving, let me = session.currentUser, let monthly, validate(1), validate(2) else { return }
+        // Stays on once saved, while this closes: a second tap never creates it twice.
         isSaving = true
-        defer { isSaving = false }
         let service = JamiyaService(store: session.store, me: me)
         let cleanName = name.trimmingCharacters(in: .whitespaces)
         let cleanDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -574,6 +577,7 @@ struct CreateJamiyaFlow: View {
             }
             dismiss()
         } catch {
+            isSaving = false
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }

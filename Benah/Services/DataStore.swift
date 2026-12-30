@@ -70,6 +70,11 @@ protocol DataStore: AnyObject, Sendable {
     /// Qattah payment and its receipt: the person can't end up "paid" without one.
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite,
                                        _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T
+    /// Two documents in one transaction: both change, or neither. Returns the first one.
+    @discardableResult
+    func updateTogether<A: Codable & Sendable, B: Codable & Sendable>(
+        _ first: A.Type, at firstPath: String, _ second: B.Type, at secondPath: String,
+        _ change: @escaping @Sendable (inout A, inout B) throws -> Void) async throws -> A
 
     /// Writes several documents in ONE batch: all are saved or none is. Each listed
     /// `serverTimeFields` field (and `createdAt`) gets the server's clock, the same moment

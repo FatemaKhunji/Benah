@@ -7,7 +7,7 @@
 //   SavedGroupFace    "Your Groups" item                56 pt circle with initials + group name
 //   ActivityRow       "List row · Family Winter Camp"  icon box, title, subtitle, badge, chevron
 //   NotificationRow   "Notification · …"               unread dot, icon/avatar, text
-//   ModuleSegmentedControl  "Segmented control"        All / Jam'iya / Lammah / Qattah
+//   ModuleSegmentedControl  "Segmented control"        All / Jam'iya / Qattah / Lammah
 
 import SwiftUI
 
@@ -31,17 +31,17 @@ struct ModuleTile: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(module.displayName)
                         .benahFont(.title3)
-                        .foregroundStyle(module.color)
+                        .foregroundStyle(module.homeText)
                     Text(subtitle)
                         .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+                        .foregroundStyle(module.homeMuted)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(module.tint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .background(module.homeTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -63,7 +63,7 @@ struct AddFace: View {
                 BenahIconView(.plus, size: 20)
                     .foregroundStyle(Color.benah.brandNavy)
                     .frame(width: 56, height: 56)
-                    .background(Color.benah.brandNavyTint, in: Circle())
+                    .background(Color.benah.navyHomeTint, in: Circle())
                 Text("Add")
                     .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                     .foregroundStyle(Color.benah.brandNavy)
@@ -80,7 +80,7 @@ struct SavedGroupFace: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            AvatarView(initials: group.name.initials, size: .large)
+            AvatarView(initials: group.name.initials, size: .large, strong: true)
             Text(group.name)
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
@@ -116,7 +116,7 @@ struct ActivityRow: View {
                     // Just the name. The section already says the status (In progress,
                     // Completed); only something waiting for me keeps its badge ("Pay now").
                     if activity.needsAction {
-                        StatusBadge(activity.badge, tone: activity.badgeTone)
+                        StatusBadge(activity.badge, tone: activity.badgeTone, strong: true)
                             .fixedSize()
                             .padding(.top, 2)
                     }
@@ -221,7 +221,7 @@ struct NotificationRow: View {
 
 // MARK: - Segmented control
 
-/// "All · Jam'iya · Lammah · Qattah". `nil` means All.
+/// "All · Jam'iya · Qattah · Lammah". `nil` means All.
 struct ModuleSegmentedControl: View {
     @Binding var selection: Module?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -453,8 +453,8 @@ struct ModuleIconTile: View {
 
     var body: some View {
         BenahIconView(module.icon, size: size * 0.5)
-            .foregroundStyle(module.color)
+            .foregroundStyle(module.homeText)
             .frame(width: size, height: size)
-            .background(module.tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(module.homeTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

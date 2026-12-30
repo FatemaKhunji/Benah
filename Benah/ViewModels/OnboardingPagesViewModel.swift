@@ -2,7 +2,7 @@
 // Task A1 (Splash & onboarding), owner: Sarah.
 //
 // Holds the three onboarding pages (Figma "00 · Launch & onboarding":
-// Onboarding-Jamiya, Onboarding-Lammah, Onboarding-Qattah) and which one is showing.
+// Onboarding-Jamiya, Onboarding-Qattah, Onboarding-Lammah) and which one is showing.
 //
 // 📘 Learning note: why a view model here?
 // The view only draws. Everything that "decides" (which page comes next, when
@@ -28,12 +28,12 @@ final class OnboardingPagesViewModel {
         OnboardingPage(module: .jamiya,
                        title: "Save together in a Jam'iya",
                        message: "Join a trusted circle, pay in each month and choose when you'd like your payout."),
-        OnboardingPage(module: .lammah,
-                       title: "Plan Lammahs with ease",
-                       message: "Find a date that works for everyone, vote on the place and share the costs fairly."),
         OnboardingPage(module: .qattah,
                        title: "Split bills without the awkwardness",
                        message: "Scan a receipt, pick what you had and collect money in a few taps."),
+        OnboardingPage(module: .lammah,
+                       title: "Plan Lammahs with ease",
+                       message: "Find a date that works for everyone, vote on the place and share the costs fairly."),
     ]
 
     /// The page on screen. The pager (swipe) and the Next button both change it.

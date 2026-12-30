@@ -5,7 +5,8 @@
 import SwiftUI
 
 enum Module: String, Codable, CaseIterable, Sendable {
-    case jamiya, lammah, qattah
+    // This is also the order they are shown in: Home tiles, filters and admin lists.
+    case jamiya, qattah, lammah
 
     var displayName: String {
         switch self {
@@ -40,6 +41,31 @@ enum Module: String, Codable, CaseIterable, Sendable {
         case .jamiya: Color.benah.jamiyaTint
         case .lammah: Color.benah.lammahTint
         case .qattah: Color.benah.qattahTint
+        }
+    }
+
+    /// Home's stronger colours: the tile, and the name and the small text on it.
+    var homeTint: Color {
+        switch self {
+        case .jamiya: Color.benah.jamiyaHomeTint
+        case .lammah: Color.benah.lammahHomeTint
+        case .qattah: Color.benah.qattahHomeTint
+        }
+    }
+
+    var homeText: Color {
+        switch self {
+        case .jamiya: Color.benah.jamiyaHomeText
+        case .lammah: Color.benah.lammahHomeText
+        case .qattah: Color.benah.qattahHomeText
+        }
+    }
+
+    var homeMuted: Color {
+        switch self {
+        case .jamiya: Color.benah.jamiyaHomeMuted
+        case .lammah: Color.benah.lammahHomeMuted
+        case .qattah: Color.benah.qattahHomeMuted
         }
     }
 

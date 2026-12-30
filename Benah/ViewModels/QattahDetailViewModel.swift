@@ -1,8 +1,10 @@
 // QattahDetailViewModel.swift
 // Tasks Q2–Q5 (Ghufran Shehab): one Qattah, for the host and for members.
-//   • Equal / custom split: who paid, pay my share, host marks paid (with undo) and reminds unpaid
+//   • Equal / custom split: who paid, pay my share, host marks paid (with undo) and reminds
+//     one person or everyone unpaid
 //   • Closing: once someone has paid, the host asks; it closes when they have all agreed
-//   • Target / flexible collection: progress, contribute any amount, host ends the collection
+//   • Target / flexible collection: progress, contribute any amount, host ends the collection;
+//     members can leave it, or hide how much they gave
 //
 // 💳 Paying is SIMULATED (no real money): SimulatedPaySheet + QattahPaymentService save a
 // payment record and add the amount to `paid`. The host can also "Mark paid" for cash: once
@@ -71,7 +73,7 @@ final class QattahDetailViewModel {
         do {
             let stream = session.store.listen(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattahId)")
             for try await qattah in stream {
-                guard let qattah, qattah.participantIds.contains(uid) else {
+                guard let qattah, qattah.currentIds.contains(uid) else {
                     state = .failed("This Qattah isn't available any more.")
                     continue
                 }
@@ -216,39 +218,129 @@ final class QattahDetailViewModel {
     /// The undo bar went away: the mark stays, and its cash receipt is saved now.
     func clearUndo() { finishPendingCash() }
 
-    /// When the host may remind again (once an hour); nil = now.
-    var nextReminder: Date? { qattah?.nextReminder() }
+    // MARK: Reminders (splits only: a collection is voluntary)
 
-    /// Host: remind everyone who hasn't paid, at most once an hour. All reminders and the
-    /// time stamp are saved together: everyone gets one, or nobody does and an error shows
-    /// (the rules refuse a Qattah reminder without the stamp). Returns the toast text.
-    func remindUnpaid() async -> String? {
-        guard let qattah, isHost else { return nil }
-        let ids = unpaidIds
-        guard !ids.isEmpty else { return nil }
-        if let next = qattah.nextReminder() {
-            errorMessage = "You can remind them again at \(next.formatted(date: .omitted, time: .shortened))."
+    /// userId → when I last reminded them.
+    private var reminded: [String: Date] = [:]
+
+    /// Host: follows the reminder times, so every device of mine shows the same.
+    func followReminders() async {
+        guard isHost, qattah?.isCollection == false else { return }
+        do {
+            for try await items in session.store.listen(QattahReminder.self, in: FirestorePath.qattahReminders(of: qattahId)) {
+                for item in items { reminded[item.id] = item.lastSentAt }
+            }
+        } catch {
+            // The rules on the server don't know these yet: reminding still works (see below).
+        }
+    }
+
+    /// When this person may be reminded again (once an hour each); nil = now.
+    func nextReminder(for userId: String, now: Date = .now) -> Date? {
+        // `lastRemindedAt` is from older versions, which reminded everyone at once.
+        guard let last = [reminded[userId], qattah?.lastRemindedAt].compactMap({ $0 }).max() else { return nil }
+        let next = last.addingTimeInterval(Qattah.reminderGap)
+        return next > now ? next : nil
+    }
+
+    /// Who a reminder would go to now.
+    var remindableIds: [String] {
+        isHost && isOpen ? unpaidIds.filter { nextReminder(for: $0) == nil } : []
+    }
+
+    /// Host: remind one person, or everyone who hasn't paid (nil). Each at most once an hour:
+    /// their stamp and notification are saved together, so nobody gets two. Returns the toast text.
+    func remind(_ userId: String? = nil) async -> String? {
+        guard let qattah, isHost, isOpen, !isWorking else { return nil }
+        let unpaid = unpaidIds.filter { userId == nil || $0 == userId }
+        let ids = unpaid.filter { nextReminder(for: $0) == nil }
+        guard !ids.isEmpty else {
+            if let next = unpaid.compactMap({ nextReminder(for: $0) }).min() {
+                errorMessage = "You can remind them again at \(next.formatted(date: .omitted, time: .shortened))."
+            }
             return nil
         }
+        isWorking = true
+        defer { isWorking = false }
+        var sent: [String] = []
+        for (place, id) in ids.enumerated() {
+            switch await remindOne(id, in: qattah) {
+            case .sent: sent.append(id)
+            case .tooSoon: break
+            case .failed(let error): errorMessage = error.qattahText
+            case .notLive:
+                do {
+                    try await remindTogether(Array(ids[place...]), in: qattah)
+                    sent += ids[place...]
+                } catch { errorMessage = error.qattahText }
+                return sent.isEmpty ? nil : remindedText(sent)
+            }
+        }
+        if sent.isEmpty, errorMessage == nil { return "Already reminded less than an hour ago" }
+        return sent.isEmpty ? nil : remindedText(sent)
+    }
+
+    private func remindedText(_ ids: [String]) -> String { "Reminder sent to " + Self.join(ids.map { name(for: $0) }) }
+
+    private enum RemindOutcome {
+        case sent, tooSoon, failed(Error)
+        /// The rules on the server don't have a time per person yet.
+        case notLive
+    }
+
+    private func remindOne(_ id: String, in qattah: Qattah) async -> RemindOutcome {
+        let path = "\(FirestorePath.qattahReminders(of: qattah.id))/\(id)"
+        let note = reminderNote(for: id, in: qattah)
+        // Refused can also mean the Qattah was being saved at that moment, so it's tried twice.
+        for isLast in [false, true] {
+            do {
+                try await session.store.writeTogether([
+                    BatchWrite(path: path, value: QattahReminder(id: id, lastSentAt: .now, sentBy: uid),
+                               serverTimeFields: ["lastSentAt"]),
+                    BatchWrite(path: NotificationService.path(id, note.id), value: note),
+                ])
+                reminded[id] = .now
+                return .sent
+            } catch let error as NSError where error.isPermissionDenied {
+                do {
+                    if let last = try await session.store.get(QattahReminder.self, at: path) {
+                        reminded[id] = last.lastSentAt // from another device of mine
+                        if nextReminder(for: id) != nil { return .tooSoon }
+                    }
+                } catch let error as NSError where error.isPermissionDenied {
+                    return .notLive
+                } catch {
+                    return .failed(error)
+                }
+                if isLast { return .failed(error) }
+                try? await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return .failed(error)
+            }
+        }
+        return .tooSoon
+    }
+
+    private func reminderNote(for id: String, in qattah: Qattah) -> AppNotification {
+        let due = (qattah.shares[id] ?? .zero) - (qattah.paid[id] ?? .zero)
+        let hasntChosen = qattah.isPicking && qattah.shares[id] == nil
+        return AppNotification(id: session.store.newId(), kind: .reminder, module: .qattah,
+                               title: hasntChosen ? "Choose what you had in \(qattah.title)"
+                                                  : "Your share of \(qattah.title) is still to pay",
+                               body: hasntChosen ? "Then pay for your items." : "You owe \(due.formatted()).",
+                               groupId: qattah.id, fromUserId: uid)
+    }
+
+    /// The older way: one time for the whole Qattah, saved with all the reminders.
+    private func remindTogether(_ ids: [String], in qattah: Qattah) async throws {
         var writes = [BatchWrite(path: "\(FirestorePath.qattahs)/\(qattah.id)",
                                  value: ReminderStamp(lastRemindedAt: .now),
                                  serverTimeFields: ["lastRemindedAt"], merge: true)]
         for id in ids {
-            let due = (qattah.shares[id] ?? .zero) - (qattah.paid[id] ?? .zero)
-            let note = AppNotification(id: session.store.newId(), kind: .reminder, module: .qattah,
-                                       title: qattah.isPicking ? "Choose what you had in \(qattah.title)"
-                                                               : "Your share of \(qattah.title) is still to pay",
-                                       body: qattah.isPicking ? "Then pay for your items." : "You owe \(due.formatted()).",
-                                       groupId: qattah.id, fromUserId: uid)
+            let note = reminderNote(for: id, in: qattah)
             writes.append(BatchWrite(path: NotificationService.path(id, note.id), value: note))
         }
-        var sent = false
-        await perform {
-            try await self.session.store.writeTogether(writes)
-            sent = true
-        }
-        guard sent else { return nil }
-        return "Reminder sent to " + Self.join(ids.map { name(for: $0) })
+        try await session.store.writeTogether(writes)
     }
 
     /// Only the reminder time, written into the Qattah without touching anything else.
@@ -293,7 +385,7 @@ final class QattahDetailViewModel {
         }
         guard let saved else { return nil }
         if saved.status == .closed {
-            await tell(saved.participantIds, .general, "\(saved.title) was closed", "Everyone who paid agreed.")
+            await tell(saved.currentIds, .general, "\(saved.title) was closed", "Everyone who paid agreed.")
             return "Everyone agreed, so it's closed"
         }
         let name = session.currentUser?.fullName ?? "A member"
@@ -318,7 +410,7 @@ final class QattahDetailViewModel {
             closed = true
         }
         guard closed else { return false }
-        let others = qattah.participantIds.filter { $0 != uid }
+        let others = qattah.currentIds.filter { $0 != uid }
         try? await session.notifications.send(
             to: others, kind: .general, module: .qattah,
             title: "\(qattah.title) was closed",
@@ -327,11 +419,16 @@ final class QattahDetailViewModel {
         return true
     }
 
+    /// What the last change of people did, so it can be undone.
+    struct PeopleChange { let before: Qattah, after: Qattah, removed: [String] }
+    private(set) var lastPeopleChange: PeopleChange?
+
     /// Host: add or remove people, until someone else pays. `shares` is for a custom split.
     /// Returns true when it was saved.
     func setPeople(_ others: [String], shares: [String: Money]? = nil) async -> Bool {
         guard isHost else { return false }
         let path = "\(FirestorePath.qattahs)/\(qattahId)"
+        lastPeopleChange = nil
         isWorking = true
         defer { isWorking = false }
         do {
@@ -339,30 +436,117 @@ final class QattahDetailViewModel {
             guard let before = try await session.store.get(Qattah.self, at: path) else { throw DataStoreError.notFound }
             var after = before
             try after.setPeople(others, customShares: shares)
-            let removed = before.participantIds.filter { !after.participantIds.contains($0) }
-            let added = after.participantIds.filter { !before.participantIds.contains($0) }
+            let removed = before.currentIds.filter { !after.currentIds.contains($0) }
             // Those removed are told first, while they're still in it (the rules only allow
             // notifications inside a group).
             await tell(removed, .general, "You were removed from \(before.title)", "You don't need to do anything.")
-            _ = try await session.store.update(Qattah.self, at: path) { try $0.setPeople(others, customShares: shares) }
-
-            let host = session.currentUser?.fullName ?? "Someone"
-            if after.isCollection {
-                await tell(added, .invitation, "\(host) invited you to \(after.title)",
-                                "Accept or decline. Giving is voluntary.")
-            } else {
-                await tell(added, .paymentDue, "\(host) added you to \(after.title)",
-                                after.isPicking ? "Choose what you had and pay." : "Your share is ready to pay.")
-                for id in after.participantIds where !added.contains(id) && before.shares[id] != after.shares[id] {
-                    await tell([id], .general, "Your share of \(after.title) changed",
-                                    "It is now \((after.shares[id] ?? .zero).formatted()).")
-                }
+            let saved = try await session.store.update(Qattah.self, at: path) { try $0.setPeople(others, customShares: shares) }
+            // Only if nobody else changed it in between: then `before` is really what was there.
+            // (People added in the same save were already invited, so that isn't undone.)
+            if !removed.isEmpty, Set(after.currentIds).isSubset(of: before.currentIds), before.canUndoRemoving(removed), saved.participantIds == after.participantIds,
+               saved.shares == after.shares, saved.invitedIds == after.invitedIds {
+                lastPeopleChange = PeopleChange(before: before, after: saved, removed: removed)
             }
+            await tellAbout(from: before, to: after, returned: false)
             return true
         } catch {
-            peopleError = error.localizedDescription
+            peopleError = error.qattahText
             return false
         }
+    }
+
+    /// Host: take one person out. Custom splits need new amounts, so they use Edit people.
+    func canRemove(_ userId: String) -> Bool {
+        guard let qattah, isHost, qattah.canEditPeople, qattah.kind != .custom, userId != qattah.hostId else { return false }
+        return qattah.waitingPayment(of: userId) == nil && qattah.currentIds.count > 2 && qattah.currentIds.contains(userId)
+    }
+
+    func remove(_ userId: String) async -> Bool {
+        guard let qattah, canRemove(userId) else { return false }
+        let saved = await setPeople(qattah.currentIds.filter { $0 != userId && $0 != qattah.hostId })
+        if let problem = peopleError {
+            peopleError = nil
+            errorMessage = problem
+        }
+        return saved
+    }
+
+    /// What removing these people means, for the confirmation.
+    func removingNote(_ userIds: [String]) -> String {
+        guard let qattah else { return "" }
+        let who = userIds.count == 1 ? "They" : "They all"
+        var text = "\(who) can't open \(qattah.title) any more, and they are told."
+        if qattah.kind == .equal { text += " The total is divided again between the others." }
+        if !qattah.canUndoRemoving(userIds) { text += " To come back they need a new invitation, so this can't be undone." }
+        return text
+    }
+
+    /// Host: put back who was just removed, with the same shares, unless it changed since.
+    func undo(_ change: PeopleChange) async throws {
+        _ = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattahId)") {
+            try $0.undoPeople(change.before, change.after)
+        }
+        if lastPeopleChange?.after == change.after { lastPeopleChange = nil }
+        await tellAbout(from: change.after, to: change.before, returned: true)
+    }
+
+    /// Tells who was added, and whose share changed.
+    private func tellAbout(from before: Qattah, to after: Qattah, returned: Bool) async {
+        let added = after.currentIds.filter { !before.currentIds.contains($0) }
+        let host = session.currentUser?.fullName ?? "Someone"
+        if after.isCollection {
+            await tell(added, .invitation, "\(host) invited you to \(after.title)", "Accept or decline. Giving is voluntary.")
+            return
+        }
+        await tell(added, .paymentDue, returned ? "You're back in \(after.title)" : "\(host) added you to \(after.title)",
+                   after.isPicking ? "Choose what you had and pay." : "Your share is ready to pay.")
+        for id in after.participantIds where !added.contains(id) && before.shares[id] != after.shares[id] {
+            await tell([id], .general, "Your share of \(after.title) changed",
+                       "It is now \((after.shares[id] ?? .zero).formatted()).")
+        }
+    }
+
+    // MARK: Leaving, and hiding my amount (collections)
+
+    /// Not while my payment waits for the host: `leaveProblem` says so.
+    var canLeave: Bool { qattah?.canLeave(uid) ?? false }
+    var leaveProblem: String? {
+        myWaitingPayment == nil ? nil : Qattah.LeaveError.paymentWaiting.errorDescription
+    }
+
+    /// What stays, for the confirmation.
+    var leavingNote: String {
+        let gave = qattah?.paid[uid] ?? .zero
+        let stays = gave > .zero ? " The \(gave.formatted()) you gave stays in it and in your payment history. It isn't paid back." : ""
+        return "Are you sure you want to leave this collection? You won't see it any more.\(stays)"
+    }
+
+    /// Returns true when I left. The page then closes; the toast offers Undo.
+    func leave() async -> Bool {
+        var left = false
+        await perform {
+            try await QattahInvitationService(session: self.session).leave(self.qattahId)
+            left = true
+        }
+        return left
+    }
+
+    var hidesMyAmount: Bool { qattah?.hidesAmount(uid) ?? false }
+    var canHideAmount: Bool {
+        guard let qattah else { return false }
+        return qattah.isCollection && !isHost && qattah.joinedIds.contains(uid)
+    }
+
+    /// Returns the toast text when it was saved.
+    func setHidesMyAmount(_ hides: Bool) async -> String? {
+        let me = uid
+        var saved = false
+        await perform {
+            try await self.change { $0.setHidesAmount(hides, for: me) }
+            saved = true
+        }
+        guard saved else { return nil }
+        return hides ? "Your amount is hidden" : "Your amount is shown"
     }
 
     private func tell(_ ids: [String], _ kind: AppNotification.Kind, _ title: String, _ body: String) async {
@@ -377,11 +561,39 @@ final class QattahDetailViewModel {
     /// What I'm choosing now, not saved yet: item id → parts.
     private var draft: [String: Int] = [:]
 
-    /// The least and most I can choose. A member can't take back what they paid for.
+    /// What I confirmed with "Confirm your items": from then on I can add more, not take any back.
+    private var confirmedFloor: [String: Int] = [:]
+
+    /// Member: keep what I chose, so nobody else (the host included) can pick the same items
+    /// before I pay. Returns true when it is saved (or there is nothing new to keep).
+    func reserveChoice() async -> Bool {
+        guard !isHost, hasNewChoice else { return true }
+        let me = uid, choice = myChoice
+        var saved = false
+        await perform {
+            try await self.change { qattah in
+                guard qattah.status == .open else { throw QattahPaymentError.closed }
+                _ = try qattah.choose(choice, by: me)
+            }
+            saved = true
+        }
+        if saved {
+            draft = [:]
+            confirmedFloor = choice
+        }
+        return saved
+    }
+
+    /// Called when I confirm my items (before paying, or for the host when they are saved).
+    func lockChoice() { confirmedFloor = myChoice }
+
+    /// The least and most I can choose. Nobody, the host included, can take back items they
+    /// confirmed: what is saved (also after leaving and coming back) is the least.
     func range(of item: ReceiptItem) -> ClosedRange<Int> {
         guard let qattah else { return 0...0 }
         let most = qattah.partsLeft(of: item, besides: uid)
-        return min(isHost ? 0 : qattah.parts(of: item, by: uid), most)...most
+        let least = max(qattah.parts(of: item, by: uid), confirmedFloor[item.id] ?? 0)
+        return min(least, most)...most
     }
 
     /// My choice for this item. Always within what's still free, even if someone else took
@@ -456,7 +668,10 @@ final class QattahDetailViewModel {
             }
             saved = true
         }
-        if saved { draft = [:] }
+        if saved {
+            draft = [:]
+            confirmedFloor = choice
+        }
         return saved
     }
 
@@ -479,7 +694,7 @@ final class QattahDetailViewModel {
         do {
             try await work()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.qattahText
         }
     }
 
@@ -487,5 +702,22 @@ final class QattahDetailViewModel {
     private static func join(_ names: [String]) -> String {
         guard names.count > 1, let last = names.last else { return names.first ?? "" }
         return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+}
+
+extension Qattah {
+    /// What nobody has chosen yet: "1 left", "½ left", "All chosen".
+    /// nil for older receipts the host divided: nobody chose from those.
+    func leftText(of item: ReceiptItem) -> String? {
+        guard isPicking else { return nil }
+        let left = partsLeft(of: item)
+        return left == 0 ? "All chosen" : "\(ReceiptItem.text(parts: left)) left"
+    }
+}
+
+extension Error {
+    /// What went wrong, in plain words. The server's own refusal text means nothing to people.
+    var qattahText: String {
+        (self as NSError).isPermissionDenied ? "Benah couldn't save this change. Try again later." : localizedDescription
     }
 }

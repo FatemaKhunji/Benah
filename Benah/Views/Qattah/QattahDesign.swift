@@ -2,7 +2,7 @@
 // The pieces every Qattah page shares, so they look the same:
 //   • QattahHero:      icon, title and one line, centred at the top of a page
 //   • QattahBar:       how much is in
-//   • PeopleCircles:   the initials of the people in it, "+5"
+//   • PeopleCircles:   the initials of the first three people, "+5"
 //   • QattahCardTitle: the title (and a count) at the top of a card
 //   • QattahValueRow:  a label with a value on the right
 
@@ -101,8 +101,7 @@ struct QattahBar: View {
 struct PeopleCircles: View {
     let ids: [String]
 
-    /// Four fit where "+1" would be.
-    private var shown: [String] { ids.count > 4 ? Array(ids.prefix(3)) : ids }
+    private var shown: [String] { Array(ids.prefix(3)) }
 
     var body: some View {
         HStack(spacing: -6) {
@@ -121,7 +120,8 @@ struct PeopleCircles: View {
                 }
             }
         }
-        .accessibilityHidden(true) // the count is written next to them
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ids.count == 1 ? "1 participant" : "\(ids.count) participants")
     }
 
     /// The card's colour around each circle, so they stay apart.
@@ -129,5 +129,37 @@ struct PeopleCircles: View {
         circle()
             .padding(2)
             .background(Color.benah.bgSurface, in: Circle())
+    }
+}
+
+// MARK: - Mistakes (the same look as BenahTextField's error)
+
+/// Red text under a field: what's wrong. Nothing when `text` is nil.
+struct QattahFieldError: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            HStack(alignment: .top, spacing: 6) {
+                BenahIconView(.alert, size: 14)
+                Text(text).benahFont(.caption)
+            }
+            .foregroundStyle(Color.benah.danger)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Error: \(text)")
+        }
+    }
+}
+
+extension View {
+    /// Red border around a field or card with a mistake.
+    func qattahErrorBorder(_ isWrong: Bool, radius: CGFloat = Radius.md) -> some View {
+        overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.benah.danger, lineWidth: 1.5)
+                .opacity(isWrong ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(.easeOut(duration: 0.15), value: isWrong)
     }
 }

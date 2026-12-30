@@ -48,7 +48,7 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     /// userId → chosen date option (for the date vote).
     var dateVotes: [String: Date] = [:]
     var venues: [Venue] = []
-    /// userId → venue id (for the venue vote).
+    /// userId → venue id (for the venue vote). "No preference" is kept in venueSkippedIds.
     var venueVotes: [String: String] = [:]
     var confirmedDate: Date?
     var confirmedVenueId: String?
@@ -81,7 +81,21 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     var revoteVenueIds: [String]?
     /// Members who must look at their days again because the host added more days.
     var staleAvailabilityIds: [String]?
-    /// userId → true when they are coming to the confirmed plan (AttendanceChildren).
+    /// Every day members were asked about, kept once the list of days is narrowed or changed.
+    var askedDates: [Date]?
+    /// People who chose not to vote on their free days (not sure yet). They block nothing.
+    var skippedIds: [String]?
+    /// Days the host added after people had answered, so they can be told which.
+    var addedDays: [Date]?
+    /// Everyone is free on this day but at different times, and the group is voting on the time.
+    var timeVoteDay: Date?
+    /// userId → the part of the day they voted for (DayPart raw value).
+    var timeVotes: [String: String]?
+    /// The host chose to decide without the people who haven't accepted yet. They can still join.
+    var goingWithoutInvited: Bool?
+    /// People who chose "no preference" in the place vote. Nobody waits for them.
+    var venueSkippedIds: [String]?
+    /// userId → true once they have said how many children they're bringing.
     var attendance: [String: Bool]?
     /// When the Lammah's costs were set up (nil = no costs yet).
     var costsSetUpAt: Date?

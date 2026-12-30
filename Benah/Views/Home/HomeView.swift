@@ -35,8 +35,12 @@ struct HomeView: View {
     /// Your Groups (task H5): "Add" opens the new-group sheet, a group circle opens that group.
     @State private var showNewGroup = false
     @State private var openGroupId: String?
+    @State private var openLiveGroup: LammahLiveGroup?
     @State private var showAllGroups = false
     @State private var showInvitations = false
+    /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
+    @State private var tappedLammahId: String?
+    @State private var openLammahId: String?
     /// "See all" under In progress / Completed: that list on its own screen.
     @State private var showAllActivities = false
     @State private var showAllCompleted = false
@@ -86,6 +90,8 @@ struct HomeView: View {
         }
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
+        .navigationDestination(item: $openLiveGroup) { group in LiveGroupView(group: group) }
+        .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
         .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
         .navigationDestination(isPresented: $showAllActivities) {
             if let viewModel {
@@ -112,10 +118,17 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
-        .sheet(isPresented: $showInvitations) {
+        .sheet(isPresented: $showInvitations, onDismiss: {
+            openLammahId = tappedLammahId
+            tappedLammahId = nil
+        }) {
             if let viewModel {
                 InvitationsSheet(jamiyas: viewModel.jamiyaInvitations, lammahs: viewModel.lammahInvitations,
-                                 qattahs: viewModel.qattahInvitations) {
+                                 qattahs: viewModel.qattahInvitations,
+                                 onOpenLammah: { id in
+                                     tappedLammahId = id
+                                     showInvitations = false
+                                 }) {
                     MemberNames.shared.name($0)
                 }
             }
@@ -172,9 +185,10 @@ struct HomeView: View {
     // MARK: - Your Groups
 
     private func groupsSection(_ viewModel: HomeViewModel) -> some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
+        let live = viewModel.liveGroups
+        return VStack(alignment: .leading, spacing: Space.s12) {
             // "View all" opens the full list (the same screen as Profile → Your groups).
-            if viewModel.savedGroups.isEmpty {
+            if viewModel.savedGroups.isEmpty && live.isEmpty {
                 SectionHeader("Your Lists")
             } else {
                 SectionHeader("Your Lists", actionTitle: "View all") { showAllGroups = true }
@@ -188,6 +202,14 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     AddFace { showNewGroup = true }
+                    // Live groups from my Lammahs come first: they don't stay for long.
+                    ForEach(live) { group in
+                        Button { openLiveGroup = group } label: {
+                            LiveGroupFace(group: group)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the live group")
+                    }
                     ForEach(viewModel.savedGroups) { group in
                         Button { openGroupId = group.id } label: {
                             SavedGroupFace(group: group)

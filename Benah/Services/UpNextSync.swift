@@ -44,7 +44,7 @@ enum UpNextSync {
                 do {
                     for try await items in store.listen(Qattah.self, in: FirestorePath.qattahs,
                                                         whereArray: "participantIds", contains: uid) {
-                        state.qattahs = items
+                        state.qattahs = items.filter { !$0.hasLeft(uid) }
                         state.publish()
                     }
                 } catch {}
@@ -176,18 +176,19 @@ enum UpNextBuilder {
     static func item(for lammah: Lammah, me uid: String, now: Date) -> UpNextItem? {
         let id = "lammah-\(lammah.id)"
         switch lammah.stage {
-        case .collectingAvailability where lammah.availability[uid] == nil:
+        case .collectingAvailability where !lammah.hasSharedAvailability(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahAvailability,
                               title: lammah.title, detail: "pick your free days",
                               progress: answered(lammah, lammah.availability.keys))
-        case .dateVote where lammah.dateVotes[uid] == nil:
+        case .dateVote where lammah.votesOnDate(uid) && !lammah.hasVotedOnDate(uid) && !lammah.skipped.contains(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahDateVote,
                               title: lammah.title, detail: "vote on a date",
-                              progress: answered(lammah, lammah.dateVotes.keys))
-        case .venueVote where lammah.venueVotes[uid] == nil:
+                              progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnDate($0) },
+                                                 of: lammah.dateVoterIds))
+        case .venueVote where !lammah.hasVotedOnVenue(uid) && !lammah.skipped.contains(uid):
             return UpNextItem(id: id, module: .lammah, step: .lammahVenueVote,
                               title: lammah.title, detail: "vote on a place",
-                              progress: answered(lammah, lammah.venueVotes.keys))
+                              progress: answered(lammah, lammah.participantIds.filter { lammah.hasVotedOnVenue($0) }))
         case .confirmed:
             guard let date = lammah.confirmedDate, date >= BenahTime.startOfDay(now) else { return nil }
             let detail = lammah.confirmedVenue?.name ?? "\(lammah.participantIds.count) going"
@@ -203,9 +204,10 @@ enum UpNextBuilder {
     }
 
     /// How many of the people who can answer have answered.
-    private static func answered<Keys: Collection>(_ lammah: Lammah, _ userIds: Keys) -> UpNextItem.Progress
+    private static func answered<Keys: Collection>(_ lammah: Lammah, _ userIds: Keys,
+                                                   of voters: [String]? = nil) -> UpNextItem.Progress
     where Keys.Element == String {
-        let members = lammah.votingMemberIds
+        let members = voters ?? lammah.votingMemberIds
         return .init(done: members.filter { userIds.contains($0) }.count, total: members.count)
     }
 

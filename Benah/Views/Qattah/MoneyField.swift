@@ -16,6 +16,8 @@ import UIKit
 struct BenahMoneyField: View {
     let label: String
     @Binding var text: String
+    /// When not nil, the field is red and says this.
+    var error: String? = nil
 
     @State private var isFocused = false
 
@@ -42,20 +44,19 @@ struct BenahMoneyField: View {
                 RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
                     .strokeBorder(isFocused ? Color.benah.brandNavy : Color.benah.borderStrong,
                                   lineWidth: isFocused ? 2 : 1)
+                    .opacity(error == nil ? 1 : 0)
             }
+            .qattahErrorBorder(error != nil)
             .animation(.easeOut(duration: 0.15), value: isFocused)
+            QattahFieldError(text: error)
         }
     }
 }
 
 struct MoneyKeypadField: UIViewRepresentable {
-    enum Content { case money, phone }
-
     /// Read by VoiceOver.
     let label: String
     @Binding var text: String
-    /// A phone number has no dot.
-    var content = Content.money
     var placeholder = "0.000"
     var style: BenahTextStyle = .bodyM
     /// Not .natural: with an Arabic keyboard on the device, that moves the number to the right.
@@ -87,7 +88,7 @@ struct MoneyKeypadField: UIViewRepresentable {
         field.inputAssistantItem.leadingBarButtonGroups = []
         field.inputAssistantItem.trailingBarButtonGroups = []
         let coordinator = context.coordinator
-        field.inputView = MoneyKeypad(hasDot: content == .money) { [weak field, weak coordinator] key in
+        field.inputView = MoneyKeypad { [weak field, weak coordinator] key in
             guard let field, let coordinator else { return }
             coordinator.press(key, in: field)
         }
@@ -160,7 +161,7 @@ struct MoneyKeypadField: UIViewRepresentable {
         private func replace(_ range: NSRange, with new: String, in field: UITextField) {
             let old = field.text ?? ""
             let typed = (old as NSString).replacingCharacters(in: range, with: new)
-            let text = parent.content == .money ? MoneyTyping.clean(typed) : PhoneTyping.clean(typed)
+            let text = MoneyTyping.clean(typed)
             guard text != old else { return }
             field.text = text
             // The cursor stays where the typing was.
@@ -192,14 +193,12 @@ private final class FocusingTextField: UITextField {
 final class MoneyKeypad: UIInputView, UIInputViewAudioFeedback {
     enum Key: Equatable { case digit(Int), dot, delete, done }
 
-    private let hasDot: Bool
     private let onPress: (Key) -> Void
 
     /// The usual key click (when the phone's keyboard clicks are on).
     var enableInputClicksWhenVisible: Bool { true }
 
-    init(hasDot: Bool, onPress: @escaping (Key) -> Void) {
-        self.hasDot = hasDot
+    init(onPress: @escaping (Key) -> Void) {
         self.onPress = onPress
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 300), inputViewStyle: .keyboard)
         allowsSelfSizing = true
@@ -221,7 +220,7 @@ final class MoneyKeypad: UIInputView, UIInputViewAudioFeedback {
             [digit(1, ""), digit(2, "ABC"), digit(3, "DEF")],
             [digit(4, "GHI"), digit(5, "JKL"), digit(6, "MNO")],
             [digit(7, "PQRS"), digit(8, "TUV"), digit(9, "WXYZ")],
-            [hasDot ? button(.dot, title: ".") : UIView(), digit(0, ""), button(.delete, symbol: "delete.left")],
+            [button(.dot, title: "."), digit(0, ""), button(.delete, symbol: "delete.left")],
         ]
         let keys = UIStackView(arrangedSubviews: rows.map { row in
             let line = UIStackView(arrangedSubviews: row)

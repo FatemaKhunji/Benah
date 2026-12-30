@@ -33,6 +33,8 @@ struct LammahHomeView: View {
         let viewId: String?
     }
     @State private var showInvitations = false
+    /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
+    @State private var tappedLammahId: String?
     @State private var showJoinWithCode = false
 
     private var myId: String? { session.currentUser?.id }
@@ -46,6 +48,39 @@ struct LammahHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text("Plan Lammahs together")
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.lammah)
+                    HStack(alignment: .center) {
+                        Text("Lammah")
+                            .benahFont(.title1)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
+                        InvitationsButton(count: invitations.count) { showInvitations = true }
+                        Menu {
+                            // Each one greyed out on its own when an admin paused it for me (30 Dec, Sarah).
+                            Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
+                                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .create))
+                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .join))
+                        } label: {
+                            BenahIconView(.plus, size: 18)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .frame(width: 36, height: 36)
+                                .background(Color.benah.brandNavyTint, in: Circle())
+                                .frame(width: 44, height: 44) // bigger tap area
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
+                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah) ? 0.4 : 1)
+                        .accessibilityLabel("Plan or join a Lammah")
+                    }
+                }
+                .padding(.top, Space.s16)
+
                 RestrictedBanner()
                 PausedBanner(module: .lammah)
 
@@ -59,7 +94,7 @@ struct LammahHomeView: View {
                 } else if hasLoaded && planning.isEmpty && upcoming.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
+                    LammahListSkeleton()
                 }
 
                 // Invitations: the envelope in the header.
@@ -68,18 +103,21 @@ struct LammahHomeView: View {
                 section("Completed", completed)
             }
             .padding(.horizontal, Space.s20)
-            .padding(.top, Space.s12)
             .padding(.bottom, 110) // room for the floating tab bar
         }
-        .scrollsToTopOnReselect()
-        .fixedTabHeader { header }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openLammahId) { id in
             LammahDetailView(lammahId: id)
         }
-        .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(lammahs: invitations, showsModule: false) { names.name($0) }
+        .sheet(isPresented: $showInvitations, onDismiss: {
+            if let id = tappedLammahId { openLammahId = id }
+            tappedLammahId = nil
+        }) {
+            InvitationsSheet(lammahs: invitations, onOpenLammah: { id in
+                tappedLammahId = id
+                showInvitations = false
+            }) { names.name($0) }
         }
         .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
         .fullScreenCover(isPresented: $showCreate) {
@@ -115,40 +153,6 @@ struct LammahHomeView: View {
             Button("OK", role: .cancel) {}
         } message: { notice in
             Text(notice.message)
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            Text("Plan Lammahs together")
-                .benahFont(.overline)
-                .foregroundStyle(Color.benah.lammah)
-            HStack(alignment: .center) {
-                Text("Lammah")
-                    .benahFont(.title1)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
-                InvitationsButton(count: invitations.count) { showInvitations = true }
-                Menu {
-                    // Each one greyed out on its own when an admin paused it for me (30 Dec, Sarah).
-                    Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
-                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .create))
-                    Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
-                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .join))
-                } label: {
-                    BenahIconView(.plus, size: 18)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(width: 36, height: 36)
-                        .background(Color.benah.brandNavyTint, in: Circle())
-                        .frame(width: 44, height: 44) // bigger tap area
-                        .contentShape(Rectangle())
-                }
-                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
-                .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah) ? 0.4 : 1)
-                .accessibilityLabel("Plan or join a Lammah")
-            }
         }
     }
 
@@ -226,7 +230,7 @@ struct LammahHomeView: View {
     private func subtitle(_ lammah: Lammah, isHost: Bool) -> String {
         let people = "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people")"
         let who = isHost ? "You organise" : "From \(names.name(lammah.hostId))"
-        if lammah.stage == .confirmed || lammah.stage == .completed, let date = lammah.confirmedDate {
+        if let date = lammah.confirmedDate {
             return "\(who) · \(date.lammahShortDay)\(lammah.confirmedVenue.map { " · \($0.name)" } ?? "")"
         }
         return "\(who) · \(people)"
@@ -237,17 +241,19 @@ struct LammahHomeView: View {
         case .collectingAvailability:
             return "\(lammah.answeredAvailabilityCount) of \(lammah.memberCount) shared their days"
         case .dateVote:
-            return "\(lammah.dateVotes.count) of \(lammah.memberCount) voted on a date"
+            let voters = lammah.memberIds.filter(lammah.votesOnDate)
+            return "\(voters.filter { lammah.hasVotedOnDate($0) }.count) of \(voters.count) voted"
         case .venueVote:
             guard lammah.isVenueVoteOpen else {
                 return lammah.isHost(myId) ? "Add places to vote on" : "Waiting for places to vote on"
             }
-            return "\(lammah.venueVotes.count) of \(lammah.memberCount) voted on a place"
+            let voted = lammah.askedToVoteIds.filter { lammah.hasVotedOnVenue($0) }.count
+            return "\(voted) of \(lammah.askedToVoteIds.count) voted on a place"
         case .confirmed, .completed:
             if lammah.isOver { return "\(lammah.memberCount) attended" }
             if lammah.isFinalised { return "\(lammah.attendingIds.count) going" }
             let answered = lammah.memberIds.filter { lammah.attendance?[$0] != nil }.count
-            return "\(answered) of \(lammah.memberCount) confirmed attendance"
+            return "\(answered) of \(lammah.memberCount) answered about children"
         }
     }
 
@@ -304,5 +310,29 @@ struct LammahHomeView: View {
             }
             hasLoaded = true
         }
+    }
+}
+
+/// Grey placeholders shaped like the Lammah cards while the list loads.
+private struct LammahListSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            SkeletonBlock(width: 80, height: 12)
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(alignment: .top, spacing: Space.s12) {
+                    SkeletonBlock(width: 40, height: 40, cornerRadius: Radius.sm)
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        SkeletonBlock(width: 150, height: 18)
+                        SkeletonBlock(width: 190, height: 12)
+                        SkeletonBlock(width: 120, height: 12)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .benahCard()
+            }
+        }
+        .padding(.top, Space.s8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }

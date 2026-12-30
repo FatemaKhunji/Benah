@@ -62,6 +62,11 @@ struct QattahPaymentCheckView: View {
                     }
                     .benahCard()
 
+                    // A receipt: what they say they had, so the host checks the right items.
+                    QattahPickedItemsCard(title: viewModel.qattah?.hasSeveralPayments(of: payment.payerId) == true
+                                              ? "Everything \(firstName) has chosen" : "What \(firstName) had",
+                                          lines: viewModel.qattah?.pickedLines(of: payment.payerId) ?? [])
+
                     if let image {
                         PaymentScreenshotButton(image: image)
                     } else if payment.hasProof && proof == nil {
@@ -69,7 +74,7 @@ struct QattahPaymentCheckView: View {
                             Button("Couldn't load the reference. Try again") { Task { await loadProof() } }
                                 .buttonStyle(.benah(.secondary))
                         } else {
-                            ProgressView().frame(maxWidth: .infinity)
+                            SkeletonBlock(height: 120, cornerRadius: Radius.lg)
                         }
                     }
                 }
@@ -88,7 +93,10 @@ struct QattahPaymentCheckView: View {
             .navigationTitle("Confirm payment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { onDone() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { onDone() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                }
                 if let onReport {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Report", role: .destructive) { onReport() }
@@ -96,19 +104,19 @@ struct QattahPaymentCheckView: View {
                     }
                 }
             }
-            .alert("Did you get the money?", isPresented: $confirmReceipt) {
-                Button("Yes, I received it") { Task { await answer(true) } }
-                Button("Not yet", role: .cancel) {}
+            .alert("Confirm payment received", isPresented: $confirmReceipt) {
+                Button("Confirm") { Task { await answer(true) } }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text(payment.method == .cash
-                     ? "\(firstName) says they paid you \(payment.amount.formatted()) in cash. You can't undo this."
-                     : "\(firstName) says they paid you \(payment.amount.formatted()). Check your bank or BenefitPay first. You can't undo this.")
+                     ? "Confirm that you received \(payment.amount.formatted()) in cash from \(firstName). You can't undo this."
+                     : "Confirm that you received \(payment.amount.formatted()) from \(firstName). Check your bank or BenefitPay first. You can't undo this.")
             }
             .alert("Not received?", isPresented: $confirmRejection) {
                 Button("Not received", role: .destructive) { Task { await answer(false) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(firstName) will be asked to check it and record it again.")
+                Text("\(firstName) will be asked to check it and record it again. You can't undo this.")
             }
             .alert("Something went wrong", isPresented: Binding(get: { viewModel.errorMessage != nil },
                                                                set: { if !$0 { viewModel.errorMessage = nil } })) {

@@ -34,6 +34,28 @@ struct AdminNotice: Identifiable, Equatable, Sendable {
     var id: String { "\(kind.rawValue)-\(reportId ?? detail)-\(date.timeIntervalSince1970)" }
 }
 
+/// Which kinds of line the admin wants in the bell (Profile → Preferences). Kept on this phone;
+/// everything is on until the admin switches it off. New reports and appeals are always in
+/// Needs you, so they have no switch.
+enum AdminNoticePrefs {
+    static let resolvedKey = "benah.admin.notice.resolved"
+    static let pausesKey = "benah.admin.notice.pauses"
+    static let announcementsKey = "benah.admin.notice.announcements"
+
+    static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    static func wants(_ kind: AdminNotice.Kind, in defaults: UserDefaults = .standard) -> Bool {
+        switch kind {
+        case .resolved: isOn(resolvedKey, in: defaults)
+        case .pauseEnded: isOn(pausesKey, in: defaults)
+        case .announcementEnded: isOn(announcementsKey, in: defaults)
+        case .newReport, .newAppeal, .newQuestion: true
+        }
+    }
+}
+
 enum AdminNeedsYou {
     /// New reports nobody took, my reports in progress, appeals waiting, and announcements
     /// that are still showing. Empty when nothing needs the admin.

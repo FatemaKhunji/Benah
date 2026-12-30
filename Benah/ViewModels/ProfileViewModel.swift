@@ -39,8 +39,9 @@ final class ProfileViewModel {
                                              whereArray: "memberIds", contains: uid)) ?? []
         let lammahs = (try? await store.list(Lammah.self, in: FirestorePath.lammahs,
                                              whereArray: "participantIds", contains: uid)) ?? []
-        let qattahs = (try? await store.list(Qattah.self, in: FirestorePath.qattahs,
-                                             whereArray: "participantIds", contains: uid)) ?? []
+        let qattahs = ((try? await store.list(Qattah.self, in: FirestorePath.qattahs,
+                                             whereArray: "participantIds", contains: uid)) ?? [])
+            .filter { !$0.hasLeft(uid) }
         let hostIds = jamiyas.map(\.hostId) + lammahs.map(\.hostId) + qattahs.map(\.hostId)
         hostingCount = hostIds.filter { $0 == uid }.count
         participatingCount = hostIds.count - hostingCount
@@ -254,7 +255,6 @@ final class PreferencesViewModel {
         self.session = session
     }
 
-    var language: AppUser.Language { session.currentUser?.language ?? .english }
     
     var allNotificationsOn: Bool { session.currentUser?.allNotificationsOn ?? true }
 
@@ -288,10 +288,6 @@ final class PreferencesViewModel {
         session.currentUser?.wantsNotifications(about: topic) ?? true
     }
 
-    func setLanguage(_ language: AppUser.Language) async {
-        await update { $0.language = language }
-    }
-
     func set(_ topic: NotificationTopic, on: Bool) async {
         await update { user in
             var off = user.offTopics
@@ -314,10 +310,9 @@ final class PreferencesViewModel {
 }
 
 extension AppUser {
-    /// "English · Light · 5 alerts on" (the Preferences row on the Profile tab).
+    /// "Light · 5 alerts on" (the Preferences row on the Profile tab).
     func preferencesSummary(appearance: AppAppearance) -> String {
         let alertsOn = NotificationTopic.allCases.filter { wantsNotifications(about: $0) }.count
-        let languageName = language == .arabic ? "العربية" : "English"
-        return "\(languageName) · \(appearance.title) · \(alertsOn) alerts on"
+        return "\(appearance.title) · \(alertsOn) alerts on"
     }
 }

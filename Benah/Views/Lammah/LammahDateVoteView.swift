@@ -5,6 +5,7 @@
 //
 // Shown inside LammahDetailView while the Lammah is in the date vote. The place vote
 // (LammahVenueView) works the same way.
+//   Time vote: when one day suits everyone at different times, the same page asks for the time.
 //   Everyone: pick one day; the number of votes sits next to each day. You stay on the page
 //             after submitting and can change your vote until voting is over.
 //   Host:     also sees who has voted, and can remind people who haven't.
@@ -32,14 +33,27 @@ struct LammahDateVoteView: View {
     @State private var isWorking = false
     @State private var showEditDates = false
     @State private var showReminder = false
+    /// My choice would cause a tie (last voter).
+    @State private var showWouldTie = false
+    /// A day or time I'm about to choose although I didn't say I'm free then.
+    @State private var unsuitable: LammahUnsuitableChoice?
+
+    /// The time I tapped but haven't submitted yet.
+    @State private var selectedTime: DayPart?
 
     private var myId: String? { session.currentUser?.id }
+    private var isTimeVote: Bool { lammah.timeVoteDay != nil }
+    private var myTime: DayPart? { myId.flatMap { lammah.timeVotes?[$0] }.flatMap(DayPart.init(rawValue:)) }
+    private var pendingTime: DayPart? { selectedTime ?? myTime }
     private var isHost: Bool { lammah.isHost(myId) }
+    private var iVote: Bool { myId.map(lammah.votesOnDate) ?? false }
     private var names: MemberNames { MemberNames.shared }
     private var myVote: Date? { myId.flatMap { lammah.dateVotes[$0] } }
     private var pending: Date? { selected ?? myVote }
     private var iAmUnavailable: Bool { myId.map { lammah.unavailable.contains($0) } ?? false }
     private var tiedDays: [Date] { lammah.dateVoteTieDays }
+    /// I said "Not sure yet": no voting, I wait for the result.
+    private var iSkipped: Bool { myId.map { lammah.skipped.contains($0) } ?? false }
     /// Members who voted outside the tie and can still be asked.
     private var outsiders: [String] { lammah.dateTieOutsiders }
     private var iMustRevote: Bool { myId.map(lammah.needsRevote) ?? false }
@@ -51,7 +65,7 @@ struct LammahDateVoteView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                if lammah.isDateVoteClosed { closedVote } else { openVote }
+                if isTimeVote { timeVote } else if lammah.isDateVoteClosed { closedVote } else { openVote }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
@@ -67,7 +81,8 @@ struct LammahDateVoteView: View {
             LammahEditDatesView(lammah: lammah)
         }
         .lammahPopup(isPresented: $showPopup) {
-            if !outsiders.isEmpty && !declinedRevote { revotePopup } else { tiePopup }
+            if isTimeVote { timeTiePopup }
+            else if !outsiders.isEmpty && !declinedRevote { revotePopup } else { tiePopup }
         }
         .lammahPopup(isPresented: $showPickAgain) {
             LammahPopupHeader(title: "Please choose again",
@@ -79,7 +94,15 @@ struct LammahDateVoteView: View {
             declinedRevote = false
             showPopup = hasDecision
         }
+        .task(id: lammah.timeVoteTie) { if isTimeVote { showPopup = hasDecision } }
         .task(id: iMustRevote) { showPickAgain = iMustRevote }
+        .lammahPopup(isPresented: $showWouldTie) {
+            LammahPopupHeader(title: "Please choose another option",
+                              message: "You're the last to vote, and this choice would cause a tie.")
+            Button("OK") { showWouldTie = false }
+                .buttonStyle(.benah(.primary))
+        }
+        .lammahUnsuitableAlert($unsuitable)
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForDateVote.filter { $0 != myId }, action: "voted") {
                 await sendReminder()
@@ -100,6 +123,9 @@ struct LammahDateVoteView: View {
             LammahChosenPlaceCard(lammah: lammah)
             if iAmUnavailable {
                 LammahPlanBanner(title: "You told the group none of the days work", tone: .warning)
+            } else if iSkipped {
+                LammahPlanBanner(title: "You're not voting",
+                                 message: "You'll be told when the date is decided.")
             } else if waitingForRevote {
                 LammahPlanBanner(title: "Waiting for \(names.list(lammah.pendingRevoteIds, firstNamesOnly: true)) to choose again")
                 VStack(spacing: Space.s12) {
@@ -155,7 +181,7 @@ struct LammahDateVoteView: View {
 
     /// Host only: who has voted, and a reminder for the ones who haven't.
     private var progressCard: some View {
-        let voters = lammah.votingMemberIds
+        let voters = lammah.dateVoterIds
         let done = voters.count - lammah.waitingForDateVote.count
         let waitingOthers = lammah.waitingForDateVote.filter { $0 != myId }
         return VStack(alignment: .leading, spacing: Space.s12) {
@@ -166,14 +192,20 @@ struct LammahDateVoteView: View {
                 .tint(Color.benah.lammahSolid)
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
-                ForEach(Array(lammah.memberIds.enumerated()), id: \.element) { index, id in
+                let listed = lammah.memberIds.filter(lammah.votesOnDate)
+                ForEach(Array(listed.enumerated()), id: \.element) { index, id in
                     voterRow(id)
-                        .overlay(alignment: .bottom) { if index < lammah.memberIds.count - 1 { Divider() } }
+                        .overlay(alignment: .bottom) { if index < listed.count - 1 { Divider() } }
                 }
             }
             if !waitingOthers.isEmpty {
                 Button("Send a reminder") { showReminder = true }
                     .buttonStyle(.benah(.secondary))
+            }
+            if !lammah.awaitedInvitedIds.isEmpty && !lammah.isDateVoteClosed {
+                Button("Decide without those who haven't joined") { Task { await goAheadWithoutInvited() } }
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isWorking)
             }
         }
         .benahCard()
@@ -181,10 +213,11 @@ struct LammahDateVoteView: View {
 
     private func voterRow(_ id: String) -> some View {
         let isUnavailable = lammah.unavailable.contains(id)
-        let voted = lammah.dateVotes[id] != nil && !lammah.needsRevote(id)
-        return LammahPlanMemberRow(userId: id, myId: myId,
-                                   badge: isUnavailable ? "Can't make it" : (voted ? "Voted" : "Waiting"),
-                                   tone: isUnavailable ? .neutral : (voted ? .success : .warning))
+        let voted = lammah.hasVotedOnDate(id) && !lammah.needsRevote(id)
+        let isSkipping = lammah.skipped.contains(id)
+        let badge = isUnavailable ? "Can't make it" : (isSkipping ? "Not voting" : (voted ? "Voted" : "Waiting"))
+        return LammahPlanMemberRow(userId: id, myId: myId, badge: badge,
+                                   tone: isUnavailable || isSkipping ? .neutral : (voted ? .success : .warning))
             .padding(.vertical, Space.s8)
     }
 
@@ -223,10 +256,78 @@ struct LammahDateVoteView: View {
         .accessibilityElement(children: .combine)
     }
 
+    // MARK: - Vote on the time
+
+    private var timeVote: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            heading(lammah.isDateVoteClosed ? "It's a tie" : "Vote on a time")
+            if let day = lammah.timeVoteDay {
+                Text("Everyone is free on \(day.lammahLongDay). Which time is best?")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            LammahChosenPlaceCard(lammah: lammah)
+            if lammah.isDateVoteClosed && !isHost {
+                LammahPlanBanner(title: "\(names.name(lammah.hostId)) is deciding")
+            }
+            if iSkipped && !isHost {
+                LammahPlanBanner(title: "You're not voting",
+                                 message: "You'll be told when the time is decided.")
+            } else {
+                VStack(spacing: Space.s12) {
+                    ForEach(lammah.timeOptions, id: \.self) { part in timeRow(part) }
+                }
+            }
+            if isHost {
+                progressCard
+                if !lammah.isDateVoteClosed {
+                    Text("Don't want to wait? Choose the time yourself.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                    Button("Choose") { askToChoose(pendingTime) }
+                        .buttonStyle(.benah(.tertiary))
+                        .disabled(pendingTime == nil || isWorking)
+                }
+            }
+        }
+    }
+
+    private func timeRow(_ part: DayPart) -> some View {
+        let isOn = !lammah.isDateVoteClosed && pendingTime == part
+        return Button { selectedTime = part } label: {
+            HStack(spacing: Space.s12) {
+                Text(part.name)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer(minLength: Space.s8)
+                voteCount(lammah.timeVoters(part).count)
+                if !lammah.isDateVoteClosed { RadioView(isSelected: isOn) }
+            }
+            .padding(Space.s12)
+            .background(isOn ? Color.benah.lammahTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(lammah.isDateVoteClosed)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var timeTiePopup: some View {
+        LammahPopupHeader(title: "It's a tie", message: "Choose one of the tied times.")
+        ForEach(lammah.timeVoteTie, id: \.self) { part in
+            Button(part.name) { askToChoose(part) }
+                .buttonStyle(.benah(.secondary))
+                .disabled(isWorking)
+        }
+    }
+
     // MARK: - Pop-up
 
     /// A tie is waiting for the host's choice.
-    private var hasDecision: Bool { isHost && !tiedDays.isEmpty }
+    private var hasDecision: Bool { isHost && (!tiedDays.isEmpty || !lammah.timeVoteTie.isEmpty) }
 
     @ViewBuilder
     private var revotePopup: some View {
@@ -240,14 +341,14 @@ struct LammahDateVoteView: View {
         }
         .buttonStyle(.benah(.primary))
         .disabled(isWorking)
-        Button("No, I'll decide") { declinedRevote = true }
+        Button("Choose") { declinedRevote = true }
             .buttonStyle(.benah(.secondary))
             .disabled(isWorking)
     }
 
     @ViewBuilder
     private var tiePopup: some View {
-        LammahPopupHeader(title: "It's a tie", message: "Go with one of these days, or change the dates.")
+        LammahPopupHeader(title: "It's a tie", message: "Choose one of these days, or edit the free days.")
         ForEach(tiedDays, id: \.self) { day in
             let out = lammah.membersMissing(on: day)
             Button { tiePick = day } label: {
@@ -274,14 +375,18 @@ struct LammahDateVoteView: View {
             .accessibilityAddTraits(tiePick == day ? .isSelected : [])
         }
         Button {
-            Task { await choose() }
+            if let myId, let day = tiePick, lammah.dayDoesNotSuit(myId, day) {
+                unsuitable = .day(day, confirm: "Choose") { await choose() }
+            } else {
+                Task { await choose() }
+            }
         } label: {
             if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
-            else { Text("Go with this day") }
+            else { Text("Choose") }
         }
         .buttonStyle(.benah(.primary))
         .disabled(tiePick == nil || isWorking)
-        Button("Change the dates") { changeDates() }
+        Button("Edit free days") { changeDates() }
             .buttonStyle(.benah(.secondary))
             .disabled(isWorking)
     }
@@ -336,7 +441,7 @@ struct LammahDateVoteView: View {
     private var showsBottomBar: Bool {
         if lammah.isDateVoteClosed { return hasDecision }
         if waitingForRevote { return isHost }
-        return !iAmUnavailable
+        return iVote && !iAmUnavailable && !iSkipped
     }
 
     @ViewBuilder
@@ -344,12 +449,21 @@ struct LammahDateVoteView: View {
         BottomActionBar {
             if lammah.isDateVoteClosed {
                 // The pop-up was closed: open it again.
-                Button("Choose what to do") { showPopup = true }
+                Button("Choose") { showPopup = true }
                     .buttonStyle(.benah(.primary))
             } else if waitingForRevote {
-                Button("Stop waiting and choose") { Task { await stopWaiting() } }
+                Button("Choose") { Task { await stopWaiting() } }
                     .buttonStyle(.benah(.secondary))
                     .disabled(isWorking)
+            } else if isTimeVote {
+                Button {
+                    Task { await submitTime() }
+                } label: {
+                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
+                    else { Text(myTime == nil ? "Submit my vote" : "Change my vote") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(pendingTime == nil || pendingTime == myTime || isWorking)
             } else {
                 Button {
                     Task { await submit() }
@@ -372,9 +486,79 @@ struct LammahDateVoteView: View {
         session.currentUser.map { LammahService(store: session.store, me: $0) }
     }
 
+    private func submitTime() async {
+        guard let myId, let part = pendingTime else { return }
+        if lammah.wouldCauseTimeTie(myId, voting: part) {
+            showWouldTie = true
+            return
+        }
+        if let day = lammah.timeVoteDay, lammah.timeNotGiven(myId, part, on: day) {
+            unsuitable = .time(part, confirm: "Vote for it") { await castTime(part) }
+        } else {
+            await castTime(part)
+        }
+    }
+
+    private func castTime(_ part: DayPart) async {
+        guard let service = makeService() else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.voteTime(lammah.id, part: part)
+            selectedTime = nil
+            toasts.show("Your vote is in.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    /// Host picks the time, confirming first when it isn't one they gave.
+    private func askToChoose(_ part: DayPart?) {
+        guard let part else { return }
+        if let myId, let day = lammah.timeVoteDay, lammah.timeNotGiven(myId, part, on: day) {
+            unsuitable = .time(part, confirm: "Choose") { await chooseTime(part) }
+        } else {
+            Task { await chooseTime(part) }
+        }
+    }
+
+    private func chooseTime(_ part: DayPart?) async {
+        guard let part, let service = makeService() else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.chooseTime(lammah.id, part: part)
+            showPopup = false
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    private func goAheadWithoutInvited() async {
+        guard let service = makeService() else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.goAheadWithoutInvited(lammah.id)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
     /// Saves my vote. I stay on the page and can change it until voting is over.
     private func submit() async {
-        guard let service = makeService(), let day = pending else { return }
+        guard let myId, let day = pending else { return }
+        if lammah.wouldCauseTie(myId, voting: day) {
+            showWouldTie = true
+        } else if lammah.dayDoesNotSuit(myId, day) {
+            unsuitable = .day(day, confirm: "Vote for it") { await cast(day) }
+        } else {
+            await cast(day)
+        }
+    }
+
+    private func cast(_ day: Date) async {
+        guard let service = makeService() else { return }
         isWorking = true
         defer { isWorking = false }
         do {
@@ -433,6 +617,7 @@ struct LammahDateVoteView: View {
             // The screen switches to the next step by itself, so the dialog is kept outside this view.
             let next = lammah.confirmedVenueId == nil ? "Next, choose where to meet." : "Everything is set. See the plan."
             LammahDateConfirmedNotice.shared.current = LammahDateConfirmedNotice.Notice(
+                lammahId: lammah.id,
                 heading: "Date confirmed",
                 message: "\(lammah.title) is on \(day.lammahLongDay). All \(lammah.memberIds.count) members have been notified. \(next)")
         } catch {
@@ -451,6 +636,8 @@ final class LammahDateConfirmedNotice {
     static let shared = LammahDateConfirmedNotice()
 
     struct Notice: Equatable {
+        /// The Lammah it is about: it shows on that Lammah's screen only.
+        let lammahId: String
         let heading: String
         let message: String
     }
@@ -459,9 +646,11 @@ final class LammahDateConfirmedNotice {
 }
 
 private struct LammahDateConfirmedDialog: ViewModifier {
+    let lammahId: String
+
     func body(content: Content) -> some View {
         content.overlay {
-            if let notice = LammahDateConfirmedNotice.shared.current {
+            if let notice = LammahDateConfirmedNotice.shared.current, notice.lammahId == lammahId {
                 ZStack {
                     Color.benah.backdrop
                         .ignoresSafeArea()
@@ -496,5 +685,7 @@ private struct LammahDateConfirmedDialog: ViewModifier {
 
 extension View {
     /// Shows the "Date confirmed" dialog after the host confirms a date. Put it once on the detail screen.
-    func lammahDateConfirmedDialog() -> some View { modifier(LammahDateConfirmedDialog()) }
+    func lammahDateConfirmedDialog(_ lammahId: String) -> some View {
+        modifier(LammahDateConfirmedDialog(lammahId: lammahId))
+    }
 }

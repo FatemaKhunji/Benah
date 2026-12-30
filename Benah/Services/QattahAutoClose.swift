@@ -29,7 +29,7 @@ enum QattahAutoClose {
                 guard latest.status == .open, latest.isSettled || latest.everyoneAgreedToClose else { throw Skip() }
                 latest.status = .closed
             }
-            let others = saved.participantIds.filter { $0 != uid }
+            let others = saved.currentIds.filter { $0 != uid }
             try? await session.notifications.send(
                 to: others, kind: .general, module: .qattah,
                 title: saved.isSettled ? "\(saved.title) is fully paid" : "\(saved.title) was closed",

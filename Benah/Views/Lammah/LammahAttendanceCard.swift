@@ -1,15 +1,15 @@
 // LammahAttendanceCard.swift
 // Task: L8 · Who is coming (host only)
 //
-// Part of the host's plan page (LammahPlanView): who has said they are coming and who hasn't,
-// with "Change my attendance" on the host's own row and a reminder for those still to answer.
+// Part of the host's plan page (LammahPlanView): who is bringing children and who hasn't
+// answered, with "Change my answer" on the host's own row and a reminder for those still to answer.
 // Members never see this card.
 
 import SwiftUI
 
 struct LammahAttendanceCard: View {
     let lammah: Lammah
-    /// Shows "Change my attendance" on my row. nil = nothing to change right now.
+    /// Shows "Change my answer" on my row. nil = nothing to change right now.
     var onChangeMine: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
@@ -25,7 +25,6 @@ struct LammahAttendanceCard: View {
     var body: some View {
         let members = lammah.memberIds
         let answered = members.filter { lammah.attendance?[$0] != nil }.count
-        let notGoing = members.filter { lammah.attendance?[$0] == false }.count
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack {
                 Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
@@ -37,9 +36,8 @@ struct LammahAttendanceCard: View {
                     .foregroundStyle(answered == members.count ? Color.benah.success : Color.benah.textSecondary)
             }
             HStack(spacing: 0) {
-                stat("\(lammah.attendingIds.count)", "Adults going")
+                stat("\(lammah.attendingIds.count)", "Adults")
                 stat("\(lammah.childrenComing)", "Children")
-                stat("\(notGoing)", "Not going")
             }
             Divider()
             ForEach(members, id: \.self) { id in personRow(id) }
@@ -50,7 +48,7 @@ struct LammahAttendanceCard: View {
         }
         .benahCard()
         .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: waitingOthers, action: "said if they're coming") {
+            LammahReminderSheet(people: waitingOthers, action: "answered about children") {
                 await sendReminder()
             }
         }
@@ -95,11 +93,7 @@ struct LammahAttendanceCard: View {
                     }
                 }
                 Spacer(minLength: Space.s8)
-                switch lammah.attendance?[id] {
-                case .some(true): StatusBadge("Confirmed", tone: .success)
-                case .some(false): StatusBadge("Not going", tone: .danger)
-                case .none: EmptyView()
-                }
+                if lammah.attendance?[id] != nil { StatusBadge("Answered", tone: .success) }
             }
             .accessibilityElement(children: .combine)
             // My own answer is changed where it is shown, lined up with my name.
@@ -107,7 +101,7 @@ struct LammahAttendanceCard: View {
                 Button { onChangeMine() } label: {
                     HStack(spacing: Space.s4) {
                         BenahIconView(.edit, size: 14)
-                        Text("Change my attendance").benahFont(.labelM)
+                        Text("Change my answer").benahFont(.labelM)
                     }
                     .foregroundStyle(Color.benah.brandNavy)
                     .frame(minHeight: 44)
@@ -119,14 +113,10 @@ struct LammahAttendanceCard: View {
         }
     }
 
-    /// "1 adult + 2 children", "1 adult", "Can't make it", or nil before they answer.
+    /// "No children", "2 children", or nil before they answer.
     private func personDetail(_ id: String) -> String? {
-        switch lammah.attendance?[id] {
-        case .some(true):
-            let kids = lammah.childrenCount[id] ?? 0
-            return kids == 0 ? "1 adult" : "1 adult + \(kids) \(kids == 1 ? "child" : "children")"
-        case .some(false): return "Can't make it"
-        case .none: return nil
-        }
+        guard lammah.attendance?[id] != nil else { return nil }
+        let kids = lammah.childrenCount[id] ?? 0
+        return kids == 0 ? "No children" : "\(kids) \(kids == 1 ? "child" : "children")"
     }
 }

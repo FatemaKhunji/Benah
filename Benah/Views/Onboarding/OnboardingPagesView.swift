@@ -6,7 +6,7 @@
 // (see OnboardingView). Get started and Skip both go on to the welcome cards.
 //
 // Layout (iPhone 393 × 852 in Figma):
-//   top bar      العربية ............ Skip
+//   top bar      ............ Skip
 //   illustration 260 × 260 tinted square, white circle, module icon
 //   copy         Title/1 headline + Body/L message
 //   page dots    active dot is a 24 × 8 pill
@@ -19,7 +19,6 @@ import SwiftUI
 
 struct OnboardingPagesView: View {
     @State private var model: OnboardingPagesViewModel
-    @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -84,18 +83,6 @@ struct OnboardingPagesView: View {
 
     private var topBar: some View {
         HStack {
-            Button {
-                // The Arabic / RTL version is task feature/arabic-rtl.
-                // Until then the button explains instead of doing nothing.
-                toasts.show("Arabic is coming soon.", tone: .info, reduceMotion: reduceMotion)
-            } label: {
-                Text("العربية")
-                    .benahFont(.arLabel)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(minHeight: 44)
-            }
-            .accessibilityLabel("Switch to Arabic")
-
             Spacer()
 
             Button("Skip") { model.skip() }

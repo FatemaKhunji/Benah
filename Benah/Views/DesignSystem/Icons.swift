@@ -17,13 +17,13 @@ enum BenahIcon: String, CaseIterable {
     case chevron, back, check, calendar, users, clock, edit, lock, alert, plus, close
     case shield, info, pin, down, receipt, flag, user, more, minus, vote, logout, home
     case card, swap, share, gift, target, sliders, message, link, eye, refresh, send, ban
-    case bank, sun, bell, child, trophy, scan, camera, search, wifi, flash, image
-    case arrowUp, arrowDown, copy, trash, banknote
+    case bank, sun, bell, child, childFace, trophy, scan, camera, search, wifi, flash, image
+    case arrowUp, arrowDown, copy, trash, banknote, calendarMinus
 
     /// SF Symbol name for the icon (nil for the custom ones).
     var systemName: String? {
         switch self {
-        case .jamiya, .lammah, .qattah: return nil
+        case .jamiya, .lammah, .qattah, .childFace: return nil
         case .chevron: return "chevron.right"
         case .back: return "chevron.left"
         case .check: return "checkmark"
@@ -75,7 +75,30 @@ enum BenahIcon: String, CaseIterable {
         case .copy: return "doc.on.doc"
         case .trash: return "trash"
         case .banknote: return "banknote"
+        case .calendarMinus: return "calendar.badge.minus"
         }
+    }
+}
+
+/// A child's face: a round head with a curl, two eyes and a smile. Drawn on a 24-point grid.
+struct ChildFaceIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var lines = Path()
+        lines.addEllipse(in: CGRect(x: 3, y: 4, width: 18, height: 18))
+        // The curl on top.
+        lines.move(to: CGPoint(x: 12, y: 4))
+        lines.addCurve(to: CGPoint(x: 13.5, y: 7.5), control1: CGPoint(x: 15, y: 3.5), control2: CGPoint(x: 15.5, y: 7))
+        // The smile.
+        lines.move(to: CGPoint(x: 9, y: 16))
+        lines.addQuadCurve(to: CGPoint(x: 15, y: 16), control: CGPoint(x: 12, y: 18.5))
+
+        var icon = lines.strokedPath(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+        icon.addEllipse(in: CGRect(x: 7.8, y: 11, width: 2.4, height: 2.4))
+        icon.addEllipse(in: CGRect(x: 13.8, y: 11, width: 2.4, height: 2.4))
+
+        let scale = min(rect.width, rect.height) / 24
+        return icon.applying(CGAffineTransform(scaleX: scale, y: scale))
+            .offsetBy(dx: rect.minX, dy: rect.minY)
     }
 }
 
@@ -95,6 +118,7 @@ struct BenahIconView: View {
             case .jamiya: JamiyaIconShape()
             case .lammah: LammahIconShape()
             case .qattah: QattahIconShape()
+            case .childFace: ChildFaceIconShape()
             default:
                 Image(systemName: icon.systemName ?? "questionmark")
                     .resizable()

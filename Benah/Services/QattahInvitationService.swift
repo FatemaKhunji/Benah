@@ -1,6 +1,6 @@
 // QattahInvitationService.swift
-// Answering an invitation to a collection. Works like Lammah's and Jam'iya's: the host is
-// told either way, and a restricted account can only decline.
+// Answering an invitation to a collection, and leaving one. Works like Lammah's and Jam'iya's:
+// the host is told either way, and a restricted account can only decline.
 
 import Foundation
 
@@ -21,7 +21,7 @@ struct QattahInvitationService {
         try? await session.notifications.send(
             to: [qattah.hostId], kind: .general, module: .qattah,
             title: "\(me.fullName) joined \(qattah.title)",
-            body: "\(qattah.joinedIds.count) of \(qattah.participantIds.count) people have joined.",
+            body: "\(qattah.joinedIds.count) of \(qattah.currentIds.count) people have joined.",
             groupId: qattah.id, from: myId)
     }
 
@@ -37,5 +37,28 @@ struct QattahInvitationService {
             title: "\(me.fullName) declined your invitation", body: before.title,
             groupId: before.id, from: myId)
         _ = try await store.update(Qattah.self, at: path(qattahId)) { try $0.declineInvitation(myId) }
+    }
+
+    /// I leave a collection. What I gave, and its payment records, stay.
+    func leave(_ qattahId: String) async throws {
+        guard let me = session.currentUser else { throw DataStoreError.notFound }
+        let myId = me.id
+        let qattah = try await store.update(Qattah.self, at: path(qattahId)) { try $0.leave(myId) }
+        // Not waited for: the page closes straight away.
+        Task { await tellHost(of: qattah, "\(me.fullName) left \(qattah.title)",
+                       (qattah.paid[myId] ?? .zero) > .zero ? "What they gave stays in the collection." : "They hadn't given anything.") }
+    }
+
+    /// Undo of leaving: only my own membership changes, on the newest copy.
+    func undoLeave(_ qattahId: String) async throws {
+        guard let me = session.currentUser else { throw DataStoreError.notFound }
+        let myId = me.id
+        let qattah = try await store.update(Qattah.self, at: path(qattahId)) { try $0.comeBack(myId) }
+        await tellHost(of: qattah, "\(me.fullName) is back in \(qattah.title)", "They undid leaving it.")
+    }
+
+    private func tellHost(of qattah: Qattah, _ title: String, _ body: String) async {
+        try? await session.notifications.send(to: [qattah.hostId], kind: .general, module: .qattah,
+                                              title: title, body: body, groupId: qattah.id, from: session.userId)
     }
 }

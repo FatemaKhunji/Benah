@@ -10,6 +10,7 @@ struct ReceiptItemsCard: View {
 
     @State private var editing: QattahSetupViewModel.DraftItem?
     @State private var showAdjustments = false
+    @Environment(ToastCenter.self) private var toasts
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -26,6 +27,7 @@ struct ReceiptItemsCard: View {
             Text("Tap a line to correct it. Once sent, everyone chooses what they had and pays.")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
+            QattahFieldError(text: viewModel.itemsError)
 
             ForEach(viewModel.items) { item in
                 Button { editing = item } label: { row(item) }
@@ -41,10 +43,21 @@ struct ReceiptItemsCard: View {
             total
         }
         .benahCard()
+        .qattahErrorBorder(viewModel.itemsError != nil, radius: Radius.lg)
         .sheet(item: $editing) { item in
             let isNew = !viewModel.items.contains(where: { $0.id == item.id })
             ReceiptItemEditor(item: item, onSave: { viewModel.save($0) },
-                              onDelete: isNew ? nil : { viewModel.delete(item) })
+                              onDelete: isNew ? nil : { delete(item) })
+        }
+    }
+
+    private func delete(_ item: QattahSetupViewModel.DraftItem) {
+        // As it was in the list, not half-edited.
+        guard let saved = viewModel.items.first(where: { $0.id == item.id }), let index = viewModel.delete(saved) else { return }
+        let toasts = toasts
+        toasts.show("\(saved.name.isEmpty ? "Item" : saved.name) deleted") {
+            if viewModel.putBack(saved, at: index) { toasts.show("Undone", tone: .info) }
+            else { toasts.show("Can't undo: the receipt was removed.", tone: .danger) }
         }
     }
 
@@ -59,6 +72,7 @@ struct ReceiptItemsCard: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
+                QattahFieldError(text: QattahSetupViewModel.problem(with: item))
             }
             Spacer()
             Text(item.lineTotal?.formatted() ?? "No price")
@@ -87,7 +101,7 @@ struct ReceiptItemsCard: View {
     @ViewBuilder
     private var adjustments: some View {
         if showAdjustments || !(viewModel.vatText + viewModel.serviceText + viewModel.discountText).isEmpty {
-            adjustmentRow("VAT", text: $viewModel.vatText)
+            adjustmentRow("VAT", text: $viewModel.vatText, error: viewModel.vatError)
             if viewModel.vat > .zero {
                 Toggle("Item prices already include VAT", isOn: $viewModel.vatIncluded)
                     .benahFont(.bodyM)
@@ -98,23 +112,28 @@ struct ReceiptItemsCard: View {
                         .foregroundStyle(Color.benah.danger)
                 }
             }
-            adjustmentRow("Service", text: $viewModel.serviceText)
-            adjustmentRow("Discount", text: $viewModel.discountText)
+            adjustmentRow("Service", text: $viewModel.serviceText, error: viewModel.serviceError)
+            adjustmentRow("Discount", text: $viewModel.discountText, error: viewModel.discountError)
         } else {
             textButton("Add VAT, service or discount", icon: .plus) { showAdjustments = true }
         }
     }
 
-    private func adjustmentRow(_ label: String, text: Binding<String>) -> some View {
-        HStack {
-            Text(label)
-                .foregroundStyle(Color.benah.textSecondary)
-            Spacer()
-            MoneyKeypadField(label: label, text: text, alignment: .right)
-                .frame(width: 90)
+    private func adjustmentRow(_ label: String, text: Binding<String>, error: String?) -> some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            HStack {
+                Text(label)
+                    .foregroundStyle(Color.benah.textSecondary)
+                Spacer()
+                MoneyKeypadField(label: label, text: text, alignment: .right)
+                    .frame(width: 90)
+                    .padding(.horizontal, Space.s8)
+                    .frame(minHeight: 36)
+                    .qattahErrorBorder(error != nil, radius: Radius.sm)
+            }
+            .benahFont(.bodyM)
+            QattahFieldError(text: error)
         }
-        .benahFont(.bodyM)
-        .frame(minHeight: 36)
         // Once shown they stay, even if every amount is cleared while typing.
         .onAppear { showAdjustments = true }
     }
@@ -162,17 +181,25 @@ private struct ReceiptItemEditor: View {
     var onDelete: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    /// Done was tapped with something missing.
+    @State private var showErrors = false
+    @State private var confirmDelete = false
 
-    private var problem: String? { QattahSetupViewModel.problem(with: item) }
+    private var nameError: String? {
+        guard showErrors || !item.name.isEmpty else { return nil }
+        return QattahSetupViewModel.nameProblem(item.name, what: "every item", most: QattahSetupViewModel.longestItemName)
+    }
+    private var priceError: String? { showErrors ? QattahSetupViewModel.priceProblem(item) : nil }
+    private var quantityError: String? { QattahSetupViewModel.quantityProblem(item) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    BenahTextField(label: "Item name", text: $item.name)
-                    BenahMoneyField(label: "Price of one", text: $item.priceText)
+                    BenahTextField(label: "Item name", text: $item.name, isRequired: true, error: nameError)
+                    BenahMoneyField(label: "Price of one", text: $item.priceText, error: priceError)
                     VStack(spacing: Space.s12) {
-                        Stepper("Quantity: \(item.quantity)", value: $item.quantity, in: 1...999)
+                        Stepper("Quantity: \(item.quantity)", value: $item.quantity, in: QattahSetupViewModel.quantities)
                             .benahFont(.bodyMStrong)
                         if let total = item.lineTotal {
                             Divider()
@@ -180,22 +207,25 @@ private struct ReceiptItemEditor: View {
                         }
                     }
                     .benahCard()
-                    if let problem {
-                        Text(problem) // why "Done" is off
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                    }
-                    if let onDelete {
-                        Button("Delete item") {
-                            onDelete()
-                            dismiss()
-                        }
-                        .buttonStyle(.benah(.destructive))
+                    .qattahErrorBorder(quantityError != nil, radius: Radius.lg)
+                    QattahFieldError(text: quantityError)
+                    if onDelete != nil {
+                        Button("Delete item") { confirmDelete = true }
+                            .buttonStyle(.benah(.destructive))
                     }
                 }
                 .padding(Space.s20)
             }
             .benahScreenBackground()
+            .alert("Delete this item?", isPresented: $confirmDelete) {
+                Button("Delete", role: .destructive) {
+                    onDelete?()
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It comes off the receipt, and the total gets smaller.")
+            }
             .navigationTitle("Item")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -204,10 +234,13 @@ private struct ReceiptItemEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
+                        guard QattahSetupViewModel.problem(with: item) == nil else {
+                            showErrors = true
+                            return
+                        }
                         onSave(item)
                         dismiss()
                     }
-                    .disabled(problem != nil)
                 }
             }
         }

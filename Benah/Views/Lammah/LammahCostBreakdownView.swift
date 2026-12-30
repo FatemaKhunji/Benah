@@ -90,12 +90,8 @@ struct LammahCostBreakdownView: View {
                         }
                     }
                     .toggleStyle(.benah)
-                    .disabled(isWorking || myId.map { current.attendance?[$0] != true } ?? true)
+                    .disabled(isWorking || myId.map { !current.memberIds.contains($0) } ?? true)
                 }
-            }
-            if current.optionalCosts.contains(where: { !$0.isShared }) && current.attendance?[myId ?? ""] != true {
-                Text("Say you're coming first, then you can opt in.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
         }
         .benahCard()
@@ -105,7 +101,7 @@ struct LammahCostBreakdownView: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             Text("Each person's share").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
             if people.isEmpty {
-                Text("Nobody has said they're coming yet.")
+                Text("Nobody has joined yet.")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             } else {
                 ForEach(people, id: \.self) { id in

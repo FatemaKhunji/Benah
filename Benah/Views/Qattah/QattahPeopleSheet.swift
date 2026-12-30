@@ -1,5 +1,6 @@
 // QattahPeopleSheet.swift
 // Everyone in a Qattah: opens when the circles on its home card are tapped.
+// Names only; who paid is on the Qattah's own page.
 
 import SwiftUI
 
@@ -11,11 +12,7 @@ struct QattahPeopleSheet: View {
     @State private var namesLoaded = false
     private var names: MemberNames { MemberNames.shared }
 
-    /// The host first, then the others in their order, and last those who haven't accepted.
-    private var people: [String] {
-        let all = qattah.peopleCounted + qattah.invitedIds
-        return all.filter { $0 == qattah.hostId } + all.filter { $0 != qattah.hostId }
-    }
+    private var people: [String] { qattah.everyone }
 
     var body: some View {
         ScrollView {
@@ -64,20 +61,8 @@ struct QattahPeopleSheet: View {
                 }
             }
             Spacer()
-            if qattah.invitedIds.contains(id) {
-                StatusBadge("Invited", tone: .info)
-            } else if showsStatus(of: id) {
-                let isDone = qattah.peopleDone.contains(id)
-                StatusBadge(isDone ? "Paid" : "Not yet", tone: isDone ? .success : .neutral)
-            }
         }
         .padding(.vertical, Space.s12)
         .accessibilityElement(children: .combine)
-    }
-
-    /// Giving to a collection is voluntary: only the host sees who gave (and I see my own),
-    /// like on the Qattah's page.
-    private func showsStatus(of id: String) -> Bool {
-        !qattah.isCollection || qattah.hostId == session.userId || id == session.userId
     }
 }

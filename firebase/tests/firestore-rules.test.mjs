@@ -1,5 +1,5 @@
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, getDocs, collection, query, where, updateDoc, arrayUnion, arrayRemove, deleteField, Timestamp, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, collection, query, where, updateDoc, deleteDoc, arrayUnion, arrayRemove, deleteField, Timestamp, writeBatch, serverTimestamp } from 'firebase/firestore';
 import { readFileSync } from 'fs';
 const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
 const env = await initializeTestEnvironment({ projectId: 'demo-benah', firestore: { rules, host: '127.0.0.1', port: 8080 } });
@@ -540,6 +540,24 @@ await t('Alice closes the receipt', 'allow', () => updateDoc(doc(A, 'qattahs/rc1
 await t('Alice changes her choice after closing', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 10 } }));
 await t('Bob adds more after closing', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr5', { i1: 60, i2: 10 }, 4000, 4000, 700));
 
+// A member keeps the items they chose before paying (so the host can't pick them meanwhile)
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  await setDoc(doc(f, 'qattahs/rv1'), { ...rec, shares: {}, picks: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/rv2'), { ...rec, shares: {}, picks: {}, paid: {}, status: 'closed' });
+});
+await t('Bob keeps the items he chose, before paying', 'allow', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300 }));
+await t('Bob keeps items for Carol', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.carol': { i2: 60 }, 'shares.carol': 3850 }));
+await t('Bob keeps items with no share', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 } }));
+await t('Bob keeps nothing', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': {}, 'shares.bob': 3300 }));
+await t('Bob keeps items and marks himself paid', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300, 'paid.bob': 3300 }));
+await t('Bob keeps items and changes the total', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300, total: 1 }));
+await t('Bob keeps items for more than the bill', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 99999 }));
+await t('Bob keeps items in a closed receipt', 'deny', () => updateDoc(doc(B, 'qattahs/rv2'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300 }));
+await t('Alice (host) keeps items without paying', 'deny', () => updateDoc(doc(A, 'qattahs/rv1'), { 'picks.alice': { i2: 30 }, 'shares.alice': 1925 }));
+await t('Dave (not in it) keeps items', 'deny', () => updateDoc(doc(D, 'qattahs/rv1'), { 'picks.dave': { i2: 30 }, 'shares.dave': 1925 }));
+await t('Bob sends the payment for the items he kept', 'allow', () => qsend(B, 'rv1', qpay('rvp1', { amount: 3300 })));
+
 // A receipt the host finalised in an older app version: paid like a split
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/ro1'), { ...rec, claims: { bob: ['i1'] }, shares: { alice: 0, bob: 4950, carol: 2200 }, paid: { alice: 0 } }));
 await t('Bob pays his share of an older receipt', 'allow', () => payQ(B, 'bob', 'ro1', 'ro2', 4950, 4950));
@@ -969,6 +987,69 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(ctx.firestore(), 'jamiyas/g24/swapRequests/r'), ask('p24', 'p9', 9));
 });
 await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', { p24: 9, p9: 24 }, { r: { status: 'accepted', acceptedBy: 'p9' } }));
+
+// Qattah: reminders per person, leaving a collection, hiding my amount, undo of removing it
+{
+  const rq = (ctx, qid) => doc(ctx, `qattahs/${qid}`);
+  const hourAgo = Timestamp.fromDate(new Date(Date.now() - 61 * 60000));
+  const gift = { ...qat, kind: 'target', total: 0, target: 50000, shares: {}, paid: { bob: 5000 } };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(rq(f, 'n1'), { ...qat });
+    await setDoc(rq(f, 'n1b'), { ...qat });
+    await setDoc(rq(f, 'n1closed'), { ...qat, status: 'closed' });
+    await setDoc(rq(f, 'n2'), gift);
+    await setDoc(rq(f, 'n3'), { ...gift, closeRequestedAt: Timestamp.now(), closeApprovals: [], paid: { bob: 5000, carol: 1000 }, leftIds: ['bob'] });
+    await setDoc(rq(f, 'n4'), { ...gift, paid: {}, invitedIds: ['carol'] });
+    await setDoc(rq(f, 'n5'), { ...gift, paid: {}, leftIds: ['bob'] });
+    await setDoc(doc(f, 'qattahs/n1/paymentReminders/carol'), { id: 'carol', lastSentAt: hourAgo, sentBy: 'alice' });
+  });
+  let n = 0;
+  const nudge = (ctx, qid, who, by, stamp = {}) => {
+    const b = writeBatch(ctx);
+    if (stamp) b.set(doc(ctx, `qattahs/${qid}/paymentReminders/${who}`), { id: who, lastSentAt: serverTimestamp(), sentBy: by, ...stamp });
+    b.set(doc(ctx, `users/${who}/notifications/nudge${n++}`), { title: 'Reminder', isRead: false, kind: 'reminder', module: 'qattah', groupId: qid, fromUserId: by, createdAt: serverTimestamp() });
+    return b.commit();
+  };
+  await t('Qattah reminder: Alice (host) reminds only Bob', 'allow', () => nudge(A, 'n1', 'bob', 'alice'));
+  await t('Qattah reminder: Bob again straight away', 'deny', () => nudge(A, 'n1', 'bob', 'alice'));
+  await t('Qattah reminder: without a stamp', 'deny', () => nudge(A, 'n1', 'bob', 'alice', null));
+  await t('Qattah reminder: Carol, 61 minutes after her last one', 'allow', () => nudge(A, 'n1', 'carol', 'alice'));
+  await t('Qattah reminder: with the phone\'s clock', 'deny', () => nudge(A, 'n1b', 'bob', 'alice', { lastSentAt: hourAgo }));
+  await t('Qattah reminder: Bob (not the host) reminds Carol', 'deny', () => nudge(B, 'n1', 'carol', 'bob'));
+  await t('Qattah reminder: someone who isn\'t in it', 'deny', () => nudge(A, 'n1', 'erin', 'alice'));
+  await t('Qattah reminder: for a voluntary collection', 'deny', () => nudge(A, 'n2', 'carol', 'alice'));
+  await t('Qattah reminder: after it closed', 'deny', () => nudge(A, 'n1closed', 'bob', 'alice'));
+  await t('Qattah reminder: Alice reads the stamps', 'allow', () => getDocs(collection(A, 'qattahs/n1/paymentReminders')));
+  await t('Qattah reminder: Bob reads his stamp', 'deny', () => getDoc(doc(B, 'qattahs/n1/paymentReminders/bob')));
+  await t('Qattah reminder: Alice deletes a stamp', 'deny', () => deleteDoc(doc(A, 'qattahs/n1/paymentReminders/bob')));
+
+  await t('Leaving: Bob takes Carol out', 'deny', () => updateDoc(rq(B, 'n2'), { leftIds: ['carol'] }));
+  await t('Leaving: Alice (host) marks Bob as left', 'deny', () => updateDoc(rq(A, 'n2'), { leftIds: ['bob'] }));
+  await t('Leaving: Bob leaves, taking his money out', 'deny', () => updateDoc(rq(B, 'n2'), { leftIds: ['bob'], 'paid.bob': deleteField() }));
+  await t('Leaving: Bob leaves a collection he gave to', 'allow', () => updateDoc(rq(B, 'n2'), { leftIds: ['bob'] }));
+  await t('Leaving: Bob undoes Carol\'s membership with his', 'deny', () => updateDoc(rq(B, 'n2'), { leftIds: ['carol'] }));
+  await t('Leaving: Bob undoes it', 'allow', () => updateDoc(rq(B, 'n2'), { leftIds: [] }));
+  await t('Leaving: Bob leaves a split', 'deny', () => updateDoc(rq(B, 'n1'), { leftIds: ['bob'] }));
+  await t('Leaving: Alice (host) leaves her own', 'deny', () => updateDoc(rq(A, 'n2'), { leftIds: ['alice'] }));
+  await t('Leaving: Carol, only invited, declines instead', 'deny', () => updateDoc(rq(C, 'n4'), { leftIds: ['carol'] }));
+  await t('Leaving: Alice brings Bob back without asking', 'deny', () => updateDoc(rq(A, 'n5'), { leftIds: [] }));
+  await t('Leaving: Alice invites Bob again', 'allow', () => updateDoc(rq(A, 'n5'), { leftIds: [], invitedIds: ['bob'] }));
+  await t('Leaving: Bob accepts again', 'allow', () => updateDoc(rq(B, 'n5'), { invitedIds: [] }));
+  await t('Leaving: Carol\'s yes closes it, without Bob who left', 'allow', () => updateDoc(rq(C, 'n3'), { closeApprovals: ['carol'], status: 'closed' }));
+  await t('Leaving: Bob undoes it after it closed', 'allow', () => updateDoc(rq(B, 'n3'), { leftIds: [] }));
+  await t('Leaving: Bob leaves a closed one', 'deny', () => updateDoc(rq(B, 'n3'), { leftIds: ['bob'] }));
+  await t('A new collection with someone already out', 'deny', () => setDoc(rq(A, 'n6'), { ...gift, paid: {}, leftIds: ['bob'] }));
+
+  await t('Hidden amount: Bob hides his', 'allow', () => updateDoc(rq(B, 'n2'), { hiddenAmountIds: ['bob'] }));
+  await t('Hidden amount: Bob hides Carol\'s', 'deny', () => updateDoc(rq(B, 'n2'), { hiddenAmountIds: ['bob', 'carol'] }));
+  await t('Hidden amount: Alice (host) shows it again', 'deny', () => updateDoc(rq(A, 'n2'), { hiddenAmountIds: [] }));
+  await t('Hidden amount: Bob shows it again', 'allow', () => updateDoc(rq(B, 'n2'), { hiddenAmountIds: [] }));
+  await t('Hidden amount: Bob in a split', 'deny', () => updateDoc(rq(B, 'n1'), { hiddenAmountIds: ['bob'] }));
+
+  await t('Undo of removing it: Bob puts back his own', 'allow', () => updateDoc(rq(B, 'c1'), { hiddenFor: ['alice'] }));
+  await t('Undo of removing it: Bob puts back Alice\'s', 'deny', () => updateDoc(rq(B, 'c1'), { hiddenFor: [] }));
+}
 
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);

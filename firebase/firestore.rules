@@ -151,7 +151,10 @@ service cloud.firestore {
           && (request.resource.data.get('kind', '') != 'reminder'
               || request.resource.data.get('module', '') != 'qattah'
               || getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId))
-                   .data.get('lastRemindedAt', null) == request.time);
+                   .data.get('lastRemindedAt', null) == request.time
+              // ... or with this person's own hourly stamp (see paymentReminders in qattahs).
+              || getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId)/paymentReminders/$(userId))
+                   .data.lastSentAt == request.time);
       }
     }
 
@@ -201,8 +204,8 @@ service cloud.firestore {
     match /joinCodes/{code} {
       allow get: if signedIn();
       allow list: if false;
-      allow create: if signedIn() && request.resource.data.hostId == uid();
-      allow update: if signedIn() && resource.data.hostId == uid();
+      allow create: if signedIn() && request.resource.data.hostId == uid() && qattahCodeOK(code);
+      allow update: if signedIn() && resource.data.hostId == uid() && qattahCodeOK(code);
       // The host, or an admin deleting the group it opens (X3).
       allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
@@ -644,6 +647,45 @@ service cloud.firestore {
     }
 
     // ---------- Qattah ----------
+    // Joining with a code (Q-7K2Q9): only where a new person doesn't change what others owe.
+    // That's the two collections, and a receipt where everyone picks their items.
+    function supportsCode(q) {
+      return q.get('linkedLammahId', null) == null
+        && (q.kind in ['target', 'flexible']
+            || (q.kind == 'itemised' && (q.get('shares', {}).size() == 0 || q.get('picks', {}).size() > 0)));
+    }
+    function codeFieldOK(q) {
+      return q.get('joinCode', null) == null
+        || (supportsCode(q) && q.joinCode is string && q.joinCode.matches('^Q-[A-Z2-9]{5}$'));
+    }
+    // The host of an older Qattah gives it a code once. It never changes after that.
+    function joinCodeKept() {
+      return unchanged('joinCode')
+        || (resource.data.get('joinCode', null) == null && resource.data.status == 'open'
+            && codeFieldOK(request.resource.data));
+    }
+    // An entry in joinCodes for a Qattah: only its host's, and only for the code it really has.
+    function qattahCodeOK(code) {
+      return request.resource.data.get('module', '') != 'qattah'
+        || isCodeOf(getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId)).data, code);
+    }
+    function isCodeOf(q, code) {
+      return q.hostId == uid() && supportsCode(q) && q.get('joinCode', '').replace('-', '') == code;
+    }
+    // Open to new people: whoever has the code sees the preview and can join.
+    function openToCode(q) {
+      return q.status == 'open' && q.get('joinCode', null) != null && supportsCode(q);
+    }
+    // Only my own id is added: nobody's items, shares or payments change.
+    function joinsQattahWithCode() {
+      let before = resource.data.participantIds;
+      let after = request.resource.data.participantIds;
+      return notLimited() && !paused('qattah') && openToCode(resource.data)
+        && changed().hasOnly(['participantIds']) && after is list
+        && !(uid() in before) && uid() in after
+        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before);
+    }
+
     // Amounts are whole fils. Payments are simulated, but the records must stay honest:
     // a member's `paid` only goes up together with a receipt (payments/{id}) saved in the
     // same transaction, for exactly that amount. Only the host closes it or marks cash.
@@ -672,7 +714,8 @@ service cloud.firestore {
         && q.get('includedVat', 0) is int && q.get('includedVat', 0) >= 0
         && q.get('picks', {}).size() == 0
         && q.get('closeApprovals', []).size() == 0
-        && invitationsAreNew(q)
+        && q.get('leftIds', []).size() == 0 && q.get('hiddenAmountIds', []).size() == 0
+        && invitationsAreNew(q) && codeFieldOK(q)
         && !('lastPaymentId' in q);
     }
 
@@ -695,7 +738,9 @@ service cloud.firestore {
     // Set at creation, never changed afterwards (by anyone).
     function qattahFixedKept() {
       return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'invitedIds', 'linkedLammahId', 'createdAt',
-                                'total', 'items', 'extras', 'discount', 'includedVat', 'claims'])
+                                'total', 'items', 'extras', 'discount', 'includedVat', 'claims',
+                                'leftIds', 'hiddenAmountIds'])
+        && joinCodeKept()
         && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
     }
 
@@ -706,15 +751,15 @@ service cloud.firestore {
       let before = resource.data;
       let after = request.resource.data;
       return uid() == before.hostId && before.status == 'open'
-        && changed().hasAny(['participantIds'])
-        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid'])
+        && changed().hasAny(['participantIds', 'leftIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds'])
         && before.get('linkedLammahId', null) == null
         && before.get('paid', {}).keys().hasOnly([uid()])
         && after.participantIds is list && uid() in after.participantIds
         && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
         && after.participantIds.toSet().size() == after.participantIds.size()
         && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
-        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : unchanged('invitedIds'));
+        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')));
     }
     function newSharesOK() {
       let after = request.resource.data;
@@ -722,12 +767,17 @@ service cloud.firestore {
         && after.get('paid', {}).keys().hasOnly([uid()])
         && paidAfter(uid()) <= after.shares[uid()];
     }
-    // Still invited: whoever was and stays, plus everyone just added.
+    // Still invited: whoever was and stays, plus everyone just added, and those who had left
+    // and are added again (they must accept again).
     function newInvitesOK() {
       let people = request.resource.data.participantIds.toSet();
-      return request.resource.data.get('invitedIds', []).toSet()
+      let left = resource.data.get('leftIds', []).toSet();
+      let stillLeft = request.resource.data.get('leftIds', []).toSet();
+      return left.hasAll(stillLeft)
+        && request.resource.data.get('invitedIds', []).toSet()
         == resource.data.get('invitedIds', []).toSet().intersection(people)
-             .union(people.difference(resource.data.participantIds.toSet()));
+             .union(people.difference(resource.data.participantIds.toSet()))
+             .union(left.difference(stillLeft));
     }
 
     // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
@@ -759,6 +809,22 @@ service cloud.firestore {
       return onlyMine('picks') && onlyMine('shares') && onlyMine('paid')
         && paidAfter(uid()) == request.resource.data.get('shares', {}).get(uid(), 0)
         && paidAfter(uid()) <= resource.data.total;
+    }
+
+    // A member keeps the items they chose on a receipt ("Confirm your items") before they pay,
+    // so nobody else, the host included, can pick the same ones meanwhile. Only their own
+    // `picks` and `shares` change, nothing is paid, and the share is never below what they
+    // already paid. (The rules can't add up the items, so the price stays an app check.)
+    // The host's own items are saved with "Confirm your items" through hostManages.
+    function reservesItems() {
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return isPicking() && resource.data.status == 'open'
+        && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', []))
+        && changed().hasOnly(['picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && mine > 0 && mine >= paidBefore(uid()) && mine <= resource.data.total;
     }
 
     // The host: close it, mark a cash payment (and undo it), while it is open. A closed
@@ -813,7 +879,8 @@ service cloud.firestore {
       let q = resource.data;
       return request.resource.data.status == 'closed' && q.kind != 'flexible'
         && q.get('paid', {}).keys().toSet().difference([q.hostId].toSet())
-             .difference(request.resource.data.closeApprovals.toSet()).size() == 0;
+             .difference(request.resource.data.closeApprovals.toSet())
+             .difference(q.get('leftIds', []).toSet()).size() == 0;
     }
 
     // "Remind unpaid": the time stamp is the server's clock, at most once an hour.
@@ -848,14 +915,27 @@ service cloud.firestore {
         && getAfter(path).data.groupId == qattahId
         && getAfter(path).data.amount == paidAfter(uid()) - paidBefore(uid());
     }
-    // Anyone in it can remove it from their own list: only their own id is added to
-    // `hiddenFor` (nothing else changes, nobody else's entry is touched).
-    function memberHides() {
-      let before = resource.data.get('hiddenFor', []);
-      let after = request.resource.data.get('hiddenFor', []);
-      return changed().hasOnly(['hiddenFor'])
-        && after is list && after.hasAll(before)
-        && after.toSet().difference(before.toSet()) == [uid()].toSet();
+    // Only my own id goes into this list, or out of it (the undo). Nothing else changes.
+    function onlyITurn(field) {
+      let before = resource.data.get(field, []);
+      let after = request.resource.data.get(field, []);
+      return changed().hasOnly([field]) && after is list && after.size() <= before.size() + 1
+        && after.toSet().difference(before.toSet())
+             .union(before.toSet().difference(after.toSet())) == [uid()].toSet();
+    }
+    // Anyone in it can remove it from their own list, and put it back.
+    function memberHides() { return onlyITurn('hiddenFor'); }
+    // Someone who joined a collection leaves it while it's open, or undoes that. They stay in
+    // `participantIds`, so what they gave and its records are untouched.
+    function memberLeaves() {
+      return joinedCollection() && onlyITurn('leftIds')
+        && (resource.data.status == 'open' || uid() in resource.data.get('leftIds', []));
+    }
+    // They hide their own amount from the list of participants, or show it again.
+    function memberHidesAmount() { return joinedCollection() && onlyITurn('hiddenAmountIds'); }
+    function joinedCollection() {
+      return resource.data.kind in ['target', 'flexible'] && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', []));
     }
     // Votes (flexible collections, not built yet) will need their own member rule here,
     // e.g. a member changing only `votes.<their id>`.
@@ -942,15 +1022,39 @@ service cloud.firestore {
 
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
+      allow get: if signedIn() && openToCode(resource.data);
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                                            || reservesItems()
+                                            || memberLeaves() || memberHidesAmount()
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
-                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite())) || isAdmin());
+                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))
+                                      || joinsQattahWithCode() || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
         && resource.data.get('paid', {}).keys().hasOnly([uid()])) || isAdmin());
+
+      // Reminders to pay a split: one stamp per person, server time only, at most one an hour.
+      // Only the host sends and sees them. Collections are voluntary, so they have none.
+      match /paymentReminders/{memberId} {
+        function remindedQattah() { return get(/databases/$(database)/documents/qattahs/$(qattahId)).data; }
+        function validReminder() {
+          let q = remindedQattah();
+          let stamp = request.resource.data;
+          return q.hostId == uid() && q.status == 'open' && q.kind in ['equal', 'custom', 'itemised']
+            && memberId in q.participantIds && memberId != uid()
+            && stamp.keys().hasOnly(['id', 'lastSentAt', 'sentBy'])
+            && stamp.id == memberId && stamp.sentBy == uid() && stamp.lastSentAt == request.time;
+        }
+        allow get, list: if signedIn() && remindedQattah().hostId == uid();
+        allow create: if signedIn() && validReminder();
+        allow update: if signedIn() && validReminder()
+          && request.time >= resource.data.lastSentAt + duration.value(1, 'h');
+        allow delete: if false;
+      }
 
       // The reference and screenshot of one payment: only the payer and the host read them.
       // Saved together with the payment (sendsQattahPayment), and never changed after.

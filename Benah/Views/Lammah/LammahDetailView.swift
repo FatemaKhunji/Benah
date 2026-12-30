@@ -42,7 +42,7 @@ struct LammahDetailView: View {
                                        description: Text(isOut ? "You left, or the host removed you."
                                                               : "The host cancelled it."))
             } else {
-                ProgressView()
+                LammahDetailSkeleton()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -103,7 +103,9 @@ struct LammahDetailView: View {
         } message: {
             Text("Everyone invited will be told it was cancelled. This can't be undone.")
         }
-        .lammahDateConfirmedDialog()
+        .lammahDateConfirmedDialog(lammahId)
+        // "This date doesn't suit you": only inside the Lammah it is about.
+        .lammahDateFitPrompt(lammah)
         .sheet(isPresented: $showReport) {
             if let lammah {
                 ReportProblemView(groupId: lammah.id, groupName: lammah.title, module: .lammah,
@@ -177,24 +179,145 @@ private struct LammahInvitationView: View {
     private var names: MemberNames { MemberNames.shared }
 
     var body: some View {
-        InvitationDetailLayout(module: .lammah, title: lammah.title,
-                               hostName: names.name(lammah.hostId),
-                               description: lammah.description, rows: rows, busy: busy,
-                               onDecline: { Task { await decline() } },
-                               onAccept: { Task { await accept() } })
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                LammahIconTile(size: 56)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text("You're invited")
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.lammah)
+                    Text(lammah.title)
+                        .benahFont(.title1)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("From \(names.name(lammah.hostId))")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    // The host's details sit with the rest of the information.
+                    if !lammah.description.isEmpty {
+                        infoRow(.info, lammah.description)
+                    }
+                    // What has been decided so far, so someone joining late sees it.
+                    if let when = lammah.confirmedWhenText {
+                        infoRow(.calendar, "Date decided: \(when)")
+                    } else if let range = lammah.dateRangeText {
+                        infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
+                    }
+                    if let venue = lammah.confirmedVenue {
+                        infoRow(.pin, "Place: \(venue.name)")
+                        // Place first: the place is the offer, so everything about it is here.
+                        if lammah.approach == .placeFirst {
+                            placeDetails(venue)
+                        }
+                    } else {
+                        infoRow(.pin, "Place not decided yet")
+                    }
+                    if let next = nextStepText {
+                        infoRow(.vote, next)
+                    }
+                }
+                .benahCard()
+
+                invitedList
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s16)
+            .padding(.bottom, Space.s24)
+        }
+        .safeAreaInset(edge: .bottom) {
+            BottomActionBar {
+                Button("Accept invitation") { Task { await accept() } }
+                    .buttonStyle(.benah(.primary))
+                    .disabled(busy)
+                Button("Decline") { Task { await decline() } }
+                    .buttonStyle(.benah(.destructive))
+                    .disabled(busy)
+            }
+        }
     }
 
-    private var rows: [InvitationDetailLayout.Row] {
-        let count = lammah.participantIds.count
-        var rows = [InvitationDetailLayout.Row(icon: .users, text: "\(count) \(count == 1 ? "person" : "people") invited")]
-        if let range = lammah.dateRangeText {
-            rows.append(.init(icon: .calendar, text: lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)"))
+    /// What I'll be asked to do if I join. Nil once the date and place are both fixed.
+    private var nextStepText: String? {
+        switch lammah.stage {
+        case .collectingAvailability: "You'll pick the days you're free."
+        case .dateVote: lammah.timeVoteDay != nil ? "You'll vote on the time." : "You'll vote on a date."
+        case .venueVote: lammah.isVenueVoteOpen ? "You'll vote on the place." : "The place is being chosen."
+        case .confirmed, .completed: nil
         }
-        if let venue = lammah.venues.first { rows.append(.init(icon: .pin, text: venue.name)) }
-        rows.append(.init(icon: .vote, text: lammah.stage == .dateVote
-                          ? "You'll vote on a date."
-                          : "You'll pick the days you're free, then everyone votes."))
-        return rows
+    }
+
+    /// Everyone the host invited, whether or not they've joined yet.
+    private var invitedList: some View {
+        let invited = lammah.participantIds.filter { $0 != lammah.hostId }
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            Text("Invited")
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(invited, id: \.self) { id in
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: names.name(id).initials)
+                    Text(names.display(id, me: session.currentUser?.id))
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .benahCard()
+    }
+
+    /// The area, map link, notes and costs, lined up under the place's name.
+    private func placeDetails(_ venue: Venue) -> some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            if !venue.area.isEmpty {
+                Text(venue.area).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            }
+            if let url = venue.lammahMapURL {
+                Link(destination: url) {
+                    Text("Open in maps")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.brandNavy)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Open \(venue.name) in maps")
+            }
+            if !venue.notes.isEmpty {
+                Text(venue.notes)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let cost = venue.cost {
+                InfoRow(label: "Price", value: cost.price.formatted())
+                if let deposit = cost.deposit {
+                    InfoRow(label: "Booking deposit", value: deposit.formatted())
+                }
+                if let insurance = cost.insurance {
+                    InfoRow(label: "Insurance (returned)", value: insurance.formatted())
+                }
+                InfoRow(label: "Split", value: cost.split == .equal ? "Equal shares" : "Adult 1.0 · Child 0.5")
+            } else {
+                Text("No shared cost").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+        .padding(.leading, 24 + Space.s12) // under the text of the rows above
+    }
+
+    private func infoRow(_ icon: BenahIcon, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: Space.s12) {
+            BenahIconView(icon, size: 18)
+                .foregroundStyle(Color.benah.lammah)
+                .frame(width: 24)
+            Text(text)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textPrimary)
+        }
     }
 
     private func accept() async {
@@ -220,5 +343,34 @@ private struct LammahInvitationView: View {
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
+    }
+}
+
+/// Grey placeholders while a Lammah loads: the title, a summary card, then the main card.
+private struct LammahDetailSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                SkeletonBlock(width: 110, height: 12)
+                SkeletonBlock(width: 220, height: 28)
+            }
+            VStack(spacing: Space.s16) {
+                ForEach(0..<2, id: \.self) { _ in
+                    HStack(spacing: Space.s12) {
+                        SkeletonBlock(width: 40, height: 40, cornerRadius: Radius.sm)
+                        SkeletonBlock(width: 170, height: 16)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            .benahCard()
+            SkeletonBlock(width: 160, height: 18)
+            SkeletonBlock(height: 220, cornerRadius: Radius.lg)
+        }
+        .padding(.horizontal, Space.s20)
+        .padding(.top, Space.s16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }

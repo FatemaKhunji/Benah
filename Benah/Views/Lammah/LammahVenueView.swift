@@ -184,11 +184,11 @@ struct LammahVenueView: View {
     private var waitingRoom: some View {
         VStack(spacing: Space.s12) {
             LammahIconTile(icon: .pin, size: 64)
-            Text(iSkipped ? "Waiting for the location" : "Waiting for location voting to start")
+            Text("Waiting for the location")
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
             Text(iSkipped ? "You're not voting. You'll be told when it's decided."
-                          : "You'll see all the locations when \(names.firstName(lammah.hostId)) opens a vote.")
+                          : "\(names.firstName(lammah.hostId)) is setting it up. You'll be told when it's decided, or if there's a vote.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
         }

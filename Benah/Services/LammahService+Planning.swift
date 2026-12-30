@@ -527,7 +527,7 @@ extension LammahService {
             id != myId && (before?.availability[id] ?? []).contains { gone.contains(BenahTime.startOfDay($0.day)) }
         }
         if !adding.isEmpty {
-            await notify(lammah.memberIds, kind: .reminder, title: "\(me.firstName) added more free dates",
+            await notify(lammah.participantIds, kind: .reminder, title: "\(me.firstName) added more free dates",
                          body: "Look at the new days for \(lammah.title) and add the ones you're free.",
                          lammah: lammah, reminder: .availability)
         } else if !affected.isEmpty {
@@ -575,7 +575,7 @@ extension LammahService {
             if !collecting { lammah.stage = .dateVote }
         }
         if lammah.stage == .collectingAvailability {
-            await notify(lammah.memberIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
+            await notify(lammah.participantIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
                          body: "Pick the days you're free again.", lammah: lammah, reminder: .availability)
         } else {
             await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",

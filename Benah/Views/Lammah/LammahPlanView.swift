@@ -192,9 +192,15 @@ struct LammahPlanView: View {
                         Text(lammah.sharedTotal.formatted())
                             .benahFont(.amountM)
                             .foregroundStyle(Color.benah.textPrimary)
+                        Text("in total")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                        StatusBadge(isWeighted ? "Weighted split" : "Equal split", tone: .lammah)
+                            .padding(.top, Space.s4)
                         Text(splitSentence)
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
 
@@ -236,9 +242,8 @@ struct LammahPlanView: View {
     }
 
     private var splitSentence: String {
-        lammah.confirmedVenue?.cost?.split == .weighted
-            ? "in total · split by who comes, children under 12 pay half"
-            : "in total · split equally between everyone coming"
+        isWeighted ? "Split by who comes. Children under 12 pay half."
+            : "Everyone coming pays the same."
     }
 
     private func costRow(_ title: String, _ value: String, strong: Bool = false) -> some View {

@@ -198,6 +198,10 @@ extension Lammah {
         candidateDates = (candidateDates + newDays).sorted()
         placeTimes = (placeTimes + added).sorted { $0.day < $1.day }
         if let asked = askedDates { askedDates = Array(Set(asked + newDays)).sorted() }
+        // Place first: the host offers only days that suit them, so they're free on new ones.
+        if approach == .placeFirst {
+            availability[hostId] = ((availability[hostId] ?? []) + added).sorted { $0.day < $1.day }
+        }
         let again = memberIds.filter { $0 != hostId && availability[$0] != nil }
         unavailableIds?.removeAll { again.contains($0) }
         skippedIds?.removeAll { again.contains($0) }
@@ -216,6 +220,8 @@ extension Lammah {
         let affected = memberIds.filter { id in (availability[id] ?? []).contains { isGone($0.day) } }
         for id in affected {
             availability[id]?.removeAll { isGone($0.day) }
+            // A place-first host is never asked for free days.
+            if approach == .placeFirst && id == hostId { continue }
             if availability[id]?.isEmpty == true && !(staleAvailabilityIds ?? []).contains(id) {
                 staleAvailabilityIds = (staleAvailabilityIds ?? []) + [id]
             }

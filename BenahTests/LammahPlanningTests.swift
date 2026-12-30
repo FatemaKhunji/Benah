@@ -58,6 +58,16 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.timeNotGiven("a", .asr, on: day(1)))
     }
 
+    func testAPlaceFirstHostIsFreeOnTheDaysTheyAdd() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.approach = .placeFirst
+        l.addDays(times([2]))
+        XCTAssertEqual(l.availability["a"], times([1, 2]))
+        XCTAssertEqual(l.waitingForAvailability, ["b"])
+        l.removeDays([day(1), day(2)])
+        XCTAssertFalse((l.staleAvailabilityIds ?? []).contains("a"))
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

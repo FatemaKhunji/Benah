@@ -63,7 +63,8 @@ struct LammahService {
 
     /// Saves the new Lammah, its join code and the invitations.
     /// Both ways start by collecting everyone's free days (the host's are already in).
-    /// Place first offers the days the place is free, and the place is already chosen.
+    /// Place first offers the days the place is free, and the place is already chosen: the host
+    /// picked those days because they suit them, so they aren't asked for free days.
     func create(_ new: NewLammah) async throws -> Lammah {
         try await PauseCheck.ensureAllowed(.lammah, .create, me: me, store: store)
         var seen: Set<String> = [me.id] // never the host, never the same person twice
@@ -74,7 +75,6 @@ struct LammahService {
         var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())
-        // Place first has no free-days step: the host's days go straight to a vote.
         if new.approach == .dateFirst {
             lammah.availability = [me.id: new.myAvailability.sorted { $0.day < $1.day }]
             if new.skipsVote { lammah.skippedIds = [me.id] }
@@ -86,10 +86,11 @@ struct LammahService {
             lammah.placeTimes = new.candidateTimes.sorted { $0.day < $1.day }
         case .placeFirst:
             let times = new.placeTimes.sorted { $0.day < $1.day }
-            guard (2...10).contains(times.count) else { throw LammahError.invalid("Pick 2 to 10 days to vote on") }
-            lammah.stage = .dateVote
+            guard (2...10).contains(times.count) else { throw LammahError.invalid("Pick 2 to 10 days") }
             lammah.placeTimes = times
             lammah.candidateDates = times.map(\.day)
+            // The host is free on every day and time they offer.
+            lammah.availability = [me.id: times]
             if let venue = new.venue {
                 lammah.venues = [venue]
                 lammah.confirmedVenueId = venue.id

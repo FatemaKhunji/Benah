@@ -381,7 +381,7 @@ struct CreateLammahFlow: View {
     private var placeTimesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             title("Which days?",
-                  "Pick 2 to 10 days the place is free. They go straight to a vote. Adding a time is optional.")
+                  "Pick 2 to 10 days the place is free and that suit you. Your group adds which they're free. Adding a time is optional.")
             LammahCalendar(month: $month, showsWeekBoxes: true,
                            isEnabled: isFuture,
                            isSelected: { placeTimes[$0] != nil },
@@ -518,7 +518,7 @@ struct CreateLammahFlow: View {
                 }
             }
         case .placeTimes:
-            guard (2...10).contains(placeTimes.count) else { return fail("Pick 2 to 10 days to vote on") }
+            guard (2...10).contains(placeTimes.count) else { return fail("Pick 2 to 10 days") }
         case .invite:
             guard invitees.count <= LammahRules.maxInvites else {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")

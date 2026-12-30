@@ -552,6 +552,11 @@ extension LammahService {
             lammah.timeVoteDay = nil
             lammah.timeVotes = nil
             lammah.staleAvailabilityIds = collecting ? lammah.memberIds : nil
+            // A place-first host is free on the days they offer, so isn't asked again.
+            if lammah.approach == .placeFirst {
+                lammah.availability[lammah.hostId] = new
+                lammah.staleAvailabilityIds?.removeAll { $0 == lammah.hostId }
+            }
             lammah.stayingIds = nil
             lammah.movedOnWithoutIds = nil
             lammah.clearRevote()

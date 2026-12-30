@@ -304,6 +304,12 @@ struct LammahAvailabilityView: View {
         }
     }
 
+    /// Place first: the days offered are the host's own, so there's nothing for them to pick.
+    private var offeredDaysAreMine: Bool {
+        isHost && lammah.approach == .placeFirst
+            && offered.isSubset(of: Set(myAvailability.map { BenahTime.startOfDay($0.day) }))
+    }
+
     /// Every offered day, earliest first: a date tile, whether I picked it, and how many did.
     private var daysCard: some View {
         let total = max(lammah.memberCount, 1)
@@ -316,15 +322,17 @@ struct LammahAvailabilityView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Space.s8)
-                Button { startEditing() } label: {
-                    Text("Change my picks")
-                        .benahFont(.labelM)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                if !offeredDaysAreMine {
+                    Button { startEditing() } label: {
+                        Text("Change my picks")
+                            .benahFont(.labelM)
+                            .foregroundStyle(Color.benah.brandNavy)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSaving)
                 }
-                .buttonStyle(.plain)
-                .disabled(isSaving)
             }
             ForEach(Array(list.enumerated()), id: \.element) { index, day in
                 dayRow(day, parts: mine[day], total: total)

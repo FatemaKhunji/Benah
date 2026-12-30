@@ -118,6 +118,31 @@ struct LammahIconTile: View {
     }
 }
 
+// MARK: - Date tile
+
+/// "DEC 30": red when the day is one I picked, grey when it isn't.
+struct LammahDayTile: View {
+    let day: Date
+    let isMine: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(day.formatted(Date.FormatStyle.dateTime.month(.abbreviated).inBahrain).uppercased())
+                .benahFont(.labelS)
+                .foregroundStyle(isMine ? Color.benah.lammah : Color.benah.textSecondary)
+            Text(day.formatted(Date.FormatStyle.dateTime.day().inBahrain))
+                .benahFont(.title3)
+                .foregroundStyle(isMine ? Color.benah.lammah : Color.benah.textPrimary)
+        }
+        .frame(minWidth: 44, minHeight: 46)
+        .background(isMine ? Color.benah.lammahTint : Color.benah.bgSunken,
+                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        // "Wednesday" alone doesn't say which one.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(day.lammahShortDay)
+    }
+}
+
 // MARK: - Quick answers around a free-days calendar
 
 /// "Proposed dates" above the calendar, with "Select all" (or "Clear all" once all are picked).

@@ -352,7 +352,7 @@ struct LammahAvailabilityView: View {
         let isMine = parts != nil
         let time = parts.flatMap { $0.isTimeSet ? $0.summary : nil }
         return HStack(spacing: Space.s12) {
-            dayTile(day, isMine: isMine)
+            LammahDayTile(day: day, isMine: isMine)
             VStack(alignment: .leading, spacing: 2) {
                 Text(day.formatted(Date.FormatStyle.dateTime.weekday(.wide).inBahrain))
                     .benahFont(.bodyMStrong)
@@ -384,24 +384,6 @@ struct LammahAvailabilityView: View {
         }
         .padding(.vertical, Space.s8)
         .accessibilityElement(children: .combine)
-    }
-
-    /// "DEC / 29" in a small rounded square, terracotta tint when I picked it.
-    private func dayTile(_ day: Date, isMine: Bool) -> some View {
-        VStack(spacing: 0) {
-            Text(day.formatted(Date.FormatStyle.dateTime.month(.abbreviated).inBahrain).uppercased())
-                .benahFont(.labelS)
-                .foregroundStyle(isMine ? Color.benah.lammah : Color.benah.textSecondary)
-            Text(day.formatted(Date.FormatStyle.dateTime.day().inBahrain))
-                .benahFont(.title3)
-                .foregroundStyle(isMine ? Color.benah.lammah : Color.benah.textPrimary)
-        }
-        .frame(minWidth: 44, minHeight: 46)
-        .background(isMine ? Color.benah.lammahTint : Color.benah.bgSunken,
-                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-        // "Wednesday" alone doesn't say which one.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.lammahShortDay)
     }
 
     private var saveTitle: String {
@@ -591,7 +573,7 @@ struct LammahAvailabilityView: View {
             ForEach(days.sorted(), id: \.self) { day in
                 let count = notFree(on: day).count
                 HStack(spacing: Space.s12) {
-                    dayTile(day, isMine: false)
+                    LammahDayTile(day: day, isMine: false)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(day.lammahShortDay)
                             .benahFont(.bodyM)

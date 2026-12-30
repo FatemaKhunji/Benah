@@ -83,7 +83,8 @@ struct LammahPlaceDetailsView: View {
                 Divider()
             }
             costSection
-            if lammah.isVenueVoteOpen || lammah.confirmedVenueId == venue.id {
+            // Place first never votes on a location, so there are no votes to show.
+            if lammah.approach != .placeFirst && (lammah.isVenueVoteOpen || lammah.confirmedVenueId == venue.id) {
                 Divider()
                 votesSection
             }

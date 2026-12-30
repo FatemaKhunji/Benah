@@ -156,6 +156,8 @@ private struct QattahDetailContent: View {
     /// A payment the host is checking (opens the "Confirm payment" screen).
     @State private var checking: QattahPayment?
     @State private var showMyPayment = false
+    /// Report a problem about one payment (from the payer's or the host's payment sheet).
+    @State private var reportingPayment: QattahPayment?
     /// A receipt: the step that shows my items before I pay (or, for the host, confirm them).
     @State private var confirmingItems = false
     /// The person whose row is slid open, and where its ••• is on the screen.
@@ -314,7 +316,15 @@ private struct QattahDetailContent: View {
             }
         }
         .sheet(item: $checking) { payment in
-            QattahPaymentCheckView(viewModel: viewModel, payment: payment) { checking = nil }
+            QattahPaymentCheckView(viewModel: viewModel, payment: payment, onDone: { checking = nil },
+                                   onReport: { checking = nil; report(payment) })
+        }
+        .sheet(item: $reportingPayment) { payment in
+            ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
+                              memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
+                              qattahPayment: payment,
+                              reason: viewModel.isHost ? "" : ReportReason.paidNotConfirmed,
+                              details: "\(payment.amount.formatted()) · \(payment.method.title) · sent \(payment.sentAt.formatted(.dateTime.day().month(.abbreviated)))")
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -449,16 +459,26 @@ private struct QattahDetailContent: View {
                                          qattahTitle: qattah.title, refused: refused,
                                          items: qattah.pickedLines(of: viewModel.uid),
                                          itemsTitle: qattah.hasSeveralPayments(of: viewModel.uid)
-                                             ? "Everything you've chosen" : "What you had") {
-                        showMyPayment = false
-                        // The pay sheet opens once this one has closed.
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(450))
-                            paying = qattah.isPicking ? .choice : .share
-                        }
-                    }
+                                             ? "Everything you've chosen" : "What you had",
+                                         recordAgain: {
+                                             showMyPayment = false
+                                             // The pay sheet opens once this one has closed.
+                                             Task {
+                                                 try? await Task.sleep(for: .milliseconds(450))
+                                                 paying = qattah.isPicking ? .choice : .share
+                                             }
+                                         },
+                                         onReport: { showMyPayment = false; report(payment) })
                 }
             }
+        }
+    }
+
+    /// Opens Report a problem for this payment once the payment sheet has closed.
+    private func report(_ payment: QattahPayment) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            reportingPayment = payment
         }
     }
 

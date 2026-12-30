@@ -45,6 +45,8 @@ struct AdminInfoTile: View {
     let value: String
     var color: Color = Color.benah.brandNavy
     var tint: Color = Color.benah.brandNavyTint
+    /// A tile that opens its list: outlined in its colour while chosen.
+    var isSelected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -64,7 +66,12 @@ struct AdminInfoTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .benahCard()
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                .strokeBorder(isSelected ? color : .clear, lineWidth: 2)
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -425,7 +432,8 @@ struct AdminReasonMenu: View {
             // A filled circle on the one in the note now, an empty circle on the others,
             // like the choices in the app (29 Dec, Sarah).
             ForEach(reasons, id: \.self) { text in
-                Button { note = text } label: {
+                // Tap the chosen one again to clear it (30 Dec, Sarah).
+                Button { note = note == text ? "" : text } label: {
                     Label(text, systemImage: note == text ? "checkmark.circle.fill" : "circle")
                 }
             }
@@ -448,11 +456,16 @@ struct RestrictionLengthPicker: View {
                 let isOn = option == length
                 let color = option == .untilLifted ? Color.benah.danger : Color.benah.brandNavy
                 Button { length = option } label: {
-                    Label(option.title, systemImage: option == .untilLifted ? "lock" : "clock")
-                        .benahFont(.labelM)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    // Icon above the words, so "Until lifted" fits in a third of the row (30 Dec, Sarah).
+                    VStack(spacing: 4) {
+                        Image(systemName: option == .untilLifted ? "lock" : "clock")
+                        Text(option.title)
+                            .benahFont(.labelM)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .padding(.vertical, 4)
                         .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
                         .background(isOn ? color : Color.benah.bgSurface,
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))

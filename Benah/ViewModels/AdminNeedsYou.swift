@@ -7,7 +7,7 @@ import Foundation
 
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement, spike }
+    enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement, spike, pauseRequest }
     enum Goal: Equatable, Sendable { case reports(ReportTab, ReportKind = .reports), manage }
 
     let kind: Kind
@@ -20,7 +20,7 @@ struct AdminTodo: Identifiable, Equatable, Sendable {
 
 /// One line on the Notifications page (the bell).
 struct AdminNotice: Identifiable, Equatable, Sendable {
-    enum Kind: String, Sendable { case newReport, newAppeal, newQuestion, resolved, announcementEnded, pauseEnded }
+    enum Kind: String, Sendable { case newReport, newAppeal, newQuestion, resolved, announcementEnded, pauseEnded, pauseByAdmin }
 
     let kind: Kind
     let date: Date
@@ -28,6 +28,9 @@ struct AdminNotice: Identifiable, Equatable, Sendable {
     let detail: String
     /// The report it's about (tapping opens it).
     var reportId: String? = nil
+    /// A pause another admin started: the super admin can make it longer from the bell.
+    var module: Module? = nil
+    var asks = false
     var id: String { "\(kind.rawValue)-\(reportId ?? detail)-\(date.timeIntervalSince1970)" }
 }
 
@@ -60,8 +63,18 @@ enum AdminNeedsYou {
     static let spikeCount = 5
 
     static func todos(reports: [Report], announcements: [Announcement], me: String,
-                      now: Date = .now, features: FeatureStatus? = nil) -> [AdminTodo] {
+                      now: Date = .now, features: FeatureStatus? = nil, superAdmin: Bool = false) -> [AdminTodo] {
         var items: [AdminTodo] = []
+        // Super admin: another admin asked for a longer pause (30 Dec). Opens Manage.
+        if superAdmin {
+            for module in Module.allCases {
+                guard let p = features?.pause(module), p.isActive(at: now), p.asksSuperAdmin, p.byId != me else { continue }
+                items.append(AdminTodo(kind: .pauseRequest,
+                                       title: "\(p.byName ?? "An admin") asks to pause \(module.displayName) \(p.askText)",
+                                       detail: p.until.map { "Ends \($0.formatted(date: .omitted, time: .shortened)) · answer in Manage or the bell" } ?? "Answer in Manage or the bell",
+                                       goal: .manage))
+            }
+        }
         // Many reports about one feature in the last hour: look before deciding anything
         // (5 reports can be about the same person). It never pauses anything by itself.
         let lastHour = reports.filter { $0.createdAt > now.addingTimeInterval(-3600) && ReportKind.reports.matches($0) }
@@ -126,9 +139,25 @@ enum AdminNeedsYou {
     /// has taken them, so the bell never shows something already dealt with), what other
     /// admins resolved, and announcements that ended by themselves.
     static func notices(reports: [Report], announcements: [Announcement], me: String,
-                        now: Date = .now, days: Double = 30, features: FeatureStatus? = nil) -> [AdminNotice] {
+                        now: Date = .now, days: Double = 30, features: FeatureStatus? = nil,
+                        superAdmin: Bool = false) -> [AdminNotice] {
         let since = now.addingTimeInterval(-days * 24 * 3600)
         var items: [AdminNotice] = []
+        // Super admin: a pause another admin started that is still on, with Make longer
+        // (their request, 30 Dec).
+        if superAdmin {
+            for module in Module.allCases {
+                guard let p = features?.pause(module), p.isActive(at: now), let by = p.byId, by != me,
+                      let started = p.startedAt else { continue }
+                let until = p.until.map { "until \($0.formatted(date: .omitted, time: .shortened))" } ?? "until it's turned on"
+                items.append(AdminNotice(kind: .pauseByAdmin, date: started,
+                                         title: p.asksSuperAdmin
+                                             ? "\(p.byName ?? "An admin") asks to pause \(module.displayName) \(p.askText)"
+                                             : "\(p.byName ?? "An admin") paused \(module.displayName)",
+                                         detail: "\(p.whatText(module).prefix(1).uppercased() + p.whatText(module).dropFirst()) · \(p.onlyNewAccounts ? "new accounts" : "everyone") · \(until)",
+                                         module: module, asks: p.asksSuperAdmin))
+            }
+        }
         // A pause ended (turned on again or ran out): watch for new reports about it.
         for module in Module.allCases {
             guard let ended = features?.pause(module)?.finishedAt(now: now), ended >= since else { continue }

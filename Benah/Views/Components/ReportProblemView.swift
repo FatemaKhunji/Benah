@@ -16,6 +16,11 @@ struct ReportProblemView: View {
     let memberIds: [String]
     /// Opened from this payment's details. The admin who takes the report can then see it.
     let payment: JamiyaPayment?
+    /// Or opened from a Qattah payment (30 Dec, Sarah): the same, for the payer or the host.
+    let qattahPayment: QattahPayment?
+    private var paymentId: String? { payment?.id ?? qattahPayment?.id }
+    private var fromPayment: Bool { paymentId != nil }
+    private var paymentHasProof: Bool { payment?.hasProof ?? qattahPayment?.hasProof ?? false }
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -31,8 +36,8 @@ struct ReportProblemView: View {
     private var names: MemberNames { MemberNames.shared }
     /// From a payment's details: one open report per payment, so it isn't sent again and again.
     private var openOne: Report? {
-        guard payment != nil else { return nil }
-        return mine.first { $0.status == .open && $0.paymentId == payment?.id }
+        guard fromPayment else { return nil }
+        return mine.first { $0.status == .open && $0.paymentId == paymentId }
     }
     /// From the group's menu (29 Dec, Sarah): one open report per person, and one about the
     /// group itself. So a member can report Ali and then Sara straight away, but not Ali twice.
@@ -53,12 +58,14 @@ struct ReportProblemView: View {
 
     /// `reason` and `details` ("Tell us more") are only what the form starts with. Both can be changed.
     init(groupId: String, groupName: String, module: Module? = nil, memberIds: [String] = [],
-         payment: JamiyaPayment? = nil, reason: String = "", details: String = "") {
+         payment: JamiyaPayment? = nil, qattahPayment: QattahPayment? = nil,
+         reason: String = "", details: String = "") {
         self.groupId = groupId
         self.groupName = groupName
         self.module = module
         self.memberIds = memberIds
         self.payment = payment
+        self.qattahPayment = qattahPayment
         _reason = State(initialValue: reason)
         _details = State(initialValue: details)
     }
@@ -81,7 +88,7 @@ struct ReportProblemView: View {
     }
     /// From a payment's details (Fatima's screen) the reasons are the payment ones, as before.
     private var reasons: [String] {
-        if payment != nil { return ReportReason.choices(for: module) }
+        if fromPayment { return ReportReason.choices(for: module) }
         switch target {
         case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
         case .person: return ReportReason.personReasons(hasMoney: hasMoney)
@@ -91,17 +98,17 @@ struct ReportProblemView: View {
     private var others: [String] { memberIds.filter { $0 != session.currentUser?.id } }
     /// A person report names who; from a payment, only the reasons about a person ask.
     private var asksWho: Bool {
-        !others.isEmpty && (payment == nil ? target == .person : ReportReason.isAboutPerson(reason))
+        !others.isEmpty && (!fromPayment ? target == .person : ReportReason.isAboutPerson(reason))
     }
     /// "Something else" must say what happened; the other reasons explain themselves.
     private var needsDetails: Bool { reason == ReportReason.other }
     private var hasDetails: Bool { !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSend: Bool {
         !reason.isEmpty && !isSending && (!needsDetails || hasDetails)
-            && (!asksWho || aboutId != nil || (payment != nil && !ReportReason.needsPerson(reason)))
+            && (!asksWho || aboutId != nil || (fromPayment && !ReportReason.needsPerson(reason)))
     }
     /// A person report: the reasons open once they've chosen who.
-    private var mustChooseWho: Bool { payment == nil && target == .person && !others.isEmpty && aboutId == nil }
+    private var mustChooseWho: Bool { !fromPayment && target == .person && !others.isEmpty && aboutId == nil }
 
     var body: some View {
         NavigationStack {
@@ -130,7 +137,7 @@ struct ReportProblemView: View {
             .task {
                 await names.load(memberIds, from: session.store)
                 await loadMine()
-                if payment == nil {
+                if !fromPayment {
                     switch module {
                     case .jamiya:
                         if let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
@@ -159,28 +166,34 @@ struct ReportProblemView: View {
                         .foregroundStyle(Color.benah.textSecondary)
                 }
                 // Two buttons with icons (29 Dec, Sarah). A host only reports people.
-                if payment == nil, !iAmHost {
+                if !fromPayment, !iAmHost {
                     Section {
                         HStack(spacing: Space.s12) {
-                            choiceCard("The group", icon: "person.3", isOn: target == .group,
+                            choiceCard("The group", icon: module?.icon ?? .users, isOn: target == .group,
                                        note: groupIsReported ? "Already reported" : nil) {
-                                if target != .group { target = .group; reason = ""; aboutId = nil }
+                                target = target == .group ? nil : .group; reason = ""; aboutId = nil   // tap again to undo
                             }
                             if !others.isEmpty {
-                                choiceCard("A person in it", icon: "person", isOn: target == .person,
+                                choiceCard("A person in it", icon: .user, isOn: target == .person,
                                            note: reportable.isEmpty ? "All reported" : nil) {
-                                    if target != .person { target = .person; reason = ""; aboutId = nil }
+                                    target = target == .person ? nil : .person; reason = ""; aboutId = nil
                                 }
                             }
                         }
+                        // Kept inside the row with room on every side, so the 2 pt border is
+                        // never cut, even on the small iPhone (30 Dec, Sarah).
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 4)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+                        .listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2))
                     } header: {
                         Text(mine.contains { $0.status == .open } ? "Report something else" : "What's it about?")
                     }
                 }
 
-                if payment == nil, target == .person, !others.isEmpty {
+                if !fromPayment, target == .person, !others.isEmpty {
                     Section {
                         ForEach(others, id: \.self) { id in
                             memberRow(id)
@@ -236,7 +249,7 @@ struct ReportProblemView: View {
                 Text("You're reporting")
             }
 
-            if payment != nil, ReportReason.isAboutPerson(item), !others.isEmpty {
+            if fromPayment, ReportReason.isAboutPerson(item), !others.isEmpty {
                 Section {
                     ForEach(others, id: \.self) { id in memberRow(id) }
                 } header: {
@@ -250,7 +263,7 @@ struct ReportProblemView: View {
                 NoteField(placeholder: item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
                           text: $details)
                 // The same words the admin uses in a warning (29 Dec, Sarah). Still editable.
-                let suggestions = AdminNoteTemplates.forMember(reason: item)
+                let suggestions = AdminNoteTemplates.forMember(reason: item, module: module)
                 if !suggestions.isEmpty {
                     AdminReasonMenu(note: $details, reasons: suggestions, title: "Choose what happened")
                 }
@@ -262,8 +275,8 @@ struct ReportProblemView: View {
                         Text("Write a few words so the Benah team knows what it's about.")
                     }
                     Text("A Benah administrator will look at it. Its progress shows under Report a problem.")
-                    if let payment {
-                        Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
+                    if fromPayment {
+                        Text("Benah's team will see this payment\(paymentHasProof ? " and its screenshot" : "").")
                     }
                 }
             }
@@ -284,7 +297,7 @@ struct ReportProblemView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if reason != item { reason = item; details = "" }
-            if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+            if fromPayment, !ReportReason.isAboutPerson(item) { aboutId = nil }
         }
     }
 
@@ -301,28 +314,30 @@ struct ReportProblemView: View {
 
     /// "The group" / "A person in it" as a card button with an icon. With a note
     /// ("Already reported") it can't be chosen.
-    private func choiceCard(_ title: String, icon: String, isOn: Bool, note: String? = nil,
+    private func choiceCard(_ title: String, icon: BenahIcon, isOn: Bool, note: String? = nil,
                             action: @escaping () -> Void) -> some View {
         let off = note != nil
+        // The group shows its feature's icon and colour; a person is navy (30 Dec, Sarah).
+        let isGroup = title == "The group"
+        let color = isGroup ? (module?.homeText ?? Color.benah.brandNavy) : Color.benah.brandNavy
+        let tint = isGroup ? (module?.homeTint ?? Color.benah.brandNavyTint) : Color.benah.brandNavyTint
         return Button(action: action) {
             VStack(spacing: Space.s8) {
-                Image(systemName: icon)
-                    .font(.title2)
-                    .foregroundStyle(off ? Color.benah.textTertiary : isOn ? Color.benah.textOnBrand : Color.benah.brandNavy)
-                    .frame(width: 48, height: 48)
-                    .background(off ? Color.benah.bgSunken : isOn ? Color.benah.brandNavy : Color.benah.brandNavyTint,
-                                in: Circle())
+                BenahIconView(icon, size: 22)
+                    .foregroundStyle(off ? Color.benah.textTertiary : isOn ? Color.benah.textOnBrand : color)
+                    .frame(width: 52, height: 52)
+                    .background(off ? Color.benah.bgSunken : isOn ? color : tint, in: Circle())
                 Text(title)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(off ? Color.benah.textTertiary : Color.benah.textPrimary)
                 if let note { StatusBadge(note, tone: .warning, showsDot: false) }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, Space.s16)
             .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isOn && !off ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: isOn && !off ? 2 : 1)
+                    .strokeBorder(isOn && !off ? color : Color.benah.borderDefault, lineWidth: isOn && !off ? 2 : 1)
             }
             .contentShape(Rectangle())
         }
@@ -334,8 +349,9 @@ struct ReportProblemView: View {
     /// A member with their initials picture, like the payments list and the admin's page.
     /// Someone with an open report from me (from the group's menu) shows "Already reported".
     private func memberRow(_ id: String) -> some View {
-        let taken = payment == nil && isReported(id)
-        return Button { aboutId = id } label: {
+        let taken = !fromPayment && isReported(id)
+        // Tap the chosen person again to undo the choice (30 Dec, Sarah).
+        return Button { aboutId = aboutId == id ? nil : id } label: {
             HStack(spacing: Space.s12) {
                 RadioMark(isOn: aboutId == id && !taken)
                 AvatarView(initials: names.name(id).initials)
@@ -360,7 +376,7 @@ struct ReportProblemView: View {
         defer { isSending = false }
         let about = asksWho ? aboutId : nil
         let newId = session.store.newId()
-        var report = Report(id: payment.map { Report.id(forPayment: $0.id, by: user.id) } ?? newId,
+        var report = Report(id: paymentId.map { Report.id(forPayment: $0, by: user.id) } ?? newId,
                             reporterId: user.id,
                             reporterName: user.fullName,
                             module: module,
@@ -368,16 +384,26 @@ struct ReportProblemView: View {
                             groupName: groupName,
                             aboutUserId: about,
                             aboutName: about.map { names.name($0) },
-                            paymentId: payment?.id,
+                            paymentId: paymentId,
                             reason: reason,
                             details: details.trimmingCharacters(in: .whitespacesAndNewlines))
         do {
             do {
                 try await session.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
-            } catch let error as NSError where payment != nil && error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+            } catch let error as NSError where fromPayment && error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
                 // I already reported this payment, and a sent report can't be changed: send a new one.
                 report.id = newId
                 try await session.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
+            }
+            // A hold, so the reported person can't delete their account while it's open.
+            if let about {
+                try? await session.store.set(ReportHold(id: report.id, userId: about),
+                                             at: FirestorePath.reportHold(report.id))
+            }
+            // And on the group, so its host can't delete it while it's open (30 Dec, Sarah).
+            if !groupId.isEmpty {
+                try? await session.store.set(GroupHold(id: groupId, reportId: report.id),
+                                             at: FirestorePath.groupHold(groupId))
             }
             toasts.show("Thanks. Your report was sent.")
             dismiss()

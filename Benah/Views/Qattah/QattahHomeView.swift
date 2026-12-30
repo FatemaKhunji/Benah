@@ -27,6 +27,9 @@ struct QattahHomeView: View {
     /// The account the list belongs to.
     @State private var viewModelUserId: String?
 
+    /// Restricted, or an admin paused creating Qattahs for me: the buttons look greyed out.
+    private var cantCreate: Bool { session.isLimited || FeatureFlags.shared.blocks(.qattah, .create) }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
@@ -41,8 +44,9 @@ struct QattahHomeView: View {
                                        message: "Split a bill or collect money for a shared cost. You can scan the receipt too.",
                                        primary: ("Start a Qattah", {
                                            // Restricted or paused: the note above explains why nothing opens.
-                                           if !session.isLimited && !FeatureFlags.shared.isPaused(.qattah) { showNewQattah = true }
-                                       }))
+                                           if !cantCreate { showNewQattah = true }
+                                       }),
+                                       primaryDisabled: cantCreate)
                     } loading: {
                         QattahHomeSkeleton()
                     }
@@ -137,8 +141,8 @@ struct QattahHomeView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(session.isLimited || FeatureFlags.shared.isPaused(.qattah))
-                    .opacity(session.isLimited || FeatureFlags.shared.isPaused(.qattah) ? 0.4 : 1)
+                    .disabled(cantCreate)
+                    .opacity(cantCreate ? 0.4 : 1)
                     .accessibilityLabel("New Qattah")
                 }
             }

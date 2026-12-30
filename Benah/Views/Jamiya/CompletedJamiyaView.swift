@@ -30,7 +30,15 @@ struct CompletedJamiyaView: View {
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
         }
-        .toolbar { JamiyaBarTitle(jamiya: jamiya, myId: myId) }
+        .toolbar {
+            JamiyaBarTitle(jamiya: jamiya, myId: myId)
+            // A finished Jam'iya can still have money owed, so Report a problem stays here
+            // (30 Dec, Sarah).
+            ToolbarItem(placement: .topBarTrailing) {
+                GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                          showsJamiyaRules: true, memberIds: jamiya.memberIds)
+            }
+        }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow()
         }

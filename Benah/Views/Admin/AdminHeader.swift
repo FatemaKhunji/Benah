@@ -19,6 +19,9 @@ struct AdminHeader: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
         }
+        // The big title's letters are drawn a little tighter, so the first letter can lean
+        // past its box; a few points of room stop the list row from cutting it (30 Dec, Sarah).
+        .padding(.leading, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

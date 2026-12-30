@@ -13,6 +13,8 @@ struct QattahPaymentCheckView: View {
     let viewModel: QattahDetailViewModel
     let payment: QattahPayment
     let onDone: () -> Void
+    /// The host reports this payment (e.g. a fake screenshot), 30 Dec, Sarah.
+    var onReport: (() -> Void)? = nil
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -94,6 +96,12 @@ struct QattahPaymentCheckView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { onDone() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
+                }
+                if let onReport {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Report", role: .destructive) { onReport() }
+                            .tint(Color.benah.danger)
+                    }
                 }
             }
             .alert("Confirm payment received", isPresented: $confirmReceipt) {

@@ -27,7 +27,7 @@ struct TermsView: View {
         Section(title: "Recording and confirming payments", paragraphs: [
             "When you record a payment, the person who should receive it is asked to check it. A payment only counts once they confirm that they received it.",
             "Only record a payment you really made. Only confirm a payment you really received. Check your bank or BenefitPay before you confirm, because a confirmation cannot be undone.",
-            "For BenefitPay and bank transfers you add a reference number and a screenshot. They are shown only to you, the person you paid and the group host. For cash, no proof is needed."
+            "For BenefitPay and bank transfers you add a reference number and a screenshot. They are shown only to you, the person you paid and the group host, and to a Benah admin only while they handle a report about that payment. For cash, no proof is needed."
         ]),
         Section(title: "Your account", paragraphs: [
             "Give your real name and your own phone number, and keep your password and Benah PIN private. You are responsible for what happens in your account.",

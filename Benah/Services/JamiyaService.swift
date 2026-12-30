@@ -334,6 +334,7 @@ struct JamiyaService {
         let jamiya = try await latest(jamiyaId)
         guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
         guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
+        try await GroupHold.ensureCanDelete(jamiyaId, store: store)   // open report (30 Dec, Sarah)
         await notify(jamiya.memberIds, kind: .general, title: "\(me.fullName) cancelled \(jamiya.name)",
                      body: "The Jam'iya with a monthly contribution of \(jamiya.monthlyContribution.formatted()) was cancelled. Contact \(me.firstName) for details.",
                      jamiya: jamiya)

@@ -7,11 +7,12 @@ import SwiftUI
 
 struct RadioMark: View {
     let isOn: Bool
+    var color = Color.benah.brandNavy
 
     var body: some View {
         Image(systemName: isOn ? "largecircle.fill.circle" : "circle")
             .font(.title3)
-            .foregroundStyle(isOn ? Color.benah.brandNavy : Color.benah.textTertiary)
+            .foregroundStyle(isOn ? color : Color.benah.textTertiary)
             .accessibilityHidden(true)
     }
 }

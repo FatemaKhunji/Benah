@@ -233,6 +233,7 @@ final class AdminService {
                 Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
                                by: me.id, name: me.name)
             }
+            await releaseHold(report.id, groupId: report.groupId)
             try? await notifications.send(to: [report.reporterId], kind: .general, module: report.module,
                                           title: "We looked at your report",
                                           body: "Thank you for telling us about \"\(report.reason)\" in \(group.name). The group was removed by a Benah administrator.",
@@ -279,6 +280,7 @@ final class AdminService {
             Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
                            by: me.id, name: me.name)
         }
+        if closed != nil { await releaseHold(report.id, groupId: report.groupId) }
         return closed != nil
     }
 
@@ -351,6 +353,7 @@ final class AdminService {
             Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
                            by: me.id, name: me.name)
         }
+        await releaseHold(report.id, groupId: report.groupId)
         if report.isAppeal {
             // Lifted: "Your account is active again" was already sent by unrestrict.
             if cleanNote != "Restriction lifted" {
@@ -515,6 +518,29 @@ final class AdminService {
     ]
 
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
+    /// The report is closed, so the person it was about can delete their account again.
+    func releaseHold(_ reportId: String, groupId: String? = nil) async {
+        try? await store.delete(at: FirestorePath.reportHold(reportId))
+        // The group's hold: kept while another report about it is still open (30 Dec, Sarah).
+        guard let groupId, !groupId.isEmpty else { return }
+        let reports = (try? await store.list(Report.self, in: FirestorePath.reports,
+                                             whereField: "groupId", equals: groupId)) ?? []
+        if let next = reports.first(where: { $0.status == .open && $0.id != reportId && !$0.isAsk && !$0.isAppeal }) {
+            try? await store.set(GroupHold(id: groupId, reportId: next.id), at: FirestorePath.groupHold(groupId))
+        } else {
+            try? await store.delete(at: FirestorePath.groupHold(groupId))
+        }
+    }
+
+    /// Accounts deleted in the last 30 days (Accounts → Users → Deleted). Older ones are removed.
+    func recentlyDeleted(now: Date = .now) async -> [DeletedAccount] {
+        let all = (try? await store.list(DeletedAccount.self, in: FirestorePath.deletedAccounts)) ?? []
+        for old in all where !old.isRecent(now: now) {
+            try? await store.delete(at: FirestorePath.deletedAccount(old.id))
+        }
+        return all.filter { $0.isRecent(now: now) }.sorted { $0.deletedAt > $1.deletedAt }
+    }
+
     nonisolated static func appealReason(_ note: String?) -> String {
         guard let note, note.hasPrefix("Kept: ") else { return "" }
         return " Note from the team: " + String(note.dropFirst(6))
@@ -612,7 +638,8 @@ final class AdminService {
     /// reason (security → only new accounts; technical → everyone), until a time.
     /// Normal admins: 1 hour at most (the rules check it too).
     func setPause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
-                  length: PauseLength, isSuperAdmin: Bool, now: Date = .now) async throws {
+                  length: PauseLength, isSuperAdmin: Bool, onlyNew: Bool? = nil,
+                  wantsLonger: Bool = false, wantsEveryone: Bool = false, now: Date = .now) async throws {
         guard create || join else { throw AdminError.blocked("Choose what to pause.") }
         guard isSuperAdmin || length == .hour else {
             throw AdminError.blocked("Only the super admin can pause for longer than 1 hour.")
@@ -620,14 +647,51 @@ final class AdminService {
         let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
         var status = current ?? FeatureStatus()
         let cleanNote = Self.clean(note).map { String($0.prefix(140)) }
-        status.setPause(module, ModulePause(create: create, join: join, until: length.end(from: now),
-                                            reason: reason, note: cleanNote, byName: admin.fullName,
-                                            startedAt: now))
+        var pause = ModulePause(create: create, join: join, until: length.end(from: now),
+                                reason: reason, note: cleanNote, byName: admin.fullName,
+                                startedAt: now, onlyNew: onlyNew)
+        pause.byId = admin.id
+        pause.wantsLonger = wantsLonger && !isSuperAdmin
+        // Only the super admin stops everyone; another admin stops new accounts and asks.
+        if !isSuperAdmin, !pause.onlyNewAccounts { pause.scope = "newAccounts"; pause.wantsEveryone = true }
+        pause.wantsEveryone = pause.wantsEveryone || (wantsEveryone && !isSuperAdmin)
+        status.setPause(module, pause)
         try await store.set(status, at: FirestorePath.featureStatus)
         let paused = status.pause(module)?.whatText(module) ?? module.displayName
         await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
-                  note: "\(paused) · \(reason == .security ? "new accounts" : "everyone") · \(length.title)"
+                  note: "\(paused) · \((status.pause(module)?.onlyNewAccounts ?? false) ? "new accounts" : "everyone") · \(length.title)"
                     + (cleanNote.map { " · \($0)" } ?? ""))
+    }
+
+    /// The super admin makes another admin's pause longer (their request, or after seeing it
+    /// in the bell). Everything else about the pause stays the same.
+    func extendPause(_ module: Module, length: PauseLength, now: Date = .now) async throws {
+        let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
+        var status = current ?? FeatureStatus()
+        guard var pause = status.pause(module), pause.isActive(at: now) else {
+            throw AdminError.blocked("This pause has already ended.")
+        }
+        pause.until = length.end(from: now)
+        pause.wantsLonger = false
+        status.setPause(module, pause)
+        try await store.set(status, at: FirestorePath.featureStatus)
+        await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
+                  note: "Made longer: \(length.title)" + (pause.byName.map { " · paused by \($0)" } ?? ""))
+    }
+
+    /// The super admin widens another admin's pause from new accounts to everyone.
+    func pauseForEveryone(_ module: Module, now: Date = .now) async throws {
+        let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
+        var status = current ?? FeatureStatus()
+        guard var pause = status.pause(module), pause.isActive(at: now) else {
+            throw AdminError.blocked("This pause has already ended.")
+        }
+        pause.scope = "everyone"
+        pause.wantsEveryone = false
+        status.setPause(module, pause)
+        try await store.set(status, at: FirestorePath.featureStatus)
+        await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
+                  note: "Now for everyone" + (pause.byName.map { " · paused by \($0)" } ?? ""))
     }
 
     /// Ends a pause early (it also ends by itself at its time).

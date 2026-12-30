@@ -92,7 +92,7 @@ struct LammahHomeView: View {
                 } else if hasLoaded && planning.isEmpty && upcoming.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, Space.s32)
+                    LammahListSkeleton()
                 }
 
                 // Invitations: the envelope in the header.
@@ -306,5 +306,29 @@ struct LammahHomeView: View {
             }
             hasLoaded = true
         }
+    }
+}
+
+/// Grey placeholders shaped like the Lammah cards while the list loads.
+private struct LammahListSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            SkeletonBlock(width: 80, height: 12)
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(alignment: .top, spacing: Space.s12) {
+                    SkeletonBlock(width: 40, height: 40, cornerRadius: Radius.sm)
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        SkeletonBlock(width: 150, height: 18)
+                        SkeletonBlock(width: 190, height: 12)
+                        SkeletonBlock(width: 120, height: 12)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .benahCard()
+            }
+        }
+        .padding(.top, Space.s8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }

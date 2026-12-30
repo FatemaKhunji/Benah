@@ -42,7 +42,7 @@ struct LammahDetailView: View {
                                        description: Text(isOut ? "You left, or the host removed you."
                                                               : "The host cancelled it."))
             } else {
-                ProgressView()
+                LammahDetailSkeleton()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -302,5 +302,34 @@ private struct LammahInvitationView: View {
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
+    }
+}
+
+/// Grey placeholders while a Lammah loads: the title, a summary card, then the main card.
+private struct LammahDetailSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                SkeletonBlock(width: 110, height: 12)
+                SkeletonBlock(width: 220, height: 28)
+            }
+            VStack(spacing: Space.s16) {
+                ForEach(0..<2, id: \.self) { _ in
+                    HStack(spacing: Space.s12) {
+                        SkeletonBlock(width: 40, height: 40, cornerRadius: Radius.sm)
+                        SkeletonBlock(width: 170, height: 16)
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            .benahCard()
+            SkeletonBlock(width: 160, height: 18)
+            SkeletonBlock(height: 220, cornerRadius: Radius.lg)
+        }
+        .padding(.horizontal, Space.s20)
+        .padding(.top, Space.s16)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }

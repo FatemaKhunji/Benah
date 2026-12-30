@@ -40,6 +40,8 @@ struct LammahAvailabilityView: View {
     @State private var isChoosing = false
     /// The tied day the host tapped on the calendar.
     @State private var drawPick: Date?
+    /// The day whose "not free" list is open.
+    @State private var notFreeDay: NotFreeDay?
     /// A day or time I'm about to choose although I didn't say I'm free then.
     @State private var unsuitable: LammahUnsuitableChoice?
     /// The host is picking the time in the pop-up.
@@ -534,36 +536,75 @@ struct LammahAvailabilityView: View {
         return lammah.memberIds.filter { !free.contains($0) }
     }
 
-    /// For the host, when a day doesn't suit everyone: how many aren't free on it, and who.
+    private struct NotFreeDay: Identifiable {
+        let day: Date
+        var id: Date { day }
+    }
+
+    /// For the host, when a day doesn't suit everyone: how many aren't free on it. The names
+    /// open in their own list, however many there are.
     private func notFreeCard(_ days: [Date]) -> some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
+        VStack(alignment: .leading, spacing: Space.s8) {
             Text("Not free")
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(days.sorted(), id: \.self) { day in
-                let people = notFree(on: day)
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    HStack {
+                let count = notFree(on: day).count
+                HStack(spacing: Space.s12) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(day.lammahShortDay)
                             .benahFont(.bodyM)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Spacer(minLength: Space.s8)
-                        Text(people.isEmpty ? "Everyone is free" : "\(people.count) not free")
-                            .benahFont(.captionStrong)
-                            .foregroundStyle(Color.benah.textSecondary)
-                    }
-                    if !people.isEmpty {
-                        Text(people.map { names.display($0, me: myId) }.joined(separator: ", "))
+                        Text(count == 0 ? "Everyone is free" : "\(count) not free")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Space.s8)
+                    if count > 0 {
+                        Button("See who") { notFreeDay = NotFreeDay(day: day) }
+                            .buttonStyle(.benah(.secondary, size: .small))
+                            .fixedSize()
+                            .accessibilityLabel("See who isn't free on \(day.lammahShortDay)")
                     }
                 }
-                .accessibilityElement(children: .combine)
+                .frame(minHeight: 44)
             }
         }
         .benahCard()
+        .sheet(item: $notFreeDay) { item in notFreeList(item.day) }
+    }
+
+    private func notFreeList(_ day: Date) -> some View {
+        let people = notFree(on: day)
+        return NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(people, id: \.self) { id in
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: names.name(id).initials)
+                            Text(names.display(id, me: myId))
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, Space.s8)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.horizontal, Space.s20)
+            }
+            .benahScreenBackground()
+            .navigationTitle("\(people.count) not free · \(day.lammahShortDay)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { notFreeDay = nil } label: { BenahIconView(.close, size: 18) }
+                        .accessibilityLabel("Close")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func startTimeVote() async {

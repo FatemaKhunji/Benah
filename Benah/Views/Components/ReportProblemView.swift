@@ -164,12 +164,12 @@ struct ReportProblemView: View {
                         HStack(spacing: Space.s12) {
                             choiceCard("The group", icon: "person.3", isOn: target == .group,
                                        note: groupIsReported ? "Already reported" : nil) {
-                                if target != .group { target = .group; reason = ""; aboutId = nil }
+                                target = target == .group ? nil : .group; reason = ""; aboutId = nil   // tap again to undo
                             }
                             if !others.isEmpty {
                                 choiceCard("A person in it", icon: "person", isOn: target == .person,
                                            note: reportable.isEmpty ? "All reported" : nil) {
-                                    if target != .person { target = .person; reason = ""; aboutId = nil }
+                                    target = target == .person ? nil : .person; reason = ""; aboutId = nil
                                 }
                             }
                         }
@@ -335,7 +335,8 @@ struct ReportProblemView: View {
     /// Someone with an open report from me (from the group's menu) shows "Already reported".
     private func memberRow(_ id: String) -> some View {
         let taken = payment == nil && isReported(id)
-        return Button { aboutId = id } label: {
+        // Tap the chosen person again to undo the choice (30 Dec, Sarah).
+        return Button { aboutId = aboutId == id ? nil : id } label: {
             HStack(spacing: Space.s12) {
                 RadioMark(isOn: aboutId == id && !taken)
                 AvatarView(initials: names.name(id).initials)

@@ -447,11 +447,8 @@ struct AdminReportDetailView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
                     }
-                    if report.aboutUserId != nil, !showsEveryone, members.count > 1 {
-                        Button("Someone else in the group") { showsEveryone = true }
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.brandNavy)
-                    }
+                    // A report about one person stays about that person: no "Someone else"
+                    // (30 Dec, Sarah). A group report lists the members to choose from.
                 }
             } header: {
                 Text("Who is it about?")

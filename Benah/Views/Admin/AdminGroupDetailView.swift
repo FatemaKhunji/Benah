@@ -55,6 +55,8 @@ struct AdminGroupDetailView: View {
         .benahScreenBackground()
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
+        // Room under the round back button (30 Dec, Sarah).
+        .contentMargins(.top, Space.s16, for: .scrollContent)
         .navigationTitle("")   // the header card shows which group, like the member pages
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.reload() }
@@ -190,6 +192,10 @@ struct AdminGroupDetailView: View {
                         Text(AdminGroupDetailViewModel.memberDetail(userId, in: current))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Spacer(minLength: Space.s8)
+                    if let badge = AdminGroupDetailViewModel.memberBadge(userId, in: current) {
+                        StatusBadge(badge.text, tone: badge.tone)
                     }
                 }
                 .accessibilityElement(children: .combine)

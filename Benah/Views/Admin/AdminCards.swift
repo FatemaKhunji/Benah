@@ -456,11 +456,16 @@ struct RestrictionLengthPicker: View {
                 let isOn = option == length
                 let color = option == .untilLifted ? Color.benah.danger : Color.benah.brandNavy
                 Button { length = option } label: {
-                    Label(option.title, systemImage: option == .untilLifted ? "lock" : "clock")
-                        .benahFont(.labelM)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    // Icon above the words, so "Until lifted" fits in a third of the row (30 Dec, Sarah).
+                    VStack(spacing: 4) {
+                        Image(systemName: option == .untilLifted ? "lock" : "clock")
+                        Text(option.title)
+                            .benahFont(.labelM)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .padding(.vertical, 4)
                         .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
                         .background(isOn ? color : Color.benah.bgSurface,
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))

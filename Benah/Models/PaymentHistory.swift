@@ -25,12 +25,41 @@ struct ModuleShare: Identifiable, Hashable {
     var id: Module { module }
 }
 
-struct PaymentHistory {
-    let records: [PaymentRecord]
+/// Money I paid, or money that came to me.
+enum PaymentDirection: String, CaseIterable, Sendable {
+    case sent, received
 
-    init(records: [PaymentRecord]) {
-        self.records = records
+    var title: String {
+        switch self {
+        case .sent: "Sent"
+        case .received: "Received"
+        }
     }
+}
+
+/// One line of Payment history: a payment and which way the money went.
+struct PaymentEntry: Identifiable, Hashable, Sendable {
+    let record: PaymentRecord
+    let direction: PaymentDirection
+    var id: String { "\(direction.rawValue)-\(record.id)" }
+}
+
+struct PaymentHistory {
+    /// What I paid. Only these count in "Paid this month", the charts and the monthly limit.
+    let records: [PaymentRecord]
+    /// What others paid me (a Qattah host or a Jam'iya receiver). Shown in the list only.
+    let received: [PaymentRecord]
+
+    /// Lammah has no payments, so it never shows up here.
+    static let payingModules: [Module] = [.jamiya, .qattah]
+
+    init(records: [PaymentRecord], received: [PaymentRecord] = []) {
+        self.records = records.filter { $0.module != .lammah }
+        self.received = received.filter { $0.module != .lammah }
+    }
+
+    /// True when there is nothing to show, sent or received.
+    var isEmpty: Bool { records.isEmpty && received.isEmpty }
 
     /// Midnight at the start of the Bahrain month that contains `date`.
     static func monthStart(of date: Date) -> Date {
@@ -51,10 +80,10 @@ struct PaymentHistory {
         paid(in: PaymentHistory.monthStart(of: date))
     }
 
-    /// How much went to each module in that month. Always all three, even if zero.
+    /// How much went to each module that has payments in that month. Both, even if zero.
     func shares(inMonthOf date: Date) -> [ModuleShare] {
         let month = PaymentHistory.monthStart(of: date)
-        return Module.allCases.map { ModuleShare(module: $0, total: paid(in: month, module: $0)) }
+        return PaymentHistory.payingModules.map { ModuleShare(module: $0, total: paid(in: month, module: $0)) }
     }
 
     /// The last `count` months, oldest first, ending with the month of `date`.
@@ -74,5 +103,19 @@ struct PaymentHistory {
             .filter { module == nil || $0.module == module }
             .filter { status == nil || $0.status == status }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// The month's list, sent and received together, newest first. A `nil` filter means "any".
+    /// Received payments are always "Paid", so a status filter other than Paid hides them.
+    func entries(inMonthOf date: Date, module: Module?, status: PaymentRecord.Status?,
+                 direction: PaymentDirection?) -> [PaymentEntry] {
+        let month = PaymentHistory.monthStart(of: date)
+        let sent = direction == .received ? [] : records.map { PaymentEntry(record: $0, direction: .sent) }
+        let got = direction == .sent ? [] : received.map { PaymentEntry(record: $0, direction: .received) }
+        return (sent + got)
+            .filter { PaymentHistory.monthStart(of: $0.record.createdAt) == month }
+            .filter { module == nil || $0.record.module == module }
+            .filter { status == nil || $0.record.status == status }
+            .sorted { $0.record.createdAt > $1.record.createdAt }
     }
 }

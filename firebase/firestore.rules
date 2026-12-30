@@ -1091,8 +1091,10 @@ service cloud.firestore {
 
     // ---------- Payments (simulated: no real money) ----------
     match /payments/{paymentId} {
-      // Your own payments; a list query must filter on payerId == me.
-      allow read: if signedIn() && (resource.data.payerId == uid() || isAdmin());
+      // Your own payments; a list query must filter on payerId == me. A Qattah host also
+      // reads the receipts they saved (recordedBy == me), for "Received" in Payment history.
+      allow read: if signedIn() && (resource.data.payerId == uid()
+                                    || resource.data.get('recordedBy', '') == uid() || isAdmin());
       // Your own payment, for a real amount. A Qattah receipt is saved in the same
       // transaction as the Qattah's `paid[you]` going up by exactly this amount, into a
       // Qattah you're in that is still open (see memberPays).

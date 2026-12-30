@@ -533,10 +533,37 @@ struct PaymentScreenshotButton: View {
         .accessibilityHint("Opens it full screen")
         .fullScreenCover(isPresented: $isOpen) {
             NavigationStack {
-                ScrollView([.vertical, .horizontal]) { Image(uiImage: image) }
-                    .defaultScrollAnchor(.center)
+                ZoomableImage(image: image)
                     .toolbar { CloseToolbar { isOpen = false } }
             }
+        }
+    }
+}
+
+/// Opens fitted to the screen. Pinch or double-tap to zoom in, drag to move around.
+private struct ZoomableImage: View {
+    let image: UIImage
+    @State private var zoom: CGFloat = 1
+    @State private var pinch: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = min(max(zoom * pinch, 1), 5)
+            ScrollView([.vertical, .horizontal], showsIndicators: false) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: proxy.size.width * scale, height: proxy.size.height * scale)
+                    .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
+            }
+            .defaultScrollAnchor(.center)
+            .gesture(MagnifyGesture()
+                .onChanged { pinch = $0.magnification }
+                .onEnded { value in
+                    zoom = min(max(zoom * value.magnification, 1), 5)
+                    pinch = 1
+                })
+            .onTapGesture(count: 2) { withAnimation { zoom = zoom > 1 ? 1 : 2.5 } }
         }
     }
 }

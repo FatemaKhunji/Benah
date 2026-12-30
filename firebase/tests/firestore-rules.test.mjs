@@ -469,6 +469,8 @@ await t('Alice records a payment of nothing', 'deny', () => setDoc(doc(A, 'payme
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/c1'), { ...qat, paid: { alice: 10000, bob: 10000 } }));
 const cash = (payer, by, qid, amount) => ({ payerId: payer, amount, method: 'cash', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: by });
 await t('Alice (host) saves Bob\'s cash receipt after marking him paid', 'allow', () => setDoc(doc(A, 'payments/k1'), cash('bob', 'alice', 'c1', 10000)));
+await t('Alice (host) reads the cash receipt she saved, for Received in Payment history', 'allow', () => getDoc(doc(A, 'payments/k1')));
+await t('Carol reads a cash receipt saved by Alice for Bob', 'deny', () => getDoc(doc(C, 'payments/k1')));
 await t('Alice saves a cash receipt for Carol, who isn\'t marked paid', 'deny', () => setDoc(doc(A, 'payments/k2'), cash('carol', 'alice', 'c1', 10000)));
 await t('Bob (not host) saves a cash receipt for himself', 'deny', () => setDoc(doc(B, 'payments/k3'), cash('bob', 'bob', 'c1', 10000)));
 await t('Carol saves a cash receipt signed as Alice', 'deny', () => setDoc(doc(C, 'payments/k4'), cash('bob', 'alice', 'c1', 10000)));

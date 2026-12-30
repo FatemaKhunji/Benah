@@ -712,6 +712,23 @@ enum AdminNoteTemplates {
 
     /// What a member can pick on "Tell us more", made for each feature and reason. The admin
     /// sees the same list, so the warning matches what the member chose.
+    /// The host's own situations first (30 Dec, Sarah): members who disagree, don't answer, or
+    /// say they paid the host. Only things an admin can check in the payments and reminders.
+    static func forMember(reason: String, module: Module?, byHost: Bool) -> [String] {
+        let mine = forMember(reason: reason, module: module)
+        guard byHost else { return mine }
+        return (forHost[reason] ?? []) + mine
+    }
+
+    static let forHost: [String: [String]] = [
+        ReportReason.paidNotConfirmed: [disagree],
+        ReportReason.notPaying: ["Doesn't record or answer their payments, even after reminders"],
+        ReportReason.fakeProof: ["Says they paid me, but it didn't arrive",
+                                 "The screenshot or reference doesn't match what I received"],
+        ReportReason.other: [disagree],
+    ]
+    static let disagree = "Two members disagree about a payment: one says they paid, the other says it didn't arrive"
+
     static func forMember(reason: String, module: Module?) -> [String] {
         switch (reason, module) {
         case (ReportReason.notPaying, .qattah):
@@ -743,7 +760,8 @@ enum AdminNoteTemplates {
     private static var all: [String] {
         let reasons = ReportReason.payment + [ReportReason.fakeGroup, ReportReason.wrongInfo]
         let modules: [Module?] = [.jamiya, .lammah, .qattah]
-        return behaviour + removeMember + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }
+        return behaviour + removeMember + forHost.values.flatMap { $0 }
+            + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }
     }
 
     /// After a colon in a sentence a ready reason starts with a small letter:

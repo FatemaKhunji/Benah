@@ -447,6 +447,16 @@ final class SavedRepliesTests: XCTestCase {
         XCTAssertTrue(AdminService.savedReplies.first?.text.contains("doesn't hold or send money") ?? false)
     }
 
+    func testTheHostGetsTheirOwnReadyLines() {
+        let host = AdminNoteTemplates.forMember(reason: ReportReason.fakeProof, module: .qattah, byHost: true)
+        let member = AdminNoteTemplates.forMember(reason: ReportReason.fakeProof, module: .qattah, byHost: false)
+        XCTAssertEqual(host.first, "Says they paid me, but it didn't arrive")
+        XCTAssertFalse(member.contains("Says they paid me, but it didn't arrive"))
+        XCTAssertEqual(AdminNoteTemplates.forMember(reason: ReportReason.other, module: .jamiya, byHost: true),
+                       [AdminNoteTemplates.disagree])
+        XCTAssertTrue(AdminNoteTemplates.afterColon(AdminNoteTemplates.disagree).hasPrefix("two members"))
+    }
+
     func testReadyReasonsAreMadeForEachFeature() {
         let qattah = AdminNoteTemplates.forMember(reason: ReportReason.wrongAmount, module: .qattah)
         XCTAssertTrue(qattah.contains("I was charged for something I didn't order"))

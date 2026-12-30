@@ -230,14 +230,6 @@ struct LammahPlanView: View {
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                     }
-                    if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
-                        NavigationLink {
-                            LammahCostsSetupView(lammah: lammah)
-                        } label: {
-                            linkLabel("Edit costs")
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
             }
         }

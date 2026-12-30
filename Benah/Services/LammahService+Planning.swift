@@ -468,6 +468,8 @@ extension LammahService {
                 throw LammahError.invalid("Choose one of the tied times")
             }
             lammah.confirmDay(day, parts: [part])
+            // The host was already asked to confirm a time that doesn't suit them.
+            if lammah.timeDoesNotSuit(myId) { lammah.stayingIds = (lammah.stayingIds ?? []) + [myId] }
         }
         if let day = lammah.confirmedDate { await notifyDateSet(day, lammah: lammah) }
     }

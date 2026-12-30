@@ -466,13 +466,23 @@ extension Lammah {
     /// The date that was set doesn't suit this member and they haven't seen that yet. They are
     /// only told: leaving is up to them, from the Participants page. The host is never asked.
     func needsDateFitAnswer(_ userId: String) -> Bool {
-        guard stage != .collectingAvailability, !isOver, userId != hostId, memberIds.contains(userId),
+        guard stage != .collectingAvailability, !isOver, memberIds.contains(userId),
               !(stayingIds ?? []).contains(userId), attendance?[userId] == nil,
               let day = confirmedDate else { return false }
+        // The host decides about days, so is only told about a time that a vote settled on.
+        if userId == hostId { return timeVotes != nil && timeDoesNotSuit(userId) }
         if unavailable.contains(userId) { return true }
         // Someone who never answered about days (joined later, or place first) isn't told.
         return (availability[userId] != nil && membersMissing(on: day).contains(userId))
             || timeDoesNotSuit(userId)
+    }
+
+    /// They gave their free times for this day and `part` isn't one of them.
+    func timeNotGiven(_ userId: String, _ part: DayPart, on day: Date) -> Bool {
+        let day = BenahTime.startOfDay(day)
+        guard let mine = availability[userId]?.first(where: { BenahTime.startOfDay($0.day) == day }),
+              !mine.parts.isEmpty else { return false }
+        return !mine.parts.contains(part)
     }
 
     /// The member gave their free times for the set day and none of the set times is one of

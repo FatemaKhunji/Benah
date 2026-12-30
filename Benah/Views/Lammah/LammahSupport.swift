@@ -706,3 +706,40 @@ struct DayTimesList: View {
         .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 }
+
+// MARK: - Choosing a day or time that doesn't suit me
+
+/// What I'm about to choose although I didn't say I'm free then.
+struct LammahUnsuitableChoice {
+    let title: String
+    let message: String
+    /// The button that goes ahead anyway.
+    let confirm: String
+    let action: @MainActor () async -> Void
+
+    static func day(_ day: Date, confirm: String, action: @escaping @MainActor () async -> Void) -> LammahUnsuitableChoice {
+        LammahUnsuitableChoice(title: "This date doesn't suit you",
+                               message: "You didn't say you're free on \(day.lammahShortDay). \(confirm) anyway?",
+                               confirm: confirm, action: action)
+    }
+
+    static func time(_ part: DayPart, confirm: String, action: @escaping @MainActor () async -> Void) -> LammahUnsuitableChoice {
+        LammahUnsuitableChoice(title: "This time doesn't suit you",
+                               message: "You didn't say you're free at \(part.name). \(confirm) anyway?",
+                               confirm: confirm, action: action)
+    }
+}
+
+extension View {
+    /// Asks before going ahead with a `LammahUnsuitableChoice`.
+    func lammahUnsuitableAlert(_ choice: Binding<LammahUnsuitableChoice?>) -> some View {
+        alert(choice.wrappedValue?.title ?? "",
+              isPresented: Binding(get: { choice.wrappedValue != nil }, set: { if !$0 { choice.wrappedValue = nil } }),
+              presenting: choice.wrappedValue) { item in
+            Button(item.confirm) { Task { await item.action() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(item.message)
+        }
+    }
+}

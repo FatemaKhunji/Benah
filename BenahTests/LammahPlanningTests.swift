@@ -46,6 +46,18 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.needsDateFitAnswer("a"))
     }
 
+    func testTheHostIsToldOnlyAboutATimeThatAVoteSettledOn() {
+        var l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.maghrib])])
+        l.stage = .confirmed
+        l.confirmedDate = day(1)
+        l.confirmedParts = [.maghrib]
+        XCTAssertFalse(l.needsDateFitAnswer("a"))
+        l.timeVotes = ["b": DayPart.maghrib.rawValue]
+        XCTAssertTrue(l.needsDateFitAnswer("a"))
+        XCTAssertTrue(l.timeNotGiven("a", .maghrib, on: day(1)))
+        XCTAssertFalse(l.timeNotGiven("a", .asr, on: day(1)))
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

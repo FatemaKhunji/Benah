@@ -35,8 +35,8 @@ struct LammahDateVoteView: View {
     @State private var showReminder = false
     /// My choice would cause a tie (last voter).
     @State private var showWouldTie = false
-    /// The day I'm about to vote for although I didn't say I'm free.
-    @State private var unsuitableDay: Date?
+    /// A day or time I'm about to choose although I didn't say I'm free then.
+    @State private var unsuitable: LammahUnsuitableChoice?
 
     /// The time I tapped but haven't submitted yet.
     @State private var selectedTime: DayPart?
@@ -101,14 +101,7 @@ struct LammahDateVoteView: View {
             Button("OK") { showWouldTie = false }
                 .buttonStyle(.benah(.primary))
         }
-        .alert("This date doesn't suit you",
-               isPresented: Binding(get: { unsuitableDay != nil }, set: { if !$0 { unsuitableDay = nil } }),
-               presenting: unsuitableDay) { day in
-            Button("Vote for it") { Task { await cast(day) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { day in
-            Text("You didn't say you're free on \(day.lammahShortDay). Vote for it anyway?")
-        }
+        .lammahUnsuitableAlert($unsuitable)
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForDateVote.filter { $0 != myId }, action: "voted") {
                 await sendReminder()
@@ -289,7 +282,7 @@ struct LammahDateVoteView: View {
                     Text("Don't want to wait? Choose the time yourself.")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
-                    Button("Choose") { Task { await chooseTime(pendingTime) } }
+                    Button("Choose") { askToChoose(pendingTime) }
                         .buttonStyle(.benah(.tertiary))
                         .disabled(pendingTime == nil || isWorking)
                 }
@@ -323,7 +316,7 @@ struct LammahDateVoteView: View {
     private var timeTiePopup: some View {
         LammahPopupHeader(title: "It's a tie", message: "Choose one of the tied times.")
         ForEach(lammah.timeVoteTie, id: \.self) { part in
-            Button(part.name) { Task { await chooseTime(part) } }
+            Button(part.name) { askToChoose(part) }
                 .buttonStyle(.benah(.secondary))
                 .disabled(isWorking)
         }
@@ -380,7 +373,11 @@ struct LammahDateVoteView: View {
             .accessibilityAddTraits(tiePick == day ? .isSelected : [])
         }
         Button {
-            Task { await choose() }
+            if let myId, let day = tiePick, lammah.dayDoesNotSuit(myId, day) {
+                unsuitable = .day(day, confirm: "Choose") { await choose() }
+            } else {
+                Task { await choose() }
+            }
         } label: {
             if isWorking { ProgressView().tint(Color.benah.textOnBrand) }
             else { Text("Choose") }
@@ -488,11 +485,20 @@ struct LammahDateVoteView: View {
     }
 
     private func submitTime() async {
-        guard let myId, let part = pendingTime, let service = makeService() else { return }
+        guard let myId, let part = pendingTime else { return }
         if lammah.wouldCauseTimeTie(myId, voting: part) {
             showWouldTie = true
             return
         }
+        if let day = lammah.timeVoteDay, lammah.timeNotGiven(myId, part, on: day) {
+            unsuitable = .time(part, confirm: "Vote for it") { await castTime(part) }
+        } else {
+            await castTime(part)
+        }
+    }
+
+    private func castTime(_ part: DayPart) async {
+        guard let service = makeService() else { return }
         isWorking = true
         defer { isWorking = false }
         do {
@@ -501,6 +507,16 @@ struct LammahDateVoteView: View {
             toasts.show("Your vote is in.", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+
+    /// Host picks the time, confirming first when it isn't one they gave.
+    private func askToChoose(_ part: DayPart?) {
+        guard let part else { return }
+        if let myId, let day = lammah.timeVoteDay, lammah.timeNotGiven(myId, part, on: day) {
+            unsuitable = .time(part, confirm: "Choose") { await chooseTime(part) }
+        } else {
+            Task { await chooseTime(part) }
         }
     }
 
@@ -533,7 +549,7 @@ struct LammahDateVoteView: View {
         if lammah.wouldCauseTie(myId, voting: day) {
             showWouldTie = true
         } else if lammah.dayDoesNotSuit(myId, day) {
-            unsuitableDay = day
+            unsuitable = .day(day, confirm: "Vote for it") { await cast(day) }
         } else {
             await cast(day)
         }

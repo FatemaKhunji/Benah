@@ -40,6 +40,8 @@ struct LammahAvailabilityView: View {
     @State private var isChoosing = false
     /// The tied day the host tapped on the calendar.
     @State private var drawPick: Date?
+    /// A day or time I'm about to choose although I didn't say I'm free then.
+    @State private var unsuitable: LammahUnsuitableChoice?
     /// The host is picking the time in the pop-up.
     @State private var isPickingTime = false
     @State private var timePick: DayPart?
@@ -103,6 +105,7 @@ struct LammahAvailabilityView: View {
         .fullScreenCover(isPresented: $showAddDates) {
             LammahAddDatesView(lammah: lammah)
         }
+        .lammahUnsuitableAlert($unsuitable)
         .lammahPopup(isPresented: $showDecision) {
             if !lammah.availabilityDrawDays.isEmpty { drawPopup }
             else if let day = lammah.timeClashDay { timeClashPopup(day) }
@@ -410,7 +413,11 @@ struct LammahAvailabilityView: View {
                 : "Move on with \(dayNames), or add more free days.")
         if !days.isEmpty {
             Button {
-                Task { await continueWithoutMissing() }
+                if let myId, days.count == 1, let day = days.first, lammah.dayDoesNotSuit(myId, day) {
+                    unsuitable = .day(day, confirm: "Move on") { await continueWithoutMissing() }
+                } else {
+                    Task { await continueWithoutMissing() }
+                }
             } label: {
                 if isSaving { ProgressView().tint(Color.benah.textOnBrand) }
                 else { Text("Move on with \(dayNames)") }
@@ -476,7 +483,14 @@ struct LammahAvailabilityView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(timePick == part ? .isSelected : [])
             }
-            Button("Submit") { Task { await chooseTime() } }
+            Button("Submit") {
+                if let myId, let part = timePick, let day = lammah.timeClashDay,
+                   lammah.timeNotGiven(myId, part, on: day) {
+                    unsuitable = .time(part, confirm: "Choose") { await chooseTime() }
+                } else {
+                    Task { await chooseTime() }
+                }
+            }
                 .buttonStyle(.benah(.primary))
                 .disabled(timePick == nil || isSaving)
             Button("Back") { isPickingTime = false }
@@ -713,7 +727,11 @@ struct LammahAvailabilityView: View {
         } else if isChoosingDay {
             BottomActionBar {
                 Button {
-                    Task { await chooseDrawDay() }
+                    if let myId, let day = drawPick, lammah.dayDoesNotSuit(myId, day) {
+                        unsuitable = .day(day, confirm: "Choose") { await chooseDrawDay() }
+                    } else {
+                        Task { await chooseDrawDay() }
+                    }
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Submit") }
                 }

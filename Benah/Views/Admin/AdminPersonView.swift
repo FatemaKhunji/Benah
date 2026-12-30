@@ -16,6 +16,8 @@ struct AdminPersonView: View {
     var onChange: (AppUser) -> Void = { _ in }
 
     @Environment(AppSession.self) private var session
+    /// Their groups: only one feature (nil = all).
+    @State private var groupFilter: Module?
     @State private var model: AdminPersonViewModel?
     /// For an administrator's page: their lines in the action log, newest first.
     @State private var staffLog: [AdminAction]?
@@ -194,25 +196,48 @@ struct AdminPersonView: View {
         }
     }
 
+    /// The numbers as coloured tiles, not a list of text (30 Dec, Sarah). Reports about them
+    /// turn red when there are any.
     private var numbers: some View {
         Section {
             let loading = model?.isLoading ?? true
-            LabeledContent("Groups") {
-                Text(loading ? "…" : "\(model?.groups.count ?? 0) (\(model?.hostingCount ?? 0) hosting)")
+            let about = model?.reportsAbout.count ?? 0
+            HStack(spacing: Space.s12) {
+                AdminInfoTile(icon: .users, label: "\(model?.hostingCount ?? 0) hosting",
+                              value: loading ? "…" : "\(model?.groups.count ?? 0) groups")
+                AdminInfoTile(icon: .flag, label: "about them",
+                              value: loading ? "…" : "\(about) \(about == 1 ? "report" : "reports")",
+                              color: about > 0 ? Color.benah.danger : Color.benah.success,
+                              tint: about > 0 ? Color.benah.dangerTint : Color.benah.successTint)
+                AdminInfoTile(icon: .send, label: "sent by them",
+                              value: loading ? "…" : "\(model?.reportsBy.count ?? 0) sent")
             }
-            LabeledContent("Reports about \(user.fullName)") {
-                Text(loading ? "…" : "\(model?.reportsAbout.count ?? 0)")
-            }
-            LabeledContent("Reports by \(user.fullName)") {
-                Text(loading ? "…" : "\(model?.reportsBy.count ?? 0)")
-            }
+            .adminCardRow()
         }
-        .benahFont(.bodyM)
     }
 
     @ViewBuilder private var groups: some View {
-        if let groups = model?.groups, !groups.isEmpty {
-            Section("Groups") {
+        if let all = model?.groups, !all.isEmpty {
+            // Sorted by feature with counts, newest first, so a busy member's groups are easy
+            // to look through (30 Dec, Sarah).
+            let groups = all.filter { groupFilter == nil || $0.module == groupFilter }
+                .sorted { $0.createdAt > $1.createdAt }
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Space.s8) {
+                        moduleChip(nil, count: all.count)
+                        ForEach(Module.allCases, id: \.self) { m in
+                            let n = all.filter { $0.module == m }.count
+                            if n > 0 { moduleChip(m, count: n) }
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                }
+                .adminCardRow()
+            } header: {
+                Text("Groups")
+            }
+            Section {
                 ForEach(groups) { group in
                     NavigationLink {
                         AdminGroupDetailView(group: group, people: [user.id: user])
@@ -224,6 +249,21 @@ struct AdminPersonView: View {
                 }
             }
         }
+    }
+
+    private func moduleChip(_ m: Module?, count: Int) -> some View {
+        let isOn = groupFilter == m
+        let color = m?.color ?? Color.benah.brandNavy
+        return Button { groupFilter = m } label: {
+            Text("\(m?.displayName ?? "All") · \(count)")
+                .benahFont(.labelM)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
+                .background(isOn ? color : (m?.tint ?? Color.benah.brandNavyTint), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     @ViewBuilder private var reports: some View {

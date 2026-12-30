@@ -297,7 +297,7 @@ struct LammahPlanView: View {
                 HStack(spacing: Space.s16) {
                     countLabel(.user, "\(adults) \(adults == 1 ? "adult" : "adults")", color: Color.benah.brandNavy)
                     if kids > 0 {
-                        countLabel(.child, "\(kids) \(kids == 1 ? "child" : "children")", color: Color.benah.lammah)
+                        countLabel(.childFace, "\(kids) \(kids == 1 ? "child" : "children")", color: Color.benah.lammah)
                     }
                 }
             }
@@ -310,7 +310,7 @@ struct LammahPlanView: View {
                             .foregroundStyle(Color.benah.textPrimary)
                         Spacer(minLength: 0)
                         if let count = lammah.childrenCount[id], count > 0 {
-                            countLabel(.child, "+\(count) \(count == 1 ? "child" : "children")",
+                            countLabel(.childFace, "+\(count) \(count == 1 ? "child" : "children")",
                                        color: Color.benah.lammah, style: .caption)
                                 .padding(.horizontal, Space.s12)
                                 .padding(.vertical, Space.s8)

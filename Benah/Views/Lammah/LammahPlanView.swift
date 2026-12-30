@@ -59,8 +59,6 @@ struct LammahPlanView: View {
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.
                 if lammah.isFinalised { whoIsComing }
-                // Costs (only when there are any) sit above the attendance question.
-                costsCard
                 if showsForm {
                     LammahAttendanceForm(hasKids: $hasKids, children: $children, isWeighted: isWeighted)
                 }
@@ -168,76 +166,80 @@ struct LammahPlanView: View {
                     }
                 }
             }
+            costsRows
         }
         .benahCard()
     }
 
     // MARK: - Costs (only when the Lammah costs money)
 
-    /// Compact: the total first, then what it is made of. The place's name isn't repeated
-    /// (it is in the details above). Each person's share appears once everything is confirmed.
+    /// The costs, in the same box as the date and place. Compact: the total first, then what it
+    /// is made of. The place's name isn't repeated (it is in the details above). Each person's share appears once everything is confirmed.
     @ViewBuilder
-    private var costsCard: some View {
+    private var costsRows: some View {
         if lammah.hasCosts {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack {
-                    Text("Costs").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    Spacer()
-                    if lammah.linkedQattahId != nil { StatusBadge("Linked Qattah", tone: .qattah) }
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lammah.sharedTotal.formatted())
-                        .benahFont(.amountM)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Text(splitSentence)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-
-                Divider()
-                if let cost = lammah.confirmedVenue?.cost {
-                    costRow("Place", cost.price.formatted())
-                    if let deposit = cost.deposit {
-                        costRow("Deposit", deposit.formatted())
+            Divider()
+            HStack(alignment: .top, spacing: Space.s12) {
+                LammahIconTile(icon: .banknote, size: 40)
+                VStack(alignment: .leading, spacing: Space.s12) {
+                    HStack {
+                        Text("Costs").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                        Spacer()
+                        if lammah.linkedQattahId != nil { StatusBadge("Linked Qattah", tone: .qattah) }
                     }
-                    if let insurance = cost.insurance {
-                        costRow("Insurance", insurance.formatted() + " · returned after")
-                    }
-                }
-                ForEach(lammah.optionalCosts) { item in
-                    costRow(item.title, item.amount.formatted() + (item.isShared ? "" : " each"))
-                }
 
-                if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(lammah.sharedTotal.formatted())
+                            .benahFont(.amountM)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Text(splitSentence)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+
                     Divider()
-                    costRow("Your share", share.formatted(), strong: true)
-                }
+                    if let cost = lammah.confirmedVenue?.cost {
+                        costRow("Place", cost.price.formatted())
+                        if let deposit = cost.deposit {
+                            costRow("Deposit", deposit.formatted())
+                        }
+                        if let insurance = cost.insurance {
+                            costRow("Insurance", insurance.formatted() + " · returned after")
+                        }
+                    }
+                    ForEach(lammah.optionalCosts) { item in
+                        costRow(item.title, item.amount.formatted() + (item.isShared ? "" : " each"))
+                    }
 
-                // Only Lammahs collected before Live groups have a linked Qattah.
-                if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
-                    NavigationLink {
-                        QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
-                    } label: {
-                        linkLabel("Open Qattah")
+                    if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
+                        Divider()
+                        costRow("Your share", share.formatted(), strong: true)
                     }
-                    .buttonStyle(.plain)
-                } else if isHost && !showsForm {
-                    Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
-                    NavigationLink {
-                        LammahCostsSetupView(lammah: lammah)
-                    } label: {
-                        linkLabel("Edit costs")
+
+                    // Only Lammahs collected before Live groups have a linked Qattah.
+                    if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
+                        NavigationLink {
+                            QattahDetailView(qattahId: qattahId, title: "\(lammah.title) costs")
+                        } label: {
+                            linkLabel("Open Qattah")
+                        }
+                        .buttonStyle(.plain)
+                    } else if isHost && !showsForm {
+                        Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
                     }
-                    .buttonStyle(.plain)
+                    if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
+                        NavigationLink {
+                            LammahCostsSetupView(lammah: lammah)
+                        } label: {
+                            linkLabel("Edit costs")
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            .benahCard()
         }
     }
 

@@ -489,3 +489,13 @@ final class QattahDetailViewModel {
         return names.dropLast().joined(separator: ", ") + " and " + last
     }
 }
+
+extension Qattah {
+    /// What nobody has chosen yet: "1 left", "½ left", "All chosen".
+    /// nil for older receipts the host divided: nobody chose from those.
+    func leftText(of item: ReceiptItem) -> String? {
+        guard isPicking else { return nil }
+        let left = partsLeft(of: item)
+        return left == 0 ? "All chosen" : "\(ReceiptItem.text(parts: left)) left"
+    }
+}

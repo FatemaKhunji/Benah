@@ -12,11 +12,7 @@ struct QattahPeopleSheet: View {
     @State private var namesLoaded = false
     private var names: MemberNames { MemberNames.shared }
 
-    /// The host first, then the others in their order, and last those who haven't accepted.
-    private var people: [String] {
-        let all = qattah.peopleCounted + qattah.invitedIds
-        return all.filter { $0 == qattah.hostId } + all.filter { $0 != qattah.hostId }
-    }
+    private var people: [String] { qattah.everyone }
 
     var body: some View {
         ScrollView {

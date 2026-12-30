@@ -3,10 +3,9 @@
 //
 // Listens to every Qattah the signed-in user is part of and sorts them into the
 // sections of the Figma "QattahHome" screen:
-//   • Needs your action  → someone else's Qattah where you still have to pay, pick items or vote
 //   • You organise       → Qattahs you host that are still open
-//   • You take part in   → other open Qattahs you're in
-//   • Completed          → closed or finalised Qattahs
+//   • You take part in   → other open Qattahs you're in, paid or not (the badge says which)
+//   • Completed          → closed or finalised Qattahs, on their own page
 
 import Foundation
 import Observation
@@ -14,14 +13,15 @@ import Observation
 /// One card on the Qattah home screen.
 struct QattahRow: Identifiable, Hashable {
     enum Badge: Hashable {
-        /// A payment I recorded is waiting for the host. / Payments are waiting for me, the host.
-        case actionNeeded, unpaid, sent, toCheck, paid, notYet, voteNow, voting, open, closed, finalised
+        // sent: my payment is waiting for the host. toCheck: payments are waiting for me, the host.
+        // Open and closed have no badge: a finished card is faded and in Completed.
+        case unpaid, sent, toCheck, paid, notYet, voteNow, voting
     }
 
     let qattah: Qattah
-    /// The big amount: "BHD 12.000". nil = only `note` is shown.
-    let amount: String?
-    /// What it is: "of 24.000", "your share", "Choose what you had and pay".
+    /// The big amount: "BHD 12.000".
+    let amount: String
+    /// What it is: "of 24.000", "your share".
     let note: String
     let badge: Badge?
     /// Finished (closed or everyone paid): the card is shown faded and can be removed.
@@ -30,15 +30,14 @@ struct QattahRow: Identifiable, Hashable {
     var id: String { qattah.id }
 }
 
-/// The four sections of the Qattah home screen.
+/// The three sections of the Qattah home screen.
 struct QattahHomeSections {
-    var needsAction: [QattahRow] = []
     var organise: [QattahRow] = []
     var takePart: [QattahRow] = []
     var completed: [QattahRow] = []
 
     var isEmpty: Bool {
-        needsAction.isEmpty && organise.isEmpty && takePart.isEmpty && completed.isEmpty
+        organise.isEmpty && takePart.isEmpty && completed.isEmpty
     }
 
     /// The filter button on the Qattah home.
@@ -51,8 +50,17 @@ struct QattahHomeSections {
         func keep(_ rows: [QattahRow]) -> [QattahRow] {
             filter == .all ? rows : rows.filter { $0.qattah.isCollection == (filter == .collections) }
         }
-        return QattahHomeSections(needsAction: keep(needsAction), organise: keep(organise),
-                                  takePart: keep(takePart), completed: keep(completed))
+        return QattahHomeSections(organise: keep(organise), takePart: keep(takePart), completed: keep(completed))
+    }
+}
+
+extension Qattah {
+    /// Everyone in it, for the circles and the list they open: the host, the others in their
+    /// order, and last those who haven't accepted.
+    var everyone: [String] {
+        let others = participantIds.filter { $0 != hostId }
+        return participantIds.filter { $0 == hostId }
+            + others.filter { !invitedIds.contains($0) } + others.filter { invitedIds.contains($0) }
     }
 }
 
@@ -91,7 +99,7 @@ final class QattahHomeViewModel {
                     show(qattahs, uid: uid)
                 }
                 // The initials on the cards; the rest load when the list of people is opened.
-                let onCards = Set(qattahs.flatMap { $0.peopleCounted.prefix(4) })
+                let onCards = Set(qattahs.flatMap { $0.everyone.prefix(3) })
                 let store = session.store
                 Task { await MemberNames.shared.load(Array(onCards), from: store) }
             }
@@ -102,7 +110,8 @@ final class QattahHomeViewModel {
 
     // MARK: - Sorting into sections
 
-    private func makeSections(from qattahs: [Qattah], uid: String) -> QattahHomeSections {
+    /// Each one goes in exactly one section, newest first.
+    nonisolated static func makeSections(from qattahs: [Qattah], uid: String) -> QattahHomeSections {
         var sections = QattahHomeSections()
         let shown = qattahs.filter { !$0.hiddenFor.contains(uid) && !$0.invitedIds.contains(uid) }
         for qattah in shown.sorted(by: { $0.createdAt > $1.createdAt }) {
@@ -114,8 +123,6 @@ final class QattahHomeViewModel {
                                 isFinished: qattah.isFinished)
             if qattah.isFinished {
                 sections.completed.append(row)
-            } else if !isHost && needsAction(qattah, uid: uid) {
-                sections.needsAction.append(row)
             } else if isHost {
                 sections.organise.append(row)
             } else {
@@ -133,42 +140,21 @@ final class QattahHomeViewModel {
         }
     }
 
-    /// Does this person still have to do something in someone else's Qattah?
-    private func needsAction(_ qattah: Qattah, uid: String) -> Bool {
-        if qattah.status == .voting {
-            return qattah.votes[uid] == nil
-        }
-        switch qattah.kind {
-        case .equal, .custom, .itemised:
-            return !qattah.hasPaid(uid) && qattah.waitingPayment(of: uid) == nil
-        case .target, .flexible:
-            // Contributions are voluntary, so not giving is never "overdue".
-            return false
-        }
-    }
-
-    /// The one badge on a row. The host cares whether it's still open; a member cares
-    /// whether they've paid (open or closed alike).
-    private func badge(for qattah: Qattah, uid: String) -> QattahRow.Badge? {
+    /// The one badge on a row. The host sees payments to check; a member sees whether
+    /// they've paid (open or closed alike).
+    private nonisolated static func badge(for qattah: Qattah, uid: String) -> QattahRow.Badge? {
         if qattah.hostId == uid {
             if !qattah.waitingPayments.isEmpty { return .toCheck }
-            if qattah.isSettled && qattah.status == .open { return .closed }
-            switch qattah.status {
-            case .open: return .open
-            case .closed: return .closed
-            case .finalised: return .finalised
-            case .voting: return .voting
-            }
+            return qattah.status == .voting ? .voting : nil
         }
         if qattah.status == .voting { return qattah.votes[uid] == nil ? .voteNow : .voting }
         switch qattah.kind {
-        case .equal, .custom:
+        case .equal, .custom, .itemised:
             if qattah.hasPaid(uid) { return .paid }
-            return qattah.waitingPayment(of: uid) != nil ? .sent : .unpaid
-        case .itemised:
-            if qattah.hasPaid(uid) { return .paid }
-            guard qattah.isPicking else { return .unpaid }
-            return qattah.isFinished ? nil : .actionNeeded // hasn't chosen yet
+            if qattah.waitingPayment(of: uid) != nil { return .sent }
+            // Finished, and they had nothing on the receipt: they owe nothing.
+            if qattah.isPicking, qattah.isFinished, qattah.shares[uid] == nil { return nil }
+            return .unpaid
         case .target, .flexible:
             if qattah.waitingPayment(of: uid) != nil { return .sent }
             return (qattah.paid[uid] ?? .zero) > .zero ? .paid : .notYet
@@ -178,7 +164,7 @@ final class QattahHomeViewModel {
     // MARK: - Card text
 
     /// The money line: the host sees what came in, a member sees their own share.
-    private func money(for qattah: Qattah, uid: String) -> (amount: String?, note: String) {
+    private nonisolated static func money(for qattah: Qattah, uid: String) -> (amount: String, note: String) {
         let collected = qattah.collected.formatted()
         switch qattah.kind {
         case .flexible:
@@ -187,21 +173,22 @@ final class QattahHomeViewModel {
             return (collected, "of \(Self.number(qattah.target ?? .zero))")
         case .equal, .custom, .itemised:
             if qattah.hostId == uid { return (collected, "of \(Self.number(qattah.total))") }
-            if qattah.isPicking && !qattah.hasPaid(uid) {
-                return (nil, qattah.isFinished ? "You didn't choose anything" : "Choose what you had and pay")
+            // A receipt they haven't chosen from: no share yet, so what everyone paid.
+            if qattah.isPicking, qattah.shares[uid] == nil {
+                return (collected, "of \(Self.number(qattah.total)) paid")
             }
             return ((qattah.shares[uid] ?? .zero).formatted(), qattah.hasPaid(uid) ? "you paid" : "your share")
         }
     }
 
     /// "240.000" (no "BHD"), for "BHD 160.000 / 240.000".
-    private static func number(_ money: Money) -> String {
+    private nonisolated static func number(_ money: Money) -> String {
         money.formatted().replacingOccurrences(of: "BHD ", with: "")
     }
 
     private func show(_ qattahs: [Qattah], uid: String) {
         invitations = qattahs.filter { $0.isInvited(uid) }.sorted { $0.createdAt > $1.createdAt }
-        let sections = makeSections(from: qattahs, uid: uid)
+        let sections = Self.makeSections(from: qattahs, uid: uid)
         state = sections.isEmpty ? .empty : .loaded(sections)
     }
 }

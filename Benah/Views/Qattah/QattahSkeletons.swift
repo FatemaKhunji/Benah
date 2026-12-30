@@ -55,12 +55,9 @@ struct QattahDetailSkeleton: View {
                     SkeletonBlock(width: 200, height: 14)
                 }
                 .frame(maxWidth: .infinity)
-                HStack {
-                    SkeletonBlock(width: 150, height: 26)
-                    Spacer()
-                    SkeletonBlock(width: 60, height: 24, cornerRadius: 12)
-                }
-                .benahCard()
+                SkeletonBlock(width: 190, height: 26)
+                    .frame(maxWidth: .infinity)
+                    .benahCard(padding: Space.s12)
                 VStack(alignment: .leading, spacing: Space.s12) {
                     SkeletonBlock(width: 110, height: 18)
                     ForEach(0..<4, id: \.self) { _ in

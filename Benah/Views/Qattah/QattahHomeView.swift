@@ -8,8 +8,6 @@ import SwiftUI
 
 struct QattahHomeView: View {
     @Environment(AppSession.self) private var session
-    @Environment(ToastCenter.self) private var toasts
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: QattahHomeViewModel?
     @State private var showNewQattah = false
     /// The type picked in the sheet, opened as a page once the sheet has closed.
@@ -18,11 +16,8 @@ struct QattahHomeView: View {
     @State private var newKind: Qattah.Kind?
     /// Set when a notification is tapped: opens that Qattah straight away.
     @State private var openQattahId: String?
-    /// The finished Qattahs about to be removed, while the confirmation is showing.
-    @State private var toRemove: [Qattah] = []
-    /// Press and hold a finished card: pick several to remove at once.
-    @State private var isSelecting = false
-    @State private var selectedIds: Set<String> = []
+    /// The finished ones, on their own page.
+    @State private var showCompleted = false
     @State private var filter = QattahHomeSections.Filter.all
     /// The card tapped.
     @State private var openQattah: Qattah?
@@ -68,12 +63,16 @@ struct QattahHomeView: View {
         .navigationDestination(item: $openQattah) { qattah in
             QattahDetailView(qattahId: qattah.id, title: qattah.title)
         }
+        .navigationDestination(isPresented: $showCompleted) {
+            if let viewModel { CompletedQattahsView(viewModel: viewModel, filter: filter) }
+        }
         // Opened from a notification (device banner or the in-app list).
         .navigationDestination(item: $openQattahId) { id in
             QattahDetailView(qattahId: id, title: "Qattah")
         }
         .onChange(of: NotificationRouter.shared.pendingQattahId, initial: true) { _, id in
             guard let id else { return }
+            showCompleted = false
             openQattahId = id
             NotificationRouter.shared.pendingQattahId = nil
         }
@@ -93,16 +92,6 @@ struct QattahHomeView: View {
         .navigationDestination(item: $newKind) { kind in
             // Created: back to the Qattah home, where the new one is listed.
             QattahSetupView(kind: kind) { newKind = nil }
-        }
-        .alert(removeTitle,
-               isPresented: Binding(get: { !toRemove.isEmpty }, set: { if !$0 { toRemove = [] } })) {
-            Button("Delete", role: .destructive) {
-                let items = toRemove
-                Task { await remove(items) }
-            }
-            Button("Keep", role: .cancel) { toRemove = [] }
-        } message: {
-            Text("They go from your list only. Everyone else still sees them, and the payments stay in your history.")
         }
         .trackScreen("Qattah")
         // Keeps the same list when you come back to the tab (no loading again);
@@ -157,77 +146,6 @@ struct QattahHomeView: View {
         }
     }
 
-    /// While selecting, on the "Completed" line: how many, delete, and X to stop.
-    private var selectionControls: some View {
-        HStack(spacing: Space.s12) {
-            Text("\(selectedIds.count) selected")
-                .benahFont(.captionStrong)
-                .foregroundStyle(Color.benah.textSecondary)
-            Button {
-                toRemove = finishedQattahs.filter { selectedIds.contains($0.id) }
-            } label: {
-                BenahIconView(.trash, size: 18)
-                    .foregroundStyle(selectedIds.isEmpty ? Color.benah.textTertiary : Color.benah.danger)
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.plain)
-            .disabled(selectedIds.isEmpty)
-            .accessibilityLabel("Delete selected")
-            Button { stopSelecting() } label: {
-                BenahIconView(.close, size: 16)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .frame(width: 36, height: 36)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Stop selecting")
-        }
-    }
-
-    private var removeTitle: String {
-        toRemove.count == 1 ? "Delete \(toRemove[0].title)?" : "Delete \(toRemove.count) Qattahs?"
-    }
-
-    /// The finished Qattahs on screen (the only ones that can be removed).
-    private var finishedQattahs: [Qattah] {
-        guard case .loaded(let sections) = viewModel?.state else { return [] }
-        return sections.only(filter).completed.map(\.qattah)
-    }
-
-    private func tap(_ row: QattahRow) {
-        if isSelecting {
-            guard row.isFinished else { return }
-            if selectedIds.contains(row.id) { selectedIds.remove(row.id) } else { selectedIds.insert(row.id) }
-        } else {
-            openQattah = row.qattah
-        }
-    }
-
-    /// Press and hold a finished card: start picking, with this one already ticked.
-    private func longPress(_ row: QattahRow) {
-        guard row.isFinished, !isSelecting else { return }
-        withAnimation(.snappy) {
-            isSelecting = true
-            selectedIds = [row.id]
-        }
-    }
-
-    private func stopSelecting() {
-        withAnimation(.snappy) {
-            isSelecting = false
-            selectedIds = []
-        }
-    }
-
-    private func remove(_ items: [Qattah]) async {
-        toRemove = []
-        stopSelecting()
-        do {
-            for qattah in items { try await viewModel?.hide(qattah) }
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
     private struct CardGroup: Identifiable {
         let title: String
         let rows: [QattahRow]
@@ -236,21 +154,18 @@ struct QattahHomeView: View {
 
     private func list(_ sections: QattahHomeSections) -> some View {
         let all = [
-            CardGroup(title: "Needs your action", rows: sections.needsAction),
             CardGroup(title: "You organise", rows: sections.organise),
             CardGroup(title: "You take part in", rows: sections.takePart),
-            CardGroup(title: "Completed", rows: sections.completed),
         ]
         let groups = all.filter { !$0.rows.isEmpty }
         return VStack(alignment: .leading, spacing: Space.s16) {
             // The filter button sits on the first section, wherever that is.
             ForEach(groups) { group in
-                section(group.title, rows: group.rows, selectable: group.title == "Completed",
-                        showsFilter: group.title == groups.first?.title)
+                section(group.title, rows: group.rows, showsFilter: group.title == groups.first?.title)
             }
             if groups.isEmpty {
                 HStack {
-                    Text("No \(filter.rawValue.lowercased()) yet")
+                    Text("No ongoing \(filter == .all ? "Qattahs" : filter.rawValue.lowercased())")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                     Spacer()
@@ -258,8 +173,11 @@ struct QattahHomeView: View {
                 }
                 .padding(.top, Space.s8)
             }
+            if !sections.completed.isEmpty {
+                CompletedJamiyasRow(count: sections.completed.count, hint: "Opens your completed Qattahs") { showCompleted = true }
+                    .padding(.top, Space.s8)
+            }
         }
-        .onChange(of: filter) { stopSelecting() }
     }
 
     private var filterMenu: some View {
@@ -271,8 +189,8 @@ struct QattahHomeView: View {
             BenahIconView(.sliders, size: 18)
                 .foregroundStyle(Color.benah.qattah)
                 .frame(width: 36, height: 36)
-                .background(Color.benah.qattahTint, in: Circle())
-                // A dot while some Qattahs are filtered out, like the Jam'iya tab.
+                // Tinted, with a dot, only while some Qattahs are filtered out.
+                .background(filter == .all ? Color.clear : Color.benah.qattahTint, in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if filter != .all {
                         Circle().fill(Color.benah.qattah)
@@ -289,52 +207,27 @@ struct QattahHomeView: View {
         .accessibilityValue(filter.rawValue)
     }
 
-    /// A titled list of cards, like the Lammah and Jam'iya tabs. Hidden when empty.
-    @ViewBuilder
-    private func section(_ title: String, rows: [QattahRow], selectable: Bool, showsFilter: Bool) -> some View {
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack {
-                    Text(title)
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    if selectable && isSelecting { selectionControls } else if showsFilter { filterMenu }
-                }
-                .frame(minHeight: 36)
-                ForEach(rows) { row in
-                    // Tap opens it; swipe left removes it; press and hold picks several.
-                    // (Plain gestures, like the Lammah tab: a NavigationLink took the drag.)
-                    SwipeActionsRow(actions: isSelecting ? [] : swipeActions(for: row), style: .square) {
-                        QattahCard(row: row, selection: selectionState(of: row)) {
-                            if isSelecting { tap(row) } else { showPeopleOf = row.qattah }
-                        }
-                            .onTapGesture { tap(row) }
-                            .onLongPressGesture(minimumDuration: 0.4) { longPress(row) }
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction(named: "Select to remove") { longPress(row) }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-                }
+    /// A titled list of cards, like the Lammah and Jam'iya tabs.
+    private func section(_ title: String, rows: [QattahRow], showsFilter: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack {
+                Text(title)
+                    .benahFont(.overline)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if showsFilter { filterMenu }
             }
-            .padding(.top, Space.s8)
+            .frame(minHeight: 36)
+            ForEach(rows) { row in
+                QattahCard(row: row) { showPeopleOf = row.qattah }
+                    .onTapGesture { openQattah = row.qattah }
+                    .accessibilityAddTraits(.isButton)
+            }
         }
+        .padding(.top, Space.s8)
     }
 
-    /// Finished Qattahs can be swiped away (host and members alike).
-    private func swipeActions(for row: QattahRow) -> [SwipeAction] {
-        guard row.isFinished else { return [] }
-        return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
-            toRemove = [row.qattah]
-        }]
-    }
-
-    /// nil = not selecting (or this card can't be removed).
-    private func selectionState(of row: QattahRow) -> Bool? {
-        guard isSelecting, row.isFinished else { return nil }
-        return selectedIds.contains(row.id)
-    }
 }
 
 /// One Qattah card: icon, title and type, with the money on the right; the bar; then the
@@ -359,18 +252,12 @@ struct QattahCard: View {
             }
             VStack(alignment: .leading, spacing: Space.s12) {
                 titleAndMoney
-                // Nothing to pay yet: what to do, on its own line.
-                if row.amount == nil {
-                    Text(row.note)
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
                 // Finished cards stay short.
                 if !row.isFinished, let percent = qattah.fundedPercent {
                     QattahBar(percent: percent)
                 }
                 HStack(spacing: Space.s8) {
-                    PeopleCircles(ids: qattah.peopleCounted)
+                    PeopleCircles(ids: qattah.everyone)
                         // Opens the list; the rest of the card opens the Qattah.
                         .contentShape(Rectangle().inset(by: -8)) // easier to tap
                         .onTapGesture(perform: onPeople)
@@ -408,26 +295,24 @@ struct QattahCard: View {
             }
             .lineLimit(1)
             Spacer(minLength: Space.s4)
-            if let amount = row.amount {
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
-                        Text("BHD")
-                            .benahFont(.captionStrong)
-                        Text(amount.replacingOccurrences(of: "BHD ", with: ""))
-                            .benahFont(.title2)
-                    }
-                    .foregroundStyle(Color.benah.textPrimary)
-                    Text(row.note)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+                    Text("BHD")
+                        .benahFont(.captionStrong)
+                    Text(row.amount.replacingOccurrences(of: "BHD ", with: ""))
+                        .benahFont(.title2)
                 }
-                .lineLimit(1)
-                .fixedSize() // a long title is cut, never the money
+                .foregroundStyle(Color.benah.textPrimary)
+                Text(row.note)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
             }
+            .lineLimit(1)
+            .fixedSize() // a long title is cut, never the money
         }
     }
 
-    /// What needs you or how it ended; otherwise how much is in.
+    /// My payment, or payments to check; otherwise how much is in.
     @ViewBuilder
     private var pill: some View {
         if let percent = qattah.fundedPercent, showsPercent {
@@ -442,7 +327,7 @@ struct QattahCard: View {
     private var showsPercent: Bool {
         guard !row.isFinished else { return false }
         switch row.badge {
-        case nil, .open: return true
+        case nil: return true
         // Giving to a collection is voluntary, so the goal matters more than my own part.
         case .paid, .notYet: return qattah.isCollection
         default: return false
@@ -453,28 +338,23 @@ struct QattahCard: View {
 extension QattahRow.Badge {
     var text: String {
         switch self {
-        case .actionNeeded: "Action needed"
         case .sent: "Sent"
         case .toCheck: "To check"
         case .unpaid: "Unpaid"
         case .paid: "Paid"
         case .notYet: "Not paid yet"
-        case .open: "Open"
         case .voteNow: "Vote now"
         case .voting: "Voting"
-        case .closed: "Closed"
-        case .finalised: "Finalised"
         }
     }
 
     var tone: BadgeTone {
         switch self {
-        case .actionNeeded, .voteNow, .toCheck, .unpaid: .warning
+        case .voteNow, .toCheck, .unpaid: .warning
         case .sent: .info
-        case .paid, .open: .success
+        case .paid: .success
         case .notYet: .neutral
         case .voting: .info
-        case .closed, .finalised: .neutral
         }
     }
 }

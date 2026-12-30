@@ -353,24 +353,18 @@ private struct QattahDetailContent: View {
 
     /// How much is in. Who paid is in the participants list.
     private var summaryCard: some View {
-        HStack(spacing: Space.s8) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
-                Text(qattah.collected.formatted())
-                    .benahFont(.amountL)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Text(summaryNote)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            Spacer(minLength: Space.s4)
-            if qattah.isFinished {
-                StatusBadge("Closed", tone: .neutral)
-                    .fixedSize()
-            }
+        HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+            Text(qattah.collected.formatted())
+                .benahFont(.amountL)
+                .foregroundStyle(Color.benah.textPrimary)
+            Text(summaryNote)
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
         }
-        .benahCard()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity) // centred, like the title above it
+        .benahCard(padding: Space.s12)
         .accessibilityElement(children: .combine)
     }
 
@@ -414,7 +408,10 @@ private struct QattahDetailContent: View {
     @ViewBuilder
     private var choiceButton: some View {
         let cost = viewModel.myChoiceCost
-        QattahValueRow(label: "Your items", value: cost.share.formatted(), isMain: true)
+        // Only when the button doesn't say it: the host's "Chosen", or adding to what I already paid.
+        if viewModel.isHost || (cost.due > .zero && cost.share != cost.due) {
+            QattahValueRow(label: "Your items", value: cost.share.formatted(), isMain: true)
+        }
         if viewModel.isHost {
             Button("Chosen") {
                 Task { if await viewModel.confirmChoice() { toasts.show("Your items are confirmed") } }
@@ -546,16 +543,13 @@ private struct QattahDetailContent: View {
 
     // MARK: Receipt items (R3)
 
-    /// The receipt's lines, with how much of each I had (while it's open) and who else had some.
+    /// The receipt's lines, with how much of each I had (while it's open) and what's left.
     private var itemsCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             QattahCardTitle(title: isPicking && viewModel.isOpen ? "Choose what you had" : "Receipt",
                             count: qattah.items.count)
             if isPicking && viewModel.isOpen {
                 note("Choose how many you had. Shared one? Tap Share and pick your part.")
-                if !viewModel.isHost {
-                    note("Your price includes your part of VAT, service and discount. You can add more items later.")
-                }
             }
             ForEach(qattah.items) { item in
                 VStack(alignment: .leading, spacing: Space.s8) {
@@ -569,9 +563,11 @@ private struct QattahDetailContent: View {
                                     .benahFont(.caption)
                                     .foregroundStyle(Color.benah.textSecondary)
                             }
-                            Text(whoHad(item))
-                                .benahFont(.caption)
-                                .foregroundStyle(Color.benah.textSecondary)
+                            if let left = qattah.leftText(of: item) {
+                                Text(left)
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
                         }
                         Spacer()
                         Text(item.lineTotal.formatted())
@@ -597,18 +593,6 @@ private struct QattahDetailContent: View {
             QattahValueRow(label: "Total", value: qattah.total.formatted(), isMain: true)
         }
         .benahCard()
-    }
-
-    /// "You 2, Sara ½ · 1 left"
-    private func whoHad(_ item: ReceiptItem) -> String {
-        let people = qattah.pickers(of: item).map { id in
-            isPicking ? "\(viewModel.name(for: id)) \(ReceiptItem.text(parts: qattah.parts(of: item, by: id)))"
-                      : viewModel.name(for: id)
-        }
-        guard isPicking else { return people.isEmpty ? "Shared by everyone" : people.joined(separator: ", ") }
-        let left = qattah.partsLeft(of: item)
-        let rest = left == 0 ? "all chosen" : "\(ReceiptItem.text(parts: left)) left"
-        return people.isEmpty ? rest : people.joined(separator: ", ") + " · " + rest
     }
 
     private func personRow(_ id: String) -> some View {

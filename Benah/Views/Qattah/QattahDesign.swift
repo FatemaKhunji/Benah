@@ -2,7 +2,7 @@
 // The pieces every Qattah page shares, so they look the same:
 //   • QattahHero:      icon, title and one line, centred at the top of a page
 //   • QattahBar:       how much is in
-//   • PeopleCircles:   the initials of the people in it, "+5"
+//   • PeopleCircles:   the initials of the first three people, "+5"
 //   • QattahCardTitle: the title (and a count) at the top of a card
 //   • QattahValueRow:  a label with a value on the right
 
@@ -101,8 +101,7 @@ struct QattahBar: View {
 struct PeopleCircles: View {
     let ids: [String]
 
-    /// Four fit where "+1" would be.
-    private var shown: [String] { ids.count > 4 ? Array(ids.prefix(3)) : ids }
+    private var shown: [String] { Array(ids.prefix(3)) }
 
     var body: some View {
         HStack(spacing: -6) {

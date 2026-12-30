@@ -604,8 +604,10 @@ private struct StackedCards: Layout {
 // MARK: - Completed
 
 /// The finished Jam'iyas with nothing left to do: one quiet row under the stack that opens their own screen.
+/// (The Qattah tab uses the same row.)
 struct CompletedJamiyasRow: View {
     let count: Int
+    var hint = "Opens your completed Jam'iyas"
     let open: () -> Void
 
     var body: some View {
@@ -625,7 +627,7 @@ struct CompletedJamiyasRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Completed, \(count)")
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens your completed Jam'iyas")
+        .accessibilityHint(hint)
     }
 }
 

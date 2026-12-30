@@ -112,7 +112,20 @@ final class QattahCardsTests: XCTestCase {
         XCTAssertThrowsError(try qattah.answerClose(true, by: "ali")) // hasn't paid
         XCTAssertNotNil(qattah.nextCloseRequest())
         try qattah.answerClose(true, by: "sara")
-        try qattah.close()
+        XCTAssertEqual(qattah.status, .closed, "the last yes closes it")
+    }
+
+    func testItClosesOnlyWithTheLastYes() throws {
+        var qattah = dinner(paid: ["sara": Money(fils: 500), "ali": Money(fils: 500)])
+        XCTAssertFalse(qattah.everyoneAgreedToClose, "nobody asked")
+        try qattah.askToClose()
+        try qattah.answerClose(true, by: "sara")
+        XCTAssertEqual(qattah.status, .open)
+        var saved = qattah
+        try saved.answerClose(true, by: "ali", closing: false)
+        XCTAssertEqual(saved.status, .open)
+        XCTAssertTrue(saved.everyoneAgreedToClose, "the host's app closes this one")
+        try qattah.answerClose(true, by: "ali")
         XCTAssertEqual(qattah.status, .closed)
     }
 

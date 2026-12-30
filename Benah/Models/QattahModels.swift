@@ -138,6 +138,12 @@ extension Qattah {
         }
     }
 
+    /// The host asked, and everyone who paid said yes: it closes by itself.
+    var everyoneAgreedToClose: Bool {
+        status == .open && kind != .flexible && closeRequestedAt != nil
+            && !closeApprovals.isEmpty && stillToAgree.isEmpty
+    }
+
     /// The host asked, and this person's answer is missing.
     func mustAnswerClose(_ userId: String) -> Bool {
         status == .open && closeRequestedAt != nil && stillToAgree.contains(userId)
@@ -174,11 +180,13 @@ extension Qattah {
         closeRequestedAt = now
     }
 
-    /// Yes is remembered. One no ends the request: the host has to ask everyone again.
-    mutating func answerClose(_ agrees: Bool, by userId: String) throws {
+    /// Yes is remembered, and the last yes closes it (`closing` false: only remember it).
+    /// One no ends the request: the host has to ask everyone again.
+    mutating func answerClose(_ agrees: Bool, by userId: String, closing: Bool = true) throws {
         guard mustAnswerClose(userId) else { throw CloseError.notAsked }
         if agrees {
             closeApprovals.append(userId)
+            if closing, everyoneAgreedToClose { status = .closed }
         } else {
             closeRequestedAt = nil
             closeApprovals = []

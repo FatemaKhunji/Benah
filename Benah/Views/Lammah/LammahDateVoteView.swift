@@ -133,12 +133,6 @@ struct LammahDateVoteView: View {
                         resultRow(option, maxVotes: lammah.dateVoteOptions.first?.votes ?? 0)
                     }
                 }
-            } else if !iVote {
-                VStack(spacing: Space.s12) {
-                    ForEach(lammah.dateVoteOptions) { option in
-                        resultRow(option, maxVotes: lammah.dateVoteOptions.first?.votes ?? 0)
-                    }
-                }
             } else {
                 if iMustRevote {
                     LammahPlanBanner(title: "It's a tie: choose again", tone: .warning)

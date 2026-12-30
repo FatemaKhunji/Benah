@@ -315,9 +315,11 @@ extension Lammah {
         memberIds.filter { !hasSharedAvailability($0) && !unavailable.contains($0) }
     }
 
-    /// In Place first the days are the host's own offer, so the host never votes on the date
-    /// or the time. They still decide a tie.
-    func votesOnDate(_ userId: String) -> Bool { !(approach == .placeFirst && userId == hostId) }
+    /// In Place first the host votes on a date draw like everyone else, but not on the time.
+    /// They still decide a tie.
+    func votesOnDate(_ userId: String) -> Bool {
+        !(approach == .placeFirst && timeVoteDay != nil && userId == hostId)
+    }
 
     /// Members who take part in a date or time vote.
     var dateVoterIds: [String] { votingMemberIds.filter(votesOnDate) }

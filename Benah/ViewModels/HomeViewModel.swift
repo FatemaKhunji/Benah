@@ -352,7 +352,7 @@ struct HomeActivity: Identifiable, Hashable {
             needsAction = !lammah.hasSharedAvailability(uid)
         case .dateVote:
             let voted = lammah.participantIds.filter { lammah.hasVotedOnDate($0) }.count
-            let voters = lammah.approach == .placeFirst ? total - 1 : total // the host doesn't vote
+            let voters = lammah.participantIds.filter(lammah.votesOnDate).count
             subtitle = "Date vote · \(voted) of \(voters) voted"
             badge = "Voting"
             badgeTone = .lammah

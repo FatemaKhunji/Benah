@@ -498,6 +498,15 @@ extension Lammah {
         return bestDay * 2 > members.count && bestTimeCount * 2 <= members.count
     }
 
+    /// No vote with more options than voters (the votes would only spread out): the host
+    /// chooses or edits the free days instead.
+    var canVoteOnDraw: Bool { availabilityDrawDays.count <= dateVoterIds.count }
+
+    var canVoteOnTime: Bool {
+        // In Place first the host doesn't vote on the time.
+        timeOptions.count <= votingMemberIds.filter { !(approach == .placeFirst && $0 == hostId) }.count
+    }
+
     // MARK: A day that doesn't suit everyone (the host decides)
 
     /// Members (still taking part) who haven't said they are free on `day`, either when picking

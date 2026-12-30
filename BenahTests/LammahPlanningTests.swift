@@ -104,6 +104,14 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.hasNoWorkableTime)
     }
 
+    func testNoVoteWithMoreTiedDaysThanVoters() {
+        let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
+        XCTAssertFalse(two.canVoteOnDraw)
+        let three = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3]),
+                                                            "c": times([1, 2, 3])])
+        XCTAssertTrue(three.canVoteOnDraw)
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

@@ -466,26 +466,30 @@ struct LammahAvailabilityView: View {
         LammahPopupHeader(
             title: "It's a draw",
             message: "\(tied.map(\.lammahShortDay).joined(separator: " and ")) were picked by the same number of people"
-                + (everyone ? ", and they suit everyone." : ". They don't suit everyone."))
-        Button("Open a vote") { Task { await continueWithoutMissing() } }
-            .buttonStyle(.benah(.primary))
-            .disabled(isSaving)
+                + (everyone ? ", and they suit everyone." : ". They don't suit everyone.")
+                + (lammah.canVoteOnDraw ? "" : " There are more days than voters, so there's no vote."))
+        if lammah.canVoteOnDraw {
+            Button("Open a vote") { Task { await continueWithoutMissing() } }
+                .buttonStyle(.benah(.primary))
+                .disabled(isSaving)
+        }
         Button("Choose") {
             showDecision = false
             drawPick = nil
             if let first = tied.first { month = first }
             isChoosing = true
         }
-        .buttonStyle(.benah(.secondary))
+        .buttonStyle(.benah(lammah.canVoteOnDraw ? .secondary : .primary))
         .disabled(isSaving)
-        if !everyone { editDaysButton() }
+        if !everyone || !lammah.canVoteOnDraw { editDaysButton() }
     }
 
     /// Everyone is free on the day, but their times don't overlap: vote on the time, or choose it.
     @ViewBuilder
     private func timeClashPopup(_ day: Date) -> some View {
         LammahPopupHeader(title: "The times don't match",
-                          message: "Everyone is free on \(day.lammahShortDay), but not at the same time.")
+                          message: "Everyone is free on \(day.lammahShortDay), but not at the same time."
+                              + (lammah.canVoteOnTime ? "" : " There are more times than voters, so there's no vote."))
         if isPickingTime {
             ForEach(lammah.timeOptions, id: \.self) { part in
                 Button { timePick = part } label: {
@@ -515,15 +519,18 @@ struct LammahAvailabilityView: View {
                 .buttonStyle(.benah(.tertiary))
                 .disabled(isSaving)
         } else {
-            Button("Open a vote") { Task { await startTimeVote() } }
-                .buttonStyle(.benah(.primary))
-                .disabled(isSaving)
+            if lammah.canVoteOnTime {
+                Button("Open a vote") { Task { await startTimeVote() } }
+                    .buttonStyle(.benah(.primary))
+                    .disabled(isSaving)
+            }
             Button("Choose") {
                 timePick = nil
                 isPickingTime = true
             }
-            .buttonStyle(.benah(.secondary))
+            .buttonStyle(.benah(lammah.canVoteOnTime ? .secondary : .primary))
             .disabled(isSaving)
+            if !lammah.canVoteOnTime { editDaysButton() }
         }
     }
 

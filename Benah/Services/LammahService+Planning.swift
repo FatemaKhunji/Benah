@@ -265,7 +265,7 @@ extension LammahService {
                     body = "Edit the free days to offer better options."
                 case .draw:
                     title = "It's a draw in \(lammah.title)"
-                    body = "Choose a date or open a vote."
+                    body = lammah.canVoteOnDraw ? "Choose a date or open a vote." : "Choose a date or edit the free days."
                 case .timeClash(let day):
                     title = "The times don't match in \(lammah.title)"
                     body = "Everyone is free on \(day.lammahShortDay), but not at the same time."
@@ -372,6 +372,7 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.needsHostDayDecision else { throw LammahError.wrongStage }
             guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
+            guard lammah.canVoteOnDraw else { throw LammahError.invalid("There are more options than voters. Choose one or edit the free days.") }
             let days = lammah.suggestedVoteDays
             guard let first = days.first else { throw LammahError.invalid("Nobody is free on these dates. Change the dates.") }
             let leftOut = lammah.membersWithNone(of: days)
@@ -421,6 +422,7 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard let day = lammah.timeClashDay else { throw LammahError.wrongStage }
             guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
+            guard lammah.canVoteOnTime else { throw LammahError.invalid("There are more options than voters. Choose one or edit the free days.") }
             let options = DayTimes(day: day, parts: lammah.timeOptions)
             lammah.rememberAskedDays()
             lammah.candidateDates = [day]

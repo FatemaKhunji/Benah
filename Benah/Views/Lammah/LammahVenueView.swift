@@ -323,28 +323,23 @@ struct LammahVenueView: View {
     /// A place to pick, with its number of votes next to it.
     private func voteRow(_ venue: Venue) -> some View {
         let isSelected = selectedId == venue.id
-        return HStack(spacing: Space.s12) {
+        return HStack(spacing: Space.s4) {
             Button { selectedId = venue.id } label: {
-                HStack(spacing: Space.s12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(venue.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                        if !voteSubtitle(venue).isEmpty {
-                            Text(voteSubtitle(venue)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                        }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(venue.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    if !voteSubtitle(venue).isEmpty {
+                        Text(voteSubtitle(venue)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
-                    Spacer(minLength: Space.s8)
-                    let count = votes(for: venue)
-                    Text("\(count) \(count == 1 ? "vote" : "votes")")
-                        .benahFont(.captionStrong).foregroundStyle(Color.benah.textSecondary)
-                    RadioView(isSelected: isSelected)
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-            // The host can delete what members suggested.
+            // The host can delete what members suggested. Beside the name, so the votes and
+            // circles stay lined up on every row.
             if isHost && venue.suggestedBy != lammah.hostId {
                 Button { suggestionToDelete = venue } label: {
                     BenahIconView(.trash, size: 16)
@@ -356,6 +351,21 @@ struct LammahVenueView: View {
                 .disabled(isWorking)
                 .accessibilityLabel("Delete \(venue.name)")
             }
+
+            // The rest of the row picks the place too.
+            Button { selectedId = venue.id } label: {
+                HStack(spacing: Space.s12) {
+                    Spacer(minLength: Space.s4)
+                    let count = votes(for: venue)
+                    Text("\(count) \(count == 1 ? "vote" : "votes")")
+                        .benahFont(.captionStrong).foregroundStyle(Color.benah.textSecondary)
+                    RadioView(isSelected: isSelected)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
 
             NavigationLink {
                 LammahPlaceDetailsView(lammah: lammah, venue: venue)

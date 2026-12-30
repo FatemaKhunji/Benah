@@ -611,7 +611,8 @@ final class AdminService {
     /// reason (security → only new accounts; technical → everyone), until a time.
     /// Normal admins: 1 hour at most (the rules check it too).
     func setPause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
-                  length: PauseLength, isSuperAdmin: Bool, now: Date = .now) async throws {
+                  length: PauseLength, isSuperAdmin: Bool, onlyNew: Bool? = nil,
+                  now: Date = .now) async throws {
         guard create || join else { throw AdminError.blocked("Choose what to pause.") }
         guard isSuperAdmin || length == .hour else {
             throw AdminError.blocked("Only the super admin can pause for longer than 1 hour.")
@@ -621,11 +622,11 @@ final class AdminService {
         let cleanNote = Self.clean(note).map { String($0.prefix(140)) }
         status.setPause(module, ModulePause(create: create, join: join, until: length.end(from: now),
                                             reason: reason, note: cleanNote, byName: admin.fullName,
-                                            startedAt: now))
+                                            startedAt: now, onlyNew: onlyNew))
         try await store.set(status, at: FirestorePath.featureStatus)
         let paused = status.pause(module)?.whatText(module) ?? module.displayName
         await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
-                  note: "\(paused) · \(reason == .security ? "new accounts" : "everyone") · \(length.title)"
+                  note: "\(paused) · \((status.pause(module)?.onlyNewAccounts ?? false) ? "new accounts" : "everyone") · \(length.title)"
                     + (cleanNote.map { " · \($0)" } ?? ""))
     }
 

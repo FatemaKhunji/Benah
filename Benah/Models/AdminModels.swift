@@ -510,13 +510,14 @@ struct ModulePause: Codable, Hashable, Sendable {
 
     static let newAccountDays: Double = 7
 
+    /// onlyNew: chosen by the admin (30 Dec); nil = from the reason (security → new accounts).
     init(create: Bool, join: Bool, until: Date?, reason: PauseReason, note: String?, byName: String?,
-         startedAt: Date?) {
+         startedAt: Date?, onlyNew: Bool? = nil) {
         self.create = create
         self.join = join
         self.until = until
         self.reason = reason
-        self.scope = reason == .security ? "newAccounts" : "everyone"
+        self.scope = (onlyNew ?? (reason == .security)) ? "newAccounts" : "everyone"
         self.note = note
         self.byName = byName
         self.startedAt = startedAt

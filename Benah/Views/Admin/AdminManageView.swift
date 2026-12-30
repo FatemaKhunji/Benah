@@ -86,8 +86,9 @@ struct AdminManageView: View {
             AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
         }
         .sheet(item: Binding(get: { pauseTarget.map(PauseTarget.init) }, set: { pauseTarget = $0?.module })) { target in
-            AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length in
-                await pause(target.module, create: create, join: join, reason: reason, note: note, length: length)
+            AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length, onlyNew in
+                await pause(target.module, create: create, join: join, reason: reason, note: note,
+                            length: length, onlyNew: onlyNew)
             }
         }
         .alert("Turn \(resumeTarget?.displayName ?? "") back on?", isPresented: Binding(
@@ -226,7 +227,7 @@ struct AdminManageView: View {
     // MARK: Actions
 
     private func pause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
-                       length: PauseLength) async -> Bool {
+                       length: PauseLength, onlyNew: Bool) async -> Bool {
         guard let service = session.adminService else { return false }
         guard await AdminService.confirmWithFaceID("Pause \(module.displayName)") else {
             error = AdminError.notConfirmed.errorDescription
@@ -236,7 +237,7 @@ struct AdminManageView: View {
         defer { isWorking = false }
         do {
             try await service.setPause(module, create: create, join: join, reason: reason, note: note,
-                                       length: length, isSuperAdmin: isSuperAdmin)
+                                       length: length, isSuperAdmin: isSuperAdmin, onlyNew: onlyNew)
             done = "\(module.displayName) is paused. Members see why on that tab."
             error = nil
             return true
@@ -305,11 +306,14 @@ private struct PauseTarget: Identifiable {
 struct AdminPauseSheet: View {
     let module: Module
     let isSuperAdmin: Bool
-    let onPause: (Bool, Bool, PauseReason, String, PauseLength) async -> Bool
+    let onPause: (Bool, Bool, PauseReason, String, PauseLength, Bool) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var create = true
     @State private var join = true
     @State private var reason: PauseReason = .security
+    /// Who is stopped: only accounts newer than 7 days, or everyone (30 Dec, Sarah: its own
+    /// choice, set by the reason but changeable).
+    @State private var onlyNew = true
     @State private var note = ""
     @State private var length: PauseLength = .hour
     @State private var confirming = false
@@ -345,41 +349,54 @@ struct AdminPauseSheet: View {
 
     @ViewBuilder private var chooseStep: some View {
         Section {
-            Toggle("New \(module.pluralName)", isOn: $create)
-            Toggle(joinTitle, isOn: $join)
+            HStack(spacing: Space.s12) {
+                pickCard("New \(module.pluralName)", icon: "plus.circle", isOn: create) { create.toggle() }
+                pickCard("Joining", icon: "person.badge.plus",
+                         detail: module == .lammah ? "and invitations" : "codes and invitations",
+                         isOn: join) { join.toggle() }
+            }
+            .adminCardRow()
         } header: {
             Text("What to stop")
         } footer: {
-            Text("Existing groups, payments and history always keep working.")
+            Text(!create && !join ? "Choose at least one." : "Tap to choose one or both. Existing groups, payments and history keep working.")
         }
         Section {
             ForEach(PauseReason.allCases) { option in
-                Button { reason = option } label: {
-                    HStack(spacing: Space.s12) {
-                        RadioMark(isOn: reason == option)
-                        Text(option.title).foregroundStyle(Color.benah.textPrimary)
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
+                optionCard(option == .security ? "Security" : "Technical problem",
+                           detail: option == .security ? "Scams, fake groups, suspicious activity" : "A bug in the app",
+                           icon: option == .security ? "shield.lefthalf.filled" : "wrench.and.screwdriver",
+                           isOn: reason == option) {
+                    reason = option
+                    onlyNew = option == .security
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(reason == option ? .isSelected : [])
             }
-            TextField("For members, e.g. \(reason.defaultNote)", text: $note, axis: .vertical)
-                .lineLimit(1...3)
+            NoteField(placeholder: "For members, e.g. \(reason.defaultNote)", text: $note)
         } header: {
             Text("Why")
-        } footer: {
-            Text("Who is stopped: \(reason.whoIsStopped). Scams and spam usually come from new accounts; a bug affects everyone.")
         }
         Section {
-            Picker("For", selection: $length) {
-                ForEach(PauseLength.choices(superAdmin: isSuperAdmin)) { Text($0.title).tag($0) }
+            optionCard("Only new accounts", detail: "Joined Benah in the last 7 days. Older accounts carry on as usual.",
+                       icon: "person.crop.circle.badge.clock", isOn: onlyNew) { onlyNew = true }
+            optionCard("Everyone", detail: "New and old accounts are all stopped.",
+                       icon: "person.3", isOn: !onlyNew) { onlyNew = false }
+        } header: {
+            Text("Who is stopped?")
+        } footer: {
+            Text(reason == .security ? "Scams usually come from new accounts, so this is the usual choice."
+                                     : "A bug affects everyone, so this is the usual choice.")
+        }
+        Section {
+            ForEach(PauseLength.choices(superAdmin: isSuperAdmin)) { option in
+                optionCard(option.title,
+                           detail: option.end(from: .now).map { "Ends \($0.formatted(date: .omitted, time: .shortened)), by itself" }
+                               ?? "Until you turn it back on",
+                           icon: option == .untilEnded ? "lock" : "clock", isOn: length == option) { length = option }
             }
         } header: {
             Text("How long?")
         } footer: {
-            Text(isSuperAdmin ? "It ends by itself at its time. You can end it sooner."
+            Text(isSuperAdmin ? "You can end it sooner from Manage."
                               : "You can pause for 1 hour. For longer, ask the super admin.")
         }
         Section {
@@ -389,25 +406,108 @@ struct AdminPauseSheet: View {
         }
     }
 
+    /// One of several (radio): an icon tile, title and a line under it; outlined when chosen.
+    private func optionCard(_ title: String, detail: String, icon: String, isOn: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Space.s12) {
+                RadioMark(isOn: isOn)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.benah.brandNavyTint)
+                    .frame(width: 36, height: 36)
+                    .overlay { Image(systemName: icon).foregroundStyle(Color.benah.brandNavy) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(Space.s12)
+            .background(isOn ? Color.benah.brandNavyTint : Color.benah.bgSurface,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isOn ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .adminCardRow()
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// One or both (a toggle as a card): filled navy icon when it's on.
+    private func pickCard(_ title: String, icon: String, detail: String? = nil, isOn: Bool,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: Space.s8) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(isOn ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                    .frame(width: 48, height: 48)
+                    .background(isOn ? Color.benah.brandNavy : Color.benah.brandNavyTint, in: Circle())
+                Text(title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                if let detail {
+                    Text(detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isOn ? Color.benah.brandNavy : Color.benah.textTertiary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Space.s16)
+            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isOn ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
     @ViewBuilder private var confirmStep: some View {
         Section("What will happen") {
             let end = length.end(from: .now)
-            Label("Stops: \(stopsText)", systemImage: "pause.circle")
-            Label("Who: \(reason.whoIsStopped)", systemImage: "person.2")
-            Label("Until: \(end.map { $0.formatted(date: .omitted, time: .shortened) } ?? "you end it")", systemImage: "clock")
-            Label("Keeps working: existing groups, payments and history", systemImage: "checkmark.circle")
-                .foregroundStyle(Color.benah.success)
+            AdminIconRow(icon: "pause.circle", label: "Stops", value: stopsText.prefix(1).uppercased() + stopsText.dropFirst(),
+                         color: Color.benah.danger, tint: Color.benah.dangerTint)
+            AdminIconRow(icon: onlyNew ? "person.crop.circle.badge.clock" : "person.3", label: "Who",
+                         value: onlyNew ? "Only new accounts (joined in the last 7 days)" : "Everyone, new and old accounts",
+                         color: Color.benah.warning, tint: Color.benah.warningTint)
+            AdminIconRow(icon: "clock", label: "Until",
+                         value: end.map { $0.formatted(date: .omitted, time: .shortened) } ?? "You turn it back on")
+            AdminIconRow(icon: "checkmark.circle", label: "Keeps working",
+                         value: "Existing groups, payments and history",
+                         color: Color.benah.success, tint: Color.benah.successTint)
         }
         Section("Members will see") {
-            Text(PauseCheck.message(preview, module: module, action: create ? .create : .join))
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
+            HStack(alignment: .top, spacing: Space.s12) {
+                Image(systemName: "pause.circle.fill")
+                    .foregroundStyle(Color.benah.warning)
+                Text(PauseCheck.message(preview, module: module, action: create ? .create : .join))
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textPrimary)
+            }
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.benah.warningTint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .adminCardRow()
         }
         Section {
-            Label("Warn the member", systemImage: "exclamationmark.bubble")
-            Label("Restrict the account", systemImage: "person.crop.circle.badge.xmark")
-            Label("Remind the host", systemImage: "bell")
-            Label("Put the group Under review", systemImage: "eye")
+            AdminIconRow(icon: "exclamationmark.bubble", label: "One person", value: "Warn the member")
+            AdminIconRow(icon: "person.crop.circle.badge.xmark", label: "One person", value: "Restrict the account",
+                         color: Color.benah.danger, tint: Color.benah.dangerTint)
+            AdminIconRow(icon: "bell", label: "One group", value: "Remind the host")
+            AdminIconRow(icon: "eye", label: "One group", value: "Put the group Under review",
+                         color: Color.benah.warning, tint: Color.benah.warningTint)
         } header: {
             Text("Did you try these first?")
         } footer: {
@@ -441,12 +541,12 @@ struct AdminPauseSheet: View {
     private var preview: ModulePause {
         ModulePause(create: create, join: join, until: length.end(from: .now), reason: reason,
                     note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note,
-                    byName: nil, startedAt: .now)
+                    byName: nil, startedAt: .now, onlyNew: onlyNew)
     }
 
     private func go() async {
         isWorking = true
-        let ok = await onPause(create, join, reason, note, length)
+        let ok = await onPause(create, join, reason, note, length, onlyNew)
         isWorking = false
         if ok { dismiss() }
     }

@@ -30,7 +30,7 @@ struct AdminNotice: Identifiable, Equatable, Sendable {
     var reportId: String? = nil
     /// A pause another admin started: the super admin can make it longer from the bell.
     var module: Module? = nil
-    var wantsLonger = false
+    var asks = false
     var id: String { "\(kind.rawValue)-\(reportId ?? detail)-\(date.timeIntervalSince1970)" }
 }
 
@@ -46,10 +46,10 @@ enum AdminNeedsYou {
         // Super admin: another admin asked for a longer pause (30 Dec). Opens Manage.
         if superAdmin {
             for module in Module.allCases {
-                guard let p = features?.pause(module), p.isActive(at: now), p.wantsLonger, p.byId != me else { continue }
+                guard let p = features?.pause(module), p.isActive(at: now), p.asksSuperAdmin, p.byId != me else { continue }
                 items.append(AdminTodo(kind: .pauseRequest,
-                                       title: "\(p.byName ?? "An admin") asks to pause \(module.displayName) for longer",
-                                       detail: p.until.map { "Ends \($0.formatted(date: .omitted, time: .shortened)) unless you make it longer" } ?? "Make it longer in Manage",
+                                       title: "\(p.byName ?? "An admin") asks to pause \(module.displayName) \(p.askText)",
+                                       detail: p.until.map { "Ends \($0.formatted(date: .omitted, time: .shortened)) · answer in Manage or the bell" } ?? "Answer in Manage or the bell",
                                        goal: .manage))
             }
         }
@@ -129,11 +129,11 @@ enum AdminNeedsYou {
                       let started = p.startedAt else { continue }
                 let until = p.until.map { "until \($0.formatted(date: .omitted, time: .shortened))" } ?? "until it's turned on"
                 items.append(AdminNotice(kind: .pauseByAdmin, date: started,
-                                         title: p.wantsLonger
-                                             ? "\(p.byName ?? "An admin") asks to pause \(module.displayName) for longer"
+                                         title: p.asksSuperAdmin
+                                             ? "\(p.byName ?? "An admin") asks to pause \(module.displayName) \(p.askText)"
                                              : "\(p.byName ?? "An admin") paused \(module.displayName)",
                                          detail: "\(p.whatText(module).prefix(1).uppercased() + p.whatText(module).dropFirst()) · \(p.onlyNewAccounts ? "new accounts" : "everyone") · \(until)",
-                                         module: module, wantsLonger: p.wantsLonger))
+                                         module: module, asks: p.asksSuperAdmin))
             }
         }
         // A pause ended (turned on again or ran out): watch for new reports about it.

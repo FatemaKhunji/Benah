@@ -42,7 +42,7 @@ struct AdminNotificationsView: View {
                             // Another admin's pause: the super admin can make it longer here.
                             VStack(alignment: .leading, spacing: Space.s8) {
                                 row(notice)
-                                AdminExtendPauseMenu(module: module, isRequest: notice.wantsLonger)
+                                AdminExtendPauseMenu(module: module, isRequest: notice.asks)
                                     .padding(.leading, 52)
                             }
                         } else {
@@ -151,10 +151,17 @@ struct AdminExtendPauseMenu: View {
                 .foregroundStyle(failed ? Color.benah.danger : Color.benah.success)
         } else {
             Menu {
-                Button("1 day") { Task { await extend(.day) } }
-                Button("Until I end it") { Task { await extend(.untilEnded) } }
+                Section("Make it longer") {
+                    Button("1 day") { Task { await extend(.day) } }
+                    Button("Until I end it") { Task { await extend(.untilEnded) } }
+                }
+                if FeatureFlags.shared.status.pause(module)?.onlyNewAccounts == true {
+                    Section("Who is stopped") {
+                        Button("Everyone, new and old accounts") { Task { await widen() } }
+                    }
+                }
             } label: {
-                Label(isRequest ? "Make longer (asked)" : "Make longer", systemImage: "clock.arrow.circlepath")
+                Label(isRequest ? "Answer request" : "Change pause", systemImage: "slider.horizontal.3")
                     .benahFont(.labelM)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
@@ -162,6 +169,21 @@ struct AdminExtendPauseMenu: View {
                     .background(Color.benah.warningTint, in: Capsule())
             }
             .disabled(isWorking)
+        }
+    }
+
+    private func widen() async {
+        guard let service = session.adminService else { return }
+        guard await AdminService.confirmWithFaceID("Pause \(module.displayName) for everyone") else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.pauseForEveryone(module)
+            failed = false
+            result = "Now paused for everyone"
+        } catch {
+            failed = true
+            result = error.localizedDescription
         }
     }
 

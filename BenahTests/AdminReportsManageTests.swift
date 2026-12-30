@@ -347,7 +347,9 @@ final class AdminReportsManageTests: XCTestCase {
                             note: nil, byName: "Fatima Ahmed", startedAt: base.addingTimeInterval(-600), onlyNew: true)
         p.byId = "fatima"
         p.wantsLonger = true
+        p.wantsEveryone = true
         status.setPause(.qattah, p)
+        XCTAssertEqual(status.pause(.qattah)?.askText, "for longer and for everyone")
         XCTAssertTrue(status.pause(.qattah)?.onlyNewAccounts ?? false, "Who is its own choice, not only the reason")
         let todos = AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status, superAdmin: true)
         XCTAssertEqual(todos.map(\.kind), [.pauseRequest])

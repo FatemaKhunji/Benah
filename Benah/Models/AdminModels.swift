@@ -508,6 +508,18 @@ struct ModulePause: Codable, Hashable, Sendable {
     var byId: String?
     /// A normal admin (1 hour at most) asked the super admin to make it longer.
     var wantsLonger = false
+    /// A normal admin can only stop new accounts; they asked the super admin to stop everyone.
+    var wantsEveryone = false
+    /// Anything asked of the super admin and not done yet.
+    var asksSuperAdmin: Bool { wantsLonger || wantsEveryone }
+    /// "for longer", "for everyone", "for longer and for everyone".
+    var askText: String {
+        switch (wantsLonger, wantsEveryone) {
+        case (true, true): "for longer and for everyone"
+        case (true, false): "for longer"
+        default: "for everyone"
+        }
+    }
     var startedAt: Date?
     /// When it was ended (or ran out): Needs you watches for new reports for 24 hours after.
     var endedAt: Date?
@@ -539,6 +551,7 @@ struct ModulePause: Codable, Hashable, Sendable {
         byName = try c.decodeIfPresent(String.self, forKey: .byName)
         byId = try c.decodeIfPresent(String.self, forKey: .byId)
         wantsLonger = try c.decodeIfPresent(Bool.self, forKey: .wantsLonger) ?? false
+        wantsEveryone = try c.decodeIfPresent(Bool.self, forKey: .wantsEveryone) ?? false
         startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
         endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
     }

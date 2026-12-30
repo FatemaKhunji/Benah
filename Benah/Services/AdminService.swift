@@ -612,7 +612,7 @@ final class AdminService {
     /// Normal admins: 1 hour at most (the rules check it too).
     func setPause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
                   length: PauseLength, isSuperAdmin: Bool, onlyNew: Bool? = nil,
-                  wantsLonger: Bool = false, now: Date = .now) async throws {
+                  wantsLonger: Bool = false, wantsEveryone: Bool = false, now: Date = .now) async throws {
         guard create || join else { throw AdminError.blocked("Choose what to pause.") }
         guard isSuperAdmin || length == .hour else {
             throw AdminError.blocked("Only the super admin can pause for longer than 1 hour.")
@@ -625,6 +625,9 @@ final class AdminService {
                                 startedAt: now, onlyNew: onlyNew)
         pause.byId = admin.id
         pause.wantsLonger = wantsLonger && !isSuperAdmin
+        // Only the super admin stops everyone; another admin stops new accounts and asks.
+        if !isSuperAdmin, !pause.onlyNewAccounts { pause.scope = "newAccounts"; pause.wantsEveryone = true }
+        pause.wantsEveryone = pause.wantsEveryone || (wantsEveryone && !isSuperAdmin)
         status.setPause(module, pause)
         try await store.set(status, at: FirestorePath.featureStatus)
         let paused = status.pause(module)?.whatText(module) ?? module.displayName
@@ -647,6 +650,21 @@ final class AdminService {
         try await store.set(status, at: FirestorePath.featureStatus)
         await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
                   note: "Made longer: \(length.title)" + (pause.byName.map { " · paused by \($0)" } ?? ""))
+    }
+
+    /// The super admin widens another admin's pause from new accounts to everyone.
+    func pauseForEveryone(_ module: Module, now: Date = .now) async throws {
+        let current: FeatureStatus? = try? await store.get(FeatureStatus.self, at: FirestorePath.featureStatus)
+        var status = current ?? FeatureStatus()
+        guard var pause = status.pause(module), pause.isActive(at: now) else {
+            throw AdminError.blocked("This pause has already ended.")
+        }
+        pause.scope = "everyone"
+        pause.wantsEveryone = false
+        status.setPause(module, pause)
+        try await store.set(status, at: FirestorePath.featureStatus)
+        await log(.pauseFeature, target: .app, id: module.rawValue, name: module.displayName,
+                  note: "Now for everyone" + (pause.byName.map { " · paused by \($0)" } ?? ""))
     }
 
     /// Ends a pause early (it also ends by itself at its time).

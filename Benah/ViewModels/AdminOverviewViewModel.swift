@@ -121,6 +121,7 @@ final class AdminOverviewViewModel {
     func notices(me: String) -> [AdminNotice] {
         AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now(),
                               features: FeatureFlags.shared.status)
+            .filter { AdminNoticePrefs.wants($0.kind) }
     }
 
     /// Keeps `announcements` up to date while the Overview is open (call from `.task`).

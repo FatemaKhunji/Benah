@@ -573,11 +573,39 @@ final class QattahDetailViewModel {
     /// What I'm choosing now, not saved yet: item id → parts.
     private var draft: [String: Int] = [:]
 
-    /// The least and most I can choose. A member can't take back what they paid for.
+    /// What I confirmed with "Confirm your items": from then on I can add more, not take any back.
+    private var confirmedFloor: [String: Int] = [:]
+
+    /// Member: keep what I chose, so nobody else (the host included) can pick the same items
+    /// before I pay. Returns true when it is saved (or there is nothing new to keep).
+    func reserveChoice() async -> Bool {
+        guard !isHost, hasNewChoice else { return true }
+        let me = uid, choice = myChoice
+        var saved = false
+        await perform {
+            try await self.change { qattah in
+                guard qattah.status == .open else { throw QattahPaymentError.closed }
+                _ = try qattah.choose(choice, by: me)
+            }
+            saved = true
+        }
+        if saved {
+            draft = [:]
+            confirmedFloor = choice
+        }
+        return saved
+    }
+
+    /// Called when I confirm my items (before paying, or for the host when they are saved).
+    func lockChoice() { confirmedFloor = myChoice }
+
+    /// The least and most I can choose. Nobody, the host included, can take back items they
+    /// confirmed: what is saved (also after leaving and coming back) is the least.
     func range(of item: ReceiptItem) -> ClosedRange<Int> {
         guard let qattah else { return 0...0 }
         let most = qattah.partsLeft(of: item, besides: uid)
-        return min(isHost ? 0 : qattah.parts(of: item, by: uid), most)...most
+        let least = max(qattah.parts(of: item, by: uid), confirmedFloor[item.id] ?? 0)
+        return min(least, most)...most
     }
 
     /// My choice for this item. Always within what's still free, even if someone else took
@@ -652,7 +680,10 @@ final class QattahDetailViewModel {
             }
             saved = true
         }
-        if saved { draft = [:] }
+        if saved {
+            draft = [:]
+            confirmedFloor = choice
+        }
         return saved
     }
 

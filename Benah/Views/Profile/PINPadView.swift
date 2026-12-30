@@ -18,6 +18,8 @@ struct PINPadView: View {
     let onComplete: (String) -> Void
 
     @State private var digits = ""
+    /// The last digit was typed and the PIN is being handed over: keys wait a moment.
+    @State private var finishing = false
 
     private var textColor: Color { onNavy ? Color.benah.textOnBrand : Color.benah.textPrimary }
     
@@ -59,7 +61,7 @@ struct PINPadView: View {
                     Color.clear.frame(width: 72, height: 72)
                     key("0")
                     Button {
-                        if !digits.isEmpty { digits.removeLast() }
+                        if !finishing, !digits.isEmpty { digits.removeLast() }
                     } label: {
                         Image(systemName: "delete.left")
                             .font(.title3)
@@ -82,13 +84,19 @@ struct PINPadView: View {
         }
     }
 
+    /// The last dot fills first, so you see all the dots coloured, then the PIN is checked.
     private func tap(_ digit: String) {
-        guard digits.count < length else { return }
+        guard !finishing, digits.count < length else { return }
         digits += digit
         if digits.count == length {
             let entered = digits
-            digits = ""
-            onComplete(entered)
+            finishing = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(180))
+                onComplete(entered)
+                digits = ""
+                finishing = false
+            }
         }
     }
 }

@@ -21,7 +21,8 @@ struct TermsView: View {
         ]),
         Section(title: "What Benah is", paragraphs: [
             "Benah helps friends and family keep track of shared money: Jam'iya (savings circles), Lammah (get-togethers) and Qattah (splitting bills and collecting money).",
-            "Benah does not hold, send or receive money. It is not a bank or a payment service. People pay each other outside Benah, for example with BenefitPay, a bank transfer or cash, and then record it in the app."
+            "Benah does not hold, send or receive money. It is not a bank or a payment service. People pay each other outside Benah, for example with BenefitPay, a bank transfer or cash, and then record it in the app.",
+            "Benah can't refund money paid to another member, but your payment history in Benah is a record you can use if something goes wrong. If you lose money to fraud, contact your bank straight away and report it to the Anti-Economic Crimes Directorate on 992."
         ]),
         Section(title: "Recording and confirming payments", paragraphs: [
             "When you record a payment, the person who should receive it is asked to check it. A payment only counts once they confirm that they received it.",
@@ -37,8 +38,19 @@ struct TermsView: View {
             "A Jam'iya, Lammah or Qattah is an agreement between its members. Benah helps you keep the records, but the agreement itself is between you and the other members."
         ]),
         Section(title: "What is not allowed", paragraphs: [
-            "Do not record false payments, confirm payments you did not receive, harass other members, or use Benah for anything illegal.",
-            "If something goes wrong in a group, use Report a problem. The Benah Team may look at the group's records, restrict an account, or pause a group to keep people safe."
+            "Do not record false payments, confirm payments you did not receive, harass other members, or use Benah for anything illegal."
+        ]),
+        Section(title: "Reports", paragraphs: [
+            "You can report a person or a group from inside the group. A Benah administrator looks at every report and may take no action, send a warning, restrict the account, or act on the group. You're told when your report has been dealt with, and the person you reported isn't told who reported them."
+        ]),
+        Section(title: "Restrictions", paragraphs: [
+            "A restricted account can't create or join groups, or accept invitations, for 7 days, 30 days, or until the restriction is lifted. You can still see your groups and record your payments. You can make one appeal for each restriction if you think it's wrong."
+        ]),
+        Section(title: "Groups under review", paragraphs: [
+            "If a group has a problem, the Benah team may put it under review. Nobody new can join it until the review ends. Its members see a banner, and payments and turns carry on as usual."
+        ]),
+        Section(title: "Pausing features", paragraphs: [
+            "To protect members, for example during a scam or a technical problem, the Benah team may pause some features for a while, such as creating or joining groups. Your existing groups keep working, and you'll see a message saying what is paused and until when."
         ]),
         Section(title: "Your information", paragraphs: [
             "Benah keeps the information needed to run your groups: your name, phone number, email if you add one, your groups, and the payments you record.",

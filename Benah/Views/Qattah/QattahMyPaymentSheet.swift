@@ -15,6 +15,10 @@ struct QattahMyPaymentSheet: View {
     let qattahTitle: String
     /// The host said it did not arrive.
     let refused: Bool
+    /// A receipt: what they chose, so they can see what the host is checking.
+    var items: [QattahPickedLine] = []
+    /// After more than one payment the list is everything chosen so far.
+    var itemsTitle = "What you had"
     /// "Record it again" (only when refused).
     let recordAgain: () -> Void
 
@@ -23,6 +27,7 @@ struct QattahMyPaymentSheet: View {
     private var first: String { hostName.split(separator: " ").first.map(String.init) ?? hostName }
 
     var body: some View {
+        ScrollView {
         VStack(spacing: Space.s20) {
             VStack(spacing: Space.s4) {
                 AvatarView(initials: hostName.initials, size: .large)
@@ -45,15 +50,19 @@ struct QattahMyPaymentSheet: View {
                 .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
 
+            QattahPickedItemsCard(title: itemsTitle, lines: items)
+
             if refused {
                 Button("Record it again") { recordAgain() }
                     .buttonStyle(.benah(.primary))
             }
         }
         .padding(Space.s20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
         .benahScreenBackground()
-        .presentationDetents([.height(refused ? 380 : 340)])
+        .presentationDetents(items.isEmpty ? [.height(refused ? 380 : 340)] : [.medium, .large])
         .presentationBackground(Color.benah.bgCanvas)
         .presentationDragIndicator(.visible)
     }

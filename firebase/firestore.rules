@@ -805,6 +805,22 @@ service cloud.firestore {
         && paidAfter(uid()) <= resource.data.total;
     }
 
+    // A member keeps the items they chose on a receipt ("Confirm your items") before they pay,
+    // so nobody else, the host included, can pick the same ones meanwhile. Only their own
+    // `picks` and `shares` change, nothing is paid, and the share is never below what they
+    // already paid. (The rules can't add up the items, so the price stays an app check.)
+    // The host's own items are saved with "Confirm your items" through hostManages.
+    function reservesItems() {
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return isPicking() && resource.data.status == 'open'
+        && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', []))
+        && changed().hasOnly(['picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && mine > 0 && mine >= paidBefore(uid()) && mine <= resource.data.total;
+    }
+
     // The host: close it, mark a cash payment (and undo it), while it is open. A closed
     // Qattah keeps its records: no reopening, no changes to `paid`.
     function hostManages() {
@@ -1005,6 +1021,7 @@ service cloud.firestore {
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                                            || reservesItems()
                                             || memberLeaves() || memberHidesAmount()
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
                                             || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))

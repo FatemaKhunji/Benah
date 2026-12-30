@@ -93,13 +93,13 @@ struct QattahPaymentCheckView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { onDone() } }
             }
-            .alert("Did you get the money?", isPresented: $confirmReceipt) {
-                Button("Yes, I received it") { Task { await answer(true) } }
-                Button("Not yet", role: .cancel) {}
+            .alert("Confirm payment received", isPresented: $confirmReceipt) {
+                Button("Confirm") { Task { await answer(true) } }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text(payment.method == .cash
-                     ? "\(firstName) says they paid you \(payment.amount.formatted()) in cash. You can't undo this."
-                     : "\(firstName) says they paid you \(payment.amount.formatted()). Check your bank or BenefitPay first. You can't undo this.")
+                     ? "Confirm that you received \(payment.amount.formatted()) in cash from \(firstName). You can't undo this."
+                     : "Confirm that you received \(payment.amount.formatted()) from \(firstName). Check your bank or BenefitPay first. You can't undo this.")
             }
             .alert("Not received?", isPresented: $confirmRejection) {
                 Button("Not received", role: .destructive) { Task { await answer(false) } }

@@ -128,10 +128,11 @@ struct JamiyaHomeView: View {
                 // Invitations (SF Symbol envelope), with a count badge when there are any.
                 InvitationsButton(count: invitations.count, tint: Color.benah.jamiya, fill: Color.benah.jamiyaTint) { showInvitations = true }
                 Menu {
+                    // Each one greyed out on its own when an admin paused it for me (30 Dec, Sarah).
                     Button { showCreate = true } label: { Label("Create a Jam'iya", systemImage: "plus") }
-                        .disabled(session.currentUser?.isLimited == true)
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .create))
                     Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
-                        .disabled(session.currentUser?.isLimited == true)
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .join))
                 } label: {
                     BenahIconView(.plus, size: 18)
                         .foregroundStyle(Color.benah.jamiya)

@@ -3,6 +3,7 @@
 // copies it, and the icon after that shares it. Anyone with the code joins straight away.
 
 import SwiftUI
+import UIKit
 
 struct JoinCodeRow: View {
     let code: String

@@ -425,7 +425,8 @@ struct AdminReasonMenu: View {
             // A filled circle on the one in the note now, an empty circle on the others,
             // like the choices in the app (29 Dec, Sarah).
             ForEach(reasons, id: \.self) { text in
-                Button { note = text } label: {
+                // Tap the chosen one again to clear it (30 Dec, Sarah).
+                Button { note = note == text ? "" : text } label: {
                     Label(text, systemImage: note == text ? "checkmark.circle.fill" : "circle")
                 }
             }

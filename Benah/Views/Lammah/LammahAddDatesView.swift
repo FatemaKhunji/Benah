@@ -46,9 +46,14 @@ struct LammahAddDatesView: View {
         !picked.isEmpty || offered.subtracting(removed).contains { $0 >= BenahTime.today }
     }
 
-    /// Members (not me) who picked this day.
+    /// Everyone who picked this day, the host included. Used for the counts and the list.
     private func pickers(on day: Date) -> [String] {
-        lammah.availableMembers(on: day).filter { $0 != lammah.hostId }
+        lammah.availableMembers(on: day)
+    }
+
+    /// Who else picked it: removing a day only asks first when it isn't just my own pick.
+    private func otherPickers(on day: Date) -> [String] {
+        pickers(on: day).filter { $0 != lammah.hostId }
     }
 
     /// Offered days that stay and that someone picked.
@@ -171,10 +176,10 @@ struct LammahAddDatesView: View {
         if offered.contains(day) {
             if removed.contains(day) {
                 removed.remove(day)
-            } else if pickers(on: day).isEmpty {
+            } else if otherPickers(on: day).isEmpty {
                 removed.insert(day)
             } else {
-                removal = Removal(day: day, pickers: pickers(on: day))
+                removal = Removal(day: day, pickers: otherPickers(on: day))
             }
         } else if picked[day] != nil {
             picked[day] = nil

@@ -163,11 +163,16 @@ struct WaitingRoomView: View {
                                description: jamiya.description,
                                rows: [.init(icon: .banknote, text: "\(jamiya.monthlyContribution.formatted()) a month"),
                                       .init(icon: .users, text: "\(jamiya.memberCount) contributing members"),
-                                      .init(icon: .calendar, text: "\(jamiya.payout.formatted()) when it's your turn")],
+                                      .init(icon: .calendar, text: "\(jamiya.payout.formatted()) when it's your turn"),
+                                      .init(icon: .flag, text: jamiya.startDate == nil ? "No start date yet" : "Starts \(startDay)"),
+                                      .init(icon: .user, text: "\(jamiya.openPlaces) of \(jamiya.memberCount) places left"),
+                                      .init(icon: .clock, text: "\(jamiya.memberCount) months in total")],
                                busy: busy,
                                onDecline: { Task { await declineInvitation() } },
-                               // The rules are accepted for each Jam'iya.
-                               onAccept: { showAgreement = true })
+                               // The rules are accepted once per account.
+                               onAccept: {
+                                   if session.hasAcceptedTerms { Task { await acceptInvitation() } } else { showAgreement = true }
+                               })
     }
 
     // MARK: - Details
@@ -235,7 +240,7 @@ struct WaitingRoomView: View {
                     Text(jamiya.joinCode)
                         .font(.system(.body, design: .monospaced).weight(.semibold))
                         .foregroundStyle(Color.benah.textPrimary)
-                    joinCodeIcon(.copy, before: 10, after: 6)
+                    joinCodeIcon(.copy, before: 10, after: 0)
                 }
                 .contentShape(Rectangle())
             }
@@ -243,7 +248,7 @@ struct WaitingRoomView: View {
             .accessibilityLabel("Copy join code")
             .accessibilityValue(jamiya.joinCode.map(String.init).joined(separator: " "))
             .accessibilityAddTraits(.isButton)
-            ShareLink(item: shareText) { joinCodeIcon(.share, before: 8, after: 16) }
+            ShareLink(item: shareText) { joinCodeIcon(.share, before: 0, after: 16) }
                 .accessibilityLabel("Share join code")
         }
         .buttonStyle(.plain)
@@ -277,8 +282,8 @@ struct WaitingRoomView: View {
                         .padding(.vertical, 2)
                 }
             }
-            // Host only: members can't invite, and "2 of 8 joined" already shows the open places.
-            if isHost && jamiya.openPlaces > 0 {
+            // Everyone who has joined can add people. Removing and reminding stay with the host.
+            if jamiya.openPlaces > 0 {
                 Button { showInvite = true } label: { addPeopleRow }
                     .buttonStyle(.plain)
             }
@@ -295,7 +300,7 @@ struct WaitingRoomView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Add people")
                     .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                Text("\(jamiya.openPlaces) open place\(jamiya.openPlaces == 1 ? "" : "s")")
+                Text(jamiya.placesText)
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
             Spacer()
@@ -373,6 +378,9 @@ struct WaitingRoomView: View {
     private var startNotice: some View {
         let date = jamiya.firstPayoutDate.benahShortDay
         let missing = jamiya.memberCount - jamiya.joinedIds.count
+        let open = jamiya.openPlaces
+        let notStarted = open > 0 ? "\(open) place\(open == 1 ? " is" : "s are") still open."
+            : "\(missing) invited \(missing == 1 ? "person hasn't" : "people haven't") joined yet."
         if jamiya.needsNewStartDate {
             VStack(alignment: .leading, spacing: Space.s8) {
                 NoticeCard(icon: .calendar,
@@ -394,8 +402,7 @@ struct WaitingRoomView: View {
                            message: isToday
                                ? (isHost ? "It starts today if everyone joins. If not, pick a later date."
                                          : "It starts today if everyone joins. If not, \(hostName) will pick a later date.")
-                               : (isHost ? "\(missing) place\(missing == 1 ? " is" : "s are") still open. Pick a new start date."
-                                         : "\(missing) place\(missing == 1 ? " is" : "s are") still open. \(hostName) will pick a new date."),
+                               : "\(notStarted) \(isHost ? "Pick a new start date." : "\(hostName) will pick a new date.")",
                            tone: .warning)
                 if isHost { newDateButton }
             }
@@ -450,7 +457,7 @@ struct WaitingRoomView: View {
     }
 
     private func acceptInvitation() async {
-        guard let service else { return }
+        guard !busy, let service else { return }
         busy = true
         defer { busy = false }
         do {

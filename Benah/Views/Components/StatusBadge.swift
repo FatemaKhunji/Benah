@@ -42,30 +42,65 @@ enum BadgeTone: CaseIterable {
         case .qattah: return c.qattahTint
         }
     }
+
+    /// Home's stronger colours.
+    var homeForeground: Color {
+        let c = Color.benah
+        switch self {
+        case .neutral, .brand: return foreground
+        case .success: return c.successHomeText
+        case .warning: return c.warningHomeText
+        case .danger: return c.dangerHomeText
+        case .info: return c.infoHomeText
+        case .jamiya: return c.jamiyaHomeText
+        case .lammah: return c.lammahHomeText
+        case .qattah: return c.qattahHomeText
+        }
+    }
+
+    var homeBackground: Color {
+        let c = Color.benah
+        switch self {
+        case .neutral: return background
+        case .brand: return c.navyHomeTint
+        case .success: return c.successHomeTint
+        case .warning: return c.warningHomeTint
+        case .danger: return c.dangerHomeTint
+        case .info: return c.infoHomeTint
+        case .jamiya: return c.jamiyaHomeTint
+        case .lammah: return c.lammahHomeTint
+        case .qattah: return c.qattahHomeTint
+        }
+    }
 }
 
 struct StatusBadge: View {
     let text: String
     var tone: BadgeTone = .neutral
     var showsDot: Bool = true
+    /// Home's stronger colours.
+    var strong = false
 
-    init(_ text: String, tone: BadgeTone = .neutral, showsDot: Bool = true) {
+    private var foreground: Color { strong ? tone.homeForeground : tone.foreground }
+
+    init(_ text: String, tone: BadgeTone = .neutral, showsDot: Bool = true, strong: Bool = false) {
         self.text = text
         self.tone = tone
         self.showsDot = showsDot
+        self.strong = strong
     }
 
     var body: some View {
         HStack(spacing: 6) {
             if showsDot {
-                Circle().fill(tone.foreground).frame(width: 6, height: 6)
+                Circle().fill(foreground).frame(width: 6, height: 6)
             }
             Text(text).benahFont(.captionStrong)
         }
-        .foregroundStyle(tone.foreground)
+        .foregroundStyle(foreground)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(tone.background, in: Capsule())
+        .background(strong ? tone.homeBackground : tone.background, in: Capsule())
     }
 }
 

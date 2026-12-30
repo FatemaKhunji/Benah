@@ -62,6 +62,30 @@ struct BenahColors {
     let qattahTint   = Color(lightHex: 0xDDF1EF, darkHex: 0x233E45)
     let qattahSolid  = Color(lightHex: 0x0F6E68, darkHex: 0x287E8D)
 
+    // MARK: Home (stronger in light mode, where the tints above were too pale; dark mode is the same)
+    let jamiyaHomeTint   = Color(lightHex: 0xD6C2EA, darkHex: 0x3A2547)
+    let jamiyaHomeText   = Color(lightHex: 0x5E2A8C, darkHex: 0xBF5AF2)
+    let jamiyaHomeMuted  = Color(lightHex: 0x3F2A52, darkHex: 0x98989F)
+    let lammahHomeTint   = Color(lightHex: 0xF5C0B2, darkHex: 0x492B2B)
+    let lammahHomeText   = Color(lightHex: 0x8A2C1A, darkHex: 0xFF6961)
+    let lammahHomeMuted  = Color(lightHex: 0x5A2A20, darkHex: 0x98989F)
+    let qattahHomeTint   = Color(lightHex: 0xAEDAD5, darkHex: 0x233E45)
+    let qattahHomeText   = Color(lightHex: 0x0A524D, darkHex: 0x40C8E0)
+    let qattahHomeMuted  = Color(lightHex: 0x1D4A46, darkHex: 0x98989F)
+    let navyHomeTint     = Color(lightHex: 0xCBD6E6, darkHex: 0x18314B)
+    let saffronHomeTint  = Color(lightHex: 0xF8DBA0, darkHex: 0x49411A)
+    let sandHomeTint     = Color(lightHex: 0xD3DAE3, darkHex: 0x2A2E33)
+    let sandHomeText     = Color(lightHex: 0x4A4353, darkHex: 0x98989F)
+    let infoHomeTint     = Color(lightHex: 0xC9D5F3, darkHex: 0x18314B)
+    let infoHomeText     = Color(lightHex: 0x2A4488, darkHex: 0x0A84FF)
+    /// The same yellow as "To check" on a Jam'iya card.
+    let warningHomeTint  = Color(lightHex: 0xF5BE4F, darkHex: 0x49361A)
+    let warningHomeText  = Color(lightHex: 0x3B2600, darkHex: 0xFF9F0A)
+    let dangerHomeTint   = Color(lightHex: 0xF5BFBA, darkHex: 0x492424)
+    let dangerHomeText   = Color(lightHex: 0x8E1F18, darkHex: 0xFF453A)
+    let successHomeTint  = Color(lightHex: 0xB5DEC9, darkHex: 0x20402A)
+    let successHomeText  = Color(lightHex: 0x125437, darkHex: 0x30D158)
+
     // MARK: Backgrounds
     let bgCanvas   = Color(lightHex: 0xF5F7FA, darkHex: 0x121417)   // screen background (soft charcoal, not pure black)
     let bgSurface  = Color(lightHex: 0xFFFFFF, darkHex: 0x1E2125)   // cards, fields

@@ -51,6 +51,8 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     var payments: [String: JamiyaPayment]? = nil
     /// The payment the last save added or answered (the security rules check that only it changed).
     var paymentEdited: String? = nil
+    /// The request (swapRequests id) that a turn was last given away for, so the rules can check it.
+    var turnRequest: String? = nil
     /// The first round whose payments are recorded. 1, except for a Jam'iya that was already
     /// running when this was added (nil until it moves to its next round).
     var ledgerStart: Int? = nil
@@ -92,7 +94,8 @@ struct SwapRequest: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
     /// Note from the person asking, e.g. "My tuition payment moved to April".
     var message: String? = nil
-    /// The asker's round when the request was sent.
+    /// The asker's round when the request was sent. Nil on a direct request with a `toRound`:
+    /// the asker has no turn yet and asks for that month (see `asksForTurn`).
     var fromRound: Int? = nil
     /// Direct requests: the other member's round when it was sent. If either round has
     /// changed since, the request is no longer valid and can't be accepted.
@@ -104,6 +107,9 @@ struct SwapRequest: Codable, Identifiable, Hashable, Sendable {
     /// Group requests: members who said yes (the asker then picks one) or no.
     var acceptedIds: [String]? = nil
     var declinedIds: [String]? = nil
+
+    /// Someone without a turn asks for this month. If its owner agrees, they pick a free one instead.
+    var asksForTurn: Bool { kind == .direct && fromRound == nil && toRound != nil }
 }
 
 /// Someone asking to join a Jam'iya / Lammah / Qattah with a code.

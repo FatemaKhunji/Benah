@@ -51,7 +51,7 @@ final class PaymentHistoryTests: XCTestCase {
         ])
         let shares = history.shares(inMonthOf: date(2026, 12, 14))
         XCTAssertEqual(shares.map(\.module), Module.allCases)
-        XCTAssertEqual(shares.map(\.total), [Money(dinars: 6), Money.zero, Money(dinars: 4)])
+        XCTAssertEqual(shares.map(\.total), [Money(dinars: 6), Money(dinars: 4), Money.zero])
     }
 
     func testMonthTotalsReturnsRequestedCountWithZeros() {

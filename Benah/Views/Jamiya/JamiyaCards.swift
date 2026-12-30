@@ -9,22 +9,26 @@ import SwiftUI
 
 /// Soft lavender cards with dark text in light mode, dark plum ones with white text in dark mode.
 enum JamiyaCardColor {
-    static let front  = Color(lightHex: 0xDDD2EB, darkHex: 0x43344E)
+    static let front  = Color(lightHex: 0xA99ABD, darkHex: 0x43344E)
     static let middle = Color(lightHex: 0xC3B5D6, darkHex: 0x352A3D)
-    static let back   = Color(lightHex: 0xA99ABD, darkHex: 0x2A2230)
-    static let bar    = Color(lightHex: 0x6B3A94, darkHex: 0xE6D5F2)
+    static let back   = Color(lightHex: 0xDDD2EB, darkHex: 0x2A2230)
+    static let bar    = Color(lightHex: 0x4A1F73, darkHex: 0xE6D5F2)
     static let text   = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF)
-    static let muted  = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.75, darkAlpha: 0.72)
-    static let soft   = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.11)
-    static let host     = Color(lightHex: 0x6B3A94, darkHex: 0xCDB4E6)
-    /// A status that asks nothing of me. A little darker than `muted`: it's also on the back cards.
+    static let muted  = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.88, darkAlpha: 0.72)
+    static let soft   = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.11)
+    static let host     = Color(lightHex: 0x4A1F73, darkHex: 0xCDB4E6)
+    /// A status that asks nothing of me.
     static let status = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.88, darkAlpha: 0.75)
     static let dueText = Color(lightHex: 0x3B2600, darkHex: 0xFFD98A)
     static let dueFill = Color(lightHex: 0xF5BE4F, darkHex: 0xF5B83D, lightAlpha: 1, darkAlpha: 0.2)
     static let urgentText = Color(lightHex: 0xFFFFFF, darkHex: 0xFFB3AD)
     static let urgentFill = Color(lightHex: 0xB3261E, darkHex: 0xFF453A, lightAlpha: 1, darkAlpha: 0.22)
 
-    /// The front card is the lightest, and the ones behind it get darker.
+    /// Around each card: a soft purple in light mode, so there's no grey smudge on the light cards.
+    static let shadow = Color(lightHex: 0x2A1B38, darkHex: 0x000000, lightAlpha: 0.12, darkAlpha: 0.3)
+
+    /// Light mode: the front card is the darkest and the ones behind get lighter. Dark mode: the
+    /// front card is the lightest and the ones behind get darker.
     static func shade(_ depth: Int) -> Color { depth == 0 ? front : depth == 1 ? middle : back }
 }
 
@@ -347,10 +351,13 @@ struct JamiyaCardBack: View {
     var opened: CGFloat = 0
     static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
+
     var body: some View {
         Self.shape.fill(JamiyaCardColor.shade(depth))
             .overlay { Self.shape.fill(JamiyaCardColor.front).opacity(opened) }
-            .shadow(color: .black.opacity(0.3 * (1 - opened)), radius: 7, y: -3)
+            .shadow(color: JamiyaCardColor.shadow.opacity(1 - opened), radius: isDark ? 7 : 8, y: isDark ? -3 : -2)
             .overlay { Self.shape.strokeBorder(Color.white.opacity(0.05 * (1 - opened))) }
     }
 }
@@ -441,12 +448,12 @@ struct JamiyaPageCard: View {
     }
 
     private var waiting: some View {
-        let joined = jamiya.joinedIds.count, open = jamiya.memberCount - joined
+        let joined = jamiya.joinedIds.count
         let start = jamiya.startDate != nil && jamiya.daysUntilStart() >= 0
             ? "Starts \(jamiya.firstPayoutDate.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))" : "Waiting to start"
         return face(jamiya.payout, "Payout per turn",
                     CardProgress(done: joined, total: jamiya.memberCount,
-                                 left: open > 0 ? "\(open) open place\(open == 1 ? "" : "s")" : "Everyone's in",
+                                 left: jamiya.placesText,
                                  right: "\(jamiya.monthlyContribution.short) a month"),
                     CardPillView(text: start, icon: .calendar),
                     CardPillView(text: "\(joined) of \(jamiya.memberCount) joined"))

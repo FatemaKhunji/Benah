@@ -75,6 +75,8 @@ struct SwapBanners: View {
     @State private var working: String?
     /// The request I'm about to accept: says what changes first.
     @State private var confirming: String?
+    /// Someone without a turn asks for mine: I pick my new month first.
+    @State private var giving: SwapRequest?
 
     private var names: MemberNames { MemberNames.shared }
 
@@ -84,6 +86,7 @@ struct SwapBanners: View {
         ForEach(swaps.incoming(to: myId).filter { $0.isStillValid(in: jamiya) }) { request in
             incomingCard(request)
         }
+        .sheet(item: $giving) { GiveTurnSheet(jamiya: jamiya, request: $0) }
         ForEach(swaps.notChosen(for: myId)) { request in
             NoticeCard(icon: .info,
                        title: "\(names.firstName(request.fromUserId)) swapped with someone else",
@@ -121,8 +124,10 @@ struct SwapBanners: View {
                     .frame(width: 40, height: 40)
                     .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(asker) wants to swap").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    if let mine, let theirs {
+                    Text(request.asksForTurn ? "\(asker) asks for your turn" : "\(asker) wants to swap").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    if let mine, request.asksForTurn {
+                        Text(jamiya.roundText(mine)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    } else if let mine, let theirs {
                         Text("\(jamiya.roundText(mine))  →  \(jamiya.roundText(theirs))")
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
@@ -139,10 +144,14 @@ struct SwapBanners: View {
                 Text("\(asker) chooses from everyone who accepts.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
+            if request.asksForTurn {
+                Text("If you agree, you pick another free month.")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            }
             HStack(spacing: Space.s8) {
                 Button("Decline") { Task { await answer(request, accept: false) } }
                     .buttonStyle(.benah(.destructive))
-                Button("Accept") { confirming = request.id }
+                Button(request.asksForTurn ? "Agree" : "Accept") { if request.asksForTurn { giving = request } else { confirming = request.id } }
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
             }
@@ -390,6 +399,15 @@ struct OutgoingSwapCard: View {
         let myTurn = myId.flatMap { jamiya.turns[$0] }
         Group {
             switch (request.kind, request.status) {
+            case (.direct, .declined) where request.asksForTurn:
+                // Over once I have a turn.
+                if myTurn == nil {
+                    NoticeCard(icon: .info, title: "\(names.firstName(request.toUserIds.first ?? "")) declined",
+                               message: "Pick a free month, or ask someone else.", tone: .warning)
+                }
+            case (.direct, .accepted) where request.asksForTurn:
+                NoticeCard(icon: .check, title: "\(names.firstName(request.toUserIds.first ?? "")) gave you their turn",
+                           message: "Your turn is now \(myTurn.map { jamiya.roundText($0) } ?? "updated").", tone: .success)
             case (.direct, .declined):
                 NoticeCard(icon: .info, title: "\(names.firstName(request.toUserIds.first ?? "")) declined",
                            message: "Your turn stays \(myTurn.map { jamiya.roundText($0) } ?? "the same").", tone: .warning)

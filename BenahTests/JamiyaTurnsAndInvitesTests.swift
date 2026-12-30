@@ -1,0 +1,168 @@
+// JamiyaTurnsAndInvitesTests.swift
+// Asking for a taken month without having a turn, and who can add people.
+// The store is a dictionary: nothing leaves the test.
+
+import XCTest
+@testable import Benah
+
+private final class MemoryStore: DataStore, @unchecked Sendable {
+    var docs: [String: Any] = [:]
+    var refusesCreating = false
+    /// Runs just before the next update: someone else was faster.
+    var beforeUpdate: (() -> Void)?
+    struct Offline: Error {}
+
+    private func all<T>(_ collection: String) -> [T] {
+        docs.filter { $0.key.hasPrefix(collection + "/") && !$0.key.dropFirst(collection.count + 1).contains("/") }
+            .compactMap { $0.value as? T }
+    }
+    func get<T: Codable & Sendable>(_ type: T.Type, at path: String) async throws -> T? { docs[path] as? T }
+    func set<T: Codable & Sendable>(_ value: T, at path: String) async throws { docs[path] = value }
+    func delete(at path: String) async throws { docs[path] = nil }
+    func list<T: Codable & Sendable>(_ type: T.Type, in collection: String, whereArray field: String?, contains value: String?) async throws -> [T] { all(collection) }
+    func list<T: Codable & Sendable>(_ type: T.Type, in collection: String, whereField field: String, equals value: String) async throws -> [T] { all(collection) }
+    func listen<T: Codable & Sendable>(_ type: T.Type, in collection: String, whereArray field: String?, contains value: String?) -> AsyncThrowingStream<[T], Error> { AsyncThrowingStream { $0.finish() } }
+    func listen<T: Codable & Sendable>(_ type: T.Type, at path: String) -> AsyncThrowingStream<T?, Error> { AsyncThrowingStream { $0.finish() } }
+    func count(in collection: String, whereField field: String?, equals value: String?) async throws -> Int { 0 }
+    func count(in collection: String, dateField: String, from: Date, to: Date) async throws -> Int { 0 }
+    func create<T: Codable & Sendable>(_ value: T, at path: String) async throws {
+        if refusesCreating { throw Offline() }
+        docs[path] = value
+    }
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String, _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
+        beforeUpdate?()
+        beforeUpdate = nil
+        guard var value = docs[path] as? T else { throw DataStoreError.notFound }
+        try change(&value)
+        docs[path] = value
+        return value
+    }
+    func update<T: Codable & Sendable>(_ type: T.Type, at path: String, alsoCreating extra: BatchWrite, _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
+        try await update(type, at: path, change)
+    }
+    func updateTogether<A: Codable & Sendable, B: Codable & Sendable>(
+        _ first: A.Type, at firstPath: String, _ second: B.Type, at secondPath: String,
+        _ change: @escaping @Sendable (inout A, inout B) throws -> Void) async throws -> A {
+        guard var a = docs[firstPath] as? A, var b = docs[secondPath] as? B else { throw DataStoreError.notFound }
+        try change(&a, &b)
+        docs[firstPath] = a
+        docs[secondPath] = b
+        return a
+    }
+    func writeTogether(_ writes: [BatchWrite]) async throws {}
+}
+
+@MainActor
+final class JamiyaTurnsAndInvitesTests: XCTestCase {
+    private let store = MemoryStore()
+    private let path = FirestorePath.jamiyas + "/j"
+
+    /// Ali hosts, Sara has round 2, Huda no turn yet, Noor is invited. Five places.
+    override func setUp() async throws {
+        store.docs[path] = Jamiya(id: "j", name: "Family", hostId: "ali", memberIds: ["ali", "sara", "huda", "noor"], memberCount: 5,
+                                  monthlyContribution: Money(dinars: 50), status: .waiting, joinCode: "J-ABCDE", startDate: .now.addingTimeInterval(9 * 86_400),
+                                  turns: ["ali": 1, "sara": 2], invitedIds: ["noor"])
+    }
+    private var saved: Jamiya { store.docs[path] as! Jamiya }
+    private var requests: [SwapRequest] { store.docs.values.compactMap { $0 as? SwapRequest } }
+    private func service(_ id: String) -> JamiyaService {
+        JamiyaService(store: store, me: AppUser(id: id, firstName: id, surname: "X", phone: "39000000"))
+    }
+    private func edit(_ change: (inout Jamiya) -> Void) { var j = saved; change(&j); store.docs[path] = j }
+
+    // MARK: - Asking for a month without a turn
+
+    private func ask() async throws -> SwapRequest { try await service("huda").askForTurn(2, of: "sara", in: "j", message: "Please") }
+    private func expect(_ expected: JamiyaError, line: UInt = #line, _ work: () async throws -> Void) async {
+        do { try await work(); XCTFail("went through", line: line) } catch { XCTAssertEqual(error as? JamiyaError, expected, line: line) }
+    }
+
+    func testAskingChangesNothingYet() async throws {
+        let request = try await ask()
+        XCTAssertTrue(request.asksForTurn)
+        XCTAssertNil(request.fromRound)
+        XCTAssertEqual(request.toRound, 2)
+        XCTAssertEqual(saved.turns, ["ali": 1, "sara": 2])
+        XCTAssertTrue([request].needsMe("sara", in: saved))
+        XCTAssertFalse([request].needsMe("huda", in: saved))
+        XCTAssertTrue(saved.canHaveSwaps("sara"))
+        await expect(.pendingRequest) { _ = try await self.service("huda").askForTurn(1, of: "ali", in: "j") }
+    }
+
+    func testAgreeingGivesBothTheirMonthTogether() async throws {
+        let request = try await ask()
+        _ = try await service("sara").giveTurn(for: request, taking: 4, in: "j")
+        XCTAssertEqual(saved.turns, ["ali": 1, "sara": 4, "huda": 2])
+        XCTAssertEqual(saved.turnRequest, request.id)
+        XCTAssertEqual(requests.map(\.status), [.accepted])
+        XCTAssertEqual(requests.first?.acceptedBy, "sara")
+        await expect(.requestClosed) { _ = try await self.service("sara").giveTurn(for: request, taking: 5, in: "j") }
+    }
+
+    func testAPickedMonthThatWasJustTakenChangesNothing() async throws {
+        let request = try await ask()
+        await expect(.turnTaken) { _ = try await self.service("sara").giveTurn(for: request, taking: 1, in: "j") }
+        await expect(.turnTaken) { _ = try await self.service("sara").giveTurn(for: request, taking: 9, in: "j") }
+        XCTAssertEqual(saved.turns, ["ali": 1, "sara": 2])
+        XCTAssertEqual(requests.map(\.status), [.pending])
+    }
+
+    func testARequestEndsWhenThingsChange() async throws {
+        let request = try await ask()
+        let changes: [(inout Jamiya) -> Void] = [
+            { $0.turns["huda"] = 3 }, { $0.turns["sara"] = 3 }, { $0.status = .active },
+            { $0.memberIds.removeAll { $0 == "huda" } }, { $0.turns["sara"] = nil; $0.memberIds.removeAll { $0 == "sara" } },
+        ]
+        for (place, change) in changes.enumerated() {
+            var j = saved
+            change(&j)
+            XCTAssertFalse(request.isStillValid(in: j), "number \(place)")
+        }
+        edit { $0.turns["huda"] = 3 }
+        await expect(.swapNotPossible) { _ = try await self.service("sara").giveTurn(for: request, taking: 4, in: "j") }
+        XCTAssertEqual(saved.turns, ["ali": 1, "sara": 2, "huda": 3])
+        XCTAssertEqual(requests.map(\.status), [.cancelled])
+        XCTAssertEqual(requests.first?.invalidated, true)
+    }
+
+    func testWhoCanAskAndAgree() async throws {
+        await expect(.swapNotPossible) { _ = try await self.service("noor").askForTurn(2, of: "sara", in: "j") } // only invited
+        await expect(.swapNotPossible) { _ = try await self.service("ali").askForTurn(2, of: "sara", in: "j") } // has a turn
+        await expect(.swapNotPossible) { _ = try await self.service("huda").askForTurn(3, of: "sara", in: "j") } // not Sara's
+        let request = try await ask()
+        await expect(.swapNotPossible) { _ = try await self.service("ali").giveTurn(for: request, taking: 4, in: "j") }
+        await expect(.swapNotPossible) { try await self.service("sara").respond(to: request, accept: true, in: "j") }
+        XCTAssertEqual(saved.turns, ["ali": 1, "sara": 2])
+    }
+
+    // MARK: - Adding people
+
+    func testAMemberWhoJoinedAddsPeopleAsInvited() async throws {
+        try await service("sara").invite(["mona"], to: "j")
+        XCTAssertEqual(saved.memberIds, ["ali", "sara", "huda", "noor", "mona"])
+        XCTAssertEqual(saved.invited, ["noor", "mona"])
+        XCTAssertEqual(saved.hostId, "ali")
+    }
+
+    func testAddingIsRefused() async throws {
+        func refused(_ who: String, _ people: [String], _ expected: JamiyaError, line: UInt = #line) async {
+            do { try await service(who).invite(people, to: "j"); XCTFail("added", line: line) } catch { XCTAssertEqual(error as? JamiyaError, expected, line: line) }
+        }
+        await refused("noor", ["mona"], .joinFirst)
+        await refused("stranger", ["mona"], .joinFirst)
+        await refused("sara", ["mona", "dana"], .full)
+        edit { $0.status = .active }
+        await refused("sara", ["mona"], .alreadyStarted)
+        XCTAssertEqual(saved.memberIds.count, 4)
+    }
+
+    func testARestrictedMemberCannotAdd() async throws {
+        var me = AppUser(id: "sara", firstName: "Sara", surname: "X", phone: "39000000")
+        me.status = .limited
+        do {
+            try await JamiyaService(store: store, me: me).invite(["mona"], to: "j")
+            XCTFail("added")
+        } catch { XCTAssertTrue(error is AccountLimitError) }
+        XCTAssertEqual(saved.memberIds.count, 4)
+    }
+}

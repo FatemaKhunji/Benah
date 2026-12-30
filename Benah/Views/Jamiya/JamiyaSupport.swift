@@ -15,7 +15,16 @@ enum JamiyaRules {
     static let minMonthly = Money(dinars: 10)
     static let maxMonthly = Money(dinars: 10_000)
     static let descriptionLimit = 120
-    static let nameLimit = 40
+    /// A longer name from before the limit keeps its letters until the host changes it.
+    static let nameLimit = 30
+
+    /// What is wrong with a typed name, or nil. `original`: the name being edited.
+    static func nameProblem(_ name: String, original: String? = nil) -> String? {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        if clean.isEmpty { return "Give your Jam'iya a name" }
+        if clean.count > nameLimit, clean != original { return "Use \(nameLimit) characters or fewer" }
+        return nil
+    }
 
     /// What each member pays a month so that everyone's turn pays out at least `payout`.
     /// Rounded up to a whole fils when it doesn't divide evenly: 1,000 for 3 members = 333.334.
@@ -32,6 +41,11 @@ extension Jamiya {
     /// Members who actually joined (not just invited).
     var joinedIds: [String] { memberIds.filter { !invited.contains($0) } }
     var openPlaces: Int { max(0, memberCount - memberIds.count) }
+    /// "2 open places": the ones with nobody in them, not even someone invited.
+    var placesText: String {
+        if openPlaces > 0 { return "\(openPlaces) open place\(openPlaces == 1 ? "" : "s")" }
+        return joinedIds.count < memberCount ? "All places filled" : "Everyone's in"
+    }
     var allRounds: [Int] { Array(1...max(memberCount, 1)) }
     /// Smallest size the host can change it to before the start: everyone already in it, and never under 3.
     /// Turns above the new size are cleared, so those members pick again.
@@ -321,6 +335,9 @@ struct BenahTextArea: View {
     var isRequired: Bool = false
     var error: String? = nil
     var maxLength: Int? = nil
+    /// Typing stops here instead of at `maxLength`: for an older text that is longer, so opening
+    /// it never cuts it.
+    var typingLimit: Int? = nil
     /// Show the "0/40" letter counter under the field. The limit still applies when it's hidden.
     var showsCounter: Bool = true
     var singleLine: Bool = false
@@ -338,7 +355,7 @@ struct BenahTextArea: View {
             TextField(placeholder, text: $text, axis: singleLine ? .horizontal : .vertical)
                 .lineLimit(singleLine ? 1...1 : 3...6)
                 .onChange(of: text) { _, newValue in
-                    if let maxLength, newValue.count > maxLength { text = String(newValue.prefix(maxLength)) }
+                    if let most = typingLimit ?? maxLength, newValue.count > most { text = String(newValue.prefix(most)) }
                 }
                 .benahFont(.bodyL)
                 .foregroundStyle(Color.benah.textPrimary)

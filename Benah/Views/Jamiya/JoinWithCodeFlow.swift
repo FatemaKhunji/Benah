@@ -4,7 +4,7 @@
 //        (all _FatimaAlrafaei_202406461)
 // Task: J5 · Join with code & request
 //
-// Jam'iya: enter code → preview → agree to the terms → the Jam'iya opens.
+// Jam'iya: enter code → preview → agree to the rules (the first time) → the Jam'iya opens.
 // Lammah: enter code → preview → you're in → "Open".
 // No host approval: sharing the code is the host's approval.
 // Opened from the + menu in the Jam'iya and Lammah tabs. Any code works in either:
@@ -261,8 +261,8 @@ struct JoinWithCodeFlow: View {
                         .buttonStyle(.benah(.primary))
                 } else {
                     Button {
-                        // The rules are accepted for each Jam'iya. Lammah has none.
-                        if case .jamiya = found { showAgreement = true }
+                        // The rules are accepted once per account. Lammah has none.
+                        if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }
@@ -343,7 +343,7 @@ struct JoinWithCodeFlow: View {
     }
 
     private func sendRequest() async {
-        guard let found else { return }
+        guard !isWorking, let found else { return }
         isWorking = true
         defer { isWorking = false }
         do {

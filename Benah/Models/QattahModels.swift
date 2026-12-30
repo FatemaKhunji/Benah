@@ -60,6 +60,9 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     var voteOptions: [String] = []
     var votes: [String: Int] = [:]
     var linkedLammahId: String?
+    /// Anyone with it can join, e.g. "Q-7K2Q9". Collections and pick-your-items receipts only;
+    /// nil on others and on older ones. See QattahJoining.swift.
+    var joinCode: String?
     /// The receipt (payments/{id}) saved with the latest payment. The rules use it to check
     /// that a member's `paid` only goes up together with a receipt for exactly that amount.
     var lastPaymentId: String?
@@ -281,6 +284,7 @@ extension Qattah {
         voteOptions = try c.decodeIfPresent([String].self, forKey: .voteOptions) ?? []
         votes = try c.decodeIfPresent([String: Int].self, forKey: .votes) ?? [:]
         linkedLammahId = try c.decodeIfPresent(String.self, forKey: .linkedLammahId)
+        joinCode = try c.decodeIfPresent(String.self, forKey: .joinCode)
         payments = try c.decodeIfPresent([String: QattahPayment].self, forKey: .payments)
         paymentEdited = try c.decodeIfPresent(String.self, forKey: .paymentEdited)
         lastPaymentId = try c.decodeIfPresent(String.self, forKey: .lastPaymentId)

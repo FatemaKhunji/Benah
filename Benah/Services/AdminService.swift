@@ -215,6 +215,7 @@ final class AdminService {
             try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(l.joinCode)))
         case .qattah(let q):
             try await store.delete(at: "\(FirestorePath.qattahs)/\(q.id)")
+            if let code = q.joinCode { try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(code))) }
         }
         await log(.deleteGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
         await closeReports(about: group)

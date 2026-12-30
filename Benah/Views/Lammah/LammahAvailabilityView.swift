@@ -486,12 +486,9 @@ struct LammahAvailabilityView: View {
                 .accessibilityAddTraits(timePick == part ? .isSelected : [])
             }
             Button("Submit") {
-                if let myId, let part = timePick, let day = lammah.timeClashDay,
-                   lammah.timeNotGiven(myId, part, on: day) {
-                    unsuitable = .time(part, confirm: "Choose") { await chooseTime() }
-                } else {
-                    Task { await chooseTime() }
-                }
+                guard let part = timePick, let day = lammah.timeClashDay else { return }
+                let out = lammah.memberIds.filter { lammah.timeNotGiven($0, part, on: day) }
+                unsuitable = confirmChoice(part.name, notFree: out) { await chooseTime() }
             }
                 .buttonStyle(.benah(.primary))
                 .disabled(timePick == nil || isSaving)
@@ -534,6 +531,22 @@ struct LammahAvailabilityView: View {
     private func notFree(on day: Date) -> [String] {
         let free = Set(lammah.availableMembers(on: day))
         return lammah.memberIds.filter { !free.contains($0) }
+    }
+
+    /// The question before the host's Submit: what is being chosen and who it doesn't suit.
+    private func confirmChoice(_ choice: String, notFree people: [String],
+                               action: @escaping @MainActor () async -> Void) -> LammahUnsuitableChoice {
+        let others = people.filter { $0 != myId }.count
+        let who: String
+        if people.count == others {
+            who = others == 0 ? "It suits everyone."
+                : "\(others) \(others == 1 ? "person isn't" : "people aren't") free then."
+        } else {
+            who = others == 0 ? "You aren't free then."
+                : "You and \(others) \(others == 1 ? "other" : "others") aren't free then."
+        }
+        return LammahUnsuitableChoice(title: "Choose \(choice)?", message: "\(who) Everyone will be told.",
+                                      confirm: "Submit", action: action)
     }
 
     private struct NotFreeDay: Identifiable {
@@ -768,11 +781,8 @@ struct LammahAvailabilityView: View {
         } else if isChoosingDay {
             BottomActionBar {
                 Button {
-                    if let myId, let day = drawPick, lammah.dayDoesNotSuit(myId, day) {
-                        unsuitable = .day(day, confirm: "Choose") { await chooseDrawDay() }
-                    } else {
-                        Task { await chooseDrawDay() }
-                    }
+                    guard let day = drawPick else { return }
+                    unsuitable = confirmChoice(day.lammahShortDay, notFree: notFree(on: day)) { await chooseDrawDay() }
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Submit") }
                 }

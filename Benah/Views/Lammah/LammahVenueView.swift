@@ -323,49 +323,35 @@ struct LammahVenueView: View {
     /// A place to pick, with its number of votes next to it.
     private func voteRow(_ venue: Venue) -> some View {
         let isSelected = selectedId == venue.id
-        return HStack(spacing: Space.s4) {
-            Button { selectedId = venue.id } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(venue.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    if !voteSubtitle(venue).isEmpty {
-                        Text(voteSubtitle(venue)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                    }
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-
-            // The host can delete what members suggested. Beside the name, so the votes and
-            // circles stay lined up on every row.
-            if isHost && venue.suggestedBy != lammah.hostId {
-                Button { suggestionToDelete = venue } label: {
-                    BenahIconView(.trash, size: 16)
-                        .foregroundStyle(Color.benah.danger)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isWorking)
-                .accessibilityLabel("Delete \(venue.name)")
-            }
-
-            // The rest of the row picks the place too.
+        // A place a member suggested says who, and the host can delete it.
+        let isSuggestion = venue.suggestedBy != lammah.hostId
+        let canDelete = isHost && isSuggestion
+        let row = HStack(spacing: Space.s12) {
             Button { selectedId = venue.id } label: {
                 HStack(spacing: Space.s12) {
-                    Spacer(minLength: Space.s4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(venue.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                        if !voteSubtitle(venue).isEmpty {
+                            Text(voteSubtitle(venue)).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                        }
+                        if isSuggestion {
+                            Text("Suggested by \(venue.suggestedBy == myId ? "you" : names.name(venue.suggestedBy))")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.brandNavy)
+                                .padding(.top, 2)
+                        }
+                    }
+                    Spacer(minLength: Space.s8)
                     let count = votes(for: venue)
                     Text("\(count) \(count == 1 ? "vote" : "votes")")
                         .benahFont(.captionStrong).foregroundStyle(Color.benah.textSecondary)
                     RadioView(isSelected: isSelected)
                 }
-                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             NavigationLink {
                 LammahPlaceDetailsView(lammah: lammah, venue: venue)
@@ -376,8 +362,24 @@ struct LammahVenueView: View {
             }
             .accessibilityLabel("Details for \(venue.name)")
         }
+        return VStack(alignment: .trailing, spacing: 0) {
+            // Top corner, on its own line so it can't be hit by mistake.
+            if canDelete {
+                Button { suggestionToDelete = venue } label: {
+                    BenahIconView(.trash, size: 16)
+                        .foregroundStyle(Color.benah.danger)
+                        .frame(width: 44, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isWorking)
+                .accessibilityLabel("Delete \(venue.name)")
+            }
+            row
+        }
         .padding(.leading, Space.s16)
-        .padding(.vertical, Space.s8)
+        .padding(.top, canDelete ? Space.s4 : Space.s8)
+        .padding(.bottom, Space.s8)
         .background(isSelected ? Color.benah.lammahTint : Color.benah.bgSurface,
                     in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .overlay {

@@ -260,6 +260,9 @@ extension LammahService {
                 let title: String
                 let body: String
                 switch lammah.datePlan {
+                case _ where lammah.hasNoWorkableTime:
+                    title = "No good time in \(lammah.title)"
+                    body = "Edit the free days to offer better options."
                 case .draw:
                     title = "It's a draw in \(lammah.title)"
                     body = "Choose a date or open a vote."
@@ -368,6 +371,7 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.needsHostDayDecision else { throw LammahError.wrongStage }
+            guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
             let days = lammah.suggestedVoteDays
             guard let first = days.first else { throw LammahError.invalid("Nobody is free on these dates. Change the dates.") }
             let leftOut = lammah.membersWithNone(of: days)
@@ -400,6 +404,7 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.availabilityDrawDays.contains(day) else { throw LammahError.wrongStage }
+            guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
             let leftOut = lammah.membersWithNone(of: lammah.availabilityDrawDays)
             lammah.movedOnWithoutIds = leftOut.isEmpty ? nil : leftOut
             lammah.confirmDay(day)
@@ -415,6 +420,7 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard let day = lammah.timeClashDay else { throw LammahError.wrongStage }
+            guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
             let options = DayTimes(day: day, parts: lammah.timeOptions)
             lammah.rememberAskedDays()
             lammah.candidateDates = [day]
@@ -464,6 +470,7 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard let day = lammah.timeVoteDay ?? lammah.timeClashDay else { throw LammahError.wrongStage }
+            guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
             guard lammah.timeOptions.contains(part) else { throw LammahError.invalid("That time isn't one of the options") }
             if lammah.timeVoteDay != nil, !lammah.timeVoteTie.isEmpty, !lammah.timeVoteTie.contains(part) {
                 throw LammahError.invalid("Choose one of the tied times")

@@ -475,6 +475,29 @@ extension Lammah {
         }
     }
 
+    /// The most people any single day and time suits.
+    var bestTimeCount: Int {
+        let members = membersWithDays
+        return candidateDates.flatMap { day in
+            DayPart.allCases.map { part in
+                members.filter { id in
+                    (availability[id] ?? []).contains {
+                        BenahTime.startOfDay($0.day) == BenahTime.startOfDay(day) && $0.parts.contains(part)
+                    }
+                }.count
+            }
+        }.max() ?? 0
+    }
+
+    /// A big clash in the times: more than half are free on a day, but no single time suits
+    /// more than half. Nothing can be chosen or voted on: the host has to edit the free days.
+    var hasNoWorkableTime: Bool {
+        guard needsHostDayDecision else { return false }
+        let members = membersWithDays
+        let bestDay = candidateDates.map { day in availableMembers(on: day).filter(members.contains).count }.max() ?? 0
+        return bestDay * 2 > members.count && bestTimeCount * 2 <= members.count
+    }
+
     // MARK: A day that doesn't suit everyone (the host decides)
 
     /// Members (still taking part) who haven't said they are free on `day`, either when picking

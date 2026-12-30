@@ -109,7 +109,8 @@ struct LammahAvailabilityView: View {
         }
         .lammahUnsuitableAlert($unsuitable)
         .lammahPopup(isPresented: $showDecision) {
-            if !lammah.availabilityDrawDays.isEmpty { drawPopup }
+            if lammah.hasNoWorkableTime { noTimePopup }
+            else if !lammah.availabilityDrawDays.isEmpty { drawPopup }
             else if let day = lammah.timeClashDay { timeClashPopup(day) }
             else { decisionPopup }
         }
@@ -445,6 +446,16 @@ struct LammahAvailabilityView: View {
         }
         .buttonStyle(.benah(isMain ? .primary : .secondary))
         .disabled(isSaving)
+    }
+
+    /// The times clash too much for any choice to work: editing the free days is the only way on.
+    @ViewBuilder
+    private var noTimePopup: some View {
+        LammahPopupHeader(
+            title: "There's no good time",
+            message: "No time suits more than half of the group. The best one suits "
+                + "\(lammah.bestTimeCount) of \(lammah.membersWithDays.count). Edit the free days.")
+        editDaysButton(isMain: true)
     }
 
     /// Two or more days were picked by the same number of people: vote, or choose on the calendar.
@@ -806,8 +817,10 @@ struct LammahAvailabilityView: View {
             }
         } else if needsDecision {
             BottomActionBar {
-                Button("Choose") { showDecision = true }
-                    .buttonStyle(.benah(.primary))
+                Button(lammah.hasNoWorkableTime ? "Edit free days" : "Choose") {
+                    if lammah.hasNoWorkableTime { showAddDates = true } else { showDecision = true }
+                }
+                .buttonStyle(.benah(.primary))
             }
         } else if isHost && lammah.canSelectAgreedDate {
             // Normally the app selects it by itself; this is there if that didn't go through.

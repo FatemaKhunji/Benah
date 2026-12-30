@@ -85,6 +85,25 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.waitingForDateVote.contains("a"))
     }
 
+    // MARK: - No good time
+
+    func testABigClashInTimesMakesTheHostEdit() {
+        let l = lammah(candidates: [1, 2], answers: [
+            "a": times([1], [.asr]) + times([2], [.isha]),
+            "b": times([1], [.isha]) + times([2], [.asr]),
+            "c": times([1]) + times([2], [.dhuhr]),
+            "d": times([1], [.morning]) + times([2])
+        ])
+        XCTAssertEqual(l.bestTimeCount, 2)
+        XCTAssertTrue(l.hasNoWorkableTime)
+    }
+
+    func testATimeThatSuitsMostPeopleIsNotABigClash() {
+        let l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.asr]),
+                                                  "c": times([1], [.isha])])
+        XCTAssertFalse(l.hasNoWorkableTime)
+    }
+
     // MARK: - Removing a suggested place
 
     func testRemovingASuggestionKeepsOtherVotes() {

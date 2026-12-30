@@ -267,8 +267,9 @@ extension LammahService {
                     title = "It's a draw in \(lammah.title)"
                     body = lammah.canVoteOnDraw ? "Choose a date or open a vote." : "Choose a date or edit the free days."
                 case .timeClash(let day):
-                    title = "The times don't match in \(lammah.title)"
-                    body = "Everyone is free on \(day.lammahShortDay), but not at the same time."
+                    let text = lammah.timeClashText(on: day)
+                    title = "\(text.title) in \(lammah.title)"
+                    body = text.message
                 default:
                     title = "Everyone shared their days"
                     body = "No day suits everyone yet. Check the days for \(lammah.title)."

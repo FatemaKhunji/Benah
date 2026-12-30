@@ -589,6 +589,19 @@ extension Lammah {
         return parts.first
     }
 
+    /// Everyone is free on `day` but at different times. It's a draw when two or more times
+    /// were picked most; otherwise the times are just listed.
+    func timeClashText(on day: Date) -> (title: String, message: String) {
+        let top = leadingParts(on: day)
+        if top.count > 1 {
+            let names = top.map(\.name).joined(separator: " and ")
+            return ("It's a draw", "\(names) on \(day.lammahShortDay) were picked by the same number of people.")
+        }
+        let names = timeOptions.map(\.name).joined(separator: " and ")
+        return ("The times don't match",
+                "Everyone is free on \(day.lammahShortDay), but not at the same time: \(names).")
+    }
+
     /// The times shown for a day on the vote.
     func voteTimes(on day: Date) -> DayTimes {
         DayTimes(day: BenahTime.startOfDay(day), parts: leadingParts(on: day))

@@ -472,8 +472,9 @@ struct LammahAvailabilityView: View {
     /// Everyone is free on the day, but their times don't overlap: vote on the time, or choose it.
     @ViewBuilder
     private func timeClashPopup(_ day: Date) -> some View {
-        LammahPopupHeader(title: "The times don't match",
-                          message: "Everyone is free on \(day.lammahShortDay), but not at the same time."
+        let text = lammah.timeClashText(on: day)
+        LammahPopupHeader(title: text.title,
+                          message: text.message
                               + (lammah.canVoteOnTime ? "" : " There are more times than voters, so there's no vote."))
         if isPickingTime {
             ForEach(lammah.timeOptions, id: \.self) { part in

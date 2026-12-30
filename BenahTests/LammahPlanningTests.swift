@@ -125,6 +125,12 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertNil(l.missedTime("a", on: day(2)))
     }
 
+    func testLevelTimesAreCalledADrawAndNamed() {
+        let l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.isha])])
+        XCTAssertEqual(l.timeClashText(on: day(1)).title, "It's a draw")
+        XCTAssertTrue(l.timeClashText(on: day(1)).message.contains("\(DayPart.asr.name) and \(DayPart.isha.name)"))
+    }
+
     func testNoVoteWithMoreTiedDaysThanVoters() {
         let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
         XCTAssertFalse(two.canVoteOnDraw)

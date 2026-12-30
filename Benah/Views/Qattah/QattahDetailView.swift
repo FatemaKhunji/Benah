@@ -156,6 +156,9 @@ private struct QattahDetailContent: View {
     /// A payment the host is checking (opens the "Confirm payment" screen).
     @State private var checking: QattahPayment?
     @State private var showMyPayment = false
+    /// The person whose row is slid open, and where its ••• is on the screen.
+    @State private var swiped: String?
+    @State private var openButton = CGRect.zero
     /// About to be removed, while the confirmation is showing.
     @State private var removing: String?
 
@@ -194,7 +197,13 @@ private struct QattahDetailContent: View {
             .padding(.bottom, Space.s24)
             .frame(maxWidth: 600)
             .frame(maxWidth: .infinity)
+            // A tap anywhere else closes the open row, and still does what it does there.
+            .contentShape(Rectangle())
+            .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                if !openButton.contains(tap.location) { closeSwiped() }
+            })
         }
+        .onScrollPhaseChange { _, phase in if phase == .interacting { closeSwiped() } }
         .task(id: viewModel.isHost) { await viewModel.followReminders() }
         .alert("Remove \(viewModel.name(for: removing ?? ""))?",
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { id in
@@ -561,6 +570,10 @@ private struct QattahDetailContent: View {
 
     // MARK: People
 
+    private func closeSwiped() {
+        if swiped != nil { withAnimation(.snappy) { swiped = nil } }
+    }
+
     /// Collections are voluntary, so only the host sees who gave something (change note 3).
     private var seesWhoGave: Bool { isSplit || viewModel.isHost }
 
@@ -576,12 +589,14 @@ private struct QattahDetailContent: View {
     private var peopleCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             QattahCardTitle(title: "Participants", count: qattah.currentIds.count)
+            let canSwipe = orderedPeople.contains(where: hasMenu)
             ForEach(orderedPeople, id: \.self) { id in
                 rowWithActions(id)
-                // After the last person only when the note follows.
-                if isPicking || id != orderedPeople.last { Divider() }
+                // After the last person only when a note follows.
+                if isPicking || canSwipe || id != orderedPeople.last { Divider() }
             }
             if isPicking { note("Everyone chooses what they had and pays straight away.") }
+            if canSwipe { note("Swipe left on a person for more actions.") }
             if viewModel.isHost, qattah.givenByLeft > .zero {
                 note("The total includes \(qattah.hidesGivenByLeft ? "money" : qattah.givenByLeft.formatted()) from people who left.")
             }
@@ -596,21 +611,20 @@ private struct QattahDetailContent: View {
     }
     private func hasMenu(_ id: String) -> Bool { canRemind(id) || viewModel.canRemove(id) }
 
-    /// The person, with ••• at the end when the host can do something for them.
+    /// Slides left to show ••• when the host can do something for this person.
+    @ViewBuilder
     private func rowWithActions(_ id: String) -> some View {
-        HStack(spacing: Space.s8) {
-            personRow(id)
-            if hasMenu(id) {
-                PersonActionsMenu(name: viewModel.name(for: id),
-                                  isReminded: viewModel.nextReminder(for: id) != nil,
-                                  onRemind: canRemind(id) ? { remind(id) } : nil,
-                                  // On a receipt people pay for their own items.
-                                  onMarkPaid: canRemind(id) && !isPicking ? { markPaid(id) } : nil,
-                                  onRemove: viewModel.canRemove(id) ? { removing = id } : nil)
-            } else if orderedPeople.contains(where: hasMenu) {
-                // Keeps everyone's badge in one line.
-                Color.clear.frame(width: PersonActionsMenu.size, height: 1)
+        if hasMenu(id) {
+            PersonActionsRow(id: id, name: viewModel.name(for: id), openId: $swiped, openButton: $openButton,
+                             isReminded: viewModel.nextReminder(for: id) != nil,
+                             onRemind: canRemind(id) ? { remind(id) } : nil,
+                             // On a receipt people pay for their own items.
+                             onMarkPaid: canRemind(id) && !isPicking ? { markPaid(id) } : nil,
+                             onRemove: viewModel.canRemove(id) ? { removing = id } : nil) {
+                personRow(id)
             }
+        } else {
+            personRow(id)
         }
     }
 

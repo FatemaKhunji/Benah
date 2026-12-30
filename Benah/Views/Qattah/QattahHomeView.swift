@@ -247,8 +247,8 @@ struct QattahCard: View {
             if let selection {
                 Image(systemName: selection ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 24))
-                    .foregroundStyle(selection ? Color.benah.danger : Color.benah.textTertiary)
-                    .accessibilityLabel(selection ? "Selected" : "Not selected")
+                    .foregroundStyle(selection ? Color.benah.qattah : Color.benah.textTertiary)
+                    .accessibilityHidden(true) // said by the card itself
             }
             VStack(alignment: .leading, spacing: Space.s12) {
                 titleAndMoney
@@ -285,10 +285,20 @@ struct QattahCard: View {
             }
         }
         .benahCard()
-        .opacity(row.isFinished && selection != true ? 0.55 : 1)
+        .overlay {
+            if selection == true {
+                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                    .strokeBorder(Color.benah.qattah.opacity(0.6), lineWidth: 1.5)
+            }
+        }
+        // Finished ones are dimmed, but not while picking: they'd look like they can't be picked.
+        .opacity(row.isFinished && selection == nil ? 0.55 : 1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Show participants", onPeople)
+        .accessibilityAddTraits(selection == true ? .isSelected : [])
+        .accessibilityActions {
+            if selection == nil { Button("Show participants", action: onPeople) }
+        }
     }
 
     private var people: some View {

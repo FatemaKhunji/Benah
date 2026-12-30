@@ -455,7 +455,7 @@ final class QattahDetailViewModel {
         }
     }
 
-    /// Host: take one person out (swipe). Custom splits need new amounts, so they use Edit people.
+    /// Host: take one person out. Custom splits need new amounts, so they use Edit people.
     func canRemove(_ userId: String) -> Bool {
         guard let qattah, isHost, qattah.canEditPeople, qattah.kind != .custom, userId != qattah.hostId else { return false }
         return qattah.waitingPayment(of: userId) == nil && qattah.currentIds.count > 2 && qattah.currentIds.contains(userId)

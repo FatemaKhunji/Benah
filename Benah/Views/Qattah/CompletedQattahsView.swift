@@ -1,7 +1,7 @@
 // CompletedQattahsView.swift
 // The finished Qattahs, on their own page. Opened from the Completed row on the Qattah tab,
 // like CompletedJamiyasView.
-// Tap a card to open it; swipe left to remove it; press and hold to pick several.
+// Tap a card to open it; swipe left to remove it. "Select" (or press and hold) picks several.
 
 import SwiftUI
 
@@ -18,7 +18,7 @@ struct CompletedQattahsView: View {
     @State private var showPeopleOf: Qattah?
     /// About to be removed, while the confirmation is showing.
     @State private var toRemove: [Qattah] = []
-    /// Press and hold a card: pick several to remove at once.
+    /// Picking several to remove at once (Select, or press and hold a card).
     @State private var isSelecting = false
     @State private var selectedIds: Set<String> = []
 
@@ -26,6 +26,9 @@ struct CompletedQattahsView: View {
         guard case .loaded(let sections) = viewModel.state else { return [] }
         return sections.only(filter).completed
     }
+
+    /// The ticked ones that are still here.
+    private var picked: [Qattah] { rows.map(\.qattah).filter { selectedIds.contains($0.id) } }
 
     var body: some View {
         let rows = rows
@@ -44,7 +47,7 @@ struct CompletedQattahsView: View {
             ToolbarItem(placement: .principal) {
                 Group {
                     if isSelecting {
-                        Text("\(selectedIds.count) selected").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                        Text("\(picked.count) selected").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                     } else {
                         HStack(spacing: Space.s8) {
                             Text("Completed").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
@@ -56,19 +59,31 @@ struct CompletedQattahsView: View {
                 .accessibilityAddTraits(.isHeader)
             }
             if isSelecting {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { toRemove = rows.map(\.qattah).filter { selectedIds.contains($0.id) } } label: {
-                        BenahIconView(.trash, size: 18)
-                            .foregroundStyle(selectedIds.isEmpty ? Color.benah.textTertiary : Color.benah.danger)
-                    }
-                    .disabled(selectedIds.isEmpty)
-                    .accessibilityLabel("Remove selected")
-                    Button { stopSelecting() } label: {
-                        BenahIconView(.close, size: 16)
-                            .foregroundStyle(Color.benah.textSecondary)
-                    }
-                    .accessibilityLabel("Stop selecting")
+                ToolbarItem(placement: .topBarLeading) {
+                    textButton("Cancel", action: stopSelecting)
                 }
+                .sharedBackgroundVisibility(.hidden)
+            }
+            if !rows.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isSelecting {
+                        let all = picked.count == rows.count
+                        textButton(all ? "Deselect all" : "Select all") {
+                            animated { selectedIds = all ? [] : Set(rows.map(\.id)) }
+                        }
+                    } else {
+                        textButton("Select") { startSelecting() }
+                    }
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        // While picking, Cancel takes its place.
+        .navigationBarBackButtonHidden(isSelecting)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isSelecting {
+                BottomActionBar { removeButton }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .navigationDestination(item: $openQattah) { qattah in
@@ -105,9 +120,11 @@ struct CompletedQattahsView: View {
                 if isSelecting { tap(row) } else { showPeopleOf = row.qattah }
             }
             .onTapGesture { tap(row) }
-            .onLongPressGesture(minimumDuration: 0.4) { longPress(row) }
+            .onLongPressGesture(minimumDuration: 0.4) { startSelecting(row) }
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(named: "Select to remove") { longPress(row) }
+            .accessibilityActions {
+                if !isSelecting { Button("Select") { startSelecting(row) } }
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
@@ -118,25 +135,67 @@ struct CompletedQattahsView: View {
         toRemove.count == 1 ? "Remove \(toRemove[0].title)?" : "Remove \(toRemove.count) Qattahs?"
     }
 
+    /// Plain teal text in the bar.
+    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.qattah)
+                .fixedSize()
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var removeButton: some View {
+        let count = picked.count
+        return Button { toRemove = picked } label: {
+            HStack(spacing: Space.s8) {
+                BenahIconView(.trash, size: 18)
+                Text(count == 0 ? "Remove" : "Remove (\(count))")
+                    .benahFont(.bodyMStrong)
+                    .contentTransition(.numericText())
+            }
+            .foregroundStyle(Color.benah.danger)
+            .padding(.horizontal, Space.s24)
+            .frame(minHeight: 48)
+            .background(Color.benah.dangerTint, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(count == 0)
+        .opacity(count == 0 ? 0.5 : 1)
+        .accessibilityLabel(count == 0 ? "Remove" : "Remove \(count) selected")
+    }
+
+    // MARK: - Selecting
+
+    private func animated(_ change: () -> Void) {
+        withAnimation(reduceMotion ? nil : .snappy, change)
+    }
+
     private func tap(_ row: QattahRow) {
         if isSelecting {
-            if selectedIds.contains(row.id) { selectedIds.remove(row.id) } else { selectedIds.insert(row.id) }
+            animated {
+                if selectedIds.contains(row.id) { selectedIds.remove(row.id) } else { selectedIds.insert(row.id) }
+            }
         } else {
             openQattah = row.qattah
         }
     }
 
-    /// Start picking, with this one already ticked.
-    private func longPress(_ row: QattahRow) {
+    /// Nothing ticked yet, or the card that was held.
+    private func startSelecting(_ row: QattahRow? = nil) {
         guard !isSelecting else { return }
-        withAnimation(.snappy) {
+        animated {
             isSelecting = true
-            selectedIds = [row.id]
+            selectedIds = row.map { [$0.id] } ?? []
         }
     }
 
     private func stopSelecting() {
-        withAnimation(.snappy) {
+        animated {
             isSelecting = false
             selectedIds = []
         }

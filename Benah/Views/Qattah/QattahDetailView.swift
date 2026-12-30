@@ -156,8 +156,6 @@ private struct QattahDetailContent: View {
     /// A payment the host is checking (opens the "Confirm payment" screen).
     @State private var checking: QattahPayment?
     @State private var showMyPayment = false
-    /// The person whose row is slid open.
-    @State private var swiped: String?
     /// About to be removed, while the confirmation is showing.
     @State private var removing: String?
 
@@ -196,11 +194,7 @@ private struct QattahDetailContent: View {
             .padding(.bottom, Space.s24)
             .frame(maxWidth: 600)
             .frame(maxWidth: .infinity)
-            // A tap anywhere closes the open row, and still does what it does there.
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { closeSwiped() })
         }
-        .onScrollPhaseChange { _, phase in if phase == .interacting { closeSwiped() } }
         .task(id: viewModel.isHost) { await viewModel.followReminders() }
         .alert("Remove \(viewModel.name(for: removing ?? ""))?",
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { id in
@@ -567,10 +561,6 @@ private struct QattahDetailContent: View {
 
     // MARK: People
 
-    private func closeSwiped() {
-        if swiped != nil { withAnimation(.snappy) { swiped = nil } }
-    }
-
     /// Collections are voluntary, so only the host sees who gave something (change note 3).
     private var seesWhoGave: Bool { isSplit || viewModel.isHost }
 
@@ -587,15 +577,11 @@ private struct QattahDetailContent: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             QattahCardTitle(title: "Participants", count: qattah.currentIds.count)
             ForEach(orderedPeople, id: \.self) { id in
-                swipeRow(id)
-                // A collection has no note below, so no line after the last person.
-                if isSplit || id != orderedPeople.last { Divider() }
+                rowWithActions(id)
+                // After the last person only when the note follows.
+                if isPicking || id != orderedPeople.last { Divider() }
             }
             if isPicking { note("Everyone chooses what they had and pays straight away.") }
-            if viewModel.isHost && viewModel.isOpen && !viewModel.unpaidIds.isEmpty {
-                note(isPicking ? "Swipe left on a person to remind them."
-                               : "Swipe left on a person to remind them or mark a cash payment.")
-            }
             if viewModel.isHost, qattah.givenByLeft > .zero {
                 note("The total includes \(qattah.hidesGivenByLeft ? "money" : qattah.givenByLeft.formatted()) from people who left.")
             }
@@ -603,35 +589,37 @@ private struct QattahDetailContent: View {
         .benahCard()
     }
 
-    /// Host: slide someone left to remind them, mark cash or remove them, whichever is possible.
-    /// Nothing happens until a button is tapped.
-    @ViewBuilder
-    private func swipeRow(_ id: String) -> some View {
-        let canRemind = viewModel.isHost && viewModel.isOpen && viewModel.unpaidIds.contains(id)
-        let others = otherActions(for: id, isUnpaid: canRemind)
-        if canRemind || !others.isEmpty {
-            RemindSwipeRow(id: id, name: viewModel.name(for: id), isReady: viewModel.nextReminder(for: id) == nil,
-                           openId: $swiped, color: Color.benah.qattahSolid, canRemind: canRemind, others: others,
-                           remind: { Task { if let text = await viewModel.remind(id) { toasts.show(text) } } }) {
-                personRow(id)
-            }
-        } else {
+    // MARK: One person's actions (host)
+
+    private func canRemind(_ id: String) -> Bool {
+        viewModel.isHost && viewModel.isOpen && viewModel.unpaidIds.contains(id)
+    }
+    private func hasMenu(_ id: String) -> Bool { canRemind(id) || viewModel.canRemove(id) }
+
+    /// The person, with ••• at the end when the host can do something for them.
+    private func rowWithActions(_ id: String) -> some View {
+        HStack(spacing: Space.s8) {
             personRow(id)
+            if hasMenu(id) {
+                PersonActionsMenu(name: viewModel.name(for: id),
+                                  isReminded: viewModel.nextReminder(for: id) != nil,
+                                  onRemind: canRemind(id) ? { remind(id) } : nil,
+                                  // On a receipt people pay for their own items.
+                                  onMarkPaid: canRemind(id) && !isPicking ? { markPaid(id) } : nil,
+                                  onRemove: viewModel.canRemove(id) ? { removing = id } : nil)
+            } else if orderedPeople.contains(where: hasMenu) {
+                // Keeps everyone's badge in one line.
+                Color.clear.frame(width: PersonActionsMenu.size, height: 1)
+            }
         }
     }
 
-    private func otherActions(for id: String, isUnpaid: Bool) -> [SwipeAction] {
-        var actions: [SwipeAction] = []
-        // On a receipt people pay for their own items.
-        if isUnpaid && !isPicking {
-            actions.append(SwipeAction(title: "Mark paid", icon: .check, tint: Color.benah.success) {
-                Task { await viewModel.markPaid(id) }
-            })
-        }
-        if viewModel.canRemove(id) {
-            actions.append(SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { removing = id })
-        }
-        return actions
+    private func remind(_ id: String) {
+        Task { if let text = await viewModel.remind(id) { toasts.show(text) } }
+    }
+
+    private func markPaid(_ id: String) {
+        Task { await viewModel.markPaid(id) }
     }
 
     // MARK: Receipt items (R3)

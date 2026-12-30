@@ -267,12 +267,12 @@ final class QattahDetailViewModel {
             switch await remindOne(id, in: qattah) {
             case .sent: sent.append(id)
             case .tooSoon: break
-            case .failed(let error): errorMessage = error.localizedDescription
+            case .failed(let error): errorMessage = error.qattahText
             case .notLive:
                 do {
                     try await remindTogether(Array(ids[place...]), in: qattah)
                     sent += ids[place...]
-                } catch { errorMessage = error.localizedDescription }
+                } catch { errorMessage = error.qattahText }
                 return sent.isEmpty ? nil : remindedText(sent)
             }
         }
@@ -450,7 +450,7 @@ final class QattahDetailViewModel {
             await tellAbout(from: before, to: after, returned: false)
             return true
         } catch {
-            peopleError = error.localizedDescription
+            peopleError = error.qattahText
             return false
         }
     }
@@ -663,8 +663,7 @@ final class QattahDetailViewModel {
         do {
             try await work()
         } catch {
-            errorMessage = (error as NSError).isPermissionDenied
-                ? "Benah couldn't save this change. Try again later." : error.localizedDescription
+            errorMessage = error.qattahText
         }
     }
 
@@ -682,5 +681,12 @@ extension Qattah {
         guard isPicking else { return nil }
         let left = partsLeft(of: item)
         return left == 0 ? "All chosen" : "\(ReceiptItem.text(parts: left)) left"
+    }
+}
+
+extension Error {
+    /// What went wrong, in plain words. The server's own refusal text means nothing to people.
+    var qattahText: String {
+        (self as NSError).isPermissionDenied ? "Benah couldn't save this change. Try again later." : localizedDescription
     }
 }

@@ -597,7 +597,7 @@ private struct QattahDetailContent: View {
                                : "Swipe left on a person to remind them or mark a cash payment.")
             }
             if viewModel.isHost, qattah.givenByLeft > .zero {
-                note("The total includes \(qattah.givenByLeft.formatted()) from people who left.")
+                note("The total includes \(qattah.hidesGivenByLeft ? "money" : qattah.givenByLeft.formatted()) from people who left.")
             }
         }
         .benahCard()

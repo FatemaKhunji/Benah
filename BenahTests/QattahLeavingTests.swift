@@ -117,6 +117,14 @@ final class QattahLeavingTests: XCTestCase {
         XCTAssertTrue(split().showsAmount(of: "sara", to: "ali"), "a split shows every share")
     }
 
+    func testLeavingDoesntRevealAHiddenAmount() throws {
+        var q = collection()
+        q.setHidesAmount(true, for: "sara")
+        XCTAssertFalse(q.hidesGivenByLeft)
+        try q.leave("sara")
+        XCTAssertTrue(q.hidesGivenByLeft)
+    }
+
     // MARK: Removing people
 
     func testUndoOfARemovalPutsTheSharesBack() throws {

@@ -77,6 +77,9 @@ extension Qattah {
         leftIds.removeAll { $0 == userId }
     }
 
+    /// Someone who left had hidden their amount: then the sum of who left isn't shown either.
+    var hidesGivenByLeft: Bool { leftIds.contains { hidesAmount($0) && (paid[$0] ?? .zero) > .zero } }
+
     /// What people who left had given. It still counts.
     var givenByLeft: Money { leftIds.compactMap { paid[$0] }.reduce(.zero, +) }
 

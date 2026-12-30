@@ -152,7 +152,7 @@ struct CompletedQattahsView: View {
                 removed.append(qattah)
             }
         } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+            toasts.show(error.qattahText, tone: .danger, reduceMotion: reduceMotion)
         }
         guard !removed.isEmpty else { return }
         let done = removed

@@ -44,8 +44,9 @@ struct QattahInvitationService {
         guard let me = session.currentUser else { throw DataStoreError.notFound }
         let myId = me.id
         let qattah = try await store.update(Qattah.self, at: path(qattahId)) { try $0.leave(myId) }
-        await tellHost(of: qattah, "\(me.fullName) left \(qattah.title)",
-                       (qattah.paid[myId] ?? .zero) > .zero ? "What they gave stays in the collection." : "They hadn't given anything.")
+        // Not waited for: the page closes straight away.
+        Task { await tellHost(of: qattah, "\(me.fullName) left \(qattah.title)",
+                       (qattah.paid[myId] ?? .zero) > .zero ? "What they gave stays in the collection." : "They hadn't given anything.") }
     }
 
     /// Undo of leaving: only my own membership changes, on the newest copy.

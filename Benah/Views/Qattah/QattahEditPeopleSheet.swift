@@ -115,7 +115,7 @@ extension ToastCenter {
                 try await detail.undo(change)
                 self.show("Undone", tone: .info)
             } catch {
-                self.show(error.localizedDescription, tone: .danger)
+                self.show(error.qattahText, tone: .danger)
             }
         }
     }

@@ -1,7 +1,7 @@
 // PaymentDetailView.swift
 // One payment from Payment history, opened by tapping its row: the amount, which way the
 // money went, who with, how, when, and the reference. The share icon in the top right sends
-// a picture (PNG) of these details, like a screenshot of the page.
+// a picture (PNG) of these details, each with its own file name, like a screenshot of the page.
 //
 // 📘 Learning note: ImageRenderer
 // ImageRenderer turns any SwiftUI view into a picture. We draw the details once more
@@ -9,6 +9,22 @@
 // the iPhone's own share sheet (Messages, Save Image, Files…).
 
 import SwiftUI
+import CoreTransferable
+import UniformTypeIdentifiers
+
+/// The picture that is shared, with its own file name, so two shared payments never have the same one.
+private struct PaymentPicture: Transferable {
+    let data: Data
+    let fileName: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .png) { picture in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(picture.fileName)
+            try picture.data.write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+    }
+}
 
 struct PaymentDetailView: View {
     let entry: PaymentEntry
@@ -19,7 +35,8 @@ struct PaymentDetailView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.colorScheme) private var colorScheme
     /// The picture the share icon sends. It is made again once the other person's name is known.
-    @State private var sharePicture: Image?
+    @State private var sharePicture: PaymentPicture?
+    @State private var sharePreview: Image?
     /// A Jam'iya keeps the reference and photo apart from the payment, so they are loaded here.
     @State private var jamiyaProof: JamiyaPaymentProof?
     private var names: MemberNames { .shared }
@@ -40,7 +57,7 @@ struct PaymentDetailView: View {
         if entry.direction == .received { return "Received" }
         switch record.status {
         case .succeeded: return "Paid"
-        case .processing: return "Processing"
+        case .processing: return "Pending"
         case .failed: return "Failed"
         }
     }
@@ -63,8 +80,8 @@ struct PaymentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if let sharePicture {
-                    ShareLink(item: sharePicture, preview: SharePreview("Benah payment", image: sharePicture)) {
+                if let sharePicture, let sharePreview {
+                    ShareLink(item: sharePicture, preview: SharePreview("Benah payment", image: sharePreview)) {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel("Share")
@@ -138,7 +155,15 @@ struct PaymentDetailView: View {
             .environment(\.colorScheme, colorScheme)
         let renderer = ImageRenderer(content: page)
         renderer.scale = 3
-        if let picture = renderer.uiImage { sharePicture = Image(uiImage: picture) }
+        guard let picture = renderer.uiImage, let png = picture.pngData() else { return }
+        // "Benah-payment-20261230-211904-a1b2c3.png": the time it was made and the start of the payment's id.
+        let stamp = DateFormatter()
+        stamp.calendar = BenahTime.calendar
+        stamp.timeZone = BenahTime.timeZone
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        sharePicture = PaymentPicture(data: png,
+                                      fileName: "Benah-payment-\(stamp.string(from: .now))-\(record.id.prefix(6)).png")
+        sharePreview = Image(uiImage: picture)
     }
 
     private func row<Value: View>(_ label: String, _ value: Value) -> some View {

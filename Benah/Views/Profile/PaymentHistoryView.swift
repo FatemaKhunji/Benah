@@ -205,15 +205,20 @@ private struct PaymentRow: View {
     let groupName: String?
     private var record: PaymentRecord { entry.record }
 
-    /// The list only shows the name, the amount and the status. Everything else is on the
+    /// The list shows the name, the date, the amount and the status. Everything else is on the
     /// payment's own screen, one tap away.
     var body: some View {
         HStack(spacing: Space.s12) {
             PaymentMethodIcon(method: record.method)
-            Text(groupName ?? record.module.displayName)
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.textPrimary)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(groupName ?? record.module.displayName)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .lineLimit(1)
+                Text(dateText)
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
             Spacer()
             VStack(alignment: .trailing, spacing: Space.s4) {
                 Text(record.amount.formatted())
@@ -226,11 +231,15 @@ private struct PaymentRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var dateText: String {
+        record.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, timeZone: BenahTime.timeZone))
+    }
+
     private var statusText: String {
         if entry.direction == .received { return "Received" }
         switch record.status {
         case .succeeded: return "Paid"
-        case .processing: return "Processing"
+        case .processing: return "Pending"
         case .failed: return "Failed"
         }
     }

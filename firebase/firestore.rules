@@ -62,6 +62,8 @@ service cloud.firestore {
       return !exists(u) || get(u).data.get('createdAt', request.time) > request.time - duration.value(7, 'd');
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // A group with an open report can't be deleted by its host (groupHolds, 30 Dec, Sarah).
+    function notHeld(groupId) { return !exists(/databases/$(database)/documents/groupHolds/$(groupId)); }
     // The reminder stamp for this member is written in the same batch, at this moment.
     function reminderStampedNow(jamiyaId, memberId) {
       return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/inviteReminders/$(memberId))
@@ -476,7 +478,7 @@ service cloud.firestore {
       }
 
       // The host before the start; an admin any time (fake or test groups, X3).
-      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting') || isAdmin());
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || isAdmin());
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -631,7 +633,7 @@ service cloud.firestore {
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
                                       || isAdmin() || joinsLammahWithCode());
-      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
+      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId)) || isAdmin());
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
       // account can't (declining removes me from participantIds too, so it still works).
       function acceptsLammahInvite() {
@@ -1057,6 +1059,22 @@ service cloud.firestore {
       allow get, list: if signedIn() && (resource.data.userId == uid() || isAdmin());
       allow update: if false;
       allow delete: if isAdmin();
+    }
+
+    // A group with an open report (30 Dec, Sarah): saved by the reporter right after their
+    // report (it names the report, never who sent it), or by an admin. Anyone signed in can see
+    // that it exists (the host's Delete checks it); only admins remove it.
+    match /groupHolds/{groupId} {
+      function heldReport() { return get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data; }
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'reportId', 'createdAt'])
+        && request.resource.data.id == groupId
+        && (isAdmin()
+            || (exists(/databases/$(database)/documents/reports/$(request.resource.data.reportId))
+                && heldReport().reporterId == uid() && heldReport().status == 'open'
+                && heldReport().get('groupId', null) == groupId));
+      allow get: if signedIn();
+      allow list, delete: if isAdmin();
     }
 
     // An account deleted in the last 30 days: only the name and when, written by its owner

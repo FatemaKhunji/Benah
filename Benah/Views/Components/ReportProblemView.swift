@@ -400,6 +400,11 @@ struct ReportProblemView: View {
                 try? await session.store.set(ReportHold(id: report.id, userId: about),
                                              at: FirestorePath.reportHold(report.id))
             }
+            // And on the group, so its host can't delete it while it's open (30 Dec, Sarah).
+            if !groupId.isEmpty {
+                try? await session.store.set(GroupHold(id: groupId, reportId: report.id),
+                                             at: FirestorePath.groupHold(groupId))
+            }
             toasts.show("Thanks. Your report was sent.")
             dismiss()
         } catch {

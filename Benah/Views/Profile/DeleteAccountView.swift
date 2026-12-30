@@ -55,7 +55,7 @@ struct DeleteAccountView: View {
                                 .benahFont(.bodyM)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        Text("Once these are sorted, come back here.")
+                        Text(reasons.count == 1 ? "Once this is sorted, come back here." : "Once these are sorted, come back here.")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                         // Shown but greyed out, so it's clear why it can't be pressed (29 Dec, Sarah).

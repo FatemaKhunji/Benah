@@ -124,6 +124,8 @@ enum FirestorePath {
     /// An open report about someone (ReportHold), and accounts deleted in the last 30 days.
     static let reportHolds = "reportHolds"
     static func reportHold(_ reportId: String) -> String { "reportHolds/\(reportId)" }
+    static let groupHolds = "groupHolds"
+    static func groupHold(_ groupId: String) -> String { "groupHolds/\(groupId)" }
     static let deletedAccounts = "deletedAccounts"
     static func deletedAccount(_ userId: String) -> String { "deletedAccounts/\(userId)" }
 

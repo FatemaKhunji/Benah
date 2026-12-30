@@ -764,6 +764,29 @@ struct ReportHold: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
 }
 
+/// A group with an open report (30 Dec, Sarah): its host can't delete it until Benah's team
+/// is done, so a fake group can't be deleted to hide it. Id = the group's id. It names one of
+/// the open reports (never who sent it); admins remove it when the last one is closed.
+struct GroupHold: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var reportId: String
+    var createdAt: Date = .now
+
+    static let message = "This group can't be deleted right now. Benah's team is looking at something in it. You can delete it once that's done."
+
+    /// Before a host deletes a group. If it can't be read, the delete goes on and the rules decide.
+    static func ensureCanDelete(_ groupId: String, store: DataStore) async throws {
+        if (try? await store.get(GroupHold.self, at: FirestorePath.groupHold(groupId))) != nil {
+            throw GroupHoldError.held
+        }
+    }
+}
+
+enum GroupHoldError: LocalizedError {
+    case held
+    var errorDescription: String? { GroupHold.message }
+}
+
 /// Someone deleted their account (29 Dec, Sarah): only the name and when, for admins, so a
 /// report about them makes sense. Shown for 30 days, then removed. Id = their user id.
 struct DeletedAccount: Codable, Identifiable, Hashable, Sendable {

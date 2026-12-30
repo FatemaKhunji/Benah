@@ -133,9 +133,9 @@ struct AdminManageView: View {
                 let paused = isOn(module)
                 HStack(spacing: Space.s12) {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(module.tint)
+                        .fill(module.homeTint)
                         .frame(width: 36, height: 36)
-                        .overlay { BenahIconView(module.icon, size: 18).foregroundStyle(module.color) }
+                        .overlay { BenahIconView(module.icon, size: 18).foregroundStyle(module.homeText) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(module.displayName)
                             .benahFont(.bodyMStrong)
@@ -493,8 +493,9 @@ struct AdminPauseSheet: View {
     /// One or both (a toggle as a card): filled navy icon when it's on.
     private func pickCard(_ title: String, icon: String, detail: String? = nil, isOn: Bool,
                           action: @escaping () -> Void) -> some View {
-        let color = module.color
-        let tint = module.tint
+        // The same shades as the Home cards (30 Dec, Sarah).
+        let color = module.homeText
+        let tint = module.homeTint
         return Button(action: action) {
             VStack(spacing: Space.s8) {
                 Image(systemName: icon)

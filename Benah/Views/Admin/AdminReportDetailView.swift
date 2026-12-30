@@ -144,9 +144,9 @@ struct AdminReportDetailView: View {
                 } label: {
                     HStack(spacing: Space.s12) {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(group.module.tint)
+                            .fill(group.module.homeTint)
                             .frame(width: 36, height: 36)
-                            .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.color) }
+                            .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.homeText) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(group.name)
                                 .benahFont(.bodyMStrong)

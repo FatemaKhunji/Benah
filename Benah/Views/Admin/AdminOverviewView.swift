@@ -353,8 +353,8 @@ private struct StatTile: View {
     var module: Module? = nil
     var tone: BadgeTone? = nil
 
-    private var fg: Color { module?.color ?? tone?.foreground ?? Color.benah.brandNavy }
-    private var bg: Color { module?.tint ?? tone?.background ?? Color.benah.brandNavyTint }
+    private var fg: Color { module?.homeText ?? tone?.foreground ?? Color.benah.brandNavy }
+    private var bg: Color { module?.homeTint ?? tone?.background ?? Color.benah.brandNavyTint }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -559,11 +559,11 @@ private struct ReportRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(report.module?.tint ?? Color.benah.dangerTint)
+                .fill(report.module?.homeTint ?? Color.benah.dangerTint)
                 .frame(width: 40, height: 40)
                 .overlay {
                     BenahIconView(report.module?.icon ?? .flag, size: 18)
-                        .foregroundStyle(report.module?.color ?? Color.benah.danger)
+                        .foregroundStyle(report.module?.homeText ?? Color.benah.danger)
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(report.reason)

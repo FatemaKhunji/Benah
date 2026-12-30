@@ -289,14 +289,14 @@ struct AdminPersonView: View {
 
     private func moduleChip(_ m: Module?, count: Int) -> some View {
         let isOn = groupFilter == m
-        let color = m?.color ?? Color.benah.brandNavy
+        let color = m?.homeText ?? Color.benah.brandNavy
         return Button { groupFilter = m } label: {
             Text("\(m?.displayName ?? "All") · \(count)")
                 .benahFont(.labelM)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
-                .background(isOn ? color : (m?.tint ?? Color.benah.brandNavyTint), in: Capsule())
+                .background(isOn ? color : (m?.homeTint ?? Color.benah.brandNavyTint), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])

@@ -173,10 +173,14 @@ struct ReportProblemView: View {
                                 }
                             }
                         }
-                        // Room so the 2 pt border isn't cut at the edges (30 Dec, Sarah).
-                        .padding(2)
+                        // Kept inside the row with room on every side, so the 2 pt border is
+                        // never cut, even on the small iPhone (30 Dec, Sarah).
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 4)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        .listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2))
                     } header: {
                         Text(mine.contains { $0.status == .open } ? "Report something else" : "What's it about?")
                     }
@@ -321,7 +325,7 @@ struct ReportProblemView: View {
                     .foregroundStyle(off ? Color.benah.textTertiary : Color.benah.textPrimary)
                 if let note { StatusBadge(note, tone: .warning, showsDot: false) }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, Space.s16)
             .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {

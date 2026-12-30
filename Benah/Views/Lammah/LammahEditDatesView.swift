@@ -60,7 +60,7 @@ struct LammahEditDatesView: View {
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     LammahCalendar(month: $month,
-                                   isEnabled: { $0 >= BenahTime.today },
+                                   isEnabled: { $0 > BenahTime.today || ($0 == BenahTime.today && picked[$0] != nil) },
                                    isSelected: { picked[$0] != nil },
                                    onTap: { toggle($0) })
                     if !picked.isEmpty {

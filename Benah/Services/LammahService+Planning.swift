@@ -261,14 +261,16 @@ extension LammahService {
                 let body: String
                 switch lammah.datePlan {
                 case _ where lammah.hasNoWorkableTime:
-                    title = "No good time in \(lammah.title)"
+                    title = lammah.nobodyMatches ? "No date or time matches in \(lammah.title)"
+                        : "No good time in \(lammah.title)"
                     body = "Edit the free days to offer better options."
                 case .draw:
                     title = "It's a draw in \(lammah.title)"
                     body = lammah.canVoteOnDraw ? "Choose a date or open a vote." : "Choose a date or edit the free days."
                 case .timeClash(let day):
-                    title = "The times don't match in \(lammah.title)"
-                    body = "Everyone is free on \(day.lammahShortDay), but not at the same time."
+                    let text = lammah.timeClashText(on: day)
+                    title = "\(text.title) in \(lammah.title)"
+                    body = text.message
                 default:
                     title = "Everyone shared their days"
                     body = "No day suits everyone yet. Check the days for \(lammah.title)."
@@ -408,7 +410,7 @@ extension LammahService {
             guard !lammah.hasNoWorkableTime else { throw LammahError.invalid("No time works well. Edit the free days.") }
             let leftOut = lammah.membersWithNone(of: lammah.availabilityDrawDays)
             lammah.movedOnWithoutIds = leftOut.isEmpty ? nil : leftOut
-            lammah.confirmDay(day)
+            lammah.confirmDay(day, parts: lammah.leadingParts(on: day))
         }
         await notifyDateSet(day, lammah: lammah)
     }
@@ -527,7 +529,7 @@ extension LammahService {
             id != myId && (before?.availability[id] ?? []).contains { gone.contains(BenahTime.startOfDay($0.day)) }
         }
         if !adding.isEmpty {
-            await notify(lammah.memberIds, kind: .reminder, title: "\(me.firstName) added more free dates",
+            await notify(lammah.participantIds, kind: .reminder, title: "\(me.firstName) added more free dates",
                          body: "Look at the new days for \(lammah.title) and add the ones you're free.",
                          lammah: lammah, reminder: .availability)
         } else if !affected.isEmpty {
@@ -575,7 +577,7 @@ extension LammahService {
             if !collecting { lammah.stage = .dateVote }
         }
         if lammah.stage == .collectingAvailability {
-            await notify(lammah.memberIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
+            await notify(lammah.participantIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
                          body: "Pick the days you're free again.", lammah: lammah, reminder: .availability)
         } else {
             await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",
@@ -646,7 +648,7 @@ extension LammahService {
                          body: next, lammah: lammah)
         } else if !lammah.dateVoteTieDays.isEmpty {
             // Tied: only the host is told, because only the host chooses.
-            let days = lammah.dateVoteTieDays.map(\.lammahShortDay).joined(separator: " and ")
+            let days = lammah.dateVoteTieDays.map { lammah.dayAndTime($0) }.joined(separator: " and ")
             await notify([lammah.hostId], kind: .voteResults, title: "It's a tie in \(lammah.title)",
                          body: "\(days) have the same votes. Choose one.", lammah: lammah)
         }
@@ -662,7 +664,7 @@ extension LammahService {
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .dateVote,
                   lammah.dateVoteTieDays.map(BenahTime.startOfDay).contains(day) else { throw LammahError.wrongStage }
-            lammah.confirmDay(day)
+            lammah.confirmDay(day, parts: lammah.leadingParts(on: day))
         }
         await notifyDateSet(day, lammah: lammah)
     }

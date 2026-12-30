@@ -205,7 +205,8 @@ struct CreateLammahFlow: View {
 
     // MARK: - Step · Pick dates (people first)
 
-    private func isFuture(_ day: Date) -> Bool { day >= BenahTime.today }
+    /// The host offers days from tomorrow on: today can't be picked.
+    private func isFuture(_ day: Date) -> Bool { day > BenahTime.today }
 
     private var pickDatesStep: some View {
         VStack(alignment: .leading, spacing: Space.s16) {

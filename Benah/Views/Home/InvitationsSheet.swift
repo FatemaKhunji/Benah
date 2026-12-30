@@ -154,8 +154,6 @@ struct InvitationCardLayout: View {
     let title: String
     let details: [String]
     var showsModule = true
-    /// What it is about, in the host's words (Lammah). Empty = not shown.
-    var about = ""
     let busy: Bool
     /// Opens the invitation's own page. Nil = the card doesn't open.
     var onOpen: (() -> Void)?
@@ -215,12 +213,6 @@ struct InvitationCardLayout: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             top
-            if !about.isEmpty {
-                Text(about)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             HStack(spacing: Space.s8) {
                 Button("Decline", action: onDecline)
                     .buttonStyle(.benah(.destructive))
@@ -329,7 +321,6 @@ private struct LammahInvitationCard: View {
         InvitationCardLayout(module: .lammah, title: lammah.title,
                              details: [lammah.dateRangeText, "Hosted by \(hostName)"].compactMap { $0 },
                              showsModule: showsModule,
-                             about: lammah.description,
                              busy: busy,
                              onOpen: onOpen,
                              onDecline: { confirmDecline = true },

@@ -354,7 +354,7 @@ struct LammahDateVoteView: View {
             Button { tiePick = day } label: {
                 HStack(spacing: Space.s12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(day.lammahShortDay)
+                        Text(lammah.dayAndTime(day))
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
                         Text(out.isEmpty ? "Suits everyone" : "Not confirmed by \(names.list(out, firstNamesOnly: true))")
@@ -377,6 +377,8 @@ struct LammahDateVoteView: View {
         Button {
             if let myId, let day = tiePick, lammah.dayDoesNotSuit(myId, day) {
                 unsuitable = .day(day, confirm: "Choose") { await choose() }
+            } else if let myId, let day = tiePick, let part = lammah.missedTime(myId, on: day) {
+                unsuitable = .time(part, confirm: "Choose") { await choose() }
             } else {
                 Task { await choose() }
             }
@@ -421,8 +423,7 @@ struct LammahDateVoteView: View {
 
     /// "Fri 11 Dec" over its time, e.g. "Night".
     private func optionText(_ day: Date) -> some View {
-        let shared = lammah.sharedParts(on: day)
-        let parts = shared.isEmpty ? lammah.offeredParts(on: day) : shared
+        let parts = lammah.leadingParts(on: day)
         return VStack(alignment: .leading, spacing: 2) {
             Text(day.lammahShortDay)
                 .benahFont(.bodyMStrong)
@@ -552,6 +553,8 @@ struct LammahDateVoteView: View {
             showWouldTie = true
         } else if lammah.dayDoesNotSuit(myId, day) {
             unsuitable = .day(day, confirm: "Vote for it") { await cast(day) }
+        } else if let part = lammah.missedTime(myId, on: day) {
+            unsuitable = .time(part, confirm: "Vote for it") { await cast(day) }
         } else {
             await cast(day)
         }

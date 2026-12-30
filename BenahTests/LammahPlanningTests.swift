@@ -104,6 +104,44 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.hasNoWorkableTime)
     }
 
+    func testSameDaySplitBetweenTwoTimesOpensAVote() {
+        let l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.asr]),
+                                                  "c": times([1], [.isha]), "d": times([1], [.isha])])
+        XCTAssertEqual(l.timeClashDay, day(1))
+        XCTAssertEqual(l.timeOptions, [.asr, .isha])
+        XCTAssertFalse(l.hasNoWorkableTime)
+        XCTAssertTrue(l.canVoteOnTime)
+    }
+
+    func testTiedDaysCarryTheTimeThatWasPickedMost() {
+        let l = lammah(candidates: [1, 2], answers: [
+            "a": times([1], [.asr]) + times([2], [.isha]),
+            "b": times([1], [.asr]) + times([2], [.isha]),
+            "c": times([1], [.asr]) + times([2], [.dhuhr])
+        ])
+        XCTAssertEqual(l.leadingParts(on: day(1)), [.asr])
+        XCTAssertEqual(l.leadingParts(on: day(2)), [.isha])
+        XCTAssertEqual(l.missedTime("c", on: day(2)), .isha)
+        XCTAssertNil(l.missedTime("a", on: day(2)))
+    }
+
+    func testLevelTimesAreCalledADrawAndNamed() {
+        let l = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.isha])])
+        XCTAssertEqual(l.timeClashText(on: day(1)).title, "It's a draw")
+        XCTAssertTrue(l.timeClashText(on: day(1)).message.contains("\(DayPart.asr.name) and \(DayPart.isha.name)"))
+    }
+
+    func testNobodySharingADateAndTimeLeavesOnlyEditing() {
+        let days = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        XCTAssertTrue(days.nobodyMatches)
+        XCTAssertTrue(days.hasNoWorkableTime)
+        let sameDay = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.isha])])
+        XCTAssertTrue(sameDay.hasNoWorkableTime)
+        let shared = lammah(candidates: [1, 2], answers: ["a": times([1], [.asr]), "b": times([1], [.asr]),
+                                                          "c": times([2])])
+        XCTAssertFalse(shared.nobodyMatches)
+    }
+
     func testNoVoteWithMoreTiedDaysThanVoters() {
         let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
         XCTAssertFalse(two.canVoteOnDraw)

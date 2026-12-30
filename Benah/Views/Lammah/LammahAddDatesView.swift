@@ -2,7 +2,7 @@
 // Task: L5 · Edit free days
 //
 // Host only: the offered days show as selected, with how many members picked each. Tapping adds
-// or removes a day; removing one that a member picked asks first. Other answers are kept.
+// or removes a day; removing one that anyone picked (me included) asks first. Other answers are kept.
 
 import SwiftUI
 
@@ -31,7 +31,7 @@ struct LammahAddDatesView: View {
     @State private var picked: [Date: [DayPart]] = [:]
     /// Offered days I'm taking off.
     @State private var removed: Set<Date> = []
-    /// A day members picked, waiting for me to confirm.
+    /// A picked day, waiting for me to confirm.
     @State private var removal: Removal?
     @State private var month: Date = BenahTime.today
     @State private var editing: Editing?
@@ -50,11 +50,6 @@ struct LammahAddDatesView: View {
     /// Place first.
     private func pickers(on day: Date) -> [String] {
         lammah.countedPickers(on: day)
-    }
-
-    /// Who else picked it: removing a day only asks first when it isn't just my own pick.
-    private func otherPickers(on day: Date) -> [String] {
-        pickers(on: day).filter { $0 != lammah.hostId }
     }
 
     /// Offered days that stay and that someone picked.
@@ -81,7 +76,8 @@ struct LammahAddDatesView: View {
                     }
                     LammahCalendar(style: .compact,
                                    month: $month,
-                                   isEnabled: { $0 >= BenahTime.today },
+                                   // Today can't be added. If it's already offered it can still be taken off.
+                                   isEnabled: { $0 > BenahTime.today || ($0 == BenahTime.today && isOffered($0)) },
                                    isSelected: { isOffered($0) },
                                    onTap: { toggle($0) },
                                    selectedLegend: "Offered days",
@@ -139,11 +135,20 @@ struct LammahAddDatesView: View {
                 Button("Remove", role: .destructive) { removed.insert(item.day) }
                 Button("Keep it", role: .cancel) {}
             } message: { item in
-                Text("\(names.list(item.pickers, firstNamesOnly: true)) picked this day. It will be removed from their free days.")
+                Text(removalMessage(item.pickers))
             }
             .task { await names.load(lammah.participantIds, from: session.store) }
         }
         .toastHost()
+    }
+
+    /// Who loses the day if I remove it.
+    private func removalMessage(_ pickers: [String]) -> String {
+        let others = pickers.filter { $0 != lammah.hostId }
+        if others.isEmpty { return "You picked this day. It will be removed from your free days." }
+        let who = names.list(others, firstNamesOnly: true)
+        if others.count == pickers.count { return "\(who) picked this day. It will be removed from their free days." }
+        return "You and \(who) picked this day. It will be removed from your free days and theirs."
     }
 
     private var membersCard: some View {
@@ -153,7 +158,9 @@ struct LammahAddDatesView: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(pickedByMembers, id: \.self) { day in
-                HStack(alignment: .top, spacing: Space.s12) {
+                HStack(spacing: Space.s12) {
+                    LammahDayTile(day: day, isMine: lammah.availableMembers(on: day).contains(lammah.hostId))
+                        .accessibilityHidden(true)
                     Text(day.lammahShortDay)
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textPrimary)
@@ -177,10 +184,11 @@ struct LammahAddDatesView: View {
         if offered.contains(day) {
             if removed.contains(day) {
                 removed.remove(day)
-            } else if otherPickers(on: day).isEmpty {
+            } else if lammah.availableMembers(on: day).isEmpty {
                 removed.insert(day)
             } else {
-                removal = Removal(day: day, pickers: otherPickers(on: day))
+                // Anyone's pick counts, mine too.
+                removal = Removal(day: day, pickers: lammah.availableMembers(on: day))
             }
         } else if picked[day] != nil {
             picked[day] = nil

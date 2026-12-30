@@ -723,6 +723,7 @@ service cloud.firestore {
         && request.resource.data.get('paid', {}).keys().hasOnly(resource.data.participantIds)
         && (resource.data.status == 'open' || (unchanged('status') && unchanged('paid')))
         && unchanged('closeApprovals') // people agree for themselves
+        && !changed().hasAny(['payments', 'paymentEdited']) // hosts answer payments, never edit them
         && (unchanged('status') || closeAllowed())
         && reminderStampOK();
     }

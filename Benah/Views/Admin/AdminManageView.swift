@@ -86,9 +86,9 @@ struct AdminManageView: View {
             AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
         }
         .sheet(item: Binding(get: { pauseTarget.map(PauseTarget.init) }, set: { pauseTarget = $0?.module })) { target in
-            AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length, onlyNew in
+            AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length, onlyNew, wantsLonger in
                 await pause(target.module, create: create, join: join, reason: reason, note: note,
-                            length: length, onlyNew: onlyNew)
+                            length: length, onlyNew: onlyNew, wantsLonger: wantsLonger)
             }
         }
         .alert("Turn \(resumeTarget?.displayName ?? "") back on?", isPresented: Binding(
@@ -142,6 +142,12 @@ struct AdminManageView: View {
                         Text(statusText(module))
                             .benahFont(.caption)
                             .foregroundStyle(paused ? Color.benah.danger : Color.benah.textSecondary)
+                        // Super admin: another admin's pause (1 hour at most) can be made longer.
+                        if isSuperAdmin, let p = status.pause(module), p.isActive(),
+                           p.byId != session.currentUser?.id {
+                            AdminExtendPauseMenu(module: module, isRequest: p.wantsLonger)
+                                .padding(.top, 4)
+                        }
                     }
                     Spacer()
                     Button(paused ? "Turn on" : "Pause") {
@@ -227,7 +233,7 @@ struct AdminManageView: View {
     // MARK: Actions
 
     private func pause(_ module: Module, create: Bool, join: Bool, reason: PauseReason, note: String,
-                       length: PauseLength, onlyNew: Bool) async -> Bool {
+                       length: PauseLength, onlyNew: Bool, wantsLonger: Bool) async -> Bool {
         guard let service = session.adminService else { return false }
         guard await AdminService.confirmWithFaceID("Pause \(module.displayName)") else {
             error = AdminError.notConfirmed.errorDescription
@@ -237,8 +243,10 @@ struct AdminManageView: View {
         defer { isWorking = false }
         do {
             try await service.setPause(module, create: create, join: join, reason: reason, note: note,
-                                       length: length, isSuperAdmin: isSuperAdmin, onlyNew: onlyNew)
+                                       length: length, isSuperAdmin: isSuperAdmin, onlyNew: onlyNew,
+                                       wantsLonger: wantsLonger)
             done = "\(module.displayName) is paused. Members see why on that tab."
+                + (wantsLonger ? " The super admin was asked to make it longer." : "")
             error = nil
             return true
         } catch {
@@ -306,7 +314,7 @@ private struct PauseTarget: Identifiable {
 struct AdminPauseSheet: View {
     let module: Module
     let isSuperAdmin: Bool
-    let onPause: (Bool, Bool, PauseReason, String, PauseLength, Bool) async -> Bool
+    let onPause: (Bool, Bool, PauseReason, String, PauseLength, Bool, Bool) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var create = true
     @State private var join = true
@@ -314,6 +322,8 @@ struct AdminPauseSheet: View {
     /// Who is stopped: only accounts newer than 7 days, or everyone (30 Dec, Sarah: its own
     /// choice, set by the reason but changeable).
     @State private var onlyNew = true
+    /// A normal admin asks the super admin to make the 1-hour pause longer.
+    @State private var wantsLonger = false
     @State private var note = ""
     @State private var length: PauseLength = .hour
     @State private var confirming = false
@@ -393,11 +403,32 @@ struct AdminPauseSheet: View {
                                ?? "Until you turn it back on",
                            icon: option == .untilEnded ? "lock" : "clock", isOn: length == option) { length = option }
             }
+            if !isSuperAdmin {
+                Button { wantsLonger.toggle() } label: {
+                    HStack(spacing: Space.s12) {
+                        Image(systemName: wantsLonger ? "checkmark.square.fill" : "square")
+                            .font(.title3)
+                            .foregroundStyle(wantsLonger ? Color.benah.brandNavy : Color.benah.textTertiary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ask the super admin for longer")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("They see it in Needs you and can make it 1 day or until they end it.")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(wantsLonger ? .isSelected : [])
+            }
         } header: {
             Text("How long?")
         } footer: {
             Text(isSuperAdmin ? "You can end it sooner from Manage."
-                              : "You can pause for 1 hour. For longer, ask the super admin.")
+                              : "You can pause for 1 hour. If it needs longer, tick the box.")
         }
         Section {
             Button("Next") { confirming = true }
@@ -484,6 +515,9 @@ struct AdminPauseSheet: View {
                          color: Color.benah.warning, tint: Color.benah.warningTint)
             AdminIconRow(icon: "clock", label: "Until",
                          value: end.map { $0.formatted(date: .omitted, time: .shortened) } ?? "You turn it back on")
+            if wantsLonger {
+                AdminIconRow(icon: "paperplane", label: "Request", value: "The super admin is asked to make it longer")
+            }
             AdminIconRow(icon: "checkmark.circle", label: "Keeps working",
                          value: "Existing groups, payments and history",
                          color: Color.benah.success, tint: Color.benah.successTint)
@@ -546,7 +580,7 @@ struct AdminPauseSheet: View {
 
     private func go() async {
         isWorking = true
-        let ok = await onPause(create, join, reason, note, length, onlyNew)
+        let ok = await onPause(create, join, reason, note, length, onlyNew, wantsLonger)
         isWorking = false
         if ok { dismiss() }
     }

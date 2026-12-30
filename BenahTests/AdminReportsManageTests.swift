@@ -341,6 +341,25 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(notices.first?.title, "Jam'iya is working again")
     }
 
+    func testAnotherAdminsPauseRequestReachesOnlyTheSuperAdmin() {
+        var status = FeatureStatus()
+        var p = ModulePause(create: true, join: false, until: base.addingTimeInterval(1800), reason: .technical,
+                            note: nil, byName: "Fatima Ahmed", startedAt: base.addingTimeInterval(-600), onlyNew: true)
+        p.byId = "fatima"
+        p.wantsLonger = true
+        status.setPause(.qattah, p)
+        XCTAssertTrue(status.pause(.qattah)?.onlyNewAccounts ?? false, "Who is its own choice, not only the reason")
+        let todos = AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status, superAdmin: true)
+        XCTAssertEqual(todos.map(\.kind), [.pauseRequest])
+        let notices = AdminNeedsYou.notices(reports: [], announcements: [], me: "sarah", now: base, features: status, superAdmin: true)
+        XCTAssertEqual(notices.first?.kind, .pauseByAdmin)
+        XCTAssertEqual(notices.first?.module, .qattah)
+        XCTAssertTrue(AdminNeedsYou.todos(reports: [], announcements: [], me: "sarah", now: base, features: status).isEmpty,
+                      "A normal admin doesn't get it")
+        XCTAssertTrue(AdminNeedsYou.notices(reports: [], announcements: [], me: "fatima", now: base, features: status, superAdmin: true).isEmpty,
+                      "Not about your own pause")
+    }
+
     func testHandlingAReportAndAQuestionOpensAll() {
         var mine = report("m"); mine.handlerId = "sarah"
         var ask = report("q"); ask.handlerId = "sarah"; ask.reason = "Test"; ask.isQuestion = true

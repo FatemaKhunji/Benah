@@ -504,6 +504,10 @@ struct ModulePause: Codable, Hashable, Sendable {
     var scope = "everyone"
     var note: String?
     var byName: String?
+    /// Who paused it, so the super admin sees another admin's pause in the bell (30 Dec).
+    var byId: String?
+    /// A normal admin (1 hour at most) asked the super admin to make it longer.
+    var wantsLonger = false
     var startedAt: Date?
     /// When it was ended (or ran out): Needs you watches for new reports for 24 hours after.
     var endedAt: Date?
@@ -533,6 +537,8 @@ struct ModulePause: Codable, Hashable, Sendable {
         scope = try c.decodeIfPresent(String.self, forKey: .scope) ?? "everyone"
         note = try c.decodeIfPresent(String.self, forKey: .note)
         byName = try c.decodeIfPresent(String.self, forKey: .byName)
+        byId = try c.decodeIfPresent(String.self, forKey: .byId)
+        wantsLonger = try c.decodeIfPresent(Bool.self, forKey: .wantsLonger) ?? false
         startedAt = try c.decodeIfPresent(Date.self, forKey: .startedAt)
         endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
     }

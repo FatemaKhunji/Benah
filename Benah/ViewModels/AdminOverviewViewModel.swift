@@ -112,15 +112,15 @@ final class AdminOverviewViewModel {
     }
 
     /// "Needs you": what this admin should look at now.
-    func todos(me: String) -> [AdminTodo] {
+    func todos(me: String, superAdmin: Bool = false) -> [AdminTodo] {
         AdminNeedsYou.todos(reports: reports, announcements: announcements, me: me, now: now(),
-                            features: FeatureFlags.shared.status)
+                            features: FeatureFlags.shared.status, superAdmin: superAdmin)
     }
 
     /// The bell's list.
-    func notices(me: String) -> [AdminNotice] {
+    func notices(me: String, superAdmin: Bool = false) -> [AdminNotice] {
         AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me, now: now(),
-                              features: FeatureFlags.shared.status)
+                              features: FeatureFlags.shared.status, superAdmin: superAdmin)
     }
 
     /// Keeps `announcements` up to date while the Overview is open (call from `.task`).

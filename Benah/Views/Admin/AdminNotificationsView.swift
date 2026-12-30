@@ -38,6 +38,13 @@ struct AdminNotificationsView: View {
                     ForEach(notices) { notice in
                         if let id = notice.reportId, let report = reports.first(where: { $0.id == id }) {
                             NavigationLink { AdminReportDetailView(report: report) } label: { row(notice) }
+                        } else if let module = notice.module {
+                            // Another admin's pause: the super admin can make it longer here.
+                            VStack(alignment: .leading, spacing: Space.s8) {
+                                row(notice)
+                                AdminExtendPauseMenu(module: module, isRequest: notice.wantsLonger)
+                                    .padding(.leading, 52)
+                            }
                         } else {
                             row(notice)
                         }
@@ -98,6 +105,7 @@ struct AdminNotificationsView: View {
         case .resolved: .check
         case .announcementEnded: .message
         case .pauseEnded: .clock
+        case .pauseByAdmin: .clock
         }
     }
 
@@ -109,6 +117,7 @@ struct AdminNotificationsView: View {
         case .resolved: Color.benah.successTint
         case .announcementEnded: Color.benah.brandNavyTint
         case .pauseEnded: Color.benah.successTint
+        case .pauseByAdmin: Color.benah.warningTint
         }
     }
 
@@ -120,6 +129,54 @@ struct AdminNotificationsView: View {
         case .resolved: Color.benah.success
         case .announcementEnded: Color.benah.brandNavy
         case .pauseEnded: Color.benah.success
+        case .pauseByAdmin: Color.benah.warning
+        }
+    }
+}
+
+/// Super admin: make a pause longer (another admin can only pause for 1 hour and may ask for
+/// more). Face ID, then saved in the action log.
+struct AdminExtendPauseMenu: View {
+    let module: Module
+    var isRequest = false
+    @Environment(AppSession.self) private var session
+    @State private var isWorking = false
+    @State private var result: String?
+    @State private var failed = false
+
+    var body: some View {
+        if let result {
+            Label(result, systemImage: failed ? "exclamationmark.triangle" : "checkmark.circle")
+                .benahFont(.caption)
+                .foregroundStyle(failed ? Color.benah.danger : Color.benah.success)
+        } else {
+            Menu {
+                Button("1 day") { Task { await extend(.day) } }
+                Button("Until I end it") { Task { await extend(.untilEnded) } }
+            } label: {
+                Label(isRequest ? "Make longer (asked)" : "Make longer", systemImage: "clock.arrow.circlepath")
+                    .benahFont(.labelM)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(Color.benah.warning)
+                    .background(Color.benah.warningTint, in: Capsule())
+            }
+            .disabled(isWorking)
+        }
+    }
+
+    private func extend(_ length: PauseLength) async {
+        guard let service = session.adminService else { return }
+        guard await AdminService.confirmWithFaceID("Make the \(module.displayName) pause longer") else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.extendPause(module, length: length)
+            failed = false
+            result = length == .untilEnded ? "Paused until you end it" : "Paused for 1 more day"
+        } catch {
+            failed = true
+            result = error.localizedDescription
         }
     }
 }

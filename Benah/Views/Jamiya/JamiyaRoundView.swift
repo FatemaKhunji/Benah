@@ -3,7 +3,7 @@
 //
 // One round that is over: whose payout it was, and what happened with each payment.
 // Opened from Turns & swaps, the Earlier rounds row and the finished page.
-// The payment rows (ShareRow) are the same ones as in Payments this round.
+// The members are in the same red, yellow and green sections as on the Jam'iya's own page.
 
 import SwiftUI
 
@@ -28,24 +28,10 @@ struct JamiyaRoundView: View {
         let shares = jamiya.ledger().shares(inRound: round)
         // A payment to check that no row shows (only if two were sent for the same share).
         let otherChecks = jamiya.paymentsToAnswer(by: myId, notIn: shares).filter { $0.round == round }
-        let opens = !otherChecks.isEmpty || shares.contains { action($0) != nil }
         ScrollView {
-            VStack(spacing: Space.s20) {
-                header
-                if !shares.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.s12) {
-                        ForEach(shares) { share in
-                            let action = action(share)
-                            ShareRow(jamiya: jamiya, share: share, myId: myId, isPast: true, action: action, keepsArrowSpace: opens) {
-                                open(action, share)
-                            }
-                        }
-                        ForEach(otherChecks) { payment in
-                            PaymentToCheckRow(jamiya: jamiya, payment: payment, myId: myId) { sheet = .payment(payment) }
-                        }
-                    }
-                    .benahCard()
-                }
+            VStack(spacing: Space.s16) {
+                card(shares)
+                sections(shares, otherChecks)
             }
             .padding(Space.s20)
         }
@@ -53,25 +39,59 @@ struct JamiyaRoundView: View {
         .benahScreenBackground()
         .navigationTitle("Round \(round)")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya], myId: myId)
         .keepsUpToDate($jamiya)
     }
 
-    private var header: some View {
-        let receiver = jamiya.recipient(ofRound: round)
-        return VStack(spacing: 2) {
-            Text(jamiya.longMonth(ofRound: round)).benahFont(.captionStrong).foregroundStyle(Color.benah.textSecondary)
-            Text(jamiya.payout.formatted())
-                .benahFont(.amountXL).foregroundStyle(Color.benah.textPrimary)
-                .lineLimit(1).minimumScaleFactor(0.6)
-            Text("to \(receiver == myId ? "you" : receiver.map(names.name) ?? "–")")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+    /// Like the card of a running Jam'iya.
+    private func card(_ shares: [JamiyaShare]) -> some View {
+        let receiver = jamiya.recipient(ofRound: round).map { MemberNames.shared.display($0, me: myId) } ?? "–"
+        let done = shares.filter(\.isSettledForReceiver).count
+        return JamiyaCardFace(amount: jamiya.payout, caption: "to \(receiver)",
+                              progress: CardProgress(done: shares.isEmpty ? 1 : done, total: max(shares.count, 1),
+                                                     left: shares.isEmpty ? "" : "\(done) of \(shares.count) settled",
+                                                     right: "\(jamiya.monthlyContribution.short) each")) {
+            CardPillView(text: jamiya.longMonth(ofRound: round), icon: .calendar)
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+        .background { JamiyaCardBack(opened: 1) }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Red, yellow and green, like the members on the Jam'iya's own page.
+    @ViewBuilder private func sections(_ shares: [JamiyaShare], _ otherChecks: [JamiyaPayment]) -> some View {
+        let rows = shares.map { share in
+            (share: share, mark: MemberPaymentMark(share, toCheck: share.waitingPayment.map { jamiya.canAnswer($0, by: myId) } ?? false))
+        }
+        // One arrow anywhere: every row keeps the space, so all the marks line up.
+        let opens = !otherChecks.isEmpty || rows.contains { action($0.share) != nil }
+        ForEach(MemberPaymentMark.Section.allCases, id: \.self) { section in
+            let items = rows.filter { $0.mark.section == section }
+            let checks = section == .pending ? otherChecks : []
+            if !items.isEmpty || !checks.isEmpty {
+                VStack(spacing: Space.s16) {
+                    ForEach(checks) { payment in
+                        let name = names.name(payment.payerId)
+                        MemberPaymentRow(name: name, avatarName: name, mark: .check, spoken: "To check",
+                                         hint: "Opens the payment") { sheet = .payment(payment) }
+                    }
+                    ForEach(items, id: \.share.id) { row($0.share, $0.mark, opens: opens) }
+                }
+                .benahCard()
+            }
+        }
+    }
+
+    private func row(_ share: JamiyaShare, _ mark: MemberPaymentMark, opens: Bool) -> some View {
+        let line = ShareLine(share, in: jamiya, me: myId, isPast: true, name: names.name)
+        let action = action(share)
+        // The amount is the same for everyone and on the card.
+        let detail = line.detail == jamiya.monthlyContribution.formatted() || line.detail == mark.note ? nil : line.detail
+        return MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId), mark: mark,
+                                spoken: "\(line.spoken ?? line.badge), \(line.detail)", detail: detail,
+                                keepsArrowSpace: opens, hint: action?.opensHint ?? "",
+                                open: action.map { action in { open(action, share) } })
     }
 
     private func action(_ share: JamiyaShare) -> JamiyaShare.Action? {
@@ -171,74 +191,15 @@ struct ShareLine: Equatable {
     }
 }
 
-/// One member's payment: in Payments this round and in a round that is over.
-struct ShareRow: View {
-    let jamiya: Jamiya
-    let share: JamiyaShare
-    let myId: String?
-    var isPast = false
-    /// What a tap opens. Nil: nothing, and no arrow.
-    let action: JamiyaShare.Action?
-    /// Another row in the list has an arrow: keep its space, so the badges line up.
-    let keepsArrowSpace: Bool
-    /// Inside SwipeActionsRow, which handles the tap: a Button here would also open on a swipe.
-    var swipes = false
-    let open: () -> Void
-
-    private var hint: String {
-        switch action {
+extension JamiyaShare.Action {
+    /// What a tap on the row does, for VoiceOver.
+    var opensHint: String {
+        switch self {
         case .payment: "Opens the payment"
         case .debt: "Opens this debt"
         case .cover: "Opens covering this payment"
         case .receive: "Opens this payment, to say you got it in cash"
-        case nil: ""
         }
-    }
-
-    var body: some View {
-        let names = MemberNames.shared
-        let line = ShareLine(share, in: jamiya, me: myId, isPast: isPast, name: names.name)
-        let row = HStack(spacing: Space.s8) {
-            MemberRow(name: names.you(share.memberId, me: myId), detail: line.detail, badge: line.badge, badgeTone: line.tone,
-                      badgeSpoken: line.spoken, avatarName: names.name(share.memberId), detailMethod: line.method)
-                .padding(.vertical, 2)
-            if action != nil || keepsArrowSpace { RowArrow().opacity(action == nil ? 0 : 1) }
-        }
-        .contentShape(Rectangle())
-        if action == nil {
-            row
-        } else if swipes {
-            row.accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint(hint)
-                .accessibilityAction { open() }
-        } else {
-            Button(action: open) { row }.buttonStyle(.plain).accessibilityHint(hint)
-        }
-    }
-}
-
-/// A payment waiting for my answer. Tap to check it.
-struct PaymentToCheckRow: View {
-    let jamiya: Jamiya
-    let payment: JamiyaPayment
-    let myId: String?
-    let open: () -> Void
-
-    var body: some View {
-        let names = MemberNames.shared
-        let whom = payment.receiverId == myId ? "you" : names.firstName(payment.receiverId)
-        Button(action: open) {
-            HStack(spacing: Space.s8) {
-                MemberRow(name: names.name(payment.payerId), detail: "Paid \(whom) \(jamiya.monthlyContribution.formatted())",
-                          badge: "To check", badgeTone: .warning)
-                    .padding(.vertical, 2)
-                RowArrow()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens the payment")
     }
 }
 
@@ -249,13 +210,15 @@ struct RowArrow: View {
     }
 }
 
-/// A round in a list: "Round 2 · Jan 2027", who received it, and what is still open.
+/// A round in a list: who received it, "Round 2 · Jan 2027", and a mark. Words only for what is still open.
 struct RoundRow: View {
     let jamiya: Jamiya
     let round: Int
     let myId: String
     /// The finished page lists my debts above the rounds: the rows don't repeat them.
     var showsMyDebts = true
+    /// Another round in the list can be opened.
+    var keepsArrowSpace = true
     let open: () -> Void
 
     private var badge: (text: String, tone: BadgeTone) {
@@ -284,24 +247,24 @@ struct RoundRow: View {
         // From before payments were recorded: there is nothing to open.
         let opens = jamiya.hasRecord(ofRound: round)
         let receiver = jamiya.recipient(ofRound: round)
-        Button(action: open) {
-            HStack(spacing: Space.s8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(jamiya.roundText(round)).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text("To \(receiver == myId ? "you" : receiver.map(MemberNames.shared.name) ?? "–")")
-                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: Space.s8)
-                StatusBadge(badge.text, tone: badge.tone).lineLimit(1).fixedSize()
-                RowArrow().opacity(opens ? 1 : 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .allowsHitTesting(opens)
-        .accessibilityElement(children: .combine)
+        let badge = badge, name = receiver.map { MemberNames.shared.name($0) } ?? "–"
+        let isSettled = badge.tone == .success
+        return MarkRow(name: receiver == myId ? "You" : name, avatarName: name, detail: jamiya.roundText(round),
+                    note: isSettled ? nil : badge.text, noteColor: badge.tone == .danger ? Color.benah.danger : Color.benah.textSecondary,
+                    mark: mark(badge.tone), spoken: "", keepsArrowSpace: keepsArrowSpace, open: opens ? open : nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(jamiya.roundText(round)), to \(receiver == myId ? "you" : name), \(badge.text)")
         .accessibilityAddTraits(opens ? .isButton : [])
         .accessibilityHint(opens ? "Opens this round" : "")
+    }
+
+    private func mark(_ tone: BadgeTone) -> RoundMark {
+        let yellow = MemberPaymentMark.check
+        switch tone {
+        case .success: return RoundMark(icon: .check, fill: Color.benah.success, sign: Color.benah.bgSurface)
+        case .danger: return RoundMark(fill: Color.benah.danger, sign: Color.benah.bgSurface)
+        // Sent, or waiting for an answer.
+        default: return RoundMark(icon: badge.text.hasSuffix("unpaid") ? nil : .clock, fill: yellow.fill, sign: yellow.sign)
+        }
     }
 }

@@ -161,7 +161,7 @@ final class AdminReportsManageTests: XCTestCase {
         var appeal = report("a"); appeal.reason = ReportReason.appeal
         XCTAssertTrue(appeal.isAppeal)
         XCTAssertEqual(AdminReportsView.shown([appeal, report("b")], tab: .all, topic: .appeal, me: "").map(\.id), ["a"])
-        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Reason: Didn't pay twice")
+        XCTAssertEqual(AdminService.appealReason("Kept: Didn't pay twice"), " Note from the team: Didn't pay twice")
         XCTAssertEqual(AdminService.appealReason("Restriction kept"), "")
     }
 
@@ -261,8 +261,10 @@ final class AdminReportsManageTests: XCTestCase {
 
     // MARK: Remind the host
 
-    func testRemindTheHostOnlyForPaymentReportsOnce() {
-        var paid = report("p"); paid.reason = ReportReason.paidNotConfirmed
+    func testRemindTheHostOnlyForAWrongAmountOnce() {
+        var unconfirmed = report("u"); unconfirmed.reason = ReportReason.paidNotConfirmed
+        XCTAssertFalse(AdminService.canRemindHost(unconfirmed, hostId: "host"), "The receiver answers, not the host")
+        var paid = report("p"); paid.reason = ReportReason.wrongAmount
         XCTAssertTrue(AdminService.canRemindHost(paid, hostId: "host"))
         XCTAssertFalse(AdminService.canRemindHost(paid, hostId: paid.reporterId), "The host reported it")
         paid.hostRemindedAt = base

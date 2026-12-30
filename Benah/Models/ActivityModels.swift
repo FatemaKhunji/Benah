@@ -96,6 +96,18 @@ struct InviteReminder: Codable, Identifiable, Hashable, Sendable {
     var sentBy: String
 }
 
+/// When a member was last reminded to pay: jamiyas/{id}/paymentReminders/{memberId}. The host and
+/// whoever is owed share it, so the member gets one an hour at most. Server time, like above.
+struct PaymentReminder: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var lastSentAt: Date
+    var sentBy: String
+    /// The round it's about, so the rules can check that the sender is owed for it.
+    var round: Int
+    /// The payment that covered this member, when the sender is owed because of that.
+    var coverId: String? = nil
+}
+
 /// One signed-in device: users/{uid}/devices/{deviceId}. Several per account.
 /// `pushToken` stays nil until remote push is turned on (paid Apple account + APNs key,
 /// see docs/remote-push). Removed when the person signs out on that device.
@@ -127,6 +139,10 @@ struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
     /// Cash only: the host who recorded it (the payer is the member who paid them).
     var recordedBy: String? = nil
+    /// Paid outside Benah: the BenefitPay or bank reference the payer typed.
+    var reference: String? = nil
+    /// A small photo of the payment (base64 JPEG), kept with the record.
+    var screenshotBase64: String? = nil
 }
 
 /// "Report a problem" from the group menu, handled by an administrator.

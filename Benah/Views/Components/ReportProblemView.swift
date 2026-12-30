@@ -29,9 +29,27 @@ struct ReportProblemView: View {
     @State private var mine: [Report] = []
 
     private var names: MemberNames { MemberNames.shared }
-    /// One open report at a time, so the same problem isn't sent again and again: per group
-    /// from the group's menu, per payment from a payment's details.
-    private var openOne: Report? { mine.first { $0.status == .open && $0.paymentId == payment?.id } }
+    /// From a payment's details: one open report per payment, so it isn't sent again and again.
+    private var openOne: Report? {
+        guard payment != nil else { return nil }
+        return mine.first { $0.status == .open && $0.paymentId == payment?.id }
+    }
+    /// From the group's menu (29 Dec, Sarah): one open report per person, and one about the
+    /// group itself. So a member can report Ali and then Sara straight away, but not Ali twice.
+    private func isReported(_ personId: String) -> Bool {
+        mine.contains { $0.status == .open && $0.paymentId == nil && $0.aboutUserId == personId }
+    }
+    private var groupIsReported: Bool {
+        mine.contains { $0.status == .open && $0.paymentId == nil && $0.aboutUserId == nil }
+    }
+    /// The people who can still be reported now.
+    private var reportable: [String] { others.filter { !isReported($0) } }
+    /// Open reports first, then the newest done ones (3 rows at least).
+    private var shownReports: [Report] {
+        let open = mine.filter { $0.status == .open }
+        let done = mine.filter { $0.status != .open }
+        return open + done.prefix(max(0, 3 - open.count))
+    }
 
     /// `reason` and `details` ("Tell us more") are only what the form starts with. Both can be changed.
     init(groupId: String, groupName: String, module: Module? = nil, memberIds: [String] = [],
@@ -49,6 +67,9 @@ struct ReportProblemView: View {
     enum Target: Hashable { case group, person }
     @State private var target: Target?
     @State private var isWaiting = false
+    /// The host made the group, so they report people in it, not the group (29 Dec, Sarah).
+    @State private var hostId: String?
+    private var iAmHost: Bool { hostId != nil && hostId == session.currentUser?.id }
 
     /// Payments only come up where money moves now: a running Jam'iya, or a Qattah.
     private var hasMoney: Bool {
@@ -72,26 +93,31 @@ struct ReportProblemView: View {
     private var asksWho: Bool {
         !others.isEmpty && (payment == nil ? target == .person : ReportReason.isAboutPerson(reason))
     }
+    /// "Something else" must say what happened; the other reasons explain themselves.
+    private var needsDetails: Bool { reason == ReportReason.other }
+    private var hasDetails: Bool { !details.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSend: Bool {
-        !reason.isEmpty && !isSending
+        !reason.isEmpty && !isSending && (!needsDetails || hasDetails)
             && (!asksWho || aboutId != nil || (payment != nil && !ReportReason.needsPerson(reason)))
     }
+    /// A person report: the reasons open once they've chosen who.
+    private var mustChooseWho: Bool { payment == nil && target == .person && !others.isEmpty && aboutId == nil }
 
     var body: some View {
         NavigationStack {
             Form {
                 if !mine.isEmpty {
                     Section {
-                        // The newest 3 are enough; older ones are in the past.
-                        ForEach(mine.prefix(3)) { ReportProgressRow(report: $0) }
+                        ForEach(shownReports) { ReportProgressRow(report: $0) }
                     } header: {
-                        Text(mine.count == 1 ? "Your report" : "Your reports")
+                        Text(shownReports.count == 1 ? "Your report" : "Your reports")
                     } footer: {
                         if openOne != nil {
-                            Text("You can send another report once this one is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
+                            Text("You can report this payment again once this report is dealt with. If it's urgent, add to it in Profile → Q&A → Ask a question.")
                         }
                     }
                 }
+                // The updates stay on top, and a new report can still be sent below them.
                 if openOne == nil { form }
             }
             .navigationTitle("Report a problem")
@@ -104,9 +130,21 @@ struct ReportProblemView: View {
             .task {
                 await names.load(memberIds, from: session.store)
                 await loadMine()
-                if module == .jamiya, payment == nil,
-                   let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
-                    isWaiting = j.status == .waiting
+                if payment == nil {
+                    switch module {
+                    case .jamiya:
+                        if let j = try? await session.store.get(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(groupId)") {
+                            isWaiting = j.status == .waiting
+                            hostId = j.hostId
+                        }
+                    case .lammah:
+                        hostId = (try? await session.store.get(Lammah.self, at: "\(FirestorePath.lammahs)/\(groupId)"))?.hostId
+                    case .qattah:
+                        hostId = (try? await session.store.get(Qattah.self, at: "\(FirestorePath.qattahs)/\(groupId)"))?.hostId
+                    case nil:
+                        break
+                    }
+                    if iAmHost { target = .person }
                 }
             }
         }
@@ -114,22 +152,35 @@ struct ReportProblemView: View {
 
     /// The reasons, who it's about, details and Send.
     @ViewBuilder private var form: some View {
-                if payment == nil {
+                // Said first, in one line: the group never knows.
+                Section {
+                    Label("Anonymous to the group. They won't know you reported it.", systemImage: "eye.slash")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                // Two buttons with icons (29 Dec, Sarah). A host only reports people.
+                if payment == nil, !iAmHost {
                     Section {
-                        choiceRow("The group", isOn: target == .group) {
-                            if target != .group { target = .group; reason = ""; aboutId = nil }
-                        }
-                        if !others.isEmpty {
-                            choiceRow("A person in it", isOn: target == .person) {
-                                if target != .person { target = .person; reason = "" }
+                        HStack(spacing: Space.s12) {
+                            choiceCard("The group", icon: "person.3", isOn: target == .group,
+                                       note: groupIsReported ? "Already reported" : nil) {
+                                if target != .group { target = .group; reason = ""; aboutId = nil }
+                            }
+                            if !others.isEmpty {
+                                choiceCard("A person in it", icon: "person", isOn: target == .person,
+                                           note: reportable.isEmpty ? "All reported" : nil) {
+                                    if target != .person { target = .person; reason = ""; aboutId = nil }
+                                }
                             }
                         }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
                     } header: {
-                        Text("What's it about?")
+                        Text(mine.contains { $0.status == .open } ? "Report something else" : "What's it about?")
                     }
                 }
 
-                if asksWho {
+                if payment == nil, target == .person, !others.isEmpty {
                     Section {
                         ForEach(others, id: \.self) { id in
                             memberRow(id)
@@ -137,44 +188,104 @@ struct ReportProblemView: View {
                     } header: {
                         Text("Who is it about?")
                     } footer: {
-                        Text("They aren't told who reported them.")
+                        Text("You can report each person once at a time. Once their report is dealt with, you can report them again. They aren't told who reported them.")
                     }
                 }
 
+                // The reasons as a list with arrows (like Instagram's): each opens
+                // "Tell us more", where the report is sent.
                 if !reasons.isEmpty {
                     Section {
                         ForEach(reasons, id: \.self) { item in
-                            choiceRow(item, isOn: reason == item) {
-                                reason = item
-                                if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+                            NavigationLink {
+                                detailsPage(item)
+                            } label: {
+                                HStack(spacing: Space.s12) {
+                                    let look = ReasonLook(item)
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(mustChooseWho ? Color.benah.bgSunken : look.tint)
+                                        .frame(width: 36, height: 36)
+                                        .overlay {
+                                            Image(systemName: look.icon)
+                                                .foregroundStyle(mustChooseWho ? Color.benah.textTertiary : look.color)
+                                        }
+                                    Text(item)
+                                        .benahFont(.bodyM)
+                                        .foregroundStyle(mustChooseWho ? Color.benah.textTertiary : Color.benah.textPrimary)
+                                }
                             }
+                            .disabled(mustChooseWho)
                         }
                     } header: {
                         Text("What's wrong?")
+                    } footer: {
+                        if mustChooseWho { Text("Choose who it's about first.") }
                     }
                 }
+    }
 
+    /// The last step: what they chose, who (from a payment, when it's about a person), a box
+    /// (required for "Something else") and Send.
+    private func detailsPage(_ item: String) -> some View {
+        Form {
+            Section {
+                Text(item)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+            } header: {
+                Text("You're reporting")
+            }
+
+            if payment != nil, ReportReason.isAboutPerson(item), !others.isEmpty {
                 Section {
-                    TextField("Tell us more (optional)", text: $details, axis: .vertical)
-                        .lineLimit(3...6)
+                    ForEach(others, id: \.self) { id in memberRow(id) }
+                } header: {
+                    Text("Who is it about?")
                 } footer: {
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        Text("A Benah administrator will look at it. Its progress shows here, under Report a problem. \(groupName) won't see who reported it.")
-                        if let payment {
-                            Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
-                        }
-                    }
+                    Text("They aren't told who reported them.")
                 }
+            }
 
-                Section {
-                    Button { Task { await send() } } label: {
-                        if isSending { ProgressView() } else { Text("Send report") }
-                    }
-                    .buttonStyle(.benah(.destructive))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .disabled(!canSend)
+            Section {
+                NoteField(placeholder: item == ReportReason.other ? "Tell us what happened" : "Anything else? (optional)",
+                          text: $details)
+                // The same words the admin uses in a warning (29 Dec, Sarah). Still editable.
+                let suggestions = AdminNoteTemplates.forMember(reason: item)
+                if !suggestions.isEmpty {
+                    AdminReasonMenu(note: $details, reasons: suggestions, title: "Choose what happened")
                 }
+            } header: {
+                Text(item == ReportReason.other ? "What happened?" : "Tell us more")
+            } footer: {
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    if item == ReportReason.other {
+                        Text("Write a few words so the Benah team knows what it's about.")
+                    }
+                    Text("A Benah administrator will look at it. Its progress shows under Report a problem.")
+                    if let payment {
+                        Text("Benah's team will see this payment\(payment.hasProof ? " and its screenshot" : "").")
+                    }
+                }
+            }
+
+            Section {
+                Button { Task { await send() } } label: {
+                    if isSending { ProgressView() } else { Text("Send report") }
+                }
+                .buttonStyle(.benah(.destructive))
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .disabled(!canSend)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .benahScreenBackground()
+        .navigationTitle("Tell us more")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if reason != item { reason = item; details = "" }
+            if payment != nil, !ReportReason.isAboutPerson(item) { aboutId = nil }
+        }
     }
 
     /// Reads my own reports (the rules let me read only mine) and keeps this group's.
@@ -188,33 +299,57 @@ struct ReportProblemView: View {
                   .sorted { $0.createdAt > $1.createdAt }
     }
 
-    private func choiceRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: Space.s12) {
-                RadioMark(isOn: isOn)
-                Text(title).foregroundStyle(Color.benah.textPrimary)
-                Spacer()
+    /// "The group" / "A person in it" as a card button with an icon. With a note
+    /// ("Already reported") it can't be chosen.
+    private func choiceCard(_ title: String, icon: String, isOn: Bool, note: String? = nil,
+                            action: @escaping () -> Void) -> some View {
+        let off = note != nil
+        return Button(action: action) {
+            VStack(spacing: Space.s8) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(off ? Color.benah.textTertiary : isOn ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                    .frame(width: 48, height: 48)
+                    .background(off ? Color.benah.bgSunken : isOn ? Color.benah.brandNavy : Color.benah.brandNavyTint,
+                                in: Circle())
+                Text(title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(off ? Color.benah.textTertiary : Color.benah.textPrimary)
+                if let note { StatusBadge(note, tone: .warning, showsDot: false) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Space.s16)
+            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isOn && !off ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: isOn && !off ? 2 : 1)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(off)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// A member with their initials picture, like the payments list and the admin's page.
+    /// Someone with an open report from me (from the group's menu) shows "Already reported".
     private func memberRow(_ id: String) -> some View {
-        Button { aboutId = id } label: {
+        let taken = payment == nil && isReported(id)
+        return Button { aboutId = id } label: {
             HStack(spacing: Space.s12) {
-                RadioMark(isOn: aboutId == id)
+                RadioMark(isOn: aboutId == id && !taken)
                 AvatarView(initials: names.name(id).initials)
+                    .opacity(taken ? 0.5 : 1)
                 Text(names.name(id))
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                    .foregroundStyle(taken ? Color.benah.textTertiary : Color.benah.textPrimary)
                 Spacer()
+                if taken { StatusBadge("Already reported", tone: .warning, showsDot: false) }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(taken)
         .accessibilityAddTraits(aboutId == id ? .isSelected : [])
     }
 
@@ -252,6 +387,29 @@ struct ReportProblemView: View {
     }
 }
 
+/// An icon and a colour for each reason, so the list is quick to scan: red for scams,
+/// orange for money, blue for information, purple for behaviour, grey for anything else.
+struct ReasonLook {
+    let icon: String
+    let color: Color
+    let tint: Color
+
+    init(_ reason: String) {
+        switch reason {
+        case ReportReason.fakeGroup, ReportReason.fakeProof:
+            (icon, color, tint) = ("exclamationmark.shield", Color.benah.danger, Color.benah.dangerTint)
+        case ReportReason.notPaying, ReportReason.wrongAmount, ReportReason.paidNotConfirmed, ReportReason.legacyPayment:
+            (icon, color, tint) = ("banknote", Color.benah.warning, Color.benah.warningTint)
+        case ReportReason.wrongInfo:
+            (icon, color, tint) = ("info.circle", Color.benah.info, Color.benah.infoTint)
+        case ReportReason.behaviour:
+            (icon, color, tint) = ("person.crop.circle.badge.exclamationmark", Color.benah.jamiya, Color.benah.jamiyaTint)
+        default:
+            (icon, color, tint) = ("ellipsis.bubble", Color.benah.textSecondary, Color.benah.bgSunken)
+        }
+    }
+}
+
 /// One of my reports as a small timeline (Sarah's sketch, 28 Dec): the reason on top, then
 /// ● Sent [date] → ● An admin is looking at it → ● Done. Steps not reached yet are grey.
 struct ReportProgressRow: View {
@@ -259,6 +417,11 @@ struct ReportProgressRow: View {
 
     private var isTaken: Bool { report.handlerId != nil || report.status == .resolved }
     private var isDone: Bool { report.status == .resolved }
+    private var aboutText: String {
+        if let name = report.aboutName, !name.isEmpty { return "About \(name)" }
+        if report.paymentId != nil { return "About a payment" }
+        return "About the group"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -269,6 +432,10 @@ struct ReportProgressRow: View {
                 Spacer(minLength: Space.s8)
                 StatusBadge(isDone ? "Done" : "Open", tone: isDone ? .success : .warning)
             }
+            // Who or what it's about (29 Dec, Sarah), so two reports with the same reason differ.
+            Label(aboutText, systemImage: report.aboutUserId != nil ? "person" : report.paymentId != nil ? "banknote" : "person.3")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
             VStack(alignment: .leading, spacing: 0) {
                 TimelineRow(isDone: true, color: Color.benah.brandNavy) {
                     HStack(spacing: Space.s8) {

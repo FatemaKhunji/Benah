@@ -14,6 +14,7 @@ struct AdminAccountsView: View {
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var model: AdminAccountsViewModel?
     @State private var search = ""
+    @State private var searchY: CGFloat = .greatestFiniteMagnitude
     /// Admins tab: show only the deactivated admins (the filter button).
     @State private var onlyDeactivated = false
 
@@ -29,9 +30,9 @@ struct AdminAccountsView: View {
                     .adminListHeaderRow()
             }
             Section {
-                AdminSearchField(text: $search, prompt: "Name, number or email")
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Space.s12, trailing: 0))
+                AdminSearchRow(text: $search, prompt: "Name, number or email", y: $searchY)
+            }
+            Section {
                 Picker("Show", selection: $filter) {
                     ForEach(AccountFilter.tabs) { option in
                         Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
@@ -88,6 +89,7 @@ struct AdminAccountsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
+        .adminStickySearch(text: $search, prompt: "Name, number or email", rowY: searchY)
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")

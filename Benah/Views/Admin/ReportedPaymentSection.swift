@@ -52,7 +52,7 @@ struct ReportedPaymentSection: View {
     }
 
     @ViewBuilder private func details(_ payment: JamiyaPayment, in jamiya: Jamiya) -> some View {
-        let receiver = names.firstName(payment.receiverId)
+        let receiver = names.name(payment.receiverId)
         VStack(alignment: .leading, spacing: 2) {
             Text("\(names.name(payment.payerId)) to \(names.name(payment.receiverId))")
                 .benahFont(.bodyMStrong)
@@ -87,6 +87,28 @@ struct ReportedPaymentSection: View {
             ProgressView().frame(maxWidth: .infinity)
         }
 
+        // Recorded again after "not received" (29 Dec, Sarah): the report shows it, and once
+        // it's confirmed the admin knows it's sorted and can close the report.
+        if let again = Self.recordedAgain(after: payment, in: jamiya) {
+            let ok = again.status == .confirmed
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ok ? "Recorded again and received"
+                         : again.status == .rejected ? "Recorded again, and not received again" : "Recorded again, waiting for an answer")
+                        .benahFont(.bodyMStrong)
+                    Text(ok ? "\(names.name(again.answeredBy ?? again.receiverId)) confirmed it on \((again.answeredAt ?? again.sentAt).formatted(.dateTime.day().month(.abbreviated))). It's sorted: you can close the report with No action needed."
+                            : "\(names.name(again.payerId)) recorded it again on \(again.sentAt.formatted(.dateTime.day().month(.abbreviated))).")
+                        .benahFont(.caption)
+                }
+            } icon: {
+                Image(systemName: ok ? "checkmark.circle.fill" : "arrow.clockwise.circle")
+            }
+            .foregroundStyle(ok ? Color.benah.success : Color.benah.textPrimary)
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ok ? Color.benah.successTint : Color.benah.bgSunken,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
         if let problem { quiet(problem) }
         if Self.canDecide(report, in: group, admin: myId) {
             Button("\(receiver) received it") { asksReceived = true }
@@ -103,11 +125,20 @@ struct ReportedPaymentSection: View {
                     Button("Not received", role: .destructive) { Task { await decide(false) } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(names.firstName(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
+                    Text("\(names.name(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
                 }
         } else if payment.status == .sent, report.isLinkedToPayment {
             quiet("You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back.")
         }
+    }
+
+    /// The newest payment for the same thing (same payer, receiver, round and kind) sent after
+    /// the reported one, if there is one.
+    static func recordedAgain(after payment: JamiyaPayment, in jamiya: Jamiya) -> JamiyaPayment? {
+        (jamiya.payments ?? [:]).values
+            .filter { $0.id != payment.id && $0.payerId == payment.payerId && $0.receiverId == payment.receiverId
+                      && $0.round == payment.round && $0.kind == payment.kind && $0.sentAt > payment.sentAt }
+            .max { $0.sentAt < $1.sentAt }
     }
 
     private func quiet(_ text: String) -> some View {
@@ -115,14 +146,14 @@ struct ReportedPaymentSection: View {
     }
 
     private func status(of payment: JamiyaPayment, in jamiya: Jamiya) -> String {
-        let receiver = names.firstName(payment.receiverId)
+        let receiver = names.name(payment.receiverId)
         if jamiya.decidedByBenah(payment) {
             return "Benah's team decided it \(payment.status == .confirmed ? "was" : "wasn't") received"
         }
         return switch payment.status {
         case .sent: "\(receiver) hasn't answered yet"
-        case .confirmed: "\(names.firstName(payment.answeredBy ?? payment.receiverId)) said it was received"
-        case .rejected: "\(names.firstName(payment.answeredBy ?? payment.receiverId)) said it wasn't received"
+        case .confirmed: "\(names.name(payment.answeredBy ?? payment.receiverId)) said it was received"
+        case .rejected: "\(names.name(payment.answeredBy ?? payment.receiverId)) said it wasn't received"
         }
     }
 

@@ -82,7 +82,12 @@ struct AdminGroupDetailView: View {
             Button("Close group", role: .destructive) { Task { await close() } }
             Button("Cancel", role: .cancel) { note = "" }
         } message: {
-            Text("It ends for everyone and stays in their history. Everyone in it is told.")
+            if let date = current.upcomingLammahDate {
+                // 29 Dec (Sarah): a confirmed Lammah is a real plan, so say what closing does.
+                Text("This Lammah is on \(date.formatted(.dateTime.weekday(.wide).day().month(.wide))). Closing it cancels the gathering, and everyone in it is told it's cancelled.")
+            } else {
+                Text("It ends for everyone and stays in their history. Everyone in it is told.")
+            }
         }
         .alert("Delete \(current.name)?", isPresented: $confirmDelete) {
             TextField("Reason (optional)", text: $note)
@@ -379,8 +384,9 @@ struct AdminRemoveMemberSheet: View {
                 }
 
                 Section("Reason (optional)") {
-                    TextField("e.g. Joined with a fake name", text: $note, axis: .vertical)
-                        .lineLimit(2...4)
+                    NoteField(placeholder: "e.g. Joined with a fake name", text: $note,
+                              color: Color.benah.danger, tint: Color.benah.dangerTint)
+                    AdminReasonMenu(note: $note, reasons: AdminNoteTemplates.removeMember)
                 }
             }
             .listStyle(.insetGrouped)

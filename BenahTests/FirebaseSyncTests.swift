@@ -366,7 +366,7 @@ final class FirebaseSyncTests: XCTestCase {
         let bobs = try XCTUnwrap(j.ledger().share(round: 1, member: bob.id))
         async let first = alice.service.remindToPay([bobs], in: j)
         async let second = alice.service.remindToPay([bobs], in: j)
-        let sent = await first + second
+        let sent = await first.reminded + second.reminded
         XCTAssertEqual(sent, [bob.id])
         var reminders = try await notifications(of: bob).filter { $0.kind == .reminder }
         XCTAssertEqual(reminders.count, 1)
@@ -377,9 +377,119 @@ final class FirebaseSyncTests: XCTestCase {
         let shares = now.ledger().shares(inRound: 1)
         XCTAssertEqual(shares.filter(\.isDebt).count, 2)
         let reminded = await alice.service.remindToPay(shares, in: now)
-        XCTAssertEqual(reminded, [carol.id])
+        XCTAssertEqual(reminded.reminded, [carol.id])
         reminders = try await notifications(of: carol).filter { $0.kind == .reminder }
         XCTAssertEqual(reminders.map(\.title), ["Reminder: you still owe Alice"])
+    }
+
+    /// Bob receives round 2, Alice hosts, Carol hasn't paid: one reminder an hour between them.
+    func testHostAndReceiverShareOneReminderAnHour() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await secondRound(alice, bob, carol)
+        let carols = try XCTUnwrap(j.ledger().share(round: 2, member: carol.id))
+        let limit = JamiyaRemindLimit.shared
+
+        // Both at the same moment: only one gets through.
+        async let host = alice.service.remindToPay([carols], in: j)
+        async let receiver = bob.service.remindToPay([carols], in: j)
+        let results = await [host, receiver]
+        XCTAssertEqual(results.flatMap(\.reminded), [carol.id])
+        XCTAssertEqual(results.filter(\.tooSoon).count, 1)
+        let reminders = try await notifications(of: carol).filter { $0.jamiyaEvent == .paymentReminder }
+        XCTAssertEqual(reminders.count, 1)
+        // Each sees when the other reminded.
+        XCTAssertNotNil(limit.next(carol.id, in: j.id, by: alice.id))
+        XCTAssertNotNil(limit.next(carol.id, in: j.id, by: bob.id))
+
+        // Never about the round they receive.
+        let own = JamiyaShare(round: 2, memberId: bob.id, receiverId: bob.id, creditorId: bob.id, isDebt: false, state: .unpaid)
+        let refused = await alice.service.remindToPay([own], in: j)
+        XCTAssertEqual(refused.reminded, [])
+    }
+
+    /// Before the new rules are published: the host reminds as before, the receiver can't. Once
+    /// they are, an open page switches by itself.
+    func testRemindBeforeAndAfterTheSharedLimitIsLive() async throws {
+        let rules = try Self.rules()
+        let start = try XCTUnwrap(rules.range(of: "      // Payment and debt reminders sent with \"Remind\""))
+        let end = try XCTUnwrap(rules.range(of: "      // The reference and screenshot of one payment"))
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await secondRound(alice, bob, carol)
+        let alices = try XCTUnwrap(j.ledger().share(round: 2, member: alice.id))
+        let carols = try XCTUnwrap(j.ledger().share(round: 2, member: carol.id))
+        let limit = JamiyaRemindLimit.shared
+        JamiyaRemindLimit.askAgain = .milliseconds(300)
+        defer { JamiyaRemindLimit.askAgain = .seconds(60) }
+
+        try await Self.use(rules: rules.replacingCharacters(in: start.lowerBound..<end.lowerBound, with: ""))
+        do {
+            let page = Task { await limit.follow(j.id, store: bob.user.store, for: bob.id) }
+            defer { page.cancel() }
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertFalse(limit.isShared(j.id), "the receiver's Remind is dimmed")
+            let early = await bob.service.remindToPay([alices], in: j)
+            XCTAssertEqual(early.reminded, [], "and does nothing")
+            let host = await alice.service.remindToPay([carols], in: j)
+            XCTAssertEqual(host.reminded, [carol.id])
+            let again = await alice.service.remindToPay([carols], in: j)
+            XCTAssertEqual(again, .init(reminded: [], tooSoon: true), "this phone's own limit")
+            let sent = try await notifications(of: carol).filter { $0.jamiyaEvent == .paymentReminder }
+            XCTAssertEqual(sent.count, 1)
+
+            try await Self.use(rules: rules)
+            for _ in 0..<50 where !limit.isShared(j.id) { try await Task.sleep(for: .milliseconds(100)) }
+            XCTAssertTrue(limit.isShared(j.id), "switches by itself")
+            let now = await bob.service.remindToPay([alices], in: j)
+            XCTAssertEqual(now.reminded, [alice.id])
+        } catch {
+            try await Self.use(rules: rules)
+            throw error
+        }
+    }
+
+    /// Carol covered Bob, so he owes her: she can still remind him, once an hour.
+    func testWhoeverCoveredCanRemind() async throws {
+        let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
+        let j = try await runningGroup([alice, bob, carol])
+        try await moveDatesEarlier(alice, j.id, by: .day, 4)
+        try await carol.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id)
+        let sent = try await alice.service.latest(j.id)
+        let payment = try XCTUnwrap(sent.payments?.values.first { $0.kind == .cover })
+        try await alice.service.answerPayment(payment.id, received: true, in: j.id)
+        let now = try await alice.service.latest(j.id)
+        let debt = try XCTUnwrap(now.ledger().debts(owedTo: carol.id).first)
+        let first = await carol.service.remindToPay([debt], in: now)
+        XCTAssertEqual(first.reminded, [bob.id])
+        let stamp = try await alice.user.store.get(PaymentReminder.self, at: FirestorePath.paymentReminder(j.id, bob.id))
+        XCTAssertEqual(stamp?.sentBy, carol.id)
+        let host = await alice.service.remindToPay([debt], in: now)
+        XCTAssertEqual(host, .init(reminded: [], tooSoon: true))
+    }
+
+    /// Round 2 of three, everyone's turn in order: alice, bob, carol.
+    private func secondRound(_ people: Person...) async throws -> Jamiya {
+        let j = try await runningGroup(people)
+        try await moveDatesEarlier(people[0], j.id, by: .month, 1)
+        let now = try await people[0].service.latest(j.id)
+        XCTAssertEqual(now.currentRound, 2)
+        return now
+    }
+
+    private static func rules() throws -> String {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "firebase/firestore.rules")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { throw XCTSkip("Can't read firestore.rules from here.") }
+        return text
+    }
+
+    /// Changes the rules of the LOCAL emulator only.
+    private static func use(rules: String) async throws {
+        var request = URLRequest(url: URL(string: "http://\(EmulatorSupport.host):\(EmulatorSupport.firestorePort)/emulator/v1/projects/\(EmulatorSupport.projectID):securityRules")!)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["rules": ["files": [["name": "firestore.rules", "content": rules]]]])
+        let (_, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
 
     /// Nobody opens the Jam'iya: my list loading is enough to start the due round, once.

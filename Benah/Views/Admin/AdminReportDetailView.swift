@@ -22,6 +22,9 @@ struct AdminReportDetailView: View {
     @State private var review: GroupReview?
     @State private var members: [AppUser] = []
     @State private var aboutId: String?
+    /// A report names one person: only they are listed, so others aren't shown next to a
+    /// warning they had nothing to do with (29 Dec, Sarah). "Someone else" shows the rest.
+    @State private var showsEveryone = false
     /// Nothing is chosen when the report opens: the admin picks one, then Resolve works.
     @State private var chosen: Report.Outcome?
     @State private var confirmCloseQuestion = false
@@ -64,6 +67,13 @@ struct AdminReportDetailView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadGroup() }
+        // The member chose a ready reason: it's already in the note for a warning or restriction.
+        .onChange(of: chosen) {
+            if chosen != nil, chosen != .noAction, note.isEmpty,
+               AdminNoteTemplates.behaviour.contains(report.details) {
+                note = report.details
+            }
+        }
         .alert(confirmTitle, isPresented: $confirm) {
             Button(outcome == .noAction ? "Resolve" : outcome == .warning ? "Send warning" : "Restrict",
                    role: outcome == .noAction ? nil : .destructive) {
@@ -85,6 +95,9 @@ struct AdminReportDetailView: View {
                     if report.isAsk {
                         StatusBadge("Question", tone: .neutral, showsDot: false)
                     }
+                    if report.isAppeal {
+                        StatusBadge("Appeal", tone: .danger, showsDot: false)
+                    }
                     if let module = report.module {
                         StatusBadge(module.displayName, tone: module.badgeTone, showsDot: false)
                     }
@@ -97,7 +110,25 @@ struct AdminReportDetailView: View {
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textPrimary)
                 }
-                Text("\(report.isQuestion == true ? "Asked" : "Reported") by \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                // Who it's about and who sent it, clearly apart (29 Dec, Sarah).
+                // A report says who it's about, with their picture (an appeal is about the
+                // person who sent it, so it doesn't).
+                if !report.isAsk, !report.isAppeal {
+                    HStack(spacing: Space.s8) {
+                        if let name = report.aboutName {
+                            AvatarView(initials: name.initials, size: .small)
+                        } else {
+                            Image(systemName: report.paymentId != nil ? "banknote" : "person.3")
+                                .frame(width: 32, height: 32)
+                                .background(Color.benah.bgSunken, in: Circle())
+                        }
+                        Text(report.aboutName.map { "About \($0)" }
+                             ?? (report.paymentId != nil ? "About a payment" : "About the group"))
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    }
+                }
+                Text("\(report.isAsk ? "Asked by" : report.isAppeal ? "Appeal from" : "Reported by") \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -274,7 +305,7 @@ struct AdminReportDetailView: View {
                 Text("Ask the host to check")
             } footer: {
                 if report.hostRemindedAt == nil {
-                Text("\(members.first { $0.id == group.hostId }?.firstName ?? "The host") gets a notification to check \(ReportReason.isPayment(report.reason) ? "their payments and confirm any they received" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
+                Text("\(members.first { $0.id == group.hostId }?.fullName ?? "The host") gets a notification to check \(report.reason == ReportReason.wrongAmount ? "the amounts and shares and fix what's wrong" : "the group's details and fix what's wrong"). It doesn't say who reported it. Admins never touch money.")
                 }
             }
         }
@@ -299,17 +330,36 @@ struct AdminReportDetailView: View {
     @ViewBuilder private var appealDecision: some View {
         Section {
             if let person, person.isLimited {
-                Text(AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted")
-                    .foregroundStyle(Color.benah.danger)
+                // An info row, not something to tap (29 Dec, Sarah).
+                AdminIconRow(icon: "nosign", label: "Now",
+                             value: AdminAccountsViewModel.restrictionText(for: person) ?? "Restricted",
+                             color: Color.benah.danger, tint: Color.benah.dangerTint)
+            }
+        } header: {
+            Text("Their appeal")
+        }
+        if person?.isLimited == true {
+            Section {
+                NoteField(placeholder: "e.g. Thank you for explaining. Please pay on time from now on.",
+                          text: $note, icon: "envelope")
+            } header: {
+                Text("Message to \(report.reporterName) (optional)")
+            } footer: {
+                Text("Sent with your decision.")
+            }
+        }
+        Section {
+            if let person, person.isLimited {
+                // Green to lift, red to keep: they don't look like the same button.
                 Button { Task { await decideAppeal(lift: true) } } label: {
-                    Text("Lift the restriction")
+                    Label("Lift the restriction", systemImage: "checkmark.circle")
                 }
-                .adminActionButton()
+                .adminColorButton(Color.benah.textOnBrand, tint: Color.benah.success)
                 .disabled(isWorking)
                 Button { Task { await decideAppeal(lift: false) } } label: {
-                    Text("Keep the restriction")
+                    Label("Keep the restriction", systemImage: "nosign")
                 }
-                .adminActionButton(.secondary)
+                .adminColorButton(Color.benah.danger, tint: Color.benah.dangerTint)
                 .disabled(isWorking)
             } else if person != nil {
                 Text("\(report.aboutName ?? "This member") isn't restricted any more.")
@@ -322,13 +372,8 @@ struct AdminReportDetailView: View {
             } else {
                 Text("Loading the member…").foregroundStyle(Color.benah.textSecondary)
             }
-        } header: {
-            Text("Their appeal")
         } footer: {
-            Text("Asks for Face ID. \(report.reporterName) is told what you decided, and it's saved in the action log.")
-        }
-        Section {
-            TextField("Note (optional)", text: $note, axis: .vertical).lineLimit(2...4)
+            Text("Asks for Face ID. \(report.reporterName) is told what you decided, with your message if you wrote one, and it's saved in the action log. They can make one appeal for each restriction.")
         }
     }
 
@@ -361,7 +406,7 @@ struct AdminReportDetailView: View {
                                 in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(isOn ? outcomeColor(option) : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+                            .strokeBorder(isOn ? outcomeColor(option) : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
                     }
                     .contentShape(Rectangle())
                 }
@@ -376,10 +421,15 @@ struct AdminReportDetailView: View {
         if chosen?.needsPerson == true {
             Section {
                 if members.isEmpty {
-                    Text(report.groupId == nil ? "This report isn't about a group." : "Loading the members…")
+                    Text(report.groupId == nil ? "This report isn't about a group."
+                         : groupGone ? "The group was deleted and the report names nobody, so there's nobody to choose. Pick No action needed."
+                         : "Loading the members…")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    ForEach(members.filter { $0.id != report.reporterId && $0.role != .admin }) { member in
+                    let named = report.aboutUserId.flatMap { id in members.first { $0.id == id } }
+                    let shown = (named != nil && !showsEveryone) ? [named!]
+                        : members.filter { $0.id != report.reporterId && $0.role != .admin }
+                    ForEach(shown) { member in
                         Button { aboutId = member.id } label: {
                             HStack(spacing: Space.s12) {
                                 RadioMark(isOn: member.id == aboutId)
@@ -394,40 +444,59 @@ struct AdminReportDetailView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
                     }
+                    if report.aboutUserId != nil, !showsEveryone, members.count > 1 {
+                        Button("Someone else in the group") { showsEveryone = true }
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.brandNavy)
+                    }
                 }
             } header: {
                 Text("Who is it about?")
             } footer: {
-                Text("Members of the group, without the person who reported it.")
+                Text(report.aboutUserId != nil && !showsEveryone
+                     ? "The person the report is about."
+                     : "Members of the group, without the person who reported it.")
             }
         }
 
         if chosen == .restrict {
-            Section("How long") {
-                Picker("How long", selection: $length) {
-                    ForEach(RestrictionLength.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+            Section("How long?") {
+                RestrictionLengthPicker(length: $length)
+                    .adminCardRow()
             }
         }
 
         Section {
-            TextField(outcome == .noAction ? "e.g. Sorted out with the host" : "e.g. Didn't pay for two months",
-                      text: $note, axis: .vertical)
-                .lineLimit(2...4)
+            NoteField(placeholder: outcome == .noAction ? "e.g. Sorted out with the host" : "What happened, e.g. rude messages to other members",
+                      text: $note,
+                      color: chosen == .warning ? Color.benah.warning : chosen == .restrict ? Color.benah.danger : Color.benah.brandNavy,
+                      tint: chosen == .warning ? Color.benah.warningTint : chosen == .restrict ? Color.benah.dangerTint : Color.benah.brandNavyTint)
+            // Ready-made reasons (29 Dec, Sarah): the message already says "Please follow the
+            // group's rules", so the note says what they did. The admin can still edit it.
+            if outcome != .noAction {
+                // The same choices the member had for this reason, so they match.
+                let forReason = AdminNoteTemplates.forMember(reason: report.reason)
+                AdminReasonMenu(note: $note,
+                                reasons: forReason.isEmpty || report.reason == ReportReason.other
+                                    ? AdminNoteTemplates.behaviour : forReason)
+            }
         } header: {
             Text("Note (optional)")
         } footer: {
             Text(outcome == .noAction
                  ? "Only admins see the note. The reporter sees it was dealt with in Report a problem."
-                 : "The member sees the note in their notification. The reporter only sees it was dealt with.")
+                 : "Write what they did. The message already asks them to follow the group's rules. The reporter only sees it was dealt with.")
         }
 
         Section {
+            // The button takes the outcome's colour (29 Dec, Sarah): navy for no action,
+            // amber for a warning, red for a restriction.
             Button { error = nil; confirm = true } label: {
-                if isWorking { ProgressView() } else { Text("Resolve report") }
+                if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Resolve report") }
             }
-            .adminActionButton()
+            .adminColorButton(Color.benah.textOnBrand,
+                              tint: chosen == .warning ? Color.benah.warning
+                                  : chosen == .restrict ? Color.benah.danger : Color.benah.brandNavy)
             .disabled(isWorking || chosen == nil || (outcome.needsPerson && person == nil) || waitsForDecision)
         } footer: {
             Text(waitsForDecision ? "Decide on the payment first."
@@ -493,8 +562,7 @@ struct AdminReportDetailView: View {
             } label: {
                 Label("Use a saved reply", systemImage: "text.bubble")
             }
-            TextField("Write your reply", text: $replyText, axis: .vertical)
-                .lineLimit(3...8)
+            NoteField(placeholder: "Write your reply", text: $replyText, icon: "arrowshape.turn.up.left")
         } header: {
             Text("Reply")
         } footer: {
@@ -585,16 +653,16 @@ struct AdminReportDetailView: View {
     private var confirmTitle: String {
         switch outcome {
         case .noAction: "Resolve with no action?"
-        case .warning: "Send \(person?.firstName ?? "them") a warning?"
-        case .restrict: "Restrict \(person?.firstName ?? "them") \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?"
+        case .warning: "Send \(person?.fullName ?? "them") a warning?"
+        case .restrict: "Restrict \(person?.fullName ?? "them") \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?"
         }
     }
 
     private var confirmMessage: String {
         switch outcome {
         case .noAction: "\(report.reporterName) sees it was dealt with in Report a problem."
-        case .warning: "\(person?.firstName ?? "They") get a warning notification. \(report.reporterName) sees it was dealt with."
-        case .restrict: "\(person?.firstName ?? "They") can't create, join or accept new groups and get a notification. \(report.reporterName) sees it was dealt with."
+        case .warning: "\(person?.fullName ?? "They") gets a warning notification. \(report.reporterName) sees it was dealt with."
+        case .restrict: "\(person?.fullName ?? "They") can't create, join or accept new groups and gets a notification. \(report.reporterName) sees it was dealt with."
         }
     }
 
@@ -677,13 +745,15 @@ struct AdminReportDetailView: View {
             let now = Date.now
             let keepNote = AdminService.clean(note).map { "Kept: \($0)" } ?? "Restriction kept"
             if lift, person.isLimited {
-                _ = try await service.unrestrict(person, keepingAppeal: report.id, now: now)
+                _ = try await service.unrestrict(person, keepingAppeal: report.id,
+                                                 liftNote: AdminService.clean(note), now: now)
             }
             let decision = lift ? "Restriction lifted" : keepNote
-            try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
+            try await service.resolve(report, outcome: .noAction, person: lift ? nil : person, length: .week,
+                                      note: decision, now: now)
             AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
                                    by: myId, name: session.currentUser?.fullName)
-            done = lift ? "Lifted. \(person.firstName) was told by a notification." : "Kept. \(person.firstName) was told."
+            done = lift ? "Lifted. \(person.fullName) was told by a notification." : "Kept. \(person.fullName) was told."
             error = nil
         } catch {
             self.error = error.localizedDescription

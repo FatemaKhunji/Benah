@@ -229,6 +229,19 @@ final class AppSession {
         try? await store.set(user, at: FirestorePath.user(user.id))
         currentUser = user
     }
+    
+    /// Looks again whether the email link was opened, so Personal details can say "verified".
+    /// Firebase ends the old session once the new email is confirmed, so if that happened the
+    /// person is taken to Log in with a short explanation, instead of seeing a broken screen.
+    func refreshEmailStatus() async {
+        _ = await auth.verifiedLoginEmail()
+        if state == .signedIn, auth.currentUserId == nil {
+            await signOut()
+            signOutNotice = "For your security, please log in again. If you just opened the email link, you can now log in with your new email too."
+            return
+        }
+        await markEmailVerifiedIfConfirmed()
+    }
 
     /// The signed-in user id, if any.
     var userId: String? { auth.currentUserId }

@@ -17,15 +17,20 @@ struct WaitingRoomView: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var showInvite = false
     @State private var busy = false
     @State private var showEdit = false
+    @State private var showRules = false
+    @State private var calendarAdder = CalendarAdder()
     @State private var showChooseTurn = false
     @State private var showDateEdit = false
     @State private var memberToRemove: String?
     @State private var showAgreement = false
     @State private var confirmDelete = false
+    /// The host can report a problem too, like in every other group (29 Dec, Sarah).
+    @State private var showReport = false
     /// Members a reminder is being sent to right now (no double taps).
     @State private var reminding: Set<String> = []
     /// Swap requests (shown before the start too: asked from Choose your turn).
@@ -47,17 +52,29 @@ struct WaitingRoomView: View {
         }
         .safeAreaInset(edge: .bottom) {
             // Anyone without a turn yet: one clear button to pick it.
-            if !isInvited && myTurn == nil { chooseTurnBar }
+            if !isInvited && myTurn == nil { chooseTurnBar.walletPageDetails(jamiya.id) }
         }
         .toolbar {
+            // The invitation page has its own title.
+            if !isInvited { JamiyaBarTitle(jamiya: jamiya, myId: myId) }
+            if !isInvited {
+                ToolbarItem(placement: .topBarTrailing) {
+                    JamiyaTurnsButton(hasSwap: swaps.needsMe(myId, in: jamiya),
+                                      hint: myTurn == nil ? "Choose your turn" : "Change your turn or ask for a swap") { showChooseTurn = true }
+                }
+                // Two round buttons, not one wide one.
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if isHost {
                     Menu {
-                        Button { showChooseTurn = true } label: {
-                            Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
-                        }
-                        // Edit, Invite and Share are already on the screen.
+                        // Turns is next to this menu, Share is with the join code, and Invite is under the members.
+                        Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
+                        // The dates can still change until it starts.
+                        CalendarMenuItem(choices: [], adder: calendarAdder, toasts: toasts)
+                        Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
                         Divider()
+                        ReportProblemMenuItem(isPresented: $showReport)
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Jam'iya", systemImage: "trash")
                         }
@@ -68,14 +85,18 @@ struct WaitingRoomView: View {
                 } else {
                     GroupMenu(groupId: jamiya.id, groupName: jamiya.name,
                               onLeave: { await leave() },
-                              module: .jamiya,
-                              onSchedule: { showChooseTurn = true }, showsJamiyaRules: true,
+                              module: .jamiya, calendar: isInvited ? nil : [], showsJamiyaRules: true,
                               memberIds: jamiya.memberIds)
                 }
             }
         }
+        .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
         .sheet(isPresented: $showInvite) {
             InvitePeopleView(jamiya: jamiya)
+        }
+        .sheet(isPresented: $showReport) {
+            ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                              memberIds: jamiya.memberIds)
         }
         .navigationDestination(isPresented: $showChooseTurn) {
             ChooseTurnView(jamiyaId: jamiya.id)
@@ -120,14 +141,14 @@ struct WaitingRoomView: View {
     private var room: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                JamiyaTitle(title: jamiya.name,
-                            subtitle: isHost ? nil : "Hosted by \(hostName)",
-                            spokenState: "Waiting to start")
-
-                startNotice
-                detailsCard
-                joinCodeCard
-                membersCard
+                JamiyaPageCard(jamiya: jamiya, myId: myId).jamiyaPageCard(jamiya.id)
+                VStack(alignment: .leading, spacing: Space.s16) {
+                    startNotice
+                    detailTiles
+                    joinCodeRow
+                    membersCard
+                }
+                .walletPageDetails(jamiya.id)
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
@@ -149,104 +170,111 @@ struct WaitingRoomView: View {
                                onAccept: { showAgreement = true })
     }
 
-    // MARK: - Details (this is the review: everything can change until the start)
+    // MARK: - Details
 
-    private var detailsCard: some View {
+    /// The amounts and how many joined are on the card above.
+    private var detailTiles: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Details").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                if isHost {
-                    Button { showEdit = true } label: {
-                        Text("Edit").benahFont(.labelM).foregroundStyle(Color.benah.brandNavy).largeTapArea()
-                    }
-                        .accessibilityLabel("Edit details")
-                }
-            }
             if !jamiya.description.isEmpty {
                 Text(jamiya.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             }
-            InfoRow(label: "Monthly contribution", value: jamiya.monthlyContribution.formatted())
-            InfoRow(label: "Payout per turn", value: jamiya.payout.formatted())
-            InfoRow(label: "Members", value: "\(jamiya.memberCount)")
-            InfoRow(label: "Runs for", value: "\(jamiya.memberCount) months")
-            InfoRow(label: "Start date", value: startDateText)
-            InfoRow(label: "Payment day", value: "Day \(jamiya.paymentDayOfMonth) of each month")
+            let tiles = Group {
+                tile("flag", startDay, startNote, spoken: "Start date: \(startDateText)")
+                tile("calendar", "Day \(jamiya.paymentDayOfMonth)", "every month", spoken: "Payment day: day \(jamiya.paymentDayOfMonth) of each month")
+                tile("hourglass", "\(jamiya.memberCount) months", "in total", spoken: "Runs for \(jamiya.memberCount) months")
+            }
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: Space.s8) { tiles }
+            } else {
+                HStack(spacing: Space.s8) { tiles }.fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .benahCard()
     }
 
-    private var startDateText: String {
-        guard jamiya.startDate != nil else { return "Not set yet" }
-        let days = jamiya.daysUntilStart()
-        guard days >= 0 else { return jamiya.firstPayoutDate.benahShortDay } // passed: the notice above says so
-        let when = days == 0 ? "today" : (days == 1 ? "tomorrow" : "in \(days) days")
-        return "\(jamiya.firstPayoutDate.benahShortDay) · \(when)"
+    private func tile(_ icon: String, _ value: String, _ note: String, spoken: String) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(Color.benah.jamiya)
+                .frame(height: 24)
+            Text(value).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+            Text(note).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.horizontal, Space.s8)
+        .padding(.vertical, Space.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
+
+    private var startDay: String { jamiya.startDate == nil ? "No date" : jamiya.firstPayoutDate.benahShortDay }
+
+    private var startNote: String {
+        guard jamiya.startDate != nil else { return "not set yet" }
+        let days = jamiya.daysUntilStart()
+        if days < 0 { return "passed" } // the notice above says what now
+        return days == 0 ? "starts today" : days == 1 ? "starts tomorrow" : "in \(days) days"
+    }
+
+    private var startDateText: String { jamiya.startDate == nil ? "Not set yet" : "\(startDay), \(startNote)" }
 
     // MARK: - Join code
 
-    /// One slim row: code, copy, share. Anyone with the code joins straight away.
-    private var joinCodeCard: some View {
-        HStack(spacing: Space.s12) {
-            BenahIconView(.link, size: 18).foregroundStyle(Color.benah.textSecondary)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Join code").benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
-                Text(jamiya.joinCode)
-                    .font(.system(.body, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .textSelection(.enabled)
-            }
-            Spacer()
+    /// Tapping the code or its icon copies it, and the icon after that shares it.
+    /// Anyone with the code joins straight away.
+    private var joinCodeRow: some View {
+        HStack(spacing: 0) {
             Button {
                 UIPasteboard.general.string = jamiya.joinCode
                 toasts.show("Join code copied", tone: .info, reduceMotion: reduceMotion)
             } label: {
-                BenahIconView(.copy, size: 16)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .frame(width: 36, height: 36)
-                    .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
-                    .largeTapArea()
+                HStack(spacing: 0) {
+                    Text("Join code").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                    Spacer(minLength: Space.s8)
+                    Text(jamiya.joinCode)
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                        .foregroundStyle(Color.benah.textPrimary)
+                    joinCodeIcon(.copy, before: 10, after: 6)
+                }
+                .contentShape(Rectangle())
             }
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("Copy join code")
-            ShareLink(item: shareText) {
-                BenahIconView(.share, size: 16)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .frame(width: 36, height: 36)
-                    .overlay(Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1))
-                    .largeTapArea()
-            }
-            .accessibilityLabel("Share join code")
+            .accessibilityValue(jamiya.joinCode.map(String.init).joined(separator: " "))
+            .accessibilityAddTraits(.isButton)
+            ShareLink(item: shareText) { joinCodeIcon(.share, before: 8, after: 16) }
+                .accessibilityLabel("Share join code")
         }
-        .padding(.horizontal, Space.s12)
-        .padding(.vertical, Space.s8)
-        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(Color.benah.borderDefault, lineWidth: 1)
-        }
+        .buttonStyle(.plain)
+        // The icons are bigger to tap than they look, without a taller card.
+        .padding(.vertical, -12)
+        .padding(.trailing, -16)
+        .benahCard()
+    }
+
+    /// The two are close together, so each one's room to tap is mostly on its outer side.
+    private func joinCodeIcon(_ icon: BenahIcon, before: CGFloat, after: CGFloat) -> some View {
+        BenahIconView(icon, size: 16).foregroundStyle(Color.benah.jamiya)
+            .frame(height: 44)
+            .padding(.leading, before)
+            .padding(.trailing, after)
+            .contentShape(Rectangle())
     }
 
     // MARK: - Members
 
     private var membersCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Members").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                Spacer()
-                Text("\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.jamiya)
-            }
             ForEach(jamiya.memberIds, id: \.self) { uid in
                 SwipeActionsRow(actions: swipeActions(for: uid)) {
-                    MemberRow(name: names.name(uid), detail: memberDetail(uid),
-                              badge: memberBadge(uid).text, badgeTone: memberBadge(uid).tone)
+                    let state = memberMark(uid)
+                    MarkRow(name: names.name(uid), avatarName: names.name(uid), detail: memberDetail(uid), note: state.note,
+                            mark: state.mark, spoken: [memberDetail(uid), state.spoken].compactMap(\.self).joined(separator: ", "),
+                            // My own row: tap to change my turn (until the Jam'iya starts).
+                            keepsArrowSpace: myTurn != nil, hint: "Change your turn",
+                            open: uid == myId && myTurn != nil ? { showChooseTurn = true } : nil)
                         .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                        // My own row: tap to change my turn (until the Jam'iya starts).
-                        .onTapGesture { if uid == myId && myTurn != nil { showChooseTurn = true } }
-                        .accessibilityHint(uid == myId && myTurn != nil ? "Change your turn" : "")
                 }
             }
             // Host only: members can't invite, and "2 of 8 joined" already shows the open places.
@@ -315,18 +343,22 @@ struct WaitingRoomView: View {
         }
     }
 
-    private func memberDetail(_ uid: String) -> String {
+    private func memberDetail(_ uid: String) -> String? {
         if uid == myId { return isHost ? "You · Host" : "You" }
-        if uid == jamiya.hostId { return "Host" }
-        return "" // the badge says "Invited", or their turn
+        return uid == jamiya.hostId ? "Host" : nil
     }
 
-    private func memberBadge(_ uid: String) -> (text: String, tone: BadgeTone) {
-        if jamiya.invited.contains(uid) { return ("Invited", .neutral) }
-        if let turn = jamiya.turns[uid] { return ("Round \(turn)", .jamiya) }
-        return ("No turn yet", .neutral)
+    /// Green: joined with a turn. Yellow: joined, no turn yet. Grey clock: invited.
+    private func memberMark(_ uid: String) -> (mark: RoundMark, note: String?, spoken: String) {
+        if jamiya.invited.contains(uid) {
+            return (RoundMark(icon: .clock, fill: Color.benah.bgSunken, sign: Color.benah.textSecondary), nil, "Invited")
+        }
+        if let turn = jamiya.turns[uid] {
+            return (RoundMark(icon: .check, fill: Color.benah.success, sign: Color.benah.bgSurface), "Round \(turn)", "Joined, round \(turn)")
+        }
+        let yellow = MemberPaymentMark.check
+        return (RoundMark(fill: yellow.fill, sign: yellow.sign), nil, "Joined, no turn yet")
     }
-
 
     private func listenSwaps() async {
         guard let service else { return }
@@ -375,7 +407,7 @@ struct WaitingRoomView: View {
             .buttonStyle(.benah(.secondary))
     }
 
-    // MARK: - Bottom bar (only to choose a turn; changing it is in the ⋯ menu)
+    // MARK: - Bottom bar (only to choose a turn; changing it is under Turns)
 
     private var chooseTurnBar: some View {
         BottomActionBar {

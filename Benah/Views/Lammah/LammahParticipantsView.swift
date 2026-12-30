@@ -54,7 +54,6 @@ struct LammahParticipantsView: View {
         .benahScreenBackground()
         .navigationTitle("Participants")
         .navigationBarTitleDisplayMode(.inline)
-        .hidesBenahTabBar()
         .task { await names.load(lammah.participantIds, from: session.store) }
     }
 

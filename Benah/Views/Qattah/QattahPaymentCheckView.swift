@@ -1,0 +1,148 @@
+// QattahPaymentCheckView.swift
+// The host checks a payment a member recorded in a Qattah, like a Jam'iya payment: who says
+// they paid, how, the reference and screenshot, and two buttons: "I received it" (it then
+// counts) or "I didn't receive it" (the member is asked to check it and record it again).
+//
+// 📘 Learning note: loading a proof on demand
+// The reference and screenshot are saved apart from the Qattah (only the payer and the host
+// may read them), so this screen reads them when it opens, not with the Qattah.
+
+import SwiftUI
+
+struct QattahPaymentCheckView: View {
+    let viewModel: QattahDetailViewModel
+    let payment: QattahPayment
+    let onDone: () -> Void
+
+    @Environment(AppSession.self) private var session
+    @Environment(ToastCenter.self) private var toasts
+    @State private var proof: QattahPaymentProof?
+    @State private var proofFailed = false
+    @State private var confirmReceipt = false
+    @State private var confirmRejection = false
+    @State private var busy = false
+
+    private var payerName: String { viewModel.name(for: payment.payerId) }
+    private var firstName: String { payerName.split(separator: " ").first.map(String.init) ?? payerName }
+    private var image: UIImage? {
+        proof?.imageBase64.flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s16) {
+                    HStack(spacing: Space.s12) {
+                        AvatarView(initials: payerName.initials)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(payerName)
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text("says they paid you")
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer()
+                        StatusBadge("Sent", tone: .info)
+                    }
+                    .benahCard()
+
+                    VStack(spacing: Space.s12) {
+                        row("Amount", Text(payment.amount.formatted()))
+                        row("Paid by", HStack(spacing: 6) {
+                            PaymentMethodIcon(method: payment.method, style: .inline)
+                            Text(payment.method.title)
+                        })
+                        if let reference = proof?.reference, !reference.isEmpty {
+                            row("Reference", Text(reference))
+                        }
+                        row("Sent", Text(payment.sentAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain)))
+                    }
+                    .benahCard()
+
+                    if let image {
+                        PaymentScreenshotButton(image: image)
+                    } else if payment.hasProof && proof == nil {
+                        if proofFailed {
+                            Button("Couldn't load the reference. Try again") { Task { await loadProof() } }
+                                .buttonStyle(.benah(.secondary))
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .padding(Space.s20)
+            }
+            .safeAreaInset(edge: .bottom) {
+                BottomActionBar {
+                    Button("I received it") { confirmReceipt = true }
+                        .buttonStyle(.benah(.primary))
+                    Button("I didn't receive it") { confirmRejection = true }
+                        .buttonStyle(.benah(.tertiary))
+                }
+                .disabled(busy)
+            }
+            .benahScreenBackground()
+            .navigationTitle("Confirm payment")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { onDone() } }
+            }
+            .alert("Did you get the money?", isPresented: $confirmReceipt) {
+                Button("Yes, I received it") { Task { await answer(true) } }
+                Button("Not yet", role: .cancel) {}
+            } message: {
+                Text(payment.method == .cash
+                     ? "\(firstName) says they paid you \(payment.amount.formatted()) in cash. You can't undo this."
+                     : "\(firstName) says they paid you \(payment.amount.formatted()). Check your bank or BenefitPay first. You can't undo this.")
+            }
+            .alert("Not received?", isPresented: $confirmRejection) {
+                Button("Not received", role: .destructive) { Task { await answer(false) } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("\(firstName) will be asked to check it and record it again.")
+            }
+            .alert("Something went wrong", isPresented: Binding(get: { viewModel.errorMessage != nil },
+                                                               set: { if !$0 { viewModel.errorMessage = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(viewModel.errorMessage ?? "")
+            }
+            .task { await loadProof() }
+        }
+    }
+
+    private func row<Value: View>(_ label: String, _ value: Value) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+            Spacer(minLength: Space.s12)
+            value
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+                .multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func loadProof() async {
+        guard payment.hasProof else { return }
+        proofFailed = false
+        do {
+            proof = try await QattahPaymentService(session: session).proof(of: payment, in: viewModel.qattahId)
+            proofFailed = proof == nil
+        } catch {
+            proofFailed = true
+        }
+    }
+
+    private func answer(_ received: Bool) async {
+        busy = true
+        defer { busy = false }
+        if await viewModel.answerPayment(payment.id, received: received) {
+            toasts.show(received ? "Payment confirmed" : "\(firstName) will check it", tone: .success)
+            onDone()
+        }
+    }
+}

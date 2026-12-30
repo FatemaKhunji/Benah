@@ -64,7 +64,10 @@ struct YourGroupsView: View {
                 list(model)
             }
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Grey rows while the lists load, like Notifications (29 Dec, Sarah).
+            SkeletonList(rows: 4)
+                .padding(Space.s20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -90,7 +93,6 @@ struct YourGroupsView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
     }
 }
 

@@ -29,9 +29,21 @@ struct AdminReportsView: View {
     /// Reports · Appeals · Questions (Needs you can open Appeals or Questions).
     @Binding var kind: ReportKind
     @State private var topic: ReportTopic = .any
+    /// The 🔍 next to the title opens a search (29 Dec, Sarah): handy in Done, which keeps growing.
+    @State private var isSearching = false
+    @State private var search = ""
+    @FocusState private var searchFocused: Bool
 
     private var myId: String { session.currentUser?.id ?? "" }
-    private var shown: [Report] { AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId, kind: kind) }
+    private var shown: [Report] {
+        let list = AdminReportsView.shown(reports, tab: tab, topic: topic, me: myId, kind: kind)
+        let words = search.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return list }
+        return list.filter { r in
+            [r.reason, r.details, r.reporterName, r.groupName ?? "", r.aboutName ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(words) }
+        }
+    }
 
     /// "Appeals · 2": how many of that kind nobody has taken yet.
     private func kindTitle(_ k: ReportKind) -> String {
@@ -42,8 +54,31 @@ struct AdminReportsView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: "What members told us", title: "Reports")
-                    .adminListHeaderRow()
+                HStack(alignment: .bottom) {
+                    AdminHeader(overline: "What members told us", title: "Reports")
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) { isSearching.toggle() }
+                        if isSearching { searchFocused = true } else { search = "" }
+                    } label: {
+                        Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Color.benah.bgSurface, in: Circle())
+                            .overlay { Circle().strokeBorder(Color.benah.borderDefault, lineWidth: 1) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isSearching ? "Close search" : "Search reports")
+                }
+                .adminListHeaderRow()
+                .listRowSeparator(.hidden)
+                if isSearching {
+                    AdminSearchField(text: $search, prompt: "Group, member or reason")
+                        .focused($searchFocused)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: Space.s12, leading: 2, bottom: 0, trailing: 2))
+                        .listRowSeparator(.hidden)
+                }
             }
             Section {
                 // What members sent: problems, appeals or questions.
@@ -52,7 +87,8 @@ struct AdminReportsView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+                .listRowSeparator(.hidden)
                 // Whose and how far: New · Mine · Done.
                 Picker("Show", selection: $tab) {
                     ForEach(ReportTab.shownTabs) { t in
@@ -62,7 +98,8 @@ struct AdminReportsView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                .listRowInsets(EdgeInsets(top: Space.s8, leading: 2, bottom: 0, trailing: 2))
+                .listRowSeparator(.hidden)
                 if !kind.topics.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: Space.s8) {
@@ -72,7 +109,8 @@ struct AdminReportsView: View {
                         }
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 2, bottom: 0, trailing: 2))
+                    .listRowSeparator(.hidden)
                 }
             }
 
@@ -85,7 +123,9 @@ struct AdminReportsView: View {
                 if isLoading {
                     AdminSkeletonRows()
                 } else if shown.isEmpty {
-                    Text(AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind))
+                    Text(search.trimmingCharacters(in: .whitespaces).isEmpty
+                         ? AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind)
+                         : "Nothing here matches \u{201C}\(search)\u{201D}. Try New, Mine or Done.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
@@ -202,7 +242,14 @@ struct AdminReportRow: View {
                 Text(AdminOverviewViewModel.subtitle(for: report))
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                // Who sent it, on its own line (29 Dec, Sarah): "About" and "From" never mix up.
+                if report.aboutName?.isEmpty == false || report.groupName?.isEmpty == false {
+                    Text("From \(report.reporterName)")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
+                        .lineLimit(1)
+                }
                 if let outcome = report.outcome, report.status == .resolved {
                     Text((report.isAsk ? "Answered" : outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
                         .benahFont(.caption)

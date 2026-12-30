@@ -82,7 +82,8 @@ final class AdminService {
     /// Lifts a restriction. Any appeal the member still has open is closed too ("Restriction
     /// lifted"), so it doesn't stay in Reports. `keepingAppeal` is the appeal being decided
     /// right now, which the caller resolves itself.
-    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, now: Date = .now) async throws -> AppUser {
+    func unrestrict(_ user: AppUser, keepingAppeal: String? = nil, liftNote: String? = nil,
+                    now: Date = .now) async throws -> AppUser {
         let saved = try await store.update(AppUser.self, at: FirestorePath.user(user.id)) { person in
             Self.lifting(&person)
         }
@@ -98,9 +99,14 @@ final class AdminService {
                                by: me.id, name: me.name)
             }
         }
+        // After an appeal the member hears that it was accepted (29 Dec, Sarah).
         try? await notifications.send(to: [user.id], kind: .accountRestored, module: nil,
-                                      title: "Your account is active again",
-                                      body: "You can create and join groups again.", from: admin.id)
+                                      title: keepingAppeal == nil ? "Your account is active again" : "Your appeal was accepted",
+                                      body: keepingAppeal == nil
+                                        ? "You can create and join groups again."
+                                        : "A Benah administrator looked at your appeal and lifted your restriction. You can create and join groups again."
+                                          + (liftNote.map { " Note from the team: \($0)" } ?? ""),
+                                      from: admin.id)
         await log(.unrestrict, target: .user, id: user.id, name: user.fullName, note: nil)
         return saved
     }
@@ -179,9 +185,12 @@ final class AdminService {
         case .qattah(let q):
             _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
         }
+        // A confirmed Lammah that hadn't happened yet is cancelled, so the members hear that.
+        let cancelled = group.upcomingLammahDate
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
-                                      title: "\(group.name) was closed",
-                                      body: "A Benah administrator closed this \(group.module.displayName). It stays in your history."
+                                      title: cancelled == nil ? "\(group.name) was closed" : "\(group.name) was cancelled",
+                                      body: (cancelled.map { "A Benah administrator cancelled this Lammah planned for \($0.formatted(.dateTime.day().month(.abbreviated))). It stays in your history." }
+                                             ?? "A Benah administrator closed this \(group.module.displayName). It stays in your history.")
                                         + (cleanNote.map { " Reason: \($0)" } ?? ""),
                                       groupId: group.id, from: admin.id)
         await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
@@ -345,8 +354,10 @@ final class AdminService {
             // Lifted: "Your account is active again" was already sent by unrestrict.
             if cleanNote != "Restriction lifted" {
                 try? await notifications.send(to: [report.reporterId], kind: .general, module: nil,
-                                              title: "We looked at your appeal",
-                                              body: "A Benah administrator looked at your restriction again and kept it."
+                                              title: "Your appeal was looked at",
+                                              body: "A Benah administrator looked at your appeal and your restriction stays"
+                                                + (person?.restrictedUntil.map { " until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? "")
+                                                + ". You can still see your groups and pay what you owe."
                                                 + Self.appealReason(cleanNote),
                                               groupId: nil, referenceId: Self.adminMessageReference,
                                               from: admin.id)
@@ -355,7 +366,7 @@ final class AdminService {
         // A report from a group sends no notification (28 Dec, Sarah): the member sees its
         // progress, and the bank + 992 advice, when they open Report a problem in that group.
         // Fewer repeated notifications, and no reason to send the same report again.
-        await log(.resolveReport, target: .report, id: report.id, name: report.reason,
+        await log(report.isAppeal ? .decideAppeal : .resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
                   note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
@@ -505,7 +516,7 @@ final class AdminService {
     /// " Reason: …" from the note "Kept: …" (empty when the admin wrote nothing).
     nonisolated static func appealReason(_ note: String?) -> String {
         guard let note, note.hasPrefix("Kept: ") else { return "" }
-        return " Reason: " + String(note.dropFirst(6))
+        return " Note from the team: " + String(note.dropFirst(6))
     }
 
     nonisolated static func resolving(_ report: inout Report, outcome: Report.Outcome, person: AppUser?,
@@ -562,7 +573,10 @@ final class AdminService {
 
     nonisolated static func warningText(report: Report, note: String?) -> String {
         let place = report.groupName.map { " in \($0)" } ?? ""
-        let why = note ?? report.reason
+        // The admin's note may already end with "." or "!": don't add a second one.
+        var why = (note ?? report.reason).trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = why.last, ".!?".contains(last) { why.removeLast() }
+        why = AdminNoteTemplates.afterColon(why)
         return "We received a report about you\(place): \(why). Please follow the group's rules. If it happens again, your account may be restricted."
     }
 
@@ -671,7 +685,8 @@ final class AdminService {
     /// Also the ones sent before adminMessageReference existed (found by their title).
     nonisolated static func isBenahTeamMessage(_ n: AppNotification) -> Bool {
         n.referenceId == adminMessageReference
-            || ["We looked at your report", "A warning from Benah", "We looked at your appeal"].contains(n.title)
+            || ["We looked at your report", "A warning from Benah", "We looked at your appeal",
+                "Your appeal was looked at", "Your appeal was accepted"].contains(n.title)
     }
 
     // MARK: - Group under review
@@ -707,7 +722,7 @@ final class AdminService {
         guard current?.handlerId == admin.id else { throw AdminError.blocked("Take this report first.") }
         guard current?.hostRemindedAt == nil else { throw AdminError.blocked("The host was already reminded.") }
         try await notifications.send(to: [host], kind: .general, module: report.module,
-                                     title: ReportReason.isPayment(report.reason) ? "Please check a payment" : "Please check your group's details",
+                                     title: report.reason == ReportReason.wrongAmount ? "Please check the amounts" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
                                      groupId: report.groupId, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
@@ -723,12 +738,12 @@ final class AdminService {
             return "A member of \(groupName) told us: \"\(report.reason)\". Please check the group's details"
                 + " (name, dates, place or amounts) and fix anything that's wrong."
         }
-        return "A member of \(groupName) told us: \"\(report.reason)\". Please check your payments"
-            + " and confirm any you've received. If something's wrong, talk to the member or use Report a problem."
+        return "A member of \(groupName) told us: \"\(report.reason)\". Please check the amounts and each"
+            + " person's share, and fix anything that's wrong."
     }
 
-    /// Reports where asking the host to check first makes sense: payments (Jam'iya, Qattah)
-    /// and wrong information (any group, Lammah too). Not when the host sent the report.
+    /// Reports where asking the host to check first makes sense: a wrong amount or share, and
+    /// wrong information (any group, Lammah too). Not when the host sent the report.
     nonisolated static func canRemindHost(_ report: Report, hostId: String?) -> Bool {
         guard let hostId, report.status == .open, report.hostRemindedAt == nil else { return false }
         return ReportReason.hostCanCheck(report.reason) && hostId != report.reporterId

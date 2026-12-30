@@ -377,7 +377,7 @@ struct AdminPauseSheet: View {
                 ForEach(PauseLength.choices(superAdmin: isSuperAdmin)) { Text($0.title).tag($0) }
             }
         } header: {
-            Text("How long")
+            Text("How long?")
         } footer: {
             Text(isSuperAdmin ? "It ends by itself at its time. You can end it sooner."
                               : "You can pause for 1 hour. For longer, ask the super admin.")
@@ -525,6 +525,16 @@ struct AdminActionLogView: View {
     @State private var entries: [AdminAction] = []
     @State private var isLoading = true
     @State private var error: String?
+    /// Only one type of action (nil = all).
+    @State private var category: LogCategory?
+    /// The day being looked at (nil until the log loads: then the newest day with actions).
+    @State private var day: Date?
+    /// Words to find in any line: an action, a member's or group's name, an admin.
+    @State private var search = ""
+    @State private var choosingAdmin = false
+    @State private var choosingType = false
+    @State private var searchY: CGFloat = .greatestFiniteMagnitude
+    private var isSearching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         List {
@@ -533,46 +543,60 @@ struct AdminActionLogView: View {
                             title: "Action log")
                     .adminListHeaderRow()
             }
+            // Search, then Admin and Type, then the days: one block, close together.
+            Section {
+                AdminSearchRow(text: $search, prompt: "Actions, names or groups", y: $searchY)
+                HStack(spacing: Space.s8) {
+                    if isSuperAdmin, admins.count > 1 { adminMenu }
+                    typeMenu
+                    Spacer(minLength: 0)
+                }
+                .adminCardRow()
+                if !isLoading, !isSearching, !shown.isEmpty {
+                    AdminDayPicker(days: days,
+                                   count: { d in shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count },
+                                   selection: Binding(get: { selectedDay }, set: { day = $0 }))
+                        .adminCardRow()
+                }
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.benah.danger)
             }
-            if isSuperAdmin, admins.count > 1 {
+            if isLoading {
+                Section { AdminSkeletonRows() }
+            } else if shown.isEmpty {
                 Section {
-                    Picker("Admin", selection: $onlyAdminId) {
-                        Text("Everyone").tag(String?.none)
-                        ForEach(admins, id: \.id) { admin in
-                            Text(admin.name).tag(Optional(admin.id))
+                    Text(entries.isEmpty ? "Nothing yet. Each restrict, removal, report and announcement is listed here."
+                                         : "Nothing of this type.")
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            } else {
+                if isSearching {
+                    // A search looks at every day; the results are grouped by day.
+                    if shown.isEmpty {
+                        Section { Text("Nothing matches \u{201C}\(search)\u{201D}.").foregroundStyle(Color.benah.textSecondary) }
+                    }
+                    ForEach(days, id: \.self) { d in
+                        Section(AdminDayPicker.title(d)) {
+                            ForEach(shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }) { logRow($0) }
                         }
                     }
-                    .pickerStyle(.menu)
+                } else {
+                    let picked = selectedDay
+                    let onDay = shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: picked) }
+                    Section {
+                        if onDay.isEmpty {
+                            Text("No actions on this day.")
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        ForEach(onDay) { logRow($0) }
+                    } header: {
+                        Text("\(AdminDayPicker.title(picked)) · \(onDay.count) \(onDay.count == 1 ? "action" : "actions")")
+                    }
                 }
             }
             Section {
-                if isLoading {
-                    AdminSkeletonRows()
-                } else if shown.isEmpty {
-                    Text("Nothing yet. Each restrict, removal, report and announcement is listed here.")
-                        .foregroundStyle(Color.benah.textSecondary)
-                } else {
-                    ForEach(shown) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(entry.title)
-                                    .benahFont(.bodyMStrong)
-                                    .foregroundStyle(Color.benah.textPrimary)
-                                Spacer()
-                                Text(entry.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
-                                    .benahFont(.caption)
-                                    .foregroundStyle(Color.benah.textTertiary)
-                            }
-                            Text(AdminActionLogView.line(for: entry))
-                                .benahFont(.caption)
-                                .foregroundStyle(Color.benah.textSecondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
             } footer: {
                 Text(isSuperAdmin
                      ? "Lines can't be changed or deleted, not even by an admin."
@@ -580,6 +604,7 @@ struct AdminActionLogView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()
@@ -587,11 +612,169 @@ struct AdminActionLogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: isSuperAdmin) { await load() }
+        .sheet(isPresented: $choosingAdmin) { adminSheet }
+        .sheet(isPresented: $choosingType) { typeSheet }
+        // At the top, and it stays there while the page scrolls.
+        .adminStickySearch(text: $search, prompt: "Actions, names or groups", rowY: searchY)
     }
 
     private var shown: [AdminAction] {
-        guard let onlyAdminId else { return entries }
-        return entries.filter { $0.adminId == onlyAdminId }
+        let words = search.trimmingCharacters(in: .whitespaces)
+        return entries.filter { entry in
+            (onlyAdminId == nil || entry.adminId == onlyAdminId)
+                && (category == nil || LogCategory(entry.kind) == category)
+                && (words.isEmpty
+                    || [entry.title, AdminActionLogView.line(for: entry), entry.adminName,
+                     entry.targetName, entry.personName ?? ""]
+                        .contains { $0.localizedCaseInsensitiveContains(words) })
+        }
+    }
+
+    /// The chosen day, or the newest day that has actions.
+    private var selectedDay: Date { day ?? days.first ?? Calendar.current.startOfDay(for: .now) }
+
+    private var days: [Date] { AdminDayPicker.days(of: shown.map(\.createdAt)) }
+
+    private func logRow(_ entry: AdminAction) -> some View {
+        let look = LogCategory(entry.kind).look(entry.kind)
+        return HStack(alignment: .top, spacing: Space.s12) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(look.tint)
+                .frame(width: 36, height: 36)
+                .overlay { Image(systemName: look.icon).foregroundStyle(look.color) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(entry.title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer()
+                    Text(entry.createdAt.formatted(.dateTime.hour().minute()))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
+                }
+                Text(AdminActionLogView.line(for: entry))
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Everyone ▾": opens the list of admins, each with their picture and full name.
+    private var adminMenu: some View {
+        let chosen = admins.first { $0.id == onlyAdminId }
+        return Button { choosingAdmin = true } label: {
+            menuLabel(icon: chosen == nil ? "person.2" : "person.crop.circle",
+                      text: chosen.map { chipName($0.name) } ?? "Everyone",
+                      color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint, isOn: chosen != nil)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Admin: \(chosen?.name ?? "Everyone")")
+    }
+
+    /// "All types ▾": opens the types, each with its colour and icon.
+    private var typeMenu: some View {
+        Button { choosingType = true } label: {
+            menuLabel(icon: category?.icon ?? "list.bullet", text: category?.title ?? "All types",
+                      color: category?.color ?? Color.benah.brandNavy,
+                      tint: category?.tint ?? Color.benah.brandNavyTint, isOn: category != nil)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Type: \(category?.title ?? "All types")")
+    }
+
+    private var adminSheet: some View {
+        NavigationStack {
+            List {
+                sheetRow(isOn: onlyAdminId == nil, title: "Everyone") {
+                    onlyAdminId = nil; choosingAdmin = false
+                } icon: {
+                    iconTile("person.2", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                }
+                ForEach(admins, id: \.id) { admin in
+                    sheetRow(isOn: onlyAdminId == admin.id, title: admin.name) {
+                        onlyAdminId = admin.id; choosingAdmin = false
+                    } icon: {
+                        AvatarView(initials: admin.name.initials)
+                    }
+                }
+            }
+            .navigationTitle("Admin")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var typeSheet: some View {
+        NavigationStack {
+            List {
+                sheetRow(isOn: category == nil, title: "All types") {
+                    category = nil; choosingType = false
+                } icon: {
+                    iconTile("list.bullet", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                }
+                ForEach(LogCategory.allCases) { c in
+                    sheetRow(isOn: category == c, title: c.title) {
+                        category = c; choosingType = false
+                    } icon: {
+                        iconTile(c.icon, color: c.color, tint: c.tint)
+                    }
+                }
+            }
+            .navigationTitle("Type")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func iconTile(_ name: String, color: Color, tint: Color) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(tint)
+            .frame(width: 36, height: 36)
+            .overlay { Image(systemName: name).foregroundStyle(color) }
+    }
+
+    private func sheetRow<Icon: View>(isOn: Bool, title: String, action: @escaping () -> Void,
+                                      @ViewBuilder icon: () -> Icon) -> some View {
+        Button(action: action) {
+            HStack(spacing: Space.s12) {
+                icon()
+                Text(title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer()
+                if isOn {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.benah.brandNavy)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func menuLabel(icon: String, text: String, color: Color, tint: Color, isOn: Bool) -> some View {
+        HStack(spacing: Space.s4) {
+            Image(systemName: icon)
+            Text(text).lineLimit(1)
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+        }
+        .benahFont(.labelM)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
+        .background(isOn ? color : tint, in: Capsule())
+    }
+
+    /// "Ghufran", or the full name ("Fatima Ahmed", "Fatima Alrafaei") when two admins share
+    /// a first name: their initials can match too, so a letter isn't enough.
+    private func chipName(_ name: String) -> String {
+        let parts = name.split(separator: " ")
+        guard let first = parts.first else { return name }
+        let clash = admins.filter { $0.name.split(separator: " ").first == first }.count > 1
+        return clash ? name : String(first)
     }
 
     /// Each admin once, with the newest name they used (entries are newest first).
@@ -632,5 +815,80 @@ struct AdminActionLogView: View {
         }
         if let note = entry.note, !note.isEmpty { parts.append(note) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// The action log's kinds, each with a colour, so it's easy to scan.
+enum LogCategory: String, CaseIterable, Identifiable {
+    case people, reports, groups, app, admins
+    var id: String { rawValue }
+
+    init(_ kind: AdminAction.Kind) {
+        switch kind {
+        case .restrict, .unrestrict, .warn: self = .people
+        case .resolveReport, .decideAppeal, .answerQuestion, .remindHost, .decidePayment: self = .reports
+        case .removeMember, .closeGroup, .deleteGroup, .startReview, .endReview: self = .groups
+        case .pauseFeature, .resumeFeature, .announce, .endAnnouncement: self = .app
+        case .deactivateAdmin, .reactivateAdmin: self = .admins
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .people: "People"
+        case .reports: "Reports & questions"
+        case .groups: "Groups"
+        case .app: "Benah-wide"
+        case .admins: "Admins"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .people: "person"
+        case .reports: "flag"
+        case .groups: "person.3"
+        case .app: "megaphone"
+        case .admins: "person.badge.key"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .people: Color.benah.danger
+        case .reports: Color.benah.success
+        case .groups: Color.benah.info
+        case .app: Color.benah.warning
+        case .admins: Color.benah.jamiya
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .people: Color.benah.dangerTint
+        case .reports: Color.benah.successTint
+        case .groups: Color.benah.infoTint
+        case .app: Color.benah.warningTint
+        case .admins: Color.benah.jamiyaTint
+        }
+    }
+
+    /// The row's icon: the action's own (a warning is yellow, lifting a restriction green).
+    func look(_ kind: AdminAction.Kind) -> (icon: String, color: Color, tint: Color) {
+        switch kind {
+        case .restrict: ("nosign", Color.benah.danger, Color.benah.dangerTint)
+        case .unrestrict: ("checkmark.circle", Color.benah.success, Color.benah.successTint)
+        case .warn: ("exclamationmark.triangle", Color.benah.warning, Color.benah.warningTint)
+        case .resolveReport: ("checkmark.seal", Color.benah.success, Color.benah.successTint)
+        case .decideAppeal: ("arrow.uturn.backward.circle", Color.benah.success, Color.benah.successTint)
+        case .answerQuestion: ("bubble.left", Color.benah.success, Color.benah.successTint)
+        case .remindHost: ("bell", Color.benah.success, Color.benah.successTint)
+        case .decidePayment: ("banknote", Color.benah.success, Color.benah.successTint)
+        case .removeMember: ("person.fill.xmark", Color.benah.warning, Color.benah.warningTint)
+        case .closeGroup: ("lock", Color.benah.info, Color.benah.infoTint)
+        case .deleteGroup: ("trash", Color.benah.danger, Color.benah.dangerTint)
+        case .startReview, .endReview: ("checkmark.shield", Color.benah.info, Color.benah.infoTint)
+        case .pauseFeature: ("pause.circle", Color.benah.warning, Color.benah.warningTint)
+        case .resumeFeature: ("play.circle", Color.benah.success, Color.benah.successTint)
+        case .announce, .endAnnouncement: ("megaphone", Color.benah.warning, Color.benah.warningTint)
+        case .deactivateAdmin, .reactivateAdmin: ("person.badge.key", Color.benah.jamiya, Color.benah.jamiyaTint)
+        }
     }
 }

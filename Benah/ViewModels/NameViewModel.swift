@@ -25,6 +25,12 @@ final class NameViewModel {
     /// Only for problems the checklist can't show (e.g. no internet).
     private(set) var passwordError: String?
     private(set) var isSaving = false
+    /// Firebase wants the number checked again (the code was a while ago): the password
+    /// page offers a new code instead of a dead end (29 Dec, Sarah). Name and password stay.
+    private(set) var needsNewCode = false
+    private(set) var isSendingCode = false
+    /// The new code to check, shown in a sheet over the password page.
+    var newCodeRequest: VerificationRequest?
 
     let userId: String
     let phone: String
@@ -78,6 +84,7 @@ final class NameViewModel {
         let loginEmail = EmailFormat.normalised(email)
         isSaving = true
         passwordError = nil
+        needsNewCode = false
         defer { isSaving = false }
         do {
             // Password first: saving the profile switches the app to Home straight away.
@@ -98,8 +105,30 @@ final class NameViewModel {
             session.isNewSignUp = true
             try await session.saveProfile(user)
             session.analytics.log(.signUp)
+        } catch AuthError.needsFreshCode {
+            needsNewCode = true
+            passwordError = "For your security, we need to check your number again. We'll send you a new code."
         } catch {
             passwordError = error.localizedDescription
         }
+    }
+
+    /// Sends a code to the same number; the sheet opens with it.
+    func sendNewCode() async {
+        let digits = PhoneFormat.digits(phone)
+        isSendingCode = true
+        defer { isSendingCode = false }
+        do {
+            let id = try await session.auth.sendCode(toLocalNumber: digits)
+            newCodeRequest = VerificationRequest(phone: digits, verificationId: id, purpose: .createAccount)
+        } catch {
+            passwordError = error.localizedDescription
+        }
+    }
+
+    /// The new code was right (the number is signed in again): save the password now.
+    func newCodeAccepted() async {
+        newCodeRequest = nil
+        await createAccount()
     }
 }

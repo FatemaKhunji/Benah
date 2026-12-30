@@ -59,6 +59,8 @@ protocol AuthService: AnyObject, Sendable {
     func sendPasswordReset(toEmail email: String) async throws
 
     func signOut() throws
+    /// Removes the signed-in user's login for good (Delete account). Needs a recent sign-in.
+    func deleteCurrentUser() async throws
 }
 
 enum AuthError: LocalizedError {
@@ -217,6 +219,15 @@ final class FirebaseAuthService: AuthService, @unchecked Sendable {
 
     func signOut() throws {
         try Auth.auth().signOut()
+    }
+
+    func deleteCurrentUser() async throws {
+        guard let user = Auth.auth().currentUser else { throw AuthError.needsFreshCode }
+        do {
+            try await user.delete()
+        } catch {
+            throw Self.map(error)
+        }
     }
 
     /// Turns Firebase's error codes into messages from the Figma screens.

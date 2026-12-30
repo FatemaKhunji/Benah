@@ -162,19 +162,21 @@ struct ReportProblemView: View {
                 if payment == nil, !iAmHost {
                     Section {
                         HStack(spacing: Space.s12) {
-                            choiceCard("The group", icon: "person.3", isOn: target == .group,
+                            choiceCard("The group", icon: module?.icon ?? .users, isOn: target == .group,
                                        note: groupIsReported ? "Already reported" : nil) {
                                 target = target == .group ? nil : .group; reason = ""; aboutId = nil   // tap again to undo
                             }
                             if !others.isEmpty {
-                                choiceCard("A person in it", icon: "person", isOn: target == .person,
+                                choiceCard("A person in it", icon: .user, isOn: target == .person,
                                            note: reportable.isEmpty ? "All reported" : nil) {
                                     target = target == .person ? nil : .person; reason = ""; aboutId = nil
                                 }
                             }
                         }
+                        // Room so the 2 pt border isn't cut at the edges (30 Dec, Sarah).
+                        .padding(2)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     } header: {
                         Text(mine.contains { $0.status == .open } ? "Report something else" : "What's it about?")
                     }
@@ -301,17 +303,19 @@ struct ReportProblemView: View {
 
     /// "The group" / "A person in it" as a card button with an icon. With a note
     /// ("Already reported") it can't be chosen.
-    private func choiceCard(_ title: String, icon: String, isOn: Bool, note: String? = nil,
+    private func choiceCard(_ title: String, icon: BenahIcon, isOn: Bool, note: String? = nil,
                             action: @escaping () -> Void) -> some View {
         let off = note != nil
+        // The group shows its feature's icon and colour; a person is navy (30 Dec, Sarah).
+        let isGroup = title == "The group"
+        let color = isGroup ? (module?.homeText ?? Color.benah.brandNavy) : Color.benah.brandNavy
+        let tint = isGroup ? (module?.homeTint ?? Color.benah.brandNavyTint) : Color.benah.brandNavyTint
         return Button(action: action) {
             VStack(spacing: Space.s8) {
-                Image(systemName: icon)
-                    .font(.title2)
-                    .foregroundStyle(off ? Color.benah.textTertiary : isOn ? Color.benah.textOnBrand : Color.benah.brandNavy)
-                    .frame(width: 48, height: 48)
-                    .background(off ? Color.benah.bgSunken : isOn ? Color.benah.brandNavy : Color.benah.brandNavyTint,
-                                in: Circle())
+                BenahIconView(icon, size: 22)
+                    .foregroundStyle(off ? Color.benah.textTertiary : isOn ? Color.benah.textOnBrand : color)
+                    .frame(width: 52, height: 52)
+                    .background(off ? Color.benah.bgSunken : isOn ? color : tint, in: Circle())
                 Text(title)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(off ? Color.benah.textTertiary : Color.benah.textPrimary)
@@ -322,7 +326,7 @@ struct ReportProblemView: View {
             .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isOn && !off ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: isOn && !off ? 2 : 1)
+                    .strokeBorder(isOn && !off ? color : Color.benah.borderDefault, lineWidth: isOn && !off ? 2 : 1)
             }
             .contentShape(Rectangle())
         }

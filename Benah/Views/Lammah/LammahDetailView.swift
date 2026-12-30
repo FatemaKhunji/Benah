@@ -197,10 +197,7 @@ private struct LammahInvitationView: View {
                 VStack(alignment: .leading, spacing: Space.s12) {
                     // The host's details sit with the rest of the information.
                     if !lammah.description.isEmpty {
-                        Text(lammah.description)
-                            .benahFont(.bodyM)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        infoRow(.info, lammah.description)
                     }
                     // What has been decided so far, so someone joining late sees it.
                     if let when = lammah.confirmedWhenText {

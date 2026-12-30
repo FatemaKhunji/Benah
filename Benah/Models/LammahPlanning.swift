@@ -186,7 +186,7 @@ extension Lammah {
                 return
             }
         }
-        guard waiting.isEmpty, !votingMemberIds.isEmpty else { return }
+        guard waiting.isEmpty, !dateVoterIds.isEmpty else { return }
         dateVoteClosed = true
         let leaders = leadingTimes().parts
         if leaders.count == 1 { confirmDay(day, parts: leaders) }
@@ -315,8 +315,15 @@ extension Lammah {
         memberIds.filter { !hasSharedAvailability($0) && !unavailable.contains($0) }
     }
 
+    /// In Place first the days are the host's own offer, so the host never votes on the date
+    /// or the time. They still decide a tie.
+    func votesOnDate(_ userId: String) -> Bool { !(approach == .placeFirst && userId == hostId) }
+
+    /// Members who take part in a date or time vote.
+    var dateVoterIds: [String] { votingMemberIds.filter(votesOnDate) }
+
     /// Members who haven't voted on a date yet.
-    var waitingForDateVote: [String] { votingMemberIds.filter { !hasVotedOnDate($0) || needsRevote($0) } }
+    var waitingForDateVote: [String] { dateVoterIds.filter { !hasVotedOnDate($0) || needsRevote($0) } }
 
     /// Voted in the date vote, or in the vote on the time when that is the one running.
     func hasVotedOnDate(_ userId: String) -> Bool {
@@ -326,7 +333,7 @@ extension Lammah {
     /// Members who haven't voted on a place yet.
     var waitingForVenueVote: [String] { askedToVoteIds.filter { !hasVotedOnVenue($0) || needsRevote($0) } }
 
-    var everyoneVotedOnDate: Bool { !votingMemberIds.isEmpty && waitingForDateVote.isEmpty }
+    var everyoneVotedOnDate: Bool { !dateVoterIds.isEmpty && waitingForDateVote.isEmpty }
 
     /// Everyone who is in this Lammah, accepted or still invited, without the host: the people
     /// the host waits for. (Used for "1 of 3 shared their days".)

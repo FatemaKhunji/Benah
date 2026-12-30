@@ -46,6 +46,7 @@ struct LammahDateVoteView: View {
     private var myTime: DayPart? { myId.flatMap { lammah.timeVotes?[$0] }.flatMap(DayPart.init(rawValue:)) }
     private var pendingTime: DayPart? { selectedTime ?? myTime }
     private var isHost: Bool { lammah.isHost(myId) }
+    private var iVote: Bool { myId.map(lammah.votesOnDate) ?? false }
     private var names: MemberNames { MemberNames.shared }
     private var myVote: Date? { myId.flatMap { lammah.dateVotes[$0] } }
     private var pending: Date? { selected ?? myVote }

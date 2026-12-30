@@ -437,6 +437,7 @@ extension LammahService {
                 throw LammahError.wrongStage
             }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
+            guard lammah.votesOnDate(myId) else { throw LammahError.invalid("You offered these days, so your group votes") }
             guard lammah.timeOptions.contains(part) else { throw LammahError.invalid("That time isn't one of the options") }
             guard !lammah.skipped.contains(myId) else {
                 throw LammahError.invalid("You chose Not sure yet, so you're waiting for the result")
@@ -610,6 +611,7 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.stage == .dateVote, !lammah.isDateVoteClosed else { throw LammahError.wrongStage }
             guard lammah.memberIds.contains(myId) else { throw LammahError.invalid("Accept the invitation first") }
+            guard lammah.votesOnDate(myId) else { throw LammahError.invalid("You offered these days, so your group votes") }
             guard lammah.candidateDates.map(BenahTime.startOfDay).contains(day) else {
                 throw LammahError.invalid("That day isn't one of the options")
             }

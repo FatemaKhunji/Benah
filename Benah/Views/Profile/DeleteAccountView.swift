@@ -40,7 +40,13 @@ struct DeleteAccountView: View {
 
                 switch check {
                 case .checking:
-                    ProgressView().frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        SkeletonBlock(width: 220, height: 18)
+                        SkeletonBlock(height: 14)
+                        SkeletonBlock(width: 180, height: 14)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Checking")
                 case .failed(let text):
                     message(text)
                     Button("Try again") { Task { await runCheck() } }

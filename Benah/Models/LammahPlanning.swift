@@ -489,11 +489,28 @@ extension Lammah {
         }.max() ?? 0
     }
 
+    /// No two people are free at the same date and time, so there is nothing to vote on or
+    /// choose. In Place first the host's own offer doesn't count as a match.
+    var nobodyMatches: Bool {
+        let people = membersWithDays.filter { !(approach == .placeFirst && $0 == hostId) }
+        guard people.count > 1 else { return false }
+        return !candidateDates.contains { day in
+            DayPart.allCases.contains { part in
+                people.filter { id in
+                    (availability[id] ?? []).contains {
+                        BenahTime.startOfDay($0.day) == BenahTime.startOfDay(day) && $0.parts.contains(part)
+                    }
+                }.count > 1
+            }
+        }
+    }
+
     /// A big clash in the times: more than half are free on a day, but no single time suits
     /// more than half. Nothing can be chosen or voted on: the host has to edit the free days.
     /// Not when everyone is free on one day at different times: those times can be voted on.
     var hasNoWorkableTime: Bool {
         guard needsHostDayDecision else { return false }
+        if nobodyMatches { return true }
         if case .timeClash = datePlan { return false }
         let members = membersWithDays
         let bestDay = candidateDates.map { day in availableMembers(on: day).filter(members.contains).count }.max() ?? 0

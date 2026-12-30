@@ -131,6 +131,17 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertTrue(l.timeClashText(on: day(1)).message.contains("\(DayPart.asr.name) and \(DayPart.isha.name)"))
     }
 
+    func testNobodySharingADateAndTimeLeavesOnlyEditing() {
+        let days = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        XCTAssertTrue(days.nobodyMatches)
+        XCTAssertTrue(days.hasNoWorkableTime)
+        let sameDay = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.isha])])
+        XCTAssertTrue(sameDay.hasNoWorkableTime)
+        let shared = lammah(candidates: [1, 2], answers: ["a": times([1], [.asr]), "b": times([1], [.asr]),
+                                                          "c": times([2])])
+        XCTAssertFalse(shared.nobodyMatches)
+    }
+
     func testNoVoteWithMoreTiedDaysThanVoters() {
         let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
         XCTAssertFalse(two.canVoteOnDraw)

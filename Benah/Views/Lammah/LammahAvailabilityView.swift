@@ -437,9 +437,11 @@ struct LammahAvailabilityView: View {
     @ViewBuilder
     private var noTimePopup: some View {
         LammahPopupHeader(
-            title: "There's no good time",
-            message: "No time suits more than half of the group. The best one suits "
-                + "\(lammah.bestTimeCount) of \(lammah.membersWithDays.count). Edit the free days.")
+            title: lammah.nobodyMatches ? "No date or time matches" : "There's no good time",
+            message: lammah.nobodyMatches
+                ? "No two people are free at the same date and time. Edit the free days."
+                : "No time suits more than half of the group. The best one suits "
+                    + "\(lammah.bestTimeCount) of \(lammah.membersWithDays.count). Edit the free days.")
         editDaysButton(isMain: true)
     }
 

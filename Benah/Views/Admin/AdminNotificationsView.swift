@@ -56,6 +56,8 @@ struct AdminNotificationsView: View {
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()
+        // Room under the round back button, so the top isn't hidden behind it (30 Dec, Sarah).
+        .contentMargins(.top, Space.s16, for: .scrollContent)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

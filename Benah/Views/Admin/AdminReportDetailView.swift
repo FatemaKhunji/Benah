@@ -64,6 +64,8 @@ struct AdminReportDetailView: View {
         .benahScreenBackground()
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
+        // Room under the round back button, so the top isn't hidden behind it (30 Dec, Sarah).
+        .contentMargins(.top, Space.s16, for: .scrollContent)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadGroup() }

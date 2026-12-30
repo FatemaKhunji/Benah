@@ -43,6 +43,7 @@ struct AdminAccountsView: View {
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets())
                 HStack {
                     Menu {
@@ -60,6 +61,7 @@ struct AdminAccountsView: View {
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
                 if showsDeactivatedFilter {
                     HStack {

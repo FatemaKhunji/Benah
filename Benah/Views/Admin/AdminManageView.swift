@@ -191,7 +191,7 @@ struct AdminManageView: View {
 
     // MARK: Announcements
 
-    private var announcementsSection: some View {
+    @ViewBuilder private var announcementsSection: some View {
         Section {
             if active.isEmpty {
                 Text("No announcement is showing.")
@@ -219,13 +219,16 @@ struct AdminManageView: View {
                     }
                 }
             }
+        } header: {
+            Text("Announcements")
+        }
+        // Its own section, so the card above isn't cut by the button (30 Dec, Sarah).
+        Section {
             Button { showCompose = true } label: {
                 Label("New announcement", systemImage: "plus")
             }
             .adminActionButton()
             .disabled(isWorking)
-        } header: {
-            Text("Announcements")
         } footer: {
             Text("Shows at the top of every member's Home until its end time, or until you end it.")
         }

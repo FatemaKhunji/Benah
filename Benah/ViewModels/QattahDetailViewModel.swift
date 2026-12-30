@@ -1,7 +1,7 @@
 // QattahDetailViewModel.swift
 // Tasks Q2–Q5 (Ghufran Shehab): one Qattah, for the host and for members.
 //   • Equal / custom split: who paid, pay my share, host marks paid (with undo) and reminds unpaid
-//   • Closing: once someone has paid, the host asks and they must agree first
+//   • Closing: once someone has paid, the host asks; it closes when they have all agreed
 //   • Target / flexible collection: progress, contribute any amount, host ends the collection
 //
 // 💳 Paying is SIMULATED (no real money): SimulatedPaySheet + QattahPaymentService save a
@@ -274,24 +274,33 @@ final class QattahDetailViewModel {
         return "Asked " + Self.join(ids.map { name(for: $0) })
     }
 
-    /// Someone who paid: agree to close it, or keep it open. The host is told.
-    /// Returns true when the answer was saved.
-    func answerClose(_ agrees: Bool) async -> Bool {
-        guard let qattah else { return false }
+    /// Someone who paid: agree to close it, or keep it open. The last yes closes it.
+    /// Returns the toast text when the answer was saved.
+    func answerClose(_ agrees: Bool) async -> String? {
+        guard let qattah else { return nil }
         let me = uid
-        var saved = false
+        let path = "\(FirestorePath.qattahs)/\(qattahId)"
+        let store = session.store
+        var saved: Qattah?
         await perform {
-            try await self.change { try $0.answerClose(agrees, by: me) }
-            saved = true
+            do {
+                saved = try await store.update(Qattah.self, at: path) { try $0.answerClose(agrees, by: me) }
+            } catch let error as NSError where agrees && error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+                // The rules don't let a member close it (an older version is live): the yes is
+                // saved alone, and the host's app closes it.
+                saved = try await store.update(Qattah.self, at: path) { try $0.answerClose(agrees, by: me, closing: false) }
+            }
         }
-        guard saved else { return false }
+        guard let saved else { return nil }
+        if saved.status == .closed {
+            await tell(saved.participantIds, .general, "\(saved.title) was closed", "Everyone who paid agreed.")
+            return "Everyone agreed, so it's closed"
+        }
         let name = session.currentUser?.fullName ?? "A member"
-        try? await session.notifications.send(
-            to: [qattah.hostId], kind: .general, module: .qattah,
-            title: agrees ? "\(name) agreed to close \(qattah.title)" : "\(name) wants to keep \(qattah.title) open",
-            body: agrees ? "You can close it once everyone who paid agrees." : "It stays open for now.",
-            groupId: qattah.id, from: me)
-        return true
+        await tell([qattah.hostId], .general,
+                   agrees ? "\(name) agreed to close \(qattah.title)" : "\(name) wants to keep \(qattah.title) open",
+                   agrees ? "It closes by itself once everyone who paid agrees." : "It stays open for now.")
+        return agrees ? "You agreed to close it" : "It stays open"
     }
 
     /// "Sara and Ali": who paid and hasn't agreed to close it yet.

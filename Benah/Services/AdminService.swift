@@ -389,7 +389,8 @@ final class AdminService {
 
     // MARK: - A reported Jam'iya payment
 
-    /// Answers a payment its receiver didn't, from the report about it. The report stays open.
+    /// Answers a payment its receiver didn't, or changes a wrong answer (see Jamiya.canMark), from the
+    /// report about it. The report stays open.
     /// Returns the Jam'iya as saved.
     func decide(_ report: Report, received: Bool, now: Date = .now) async throws -> Jamiya {
         guard report.module == .jamiya, let jamiyaId = report.groupId, let paymentId = report.paymentId else {
@@ -397,9 +398,13 @@ final class AdminService {
         }
         try await checkIsMine(report)
         let myId = admin.id
+        let reporter = report.reporterId
+        let before = Captured<JamiyaPayment.Status?>(nil)
         let jamiya = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(jamiyaId)") { jamiya in
-            try Self.deciding(paymentId, received: received, by: myId, at: now, in: &jamiya)
+            before.value = jamiya.payments?[paymentId]?.status
+            try Self.deciding(paymentId, received: received, by: myId, reporter: reporter, at: now, in: &jamiya)
         }
+        let undoesPaid = before.value == .confirmed
         guard let payment = jamiya.payments?[paymentId] else { return jamiya }
         let payer = await name(of: payment.payerId), receiver = await name(of: payment.receiverId)
         let (payerFirst, receiverFirst) = (Self.first(payer), Self.first(receiver))
@@ -407,11 +412,14 @@ final class AdminService {
         let event: JamiyaEvent = received ? .paymentConfirmed : .paymentNotReceived
         let link = JamiyaService.paymentReference(paymentId)
         try? await notifications.send(to: [payment.payerId], kind: received ? .paymentReceived : .paymentDue, module: .jamiya,
-                                      title: "Benah's team decided \(receiverFirst) \(received ? "received" : "didn't receive") your payment",
-                                      body: received ? place : "Check it, then record it again · \(place)",
+                                      title: undoesPaid ? "Your payment was changed to not paid"
+                                        : "Benah's team decided \(receiverFirst) \(received ? "received" : "didn't receive") your payment",
+                                      body: undoesPaid ? "\(receiverFirst) said it was marked by mistake. Record it once you've paid · \(place)"
+                                        : received ? place : "Check it, then record it again · \(place)",
                                       groupId: jamiya.id, referenceId: link, from: myId, event: event)
         try? await notifications.send(to: [payment.receiverId], kind: .paymentReceived, module: .jamiya,
-                                      title: "Benah's team decided you \(received ? "received" : "didn't receive") \(payerFirst)'s payment",
+                                      title: undoesPaid ? "\(payerFirst)'s payment was changed to not paid"
+                                        : "Benah's team decided you \(received ? "received" : "didn't receive") \(payerFirst)'s payment",
                                       body: place, groupId: jamiya.id, referenceId: link, from: myId, event: event)
         if received, payment.kind == .cover {
             // The same as when the receiver confirms a cover.
@@ -419,9 +427,16 @@ final class AdminService {
                                           title: "\(payerFirst) covered your payment",
                                           body: "You now owe \(payerFirst) instead of \(receiverFirst) · \(place)",
                                           groupId: jamiya.id, referenceId: JamiyaService.moneyOwedReference, from: myId, event: .debt)
+        } else if undoesPaid, payment.kind == .cover {
+            // They were told they owe the payer: not any more.
+            try? await notifications.send(to: [payment.memberId], kind: .reminder, module: .jamiya,
+                                          title: "\(payerFirst) didn't cover your payment",
+                                          body: "You owe \(receiverFirst), not \(payerFirst) · \(place)",
+                                          groupId: jamiya.id, referenceId: JamiyaService.moneyOwedReference, from: myId, event: .debt)
         }
         await log(.decidePayment, target: .jamiya, id: jamiya.id, name: jamiya.name, personId: payment.payerId, personName: payer,
-                  note: "\(received ? "Received" : "Not received") by \(receiver), round \(payment.round)")
+                  note: undoesPaid ? "Changed from paid to not paid, round \(payment.round)"
+                    : "\(received ? "Received" : "Not received") by \(receiver)\(before.value == .rejected ? " (they had said it didn't arrive)" : ""), round \(payment.round)")
         return jamiya
     }
 
@@ -504,14 +519,13 @@ final class AdminService {
         }
     }
 
-    nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
-                                     in jamiya: inout Jamiya) throws {
+    nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, reporter: String? = nil,
+                                     at date: Date, in jamiya: inout Jamiya) throws {
         guard var payment = jamiya.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
-        guard payment.status == .sent else {
-            throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
-        }
-        guard jamiya.canDecide(payment, admin: adminId) else {
-            throw AdminError.blocked("You're part of this payment or host this Jam'iya, so another admin has to decide.")
+        guard jamiya.canMark(payment, received: received, admin: adminId, reporter: reporter) else {
+            throw AdminError.blocked([jamiya.hostId, payment.payerId, payment.receiverId, payment.memberId].contains(adminId)
+                ? "You're part of this payment or host this Jam'iya, so another admin has to decide."
+                : "This payment was answered or recorded again meanwhile. Nothing was changed.")
         }
         payment.status = received ? .confirmed : .rejected
         payment.answeredAt = date

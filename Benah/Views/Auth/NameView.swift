@@ -82,7 +82,7 @@ struct NameView: View {
             PasswordField(label: "Password", text: $model.password, error: model.passwordError,
                           showsRules: true, contentType: .newPassword)
                 .submitLabel(.done)
-                .onSubmit(createAccount)
+                .onSubmit(startCreate)
         }, actions: {
             // A new code, without going back and losing the name and password.
             if model.needsNewCode {
@@ -95,16 +95,16 @@ struct NameView: View {
                 .disabled(model.isSendingCode)
             }
             // Members know from the start how Benah keeps groups safe (tutor feedback).
-            Button { showTerms = true } label: {
-                Text("By creating an account, you agree to \(Text("Benah's terms").underline()).")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .multilineTextAlignment(.center)
+            Text("By creating an account, you agree to Benah's terms.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            .sheet(isPresented: $showTerms) {
+                // Agree creates the account; closing the sheet keeps the form as it is.
+                TermsAgreementSheet(onAgree: createAccount)
             }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity)
-            .sheet(isPresented: $showTerms) { BenahTermsView() }
-            Button(action: createAccount) {
+            Button(action: startCreate) {
                 if model.isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Create account") }
             }
             .buttonStyle(.benah(.primary))
@@ -115,6 +115,11 @@ struct NameView: View {
 
     private func continueTapped() {
         _ = model.continueFromName()
+    }
+
+    /// With a valid password, the terms come first. Otherwise this shows what is missing, as before.
+    private func startCreate() {
+        if model.isPasswordValid && !model.isSaving { showTerms = true } else { createAccount() }
     }
 
     private func createAccount() {

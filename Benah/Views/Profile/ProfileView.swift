@@ -22,6 +22,12 @@ struct ProfileView: View {
     /// Set to true after "Join the pieces"; false = the puzzle plays again.
     @AppStorage("hasJoinedPieces") private var hasJoinedPieces = true
 
+    /// "None", or how many groups are muted, under the Muted groups row.
+    private var mutedSubtitle: String {
+        let count = session.currentUser?.mutedGroupIds?.count ?? 0
+        return count == 0 ? "None" : "\(count) muted"
+    }
+
     var body: some View {
         List {
             Section {
@@ -39,6 +45,9 @@ struct ProfileView: View {
                 NavigationLink { MoneyOwedView(jamiyas: jamiyas, myId: session.userId ?? "") } label: {
                     ProfileRow(icon: .banknote, title: "Money owed",
                                subtitle: jamiyas.moneyOwed(for: session.userId ?? "").text)
+                }
+                NavigationLink { MutedGroupsView() } label: {
+                    ProfileRow(icon: .bell, title: "Muted groups", subtitle: mutedSubtitle)
                 }
                 NavigationLink { PrivacySecurityView() } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")

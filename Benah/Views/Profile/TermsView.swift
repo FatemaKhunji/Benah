@@ -8,6 +8,10 @@
 import SwiftUI
 
 struct TermsView: View {
+    /// Sign-up only: set to true once the person has scrolled to the very end of the terms.
+    /// Left out (nil) in Profile, where there is nothing to agree to.
+    var reachedEnd: Binding<Bool>? = nil
+
     private struct Section: Identifiable {
         let title: String
         let paragraphs: [String]
@@ -86,6 +90,12 @@ struct TermsView: View {
             .padding(.bottom, 80) // room for the floating tab bar
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity)
+        }
+        // True when the bottom of the text is on screen. A short text that fits has no scrolling, so it counts too.
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 24
+        } action: { _, atEnd in
+            if atEnd, reachedEnd?.wrappedValue == false { reachedEnd?.wrappedValue = true }
         }
         .benahScreenBackground()
         .navigationTitle("Terms of use")

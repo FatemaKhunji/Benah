@@ -64,16 +64,18 @@ struct JamiyaHomeView: View {
                 cards
             }
             .padding(.horizontal, Space.s20)
-            .padding(.top, joined.isEmpty ? Space.s12 : 0) // the filter's row above has its own space
+            .padding(.top, Space.s12) // with the 8 on the filter's row: the same place as in Qattah
             .padding(.bottom, 110) // room for the floating tab bar
         }
         .scrollsToTopOnReselect()
         // Past the top: the cards spread with the finger.
         .onScrollGeometryChange(for: CGFloat.self) { max(0, -($0.contentOffset.y + $0.contentInsets.top)) }
             action: { _, distance in pull.distance = distance }
-        // Stays in place with the filter, so only the cards move, under it.
+        // Only the title stays in place, like in Qattah and Lammah: the filter goes up with the cards.
         .fixedTabHeader {
-            fixedHeader.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteHeader($0) }
+            header
+                .fixedSize(horizontal: false, vertical: true) // large text: every line shows
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteHeader($0) }
         }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
@@ -117,20 +119,7 @@ struct JamiyaHomeView: View {
 
     // MARK: - Header
 
-    /// The title and the filter. The filter's icon is exactly where Qattah has it.
-    private var fixedHeader: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            if !joined.isEmpty {
-                filterRow
-                    .padding(.top, Space.s24)
-                    // The header's soft edge ends where the first card starts.
-                    .padding(.bottom, -Space.s4)
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true) // large text: every line shows
-    }
-
+    /// The filter's icon is exactly where Qattah has it.
     private var filterRow: some View {
         HStack {
             if filter != .all && shown.isEmpty {
@@ -179,14 +168,15 @@ struct JamiyaHomeView: View {
         }
     }
 
-    /// Usually empty. They scroll with the cards, a little below the filter.
+    /// What scrolls above the cards: the filter, then a banner when there is one.
     private var banners: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
+            if !joined.isEmpty { filterRow.padding(.top, Space.s8) }
             Group {
                 RestrictedBanner()
                 PausedBanner(module: .jamiya)
             }
-            .padding(.top, joined.isEmpty ? 0 : Space.s12)
+            .padding(.top, joined.isEmpty ? 0 : -Space.s4) // 12 under the filter, like the cards
         }
     }
 
@@ -255,7 +245,7 @@ struct JamiyaHomeView: View {
         held = items.map(\.id)
         guard let wallet else { return openJamiyaId = jamiya.id }
         wallet.open(jamiya, in: items, myId: myId ?? "", swaps: swaps, pull: pull, reduceMotion: reduceMotion,
-                    header: AnyView(fixedHeader), banners: AnyView(banners),
+                    header: AnyView(header), banners: AnyView(banners),
                     footer: AnyView(completedRow)) {
             openJamiyaId = jamiya.id
         }

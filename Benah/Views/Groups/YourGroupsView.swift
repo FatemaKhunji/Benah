@@ -27,6 +27,7 @@ struct YourGroupsView: View {
             Color.benah.bgCanvas.ignoresSafeArea()
             content
         }
+            .benahScreenBackground() // the clean edge under the title bar
             .navigationTitle("Your lists")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {

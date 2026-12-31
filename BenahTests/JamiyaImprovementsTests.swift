@@ -68,8 +68,8 @@ final class JamiyaImprovementsTests: XCTestCase {
         }
         XCTAssertEqual(title(.jamiya), "New Jam'iya invitation")
         XCTAssertEqual(title(.lammah), "New Lammah invitation")
-        // A Qattah needs no accepting: it never sends an invitation. Being added says "New Qattah".
-        XCTAssertNil(title(.qattah))
+        // A Qattah collection sends an invitation to accept. Being added to a split says "New Qattah".
+        XCTAssertEqual(title(.qattah), "New Qattah invitation")
         let added = AppNotification(id: "q", kind: .paymentDue, module: .qattah, title: "Huda added you to Whatever", body: "")
         XCTAssertEqual(DeviceNotificationContent.make(for: added)?.title, "New Qattah")
         XCTAssertEqual(title(nil), "New invitation")

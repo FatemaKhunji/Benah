@@ -167,6 +167,8 @@ struct JamiyaWalletOverlay: View {
                         Color.benah.bgCanvas.opacity(1 - progress)
                             .padding(.top, scene.isPage ? scene.headerFrame.maxY : 0)
                         placed(scene.banners, scene.bannersFrame).modifier(Leaves(progress: progress, blurs: !wallet.onlyFades))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .mask { BelowHeader(edge: scene.headerFrame.maxY) } // scrolled up, it stays under the title
                         if let footer = scene.footer {
                             placed(footer, scene.footerFrame).modifier(Leaves(progress: progress, blurs: !wallet.onlyFades))
                                 .offset(y: wallet.onlyFades ? 0 : progress * geo.size.height * 0.75)
@@ -266,9 +268,8 @@ struct JamiyaWalletOverlay: View {
         }
         var body: some View {
             VStack(spacing: 0) {
-                Color.clear.frame(height: max(0, edge))
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                    .frame(height: edge > 0 ? Space.s16 : 0)
+                // With the space under the title (see fixedTabHeader).
+                Color.clear.frame(height: max(0, edge) + min(max(0, edge), Space.s4))
                 Color.black
             }
         }

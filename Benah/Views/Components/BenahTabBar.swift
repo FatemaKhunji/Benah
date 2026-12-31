@@ -265,15 +265,8 @@ extension View {
                 .padding(.top, Space.s16)
                 .padding(.bottom, Space.s4)
                 .frame(maxWidth: .infinity)
-                // The page's own colour, fading out below: no line where the content goes under.
+                // The page's own colour: the content is cut off cleanly under it, without a shadow.
                 .background { Color.benah.bgCanvas.ignoresSafeArea(edges: .top) }
-                .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [Color.benah.bgCanvas, Color.benah.bgCanvas.opacity(0)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: Space.s12)
-                        .offset(y: Space.s12)
-                        .allowsHitTesting(false)
-                }
         }
     }
 

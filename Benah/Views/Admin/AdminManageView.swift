@@ -765,6 +765,8 @@ struct AdminActionLogView: View {
         _onlyAdminId = State(initialValue: onlyAdminId)
     }
     @State private var entries: [AdminAction] = []
+    /// admins/{uid} by id, for the roles in the list of admins (the super admin only).
+    @State private var staff: [String: StaffRecord] = [:]
     @State private var isLoading = true
     @State private var error: String?
     /// Only one type of action (nil = all).
@@ -906,16 +908,16 @@ struct AdminActionLogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "Everyone ▾": opens the list of admins, each with their picture and full name.
+    /// "All admins ▾": opens the list of admins, each with their picture, full name and role.
     private var adminMenu: some View {
         let chosen = admins.first { $0.id == onlyAdminId }
         return Button { choosingAdmin = true } label: {
             menuLabel(icon: chosen == nil ? "person.2" : "person.crop.circle",
-                      text: chosen.map { chipName($0.name) } ?? "Everyone",
+                      text: chosen.map { chipName($0.name) } ?? "All admins",
                       color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint, isOn: chosen != nil)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Admin: \(chosen?.name ?? "Everyone")")
+        .accessibilityLabel("Admin: \(chosen?.name ?? "All admins")")
     }
 
     /// "All types ▾": opens the types, each with its colour and icon.
@@ -932,23 +934,35 @@ struct AdminActionLogView: View {
     private var adminSheet: some View {
         NavigationStack {
             List {
-                sheetRow(isOn: onlyAdminId == nil, title: "Everyone") {
+                sheetRow(isOn: onlyAdminId == nil, title: "All admins") {
                     onlyAdminId = nil; choosingAdmin = false
                 } icon: {
                     iconTile("person.2", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
                 }
                 ForEach(admins, id: \.id) { admin in
-                    sheetRow(isOn: onlyAdminId == admin.id, title: admin.name) {
+                    sheetRow(isOn: onlyAdminId == admin.id, title: admin.name, badges: badges(admin.id)) {
                         onlyAdminId = admin.id; choosingAdmin = false
                     } icon: {
                         AvatarView(initials: admin.name.initials)
                     }
                 }
             }
-            .navigationTitle("Admin")
+            .navigationTitle("Choose an admin")
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// "Super admin · You", "Admin", "Admin · Deactivated", so the list doesn't look like members.
+    /// Only the super admin opens this list, so their own role is known without the records.
+    private func badges(_ adminId: String) -> [(text: String, tone: BadgeTone)] {
+        let isMe = adminId == session.currentUser?.id
+        let record = staff[adminId]
+        let isSuper = isMe || record?.isSuperAdmin == true
+        var badges: [(text: String, tone: BadgeTone)] = [(isSuper ? "Super admin" : "Admin", .brand)]
+        if isMe { badges.append(("You", .neutral)) }
+        if record?.isActive == false { badges.append(("Deactivated", .neutral)) }
+        return badges
     }
 
     private var typeSheet: some View {
@@ -980,14 +994,22 @@ struct AdminActionLogView: View {
             .overlay { Image(systemName: name).foregroundStyle(color) }
     }
 
-    private func sheetRow<Icon: View>(isOn: Bool, title: String, action: @escaping () -> Void,
+    private func sheetRow<Icon: View>(isOn: Bool, title: String, badges: [(text: String, tone: BadgeTone)] = [],
+                                      action: @escaping () -> Void,
                                       @ViewBuilder icon: () -> Icon) -> some View {
         Button(action: action) {
             HStack(spacing: Space.s12) {
                 icon()
-                Text(title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    if !badges.isEmpty {
+                        HStack(spacing: Space.s4) {
+                            ForEach(badges, id: \.text) { StatusBadge($0.text, tone: $0.tone) }
+                        }
+                    }
+                }
                 Spacer()
                 if isOn {
                     Image(systemName: "checkmark")
@@ -1049,6 +1071,10 @@ struct AdminActionLogView: View {
             self.error = "Couldn't load the action log."
         }
         isLoading = false
+        // After the log, so the roles never hold it up. Without them everyone else says "Admin".
+        if isSuperAdmin, let records = try? await session.store.list(StaffRecord.self, in: FirestorePath.admins) {
+            staff = Dictionary(records.compactMap { r in r.id.map { ($0, r) } }, uniquingKeysWith: { a, _ in a })
+        }
     }
 
     /// "Benah Admin → Sarah aljannusani in Family circle · 7 days · Fake name"

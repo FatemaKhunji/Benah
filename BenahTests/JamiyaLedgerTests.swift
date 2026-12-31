@@ -466,7 +466,7 @@ final class JamiyaLedgerTests: XCTestCase {
         done.startDate = BenahTime.calendar.date(byAdding: .month, value: -6, to: .now)
         done.status = .completed
         let rows = HomeViewModel.finishedNeedingMe([done], me: "huda")
-        XCTAssertEqual(rows.map(\.badge), ["You owe"])
+        XCTAssertEqual(rows.map(\.badge), ["Owe BHD 250"])
         XCTAssertTrue(HomeViewModel.finishedNeedingMe([done], me: "ali").isEmpty, "Ali owes nothing")
 
         // Three invitations are waiting too: the debt still comes first, inside the 3 rows Home shows.
@@ -488,7 +488,7 @@ final class JamiyaLedgerTests: XCTestCase {
         }
         let toCheck = HomeActivity(jamiya: started("check", [payment(.share, "sara", to: "ali", .sent, sent: .now)]), me: "ali")
         let toPay = HomeActivity(jamiya: started("pay", []), me: "sara")
-        XCTAssertEqual([toCheck.badge, toPay.badge], ["To check", "Unpaid"])
+        XCTAssertEqual([toCheck.badge, toPay.badge], ["To check", "Pay BHD 250"])
         var owe = toPay
         owe.money = .owe
         let others = (1...3).map { HomeActivity(invitation: other("i\($0)", dinars: 10), hostName: "Ali") }

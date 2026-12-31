@@ -26,7 +26,7 @@ struct AdminProfileView: View {
             Section {
                 HStack(alignment: .top) {
                     AdminHeader(overline: "Your account", title: "Profile")
-                    // Same icon as the member Profile: it opens Preferences.
+                    // Opens Preferences.
                     Button { showPreferences = true } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.title3)
@@ -53,7 +53,7 @@ struct AdminProfileView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Profile")
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showPreferences) { PreferencesView(showsMemberNotifications: false) }
+        .navigationDestination(isPresented: $showPreferences) { PreferencesView() }
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}

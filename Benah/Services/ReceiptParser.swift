@@ -46,20 +46,23 @@ enum ReceiptParser {
     // MARK: Words on receipts (English and Arabic, already "plain": see `plain`)
 
     // Spelling doesn't matter here (الاجمالى / الإجمالي, الكميه / الكمية): see `words`.
-    private static let subtotalWords = words("subtotal", "sub total", "taxable", "gross amount", "gross amt", "gross sales", "gross", "net sales", "order value", "bill value", "basket value", "المجموع الفرعي", "الخاضع للضريبة")
+    private static let subtotalWords = words("subtotal", "sub total", "item sales", "item total", "items total", "itemtotal", "taxable", "nett sales", "gross amount", "gross amt", "gross sales", "gross", "net sales", "order value", "bill value", "basket value", "المجموع الفرعي", "الخاضع للضريبة")
     /// The final amount for sure.
-    private static let finalTotalWords = words("grand total", "net total", "net amount", "total due", "amount due", "final total",
+    private static let finalTotalWords = words("grand total", "net total", "net amount", "net amt", "nett amount", "nett total", "total due", "amount due", "due", "final total",
                                                "balance due", "to pay", "amount payable", "net payable", "bill amount", "invoice amount", "payable", "you pay", "to be paid", "المبلغ الكلي", "الصافي",
                                                "المبلغ المستحق", "القيمة المستحقة", "المطلوب", "الاجمالي النهائي", "قيمة الطلب")
-    private static let totalWords = words("total", "tot", "الاجمالي", "اجمالي", "المجموع")
-    private static let vatWords = words("vat", "tax", "taxes", "ضريبة", "الضريبة", "الضرائب", "القيمة المضافة")
-    private static let serviceWords = words("service", "delivery", "shipping", "packing", "packaging", "h d", "fee", "fees", "charge", "charges", "رسوم",
+    private static let totalWords = words("total", "totale", "tot", "ttl", "tl", "الاجمالي", "اجمالي", "المجموع")
+    private static let vatWords = words("vat", "gst", "sst", "tax", "salestax", "taxes", "taxed", "ضريبة", "الضريبة", "الضرائب", "القيمة المضافة")
+    private static let serviceWords = words("service", "servicefee", "gratuity", "grat", "delivery", "shipping", "packing", "packaging", "h d", "serv", "svc", "serv chg", "srv chg", "chg", "fee", "fees", "charge", "charges", "رسوم",
                                             "خدمة", "الخدمة", "توصيل", "التوصيل")
     private static let discountWords = words("discount", "disc", "coupon", "voucher", "خصم", "الخصم", "الخصومات", "تخفيض")
-    private static let roundingWords = words("rounding", "round off", "تقريب")
+    private static let roundingWords = words("rounding", "round off", "round adj", "تقريب")
+    /// "Food  15.545", "Beverage  1.727" above the VAT: what the items of one kind cost together.
+    private static let categoryWords = words("food", "foods", "beverage", "beverages", "drinks", "food total", "beverage total", "total food", "total beverage",
+                                             "مأكولات", "المأكولات", "مشروبات", "المشروبات")
     /// How it was paid, change and loyalty points: never an item and never the total.
     private static let paymentWords = words("cash", "change", "card", "cards", "creditcard", "visa", "master", "mastercard", "mada",
-                                            "benefit", "benefitpay", "eazypay", "easypay", "applepay", "apple pay", "amex", "debit", "paid", "payment", "payments", "tender", "tendered", "received",
+                                            "benefit", "benefitpay", "eazypay", "easypay", "applepay", "apple pay", "amex", "debit", "bank", "instapay", "knet", "paid", "pay", "payment", "payments", "tender", "tendered", "received", "accepted",
                                             "balance", "tip", "points", "saved", "نقدا", "نقدي", "النقدية", "كاش", "الكاش", "فيزا",
                                             "الباقي", "باقي", "المتبقي", "متبقي", "المدفوع", "مدفوع", "مسدد", "صرافة", "الاجل",
                                             "الدفع", "بطاقة", "كارت")
@@ -67,12 +70,20 @@ enum ReceiptParser {
     private static let includedWords = words("incl", "include", "includes", "including", "inclusive", "included", "inc", "with", "شامل", "شاملة", "تشمل", "يشمل", "مع")
     private static let amountWords = words("amount", "amt", "price", "prices", "value", "sales", "المبلغ", "مبلغ", "السعر", "الاسعار", "القيمة")
     /// Discounts too, but only under the items: "Promo meal" is something to eat.
-    private static let promotionWords = words("promo", "promotion", "offer", "loyalty", "reward", "rewards", "عرض")
+    private static let promotionWords = words("promo", "promotion", "offer", "offe", "offei", "offel", "loyalty", "reward", "rewards", "عرض")
     /// "Total paid" is the total, unless a plain "Total" is there too.
-    private static let paidWords = words("paid", "payment", "payments", "المدفوع", "مدفوع", "الدفع", "المسدد")
+    private static let paidWords = words("paid", "payment", "payments", "accepted", "المدفوع", "مدفوع", "الدفع", "المسدد")
+    /// "Change due  21.500" isn't what is due.
+    private static let changeWords = words("change", "الباقي", "باقي")
+    /// "Previous due  0.97": owed from another day, so a line of this bill and not its total.
+    private static let previousWords = words("previous", "السابق")
+    /// "Time: 14.58".
+    private static let clockWords = words("time", "date", "الوقت", "التاريخ")
     private static let tipWords = words("tip", "tips", "بقشيش")
     /// "Delivery  ~~0.590~~  Free".
     private static let freeWords = words("free", "مجانا", "مجاني")
+    /// "Total 0% supplies  9.570": only a part of the bill, by VAT rate.
+    private static let rateWords = words("supplies", "supply", "zero rated", "standard rated")
     /// How much was saved in total: already counted in the discount.
     private static let savingsWords = words("off applied", "savings", "you save", "you saved", "وفرت")
     /// Buttons in a screenshot of a delivery app.
@@ -86,14 +97,16 @@ enum ReceiptParser {
                                                "الصنف", "صنف", "البيان", "العنصر", "الاسم", "اسم")
     private static let priceHeaderWords = words("price", "السعر", "سعر")
     private static let headerWords = quantityWords + nameHeaderWords + priceHeaderWords
-        + words("amount", "amt", "total", "المبلغ", "القيمة", "قيمة", "الاجمالي", "اجمالي", "الوحدة", "وحدة")
+        + words("amount", "amt", "total", "value", "المبلغ", "القيمة", "قيمة", "الاجمالي", "اجمالي", "الوحدة", "وحدة")
     /// Sold by the piece or by weight: "each 2", "kg 0.548". Not a name.
-    private static let unitWords = words("each", "ea", "kg", "g", "gm", "pc", "pcs", "جرام", "كيلو", "كجم", "قطعة", "علبة")
+    private static let unitWords = words("each", "ea", "kg", "g", "gm", "pc", "pcs", "pac", "piece", "pieces", "unit", "units", "nos", "pkt", "btl", "ltr", "حبة", "جرام", "كيلو", "كجم", "قطعة", "علبة")
+    /// "Line Amt.  1  0.300  0.300" under the name: the numbers of the item above.
+    private static let lineAmountWords = words("line amt", "line amount", "line total")
     private static let summaryWords = subtotalWords + finalTotalWords + totalWords + vatWords + serviceWords
         + discountWords + roundingWords + paymentWords
 
     /// A row of the totals part ("المطلوب", "VAT"), not an item.
-    static func isSummary(_ text: String) -> Bool { hasWord(summaryWords, in: plain(clean(text))) }
+    static func isSummary(_ text: String) -> Bool { hasWord(summaryWords, in: respelled(plain(clean(text)))) }
 
     /// For the direction of a table: which column is this header?
     static func isNameHeader(_ text: String) -> Bool { hasWord(nameHeaderWords, in: plain(text)) }
@@ -121,11 +134,85 @@ enum ReceiptParser {
     /// doesn't add up, whole amounts ("Latte  1  45  45") are tried too, and kept only if
     /// they do better: a bare 45 is often a table, a size or a street number.
     static func parse(_ rows: [String]) -> ParsedReceipt {
-        let rows = writingQuantities(rows.flatMap(separatingPairs))
+        // "Line Amt.  1  1.800  1.800  8": the 8 is the tax group B.
+        let rows = writingQuantities(rows.flatMap(separatingPairs)).map {
+            $0.replacingOccurrences(of: "(?i)^(\\s*[li1][il1]ne\\s+am.*[.,]\\d{3})\\s+\\S\\s*$", with: "$1", options: .regularExpression)
+        }
+        return readSlips(rows) ?? readBest(rows)
+    }
+
+    private static func readBest(_ rows: [String]) -> ParsedReceipt {
         let usual = read(rows, wholeAmounts: false)
         if usual.addsUp { return usual }
+        // "4x Classic Meal  2.850", where 2.850 is the price of one.
+        let each = read(rows, wholeAmounts: false, pricesAreForOne: true)
+        if each.addsUp { return each }
         let whole = read(rows, wholeAmounts: true)
+        // Dinars always have decimals: there a whole amount is a misread one ("3. 255").
+        if hasDinars(rows), !whole.addsUp { return usual }
         return score(whole) > score(usual) ? whole : usual
+    }
+
+    /// Two slips in one photo ("New items added"), each with its own header and total: one bill.
+    /// nil when there is only one, or when one has no lines or no total.
+    private static func readSlips(_ rows: [String]) -> ParsedReceipt? {
+        var slips: [[String]] = [[]]
+        var hasTotal = false
+        /// The amounts of this slip, and the row of the last one.
+        var amounts: [Money] = [], lastRow = 0
+        for row in rows {
+            let words = respelled(plain(clean(row)))
+            if let price = split(row)?.price {
+                if hasWord(totalWords, in: words) { hasTotal = true }
+                amounts.append(price)
+                lastRow = slips[slips.count - 1].count
+            } else if isTableHeader(words) {
+                // "Rotal : 2.900": as much as everything above it.
+                if !hasTotal, amounts.count > 1, let last = amounts.last, last == amounts.dropLast().reduce(.zero, +) {
+                    slips[slips.count - 1][lastRow] = "Total  \(last.plainText)"
+                    hasTotal = true
+                }
+                if hasTotal { slips.append([]) }
+                hasTotal = false
+                amounts = []
+            }
+            slips[slips.count - 1].append(row)
+        }
+        guard slips.count > 1, hasTotal else { return nil }
+        var receipts: [ParsedReceipt] = []
+        for receipt in slips.map(readBest) {
+            guard receipt.total != nil, !receipt.items.isEmpty else { return nil }
+            if !receipts.contains(receipt) { receipts.append(receipt) } // a copy of the same slip
+        }
+        var bill = receipts[0]
+        for next in receipts.dropFirst() {
+            guard bill.vat == .zero || next.vat == .zero || bill.vatIncluded == next.vatIncluded else { return nil }
+            bill.vatIncluded = bill.vatIncluded || next.vatIncluded
+            bill.items += next.items
+            bill.vat = bill.vat + next.vat
+            bill.service = bill.service + next.service
+            bill.discount = bill.discount + next.discount
+            bill.total = (bill.total ?? .zero) + (next.total ?? .zero)
+            bill.addsUp = bill.addsUp && next.addsUp
+        }
+        return bill
+    }
+
+    /// "Qty  Description  Value".
+    private static func isTableHeader(_ words: String) -> Bool {
+        // "Total items :" isn't a header.
+        words.last?.isNumber != true && !(words.hasPrefix("total ") && words.split(separator: " ").count == 2)
+            && headerWords.filter { hasWord([$0], in: words) }.count >= 2
+            && hasWord(nameHeaderWords + quantityWords + priceHeaderWords, in: words)
+    }
+
+    /// Most amounts have three decimals. ("Sold QTY: 4.000" alone doesn't make it dinars.)
+    private static func hasDinars(_ rows: [String]) -> Bool {
+        func count(_ decimals: Int) -> Int {
+            rows.filter { $0.range(of: "(?<![\\d.,])\\d{1,6}[.,]\\d{\(decimals)}(?![\\d.,])", options: .regularExpression) != nil }.count
+        }
+        let three = count(3)
+        return three > 0 && three >= count(2)
     }
 
     /// How much of a receipt was understood; to choose between two readings of one photo.
@@ -135,7 +222,7 @@ enum ReceiptParser {
         return receipt.items.isEmpty ? 0 : 2
     }
 
-    private static func read(_ rows: [String], wholeAmounts: Bool) -> ParsedReceipt {
+    private static func read(_ rows: [String], wholeAmounts: Bool, pricesAreForOne: Bool = false) -> ParsedReceipt {
         var result = ParsedReceipt()
         /// Under the header of the table.
         var isInTable = false
@@ -163,15 +250,57 @@ enum ReceiptParser {
         var isBelowItems = false
         /// The row above, when it had words and no price: the name may be printed there.
         var nameAbove: String?
+        /// All the rows of words since the last amount, gap or header: a long name is on several.
+        var wordsAbove: [String] = []
+        /// For each item that had its name beside its price: the words above it. nil when the
+        /// name came from elsewhere, or a "1 PCS x 1.727" row has already closed the item.
+        var openItems: [[String]?] = []
+        /// A gap or header was seen: the words above the first item aren't the shop's address.
+        var isPastAddress = false
+        let nameWidth = widestName(rows)
+        /// Items start with how many: a row of words without a number carries on the name above it.
+        let quantitiesComeFirst = startMostlyWithQuantity(rows)
+        /// Items, and the discount, up to the last "Line Amt." row.
+        var closedItems = 0, closedDiscount = Money.zero
+        /// "Total excl. VAT" under a subtotal that has the VAT in it.
+        var beforeVat: Money?
+        /// Every amount, in the order it was printed.
+        var printed: [Amount] = []
+        /// "Change  0.00": exactly the total was paid.
+        var hasNoChange = false
+        /// "TOTAL  63400": the dot was lost.
+        var totalsWithoutDot: [(digits: Int, row: Int)] = []
+        /// Fees whose amount couldn't be read ("Delivery fee  0.8 C").
+        var unreadFees = 0
         /// A "1 x Angus" row just became an item: its name may carry on underneath.
         var continuing: Int?
+        /// "2X  1.900" printed above "Iced tea  3.800".
+        var quantityAhead: (count: Int, price: Money)?
+        var changeGiven: Money?
+        /// As printed; the sign is easily lost, so both are tried.
+        var rounding: Money = .zero
+
+        /// "1 FROZEN YOGURT  0.800" with "ORIGINAL (S)" under it. "Burger" with "cheese" under it, or
+        /// "Falafel (T)" with "bread", is a whole name with something added.
+        func nextWordDidNotFit(_ name: String, below index: Int) -> Bool {
+            guard index + 1 < rows.count, !name.hasSuffix(")") else { return false }
+            let word = clean(rows[index + 1]).prefix { $0 != " " }
+            return (name.count + 1 + word.count) * 100 >= nameWidth * 85
+        }
 
         for (index, raw) in rows.enumerated() {
             let raw = wholeAmounts ? writingDecimals(raw, isInTable: isInTable && !isBelowItems) : raw
             guard var row = split(raw) else {
                 let text = clean(raw)
+                if let digits = text.range(of: "\\d{3,7}$", options: .regularExpression), !text.contains(":"),
+                   ["total", "grand total", "total amount", "net total"].contains(respelled(plain(String(text[..<digits.lowerBound])))) {
+                    totalsWithoutDot.append((Int(text[digits]) ?? 0, index))
+                }
+                if raw.isEmpty { wordsAbove = []; isPastAddress = true; continuing = nil; continue } // a gap on the paper
                 let words = plain(text)
-                if hasWord(buttonWords, in: words) { continuing = nil; continue }
+                if hasWord(buttonWords, in: words) || isWeight(text) { continuing = nil; continue }
+                if isBelowItems, hasWord(serviceWords, in: words), !hasWord(promotionWords, in: words),
+                   text.contains(where: \.isNumber) { unreadFees += 1 }
                 // "Prices are inclusive of VAT"
                 if hasWord(vatWords, in: words), hasWord(includedWords, in: words), !hasWord(excludedWords + totalWords, in: words) {
                     vatSaysIncluded = true
@@ -182,11 +311,12 @@ enum ReceiptParser {
                     continue
                 }
                 continuing = nil
-                if words.last?.isNumber != true, headerWords.filter({ hasWord([$0], in: words) }).count >= 2,
-                   hasWord(nameHeaderWords + quantityWords + priceHeaderWords, in: words) {
+                if isTableHeader(words) {
                     // What came before the table (order number, how it was paid) isn't an item.
-                    if hasWord(nameHeaderWords, in: words), !isBelowItems { result.items = []; itemRows = [] }
+                    if hasWord(nameHeaderWords, in: words), !isBelowItems, !isInTable { // a second page prints it again
+                        result.items = []; itemRows = []; openItems = [] }
                     isInTable = true
+                    isPastAddress = true
                     if let priceAt = position(of: priceHeaderWords, in: words), let quantityAt = position(of: quantityWords, in: words) {
                         priceComesFirst = priceAt < quantityAt
                     }
@@ -198,27 +328,61 @@ enum ReceiptParser {
                         hasQuantityColumn = true
                     }
                     nameAbove = nil
+                    wordsAbove = []
                 } else if hasLetters(text), !isBelowItems || isSummary(text) {
                     // "TABP779   4.900" with the real name on the row under it.
                     if nameAbove == nil, let last = result.items.last, isCode(last.name), index > 0,
                        split(rows[index - 1]) != nil {
                         result.items[result.items.count - 1].name = tidyName(text)
                     } else {
+                        // "CR Number : 66533" and "Tel :- 12345678" aren't names.
+                        if raw.range(of: ":[\\s-]*\\d{4,}\\s*$", options: .regularExpression) != nil { nameAbove = nil; wordsAbove = []; continue }
                         nameAbove = text
+                        if isSummary(text) { wordsAbove = [] } else { wordsAbove.append(text) }
                     }
                 }
                 continue
             }
             continuing = nil
+            defer { wordsAbove = [] }
+            // "1  3XL  720.00": a size, with the name on the row above.
+            if nameAbove.map({ hasLetters($0) && !isSummary($0) }) == true,
+               let size = row.label.range(of: "^(?:\\d{1,2}\\s+)?(?:\\d?X{0,3}L|X{0,3}S|M)$", options: .regularExpression) {
+                if let count = Int(row.label[size].prefix(while: \.isNumber)), row.label.contains(" ") { row.numbers.insert(count, at: 0) }
+                row.label = ""
+            }
+            if isLineAmount(row.label) {
+                row.label = ""
+                // What the item above really costs, after its own discount.
+                if !isBelowItems, result.items.count > closedItems, row.price > .zero, let last = result.items.last {
+                    let line = item(row, hasQuantityColumn: true, priceComesFirst: priceComesFirst, quantityIsInFront: false, nameAbove: nil)
+                    result.items[result.items.count - 1] = .init(name: last.name, quantity: line.quantity, unitPrice: line.unitPrice, total: line.total)
+                    if last.total != line.total { result.discount = closedDiscount }
+                    closedItems = result.items.count
+                    closedDiscount = result.discount
+                    continue
+                }
+                closedItems = result.items.count + 1
+            }
             // "FINAL TOTAL" with the amount on the row under it.
             // (Two amounts beside each other are a row of a VAT table.)
             if !hasLetters(row.label), row.unitPrice == nil, let above = nameAbove, isSummary(above) { row.label = above }
-            let words = plain(row.label)
+            // "1 ROASTED TOMATO &" with "MASCARPONE PENNE  6.545" under it.
+            if !isBelowItems, hasLetters(row.label), !isSummary(row.label), !startsWithQuantity(row.label) {
+                let start = startOfName(above: row.label, in: wordsAbove, width: nameWidth, needsQuantity: true)
+                row.label = joined(start + [row.label])
+                wordsAbove.removeLast(start.count)
+            }
+            let words = respelled(plain(row.label))
             let amount = Money(fils: abs(row.price.fils))
             defer { nameAbove = nil }
-            guard amount > .zero else { continue }
+            guard amount > .zero else {
+                if hasWord(changeWords, in: words) { hasNoChange = true }
+                continue
+            }
+            printed.append(Amount(amount: amount, row: index))
 
-            let saysTotal = hasWord(totalWords, in: words) || hasWord(finalTotalWords, in: words)
+            let saysTotal = !hasWord(previousWords, in: words) && (hasWord(totalWords, in: words) || hasWord(finalTotalWords, in: words))
             let saysVat = hasWord(vatWords, in: words)
             // "Amount Inc. VAT" is a total; "VAT amount" and "VAT included" are the VAT.
             let saysAmountWithVat = saysVat && isInOrder([amountWords, includedWords, vatWords], in: words)
@@ -226,11 +390,15 @@ enum ReceiptParser {
             let isBareTotal = !hasLetters(row.label) && nameAbove == nil && result.items.count > 1
                 && agrees(result.items.reduce(0) { $0 + $1.total.fils }, amount.fils)
 
-            if hasWord(savingsWords, in: words) {
+            if words.contains("of items") { // "Number of Items:  3.173", with the kilos in it
+                isBelowItems = true
+            } else if hasWord(rateWords, in: words), saysTotal || saysVat {
+                isBelowItems = true
+            } else if hasWord(savingsWords, in: words) {
                 vatSaysIncluded = vatSaysIncluded || (saysVat && hasWord(includedWords, in: words))
             } else if saysTotal && hasWord(quantityWords, in: words) && !hasWord(finalTotalWords, in: words) { // "Total Qty  14.00"
                 isBelowItems = true
-            } else if hasWord(subtotalWords, in: words) {
+            } else if hasWord(subtotalWords, in: words) || quantityWords.contains(words) { // "Qty  8  19.20"
                 subtotal = amount
                 isBelowItems = true
             } else if hasWord(discountWords, in: words) {
@@ -246,17 +414,22 @@ enum ReceiptParser {
                     result.discount = result.discount + amount
                     discountRow = index
                 }
-            } else if hasWord(finalTotalWords, in: words) {
-                totals.append(Total(amount: amount, isFinal: true, row: index))
+            } else if clockWords.contains(words) {
+                continue
+            } else if hasWord(finalTotalWords, in: words), !hasWord(changeWords + previousWords, in: words),
+                      !(saysVat && words.contains("payable") && !hasWord(totalWords + includedWords, in: words)) { // "GST payable" is the VAT
+                totals.append(Total(amount: amount, isFinal: true, row: index, isBeforeVat: hasWord(["bill"], in: words)))
                 isBelowItems = true
             } else if saysVat && hasWord(excludedWords, in: words) { // "Total excl. VAT", "Amount Excl. VAT"
-                subtotal = amount
+                if let subtotal, subtotal > amount, subtotal == result.items.reduce(.zero, { $0 + $1.total }) { beforeVat = amount } else { subtotal = amount }
                 isBelowItems = true
             } else if saysAmountWithVat {
                 totals.append(Total(amount: amount, isFinal: true, row: index))
                 isBelowItems = true
             } else if saysTotal && saysVat {
-                if hasWord(includedWords, in: words) { // "Total incl. VAT"
+                // "Total incl. VAT". Much too big for the VAT itself: "incl." was misread.
+                let items = result.items.reduce(0) { $0 + $1.total.fils }
+                if hasWord(includedWords, in: words) || (items > 0 && amount.fils * 3 > items) {
                     totals.append(Total(amount: amount, isFinal: true, row: index))
                     isBelowItems = true
                 } else if result.vat != amount {             // "Total VAT"
@@ -270,20 +443,42 @@ enum ReceiptParser {
                 let items = result.items.reduce(0) { $0 + $1.total.fils }
                 if result.vat != amount, items == 0 || amount.fils * 3 < items { result.vat = result.vat + amount }
             } else if hasWord(roundingWords, in: words) {
-                if row.price < .zero { result.discount = result.discount + amount; discountRow = index }
-                else { services.append(amount) }
+                // "Rounding  42.350" is the total after rounding.
+                if amount.fils <= mostRounding { rounding = row.price }
+                else { totals.append(Total(amount: amount, isFinal: true, row: index)) }
+                isBelowItems = true
             } else if hasWord(paymentWords, in: words) {
                 if saysTotal, hasWord(paidWords, in: words) {
                     paidTotals.append(Total(amount: amount, isFinal: false, row: index))
                     isBelowItems = true
                 }
+                if hasWord(changeWords, in: words) { changeGiven = amount }
                 if hasWord(tipWords, in: words) { unknown.append(Amount(amount: amount, row: index)) } else { payments.append(amount) }
             } else if saysTotal || (isBareTotal && !isBelowItems) {
-                totals.append(Total(amount: amount, isFinal: false, row: index))
+                // Several amounts under the total: the last row of the VAT table.
+                if row.unitPrice != nil, isBelowItems, !totals.isEmpty { continue }
+                // The total above, rounded: this is what was charged.
+                let isRounded = rounding != .zero && totals.last.map { abs($0.amount.fils - amount.fils) == abs(rounding.fils) } == true
+                totals.append(Total(amount: amount, isFinal: isRounded, row: index))
                 isBelowItems = true
+            } else if isBelowItems, hasWord(serviceWords, in: words), hasWord(promotionWords, in: words) { // "Delivery fee offer"
+                result.discount = result.discount + amount
+                discountRow = index
             } else if hasWord(serviceWords, in: words) {
                 if !hasWord(freeWords, in: words) { services.append(amount) }
             } else if isBelowItems {
+                // The total with its word lost: exactly what the lines (and VAT) add up to.
+                let items = result.items.reduce(Money.zero) { $0 + $1.total }
+                if !hasLetters(row.label), row.unitPrice == nil, let total = totals.last?.amount, rounding != .zero,
+                   amount == total + rounding || amount == total - rounding {
+                    totals.append(Total(amount: amount, isFinal: true, row: index)) // what is left after rounding
+                    continue
+                }
+                if !hasLetters(row.label), row.unitPrice == nil, totals.isEmpty, items > .zero,
+                   amount == items || (result.vat > .zero && subtotal.map { $0 + result.vat == amount } == true) {
+                    totals.append(Total(amount: amount, isFinal: false, row: index))
+                    continue
+                }
                 // Two amounts beside each other are a row of a VAT table.
                 guard hasLetters(row.label), row.unitPrice == nil else { continue }
                 if row.price < .zero || row.label.hasSuffix("-") || hasWord(promotionWords, in: words) {
@@ -298,29 +493,103 @@ enum ReceiptParser {
             } else if !hasLetters(row.label), let above = nameAbove, hasWord(vatWords, in: plain(above)) {
                 continue // the first row of a VAT table
             } else {
-                let line = item(row, hasQuantityColumn: hasQuantityColumn, priceComesFirst: priceComesFirst,
-                                quantityIsInFront: quantityIsInFront, nameAbove: nameAbove)
+                let hasOwnName = hasLetters(row.label)
+                // "1 KO NABE INANIWA  24.00" with "UDON @ 24.00" under it: still the same item.
+                if hasOwnName, row.hasQuantitySign, row.numbers.isEmpty, row.unitPrice == nil, wordsAbove.isEmpty,
+                   let last = result.items.last, let lastRow = itemRows.last, lastRow == index - 1, row.price == last.unitPrice,
+                   startsWithQuantity(clean(rows[lastRow])), !startsWithQuantity(clean(raw)) {
+                    result.items[result.items.count - 1].name = tidyName(joined([last.name, row.label]))
+                    continue
+                }
+                if hasOwnName, let ahead = quantityAhead { row.numbers = [ahead.count]; row.unitPrice = ahead.price }
+                quantityAhead = nil
+                // (Its name may be printed twice, in Arabic without a price first.)
+                if !hasOwnName, row.hasQuantitySign, row.unitPrice == nil, let count = row.numbers.last,
+                   let next = rows[(index + 1)...].prefix(3).lazy.compactMap(split).first, hasLetters(next.label) || count == 1, !isSummary(next.label),
+                   next.unitPrice == nil, next.price == row.price * count,
+                   count > 1 && next.numbers.isEmpty && split(rows[index + 1]) != nil || wordsAbove.isEmpty && split(rows[index + 1]) == nil && next.numbers.last != count {
+                    quantityAhead = (count, row.price)
+                    continue
+                }
+                var name = nameAbove
+                if !hasOwnName, let last = nameAbove, wordsAbove.last == last {
+                    name = joined(startOfName(above: last, in: wordsAbove.dropLast(), width: nameWidth,
+                                              needsQuantity: result.items.isEmpty && !isPastAddress) + [last])
+                }
+                var line = item(row, hasQuantityColumn: hasQuantityColumn, priceComesFirst: priceComesFirst,
+                                quantityIsInFront: quantityIsInFront, nameAbove: name)
+                // "1 PCS x 1.727" at the end of an item whose name and price came before it: every
+                // row in between is the rest of the name.
+                if !hasOwnName, row.hasQuantitySign, row.unitPrice == nil, let above = openItems.last ?? nil,
+                   nameAbove == nil || (nameAbove == wordsAbove.last && wordsAbove.count <= 4), !wordsAbove.contains(where: startsWithQuantity),
+                   let last = result.items.last,
+                   var closed = row.weight.map({ abs($0 * row.price.fils / 1000 - last.total.fils) <= roundedBy ? last : nil })
+                    ?? merge(line, into: last, printedQuantity: true) {
+                    let start = startOfName(above: last.name, in: above, width: nameWidth,
+                                            needsQuantity: result.items.count == 1 && !isPastAddress)
+                    closed.name = tidyName(joined(start + [last.name] + wordsAbove))
+                    result.items[result.items.count - 1] = closed
+                    openItems[openItems.count - 1] = nil
+                    continue
+                }
                 // Numbers with no name of their own may belong to the line just added.
-                if nameAbove == nil, !hasLetters(row.label), let last = result.items.last,
+                // (Not when both have a barcode: two things that cost the same.)
+                let isAnotherBarcode = startsWithBarcode(raw) && itemRows.last.map { startsWithBarcode(rows[$0]) } == true
+                if nameAbove == nil, !hasLetters(row.label), !isAnotherBarcode, let last = result.items.last,
                    let merged = merge(line, into: last, printedQuantity: !row.numbers.isEmpty) {
                     result.items[result.items.count - 1] = merged
                     continue
                 }
+                if pricesAreForOne, line.quantity > 1, row.unitPrice == nil {
+                    line.unitPrice = line.total
+                    line.total = line.total * line.quantity
+                }
                 result.items.append(line)
                 itemRows.append(index)
-                if clean(raw).range(of: "^\\d{1,3}\\s*[xX×]\\s", options: .regularExpression) != nil {
+                openItems.append(hasOwnName ? wordsAbove : nil)
+                if clean(raw).range(of: "^\\d{1,3}\\s*[xX×]\\s", options: .regularExpression) != nil
+                    || ((quantityIsInFront || quantitiesComeFirst) && hasOwnName && nextWordDidNotFit(row.label, below: index)) {
                     continuing = result.items.count - 1
                 }
             }
         }
         // Prices with two decimals are rounded to 0.01, dinars to 0.001.
-        let hasDinars = rows.contains { $0.range(of: "\\d[.,]\\d{3}(?!\\d)", options: .regularExpression) != nil }
+        let hasDinars = hasDinars(rows)
         if totals.isEmpty { totals = paidTotals }
+        // "Sub Total 17.700", "Total (Excl. VAT) 16.372", and the rest is hidden: the VAT is in the prices.
+        if let beforeVat, let subtotal, result.vat == .zero, (subtotal - beforeVat).fils * 5 < subtotal.fils {
+            result.vat = subtotal - beforeVat
+            vatSaysIncluded = true
+        }
+        // No total: what was paid less the change, when that is an amount seen above.
+        if totals.isEmpty, let changeGiven {
+            let items = result.items.reduce(Money.zero) { $0 + $1.total }
+            totals = payments.map { $0 - changeGiven }.filter { $0 > .zero && ($0 == subtotal || $0 == items) }.prefix(1)
+                .map { Total(amount: $0, isFinal: false, row: rows.count) }
+        }
+        // "70.00", "Pound  100.00", "Change  30.00": the total is what was given less the change.
+        if totals.isEmpty, let changeGiven, let given = printed.last(where: { given in
+            given.amount > changeGiven && printed.contains { $0.row < given.row && $0.amount == given.amount - changeGiven }
+        }), let total = printed.last(where: { $0.row < given.row && $0.amount == given.amount - changeGiven }) {
+            totals = [Total(amount: total.amount, isFinal: false, row: total.row)]
+            // Printed without a word, it was taken for an item.
+            if let index = itemRows.firstIndex(of: total.row), result.items.count > 1, itemRows.count == result.items.count {
+                result.items.removeSubrange(index...)
+                itemRows.removeSubrange(index...)
+            }
+        }
         func settled(_ draft: ParsedReceipt, services: [Money], totals: [Total]) -> ParsedReceipt {
-            var draft = draft
-            draft.service = services.reduce(.zero, +)
-            settle(&draft, tolerance: hasDinars ? tolerance : 20, totals: totals, subtotal: subtotal, vatSaysIncluded: vatSaysIncluded, discountRow: discountRow, nothingFollows: unknown.isEmpty)
-            return draft
+            func with(_ rounding: Money) -> ParsedReceipt {
+                var draft = draft
+                draft.service = services.reduce(.zero, +) + max(rounding, .zero)
+                draft.discount = draft.discount - min(rounding, .zero)
+                settle(&draft, tolerance: hasDinars ? tolerance : 20, totals: totals, subtotal: subtotal, vatSaysIncluded: vatSaysIncluded, discountRow: discountRow, nothingFollows: unknown.isEmpty)
+                return draft
+            }
+            let asPrinted = with(rounding)
+            guard !asPrinted.addsUp, rounding != .zero else { return asPrinted }
+            let other = with(.zero - rounding)
+            return other.addsUp ? other : asPrinted
         }
         /// What the receipt charges, when some lines aren't what they seem: a fee under a name this
         /// app doesn't know, or a crossed-out one ("Delivery  0.590" that was free). Only when
@@ -339,6 +608,8 @@ enum ReceiptParser {
             // No total at all: the amount that was paid, when it is what everything adds up to.
             if totals.isEmpty {
                 choices += payments.map { [Total(amount: $0, isFinal: false, row: rows.count)] }
+                // Or its word was misread ("Amount Duo"): with the VAT added, nothing else is as much.
+                if draft.vat > .zero, draft.items.count > 1, let last = unknown.last { choices.append([Total(amount: last.amount, isFinal: false, row: last.row)]) }
             }
             for totals in choices {
                 let lastRow = totals.map(\.row).max() ?? 0
@@ -361,10 +632,64 @@ enum ReceiptParser {
         if usual.addsUp {
             // It agrees with a total in the middle ("Basket total"), but another one follows.
             let row = totals.last { $0.amount == usual.total }?.row ?? 0
-            let later = (totals + paidTotals).filter { $0.row > row && $0.amount != usual.total }
-            return later.isEmpty ? usual : solved(result, unknown: unknown, totals: later) ?? usual
+            let later = (totals + paidTotals).filter { $0.row > row && $0.amount != usual.total && $0.amount != subtotal }
+            if later.isEmpty { return usual }
+            if let receipt = solved(result, unknown: unknown, totals: later) { return receipt }
+            // A higher one printed twice is what was charged: a line above was misread.
+            let isRepeated = later.contains { total in
+                total.amount > (usual.total ?? .zero) && later.contains { $0.row != total.row && $0.amount == total.amount }
+            }
+            return isRepeated ? settled(result, services: services, totals: later) : usual
         }
         if let receipt = solved(result, unknown: unknown, totals: totals) { return receipt }
+        // One fee couldn't be read, and everything else could: it is what is missing.
+        if unreadFees == 1, let total = totals.last?.amount, let subtotal, subtotal == result.items.reduce(.zero, { $0 + $1.total }) {
+            let missing = total + result.discount - subtotal - services.reduce(.zero, +)
+            if missing > .zero {
+                let receipt = settled(result, services: services + [missing], totals: totals)
+                if receipt.addsUp { return receipt }
+            }
+        }
+        // The dot of the total was lost, or its label is on another row: it is what the items cost.
+        if result.items.count > 0, result.items.count == itemRows.count {
+            let items = result.items.reduce(Money.zero) { $0 + $1.total }
+            for total in totalsWithoutDot where total.row > (itemRows.last ?? 0) {
+                let receipt = settled(result, services: services, totals: [Total(amount: Money(fils: total.digits * (hasDinars ? 1 : 10)), isFinal: true, row: total.row)])
+                if receipt.addsUp { return receipt }
+            }
+            let below = printed.filter { $0.row > (itemRows.last ?? 0) }.map(\.amount)
+            // "78.07", "10.93", "89.00": before VAT, the VAT, and both, which is what the items cost.
+            if services.isEmpty, let at = below.indices.dropFirst(2).first(where: { below[$0] == items && below[$0 - 2] + below[$0 - 1] == items && below[$0 - 1] < below[$0 - 2] }) {
+                var receipt = result
+                receipt.vat = below[at - 1]
+                receipt.discount = .zero
+                receipt.vatIncluded = true
+                receipt.vatUncertain = false
+                receipt.total = items
+                receipt.addsUp = true
+                return receipt
+            }
+            if services.isEmpty, result.discount == .zero, result.vat > .zero, below.filter({ $0 == items }).count > 1, !below.contains(where: { $0 > items }) {
+                var receipt = result
+                receipt.vat = .zero
+                receipt = settled(receipt, services: [], totals: [Total(amount: items, isFinal: true, row: rows.count)])
+                if receipt.addsUp { return receipt }
+            }
+        }
+        // Paid exactly, twice the same amount, and the total says something else: it was misread.
+        if hasNoChange, totals.count == 1, let paid = payments.last, paid != totals[0].amount,
+           (payments + paidTotals.map(\.amount)).filter({ $0 == paid }).count > 1 {
+            totals = [Total(amount: paid, isFinal: true, row: totals[0].row)]
+            let receipt = settled(result, services: services, totals: totals)
+            if receipt.addsUp || !usual.addsUp { return receipt }
+        }
+        /// The lines after a sum are fees. "1 GYOZA  15.000" can't be one.
+        func fees(from index: Int) -> [Amount]? {
+            // Rows without a name are a VAT table.
+            let rest = result.items.indices[index...].filter { result.items[$0].name != noName }
+            guard !rest.contains(where: { startsWithQuantity(clean(rows[itemRows[$0]])) }) else { return nil }
+            return rest.map { Amount(amount: result.items[$0].total, row: itemRows[$0]) }
+        }
         // A subtotal under a name this app doesn't know was taken for an item: it is as much as
         // all the lines above it. What follows it isn't an item either.
         // (From the bottom: "Karak 3.000" may by chance cost as much as the lines above it.)
@@ -372,8 +697,7 @@ enum ReceiptParser {
         where result.items[..<index].reduce(.zero, { $0 + $1.total }) == result.items[index].total {
             var shorter = result
             shorter.items = Array(result.items[..<index])
-            // Rows without a name are a VAT table.
-            let rest = result.items.indices[(index + 1)...].filter { result.items[$0].name != noName }.map { Amount(amount: result.items[$0].total, row: itemRows[$0]) }
+            guard let rest = fees(from: index + 1) else { continue }
             if let receipt = solved(shorter, unknown: rest + unknown, totals: totals) { return receipt }
             // Nothing was added to it: it is the total itself. Only when it is printed again,
             // or an item that costs as much as the ones above it would be lost.
@@ -384,13 +708,112 @@ enum ReceiptParser {
                 if receipt.addsUp { return receipt }
             }
         }
+        // "Food  15.545" and "Beverage  1.727" under the items: together as much as all of them.
+        for start in result.items.indices.dropFirst() {
+            let items = result.items[..<start].reduce(.zero) { $0 + $1.total }
+            var sum = Money.zero
+            for end in result.items.indices[start...] {
+                sum = sum + result.items[end].total
+                guard sum <= items else { break }
+                guard sum == items, end > start else { continue }
+                var shorter = result
+                shorter.items = Array(result.items[..<start])
+                if let rest = fees(from: end + 1), let receipt = solved(shorter, unknown: rest + unknown, totals: totals) { return receipt }
+            }
+        }
+        // A price was misread, so the sums can't show it: then the words have to.
+        let kinds = result.items.reversed().prefix { categoryWords.contains(plain($0.name)) }.count
+        if kinds > 0, kinds < result.items.count {
+            result.items.removeLast(kinds)
+            return settled(result, services: services, totals: totals)
+        }
         return usual
+    }
+
+    // MARK: Names on several rows
+
+    /// About how many letters fit beside the prices: the longest name.
+    private static func widestName(_ rows: [String]) -> Int {
+        var widest = 20
+        for (index, row) in rows.enumerated() {
+            guard let label = split(row)?.label, !isSummary(label) else { continue }
+            // Numbers only: the name is on the row above.
+            let name = hasLetters(label) || index == 0 || split(rows[index - 1]) != nil ? label : clean(rows[index - 1])
+            widest = max(widest, name.count)
+        }
+        return widest
+    }
+
+    /// "7 OREO BLIZZARD  4.200", "1 FROZEN YOGURT  0.800": nearly every item is printed like this.
+    private static func startMostlyWithQuantity(_ rows: [String]) -> Bool {
+        var with = 0, all = 0
+        for row in rows {
+            guard let label = split(row)?.label, hasLetters(label) else { continue }
+            if isSummary(label) { if all > 0 { break } else { continue } }
+            all += 1
+            if startsWithQuantity(label) { with += 1 }
+        }
+        return with > 1 && with * 5 >= all * 3
+    }
+
+    /// "Line Amt.", also when a letter was misread.
+    private static func isLineAmount(_ label: String) -> Bool {
+        let words = plain(label)
+        return lineAmountWords.contains(words) || words.range(of: "^[li1][il1]ne am\\w{1,2}$", options: .regularExpression) != nil
+    }
+
+    private static func startsWithBarcode(_ raw: String) -> Bool {
+        raw.range(of: "^\\s*\\d{8,14}(?!\\S)", options: .regularExpression) != nil
+    }
+
+    /// "1.116kg @ 0.475": numbers, not a name.
+    private static func isWeight(_ text: String) -> Bool {
+        text.range(of: "(?i)^\\d{1,3}[.,]\\d{1,3}\\s?kg(?:$|[^\\p{L}]*\\d)", options: .regularExpression) != nil
+    }
+
+    /// "1 ROASTED TOMATO &", "2x Juice".
+    private static func startsWithQuantity(_ text: String) -> Bool {
+        text.range(of: "^\\d{1,2}\\s*[xX×*]?\\s+(?=.*\\p{L}{2})", options: .regularExpression) != nil
+    }
+
+    /// The row can't be the end of a name: "TOMATO &", "USB-", "Rice with", "(1 Year".
+    private static func isUnfinished(_ text: String) -> Bool {
+        text.range(of: "(?i)(?:[&+,/]|(?<=^|\\s)\\p{L}[^\\s-]*-|\\s(?:and|with|of|in|مع))$|\\([^)]*$", options: .regularExpression) != nil
+    }
+
+    /// The rows above `name` that are the start of it, from the top. A name goes on below only
+    /// when it is unfinished, or when its next word didn't fit. With `needsQuantity`, the second
+    /// reason counts only for "1 ROASTED TOMATO": other words may be a heading or an address.
+    private static func startOfName(above name: String, in rows: some BidirectionalCollection<String>, width: Int, needsQuantity: Bool) -> [String] {
+        var next = name
+        var start: [String] = [], sure = 0
+        for row in rows.reversed().prefix(4) {
+            let word = next.prefix { $0 != " " }
+            guard !row.contains(":"), !isLeftOut(row), !hasWord(quantityWords, in: plain(row)), isUnfinished(row) || (row.count + 1 + word.count) * 100 >= width * 85 else { break }
+            start.insert(row, at: 0)
+            if sure == start.count - 1, isUnfinished(row) { sure = start.count }
+            if startsWithQuantity(row) { return start }
+            next = row
+        }
+        return needsQuantity ? Array(start.suffix(sure)) : start
+    }
+
+    /// One name again: "USB-" and "A+Type-C" have no space between them.
+    private static func joined(_ rows: [String]) -> String {
+        rows.dropFirst().reduce(rows.first ?? "") { name, row in
+            name.range(of: "\\p{L}-$", options: .regularExpression) != nil ? name + row : name + " " + row
+        }
+    }
+
+    /// "No Tomatoes", "4x No Tomatoes": how the item is made, not its name.
+    private static func isLeftOut(_ text: String) -> Bool {
+        text.range(of: "(?i)^(?:\\d{1,2}\\s*[x×]\\s*)?(?:no|without)\\s\\p{L}", options: .regularExpression) != nil
     }
 
     /// The words under "1 x Angus": not another line, a modifier ("--") or a note ("**").
     private static func isRestOfName(_ text: String, raw: String) -> Bool {
         let outsideBrackets = text.replacingOccurrences(of: "\\([^)]*\\)", with: "", options: .regularExpression)
-        return !raw.contains("--")
+        return !raw.contains("--") && !isLeftOut(text)
             && text.range(of: "^[\\p{L}(]", options: .regularExpression) != nil
             && outsideBrackets.rangeOfCharacter(from: .decimalDigits) == nil
             && !hasWord(subtotalWords + totalWords + finalTotalWords + discountWords + serviceWords + vatWords, in: plain(text))
@@ -424,6 +847,8 @@ enum ReceiptParser {
     private static let tolerance = 5
     /// The most a bill is rounded by, in fils.
     static let roundedBy = 10
+    /// More than this isn't rounding, whatever the row says.
+    private static let mostRounding = 100
     private static func agrees(_ a: Int, _ b: Int) -> Bool { abs(a - b) <= tolerance }
 
     /// Finds the printed total that agrees with the items, and with it whether VAT is
@@ -442,11 +867,26 @@ enum ReceiptParser {
         if totals.isEmpty, nothingFollows, vat == 0, result.service == .zero, result.discount == .zero, let subtotal {
             totals = [Total(amount: subtotal, isFinal: false, row: 0)]
         }
+        // Or the last amount is called "Subtotal", with the VAT and service already in it.
+        if totals.isEmpty, nothingFollows, items > 0, let subtotal, vat > 0 || result.service > .zero,
+           agrees(subtotal.fils, expected(discount: true, vatIncluded: vatSaysIncluded)) {
+            totals = [Total(amount: subtotal, isFinal: false, row: 0)]
+        }
         // A "net / grand / amount due" total first, then the one printed last.
         let ordered = totals.sorted { ($0.isFinal ? 1 : 0, $0.row) > ($1.isFinal ? 1 : 0, $1.row) }
         let vatOptions = vat == 0 ? [false] : (vatSaysIncluded ? [true, false] : [false, true])
 
         if items > 0 {
+            // The amount before VAT is printed too ("Total Exclusive-Taxed items  1.940"): the
+            // total that is higher by just the VAT is what was charged.
+            let before = expected(discount: true, vatIncluded: true)
+            if vat > Self.roundedBy * 2, subtotal.map({ agrees($0.fils, before) }) == true || totals.contains(where: { agrees($0.amount.fils, before) }),
+               let total = ordered.first(where: { abs($0.amount.fils - before - vat) <= Self.roundedBy }) {
+                result.total = total.amount
+                result.addsUp = true
+                result.vatIncluded = false
+                return
+            }
             for total in ordered {
                 for included in vatOptions where agrees(total.amount.fils, expected(discount: true, vatIncluded: included)) {
                     result.total = total.amount
@@ -456,7 +896,7 @@ enum ReceiptParser {
                 }
             }
             // Shops and delivery apps round what you pay: 9.558 becomes 9.550.
-            for total in ordered where total.amount.fils % 10 == 0 {
+            for total in ordered where total.amount.fils % 5 == 0 {
                 for included in vatOptions where abs(total.amount.fils - expected(discount: true, vatIncluded: included)) <= roundedBy {
                     result.total = total.amount
                     result.addsUp = true
@@ -480,6 +920,10 @@ enum ReceiptParser {
         // Nothing agrees (a line was misread) or no total was printed: best guess, and the
         // host is asked to check.
         result.total = ordered.first?.amount
+        // "Total 1293.86", "VAT 181.14", "Total 1475.00": the one with the VAT in it.
+        if vat > Self.roundedBy * 2, let withVat = totals.last(where: { total in
+            (totals.map(\.amount) + [subtotal].compactMap { $0 }).contains { abs(total.amount.fils - $0.fils - vat) <= Self.roundedBy }
+        }) { result.total = withVat.amount }
         guard vat > 0 else { return }
         if vatSaysIncluded {
             result.vatIncluded = true
@@ -509,6 +953,8 @@ enum ReceiptParser {
         var numbers: [Int] = []
         /// The quantity was written with a sign: "x3", "3 @".
         var hasQuantitySign = false
+        /// "0.500 kg x 4.000": in thousandths. The price is then the one of a whole kilo.
+        var weight: Int?
     }
 
     /// Two facts printed side by side ("عدد الأصناف 3   المطلوب 14.400") become two rows.
@@ -551,7 +997,7 @@ enum ReceiptParser {
         // A number alone is a size or a page, not an amount.
         guard count > 0, start > 0 || count > 1 else { return raw }
         // "Latte 1 45": in a table the last column is the amount.
-        guard isAmountRow || count > 1 || tokens[start].contains(where: { ".,".contains($0) }) else { return raw }
+        guard isAmountRow || count > 1 || (tokens.count > 2 && !raw.contains(":") && startsWithQuantity(tokens.joined(separator: " "))) || tokens[start].contains(where: { ".,".contains($0) }) else { return raw }
         // `item` works out which of the numbers before it is the quantity.
         if tokens[tokens.count - 1].allSatisfy(\.isNumber) { tokens[tokens.count - 1] += ".00" }
         // "25.9" and "42.9099" are amounts too.
@@ -573,11 +1019,26 @@ enum ReceiptParser {
         clean(text).split(separator: " ").contains { price(String($0)) != nil }
     }
 
+    /// "44.00  2 pcs @ 22.00" → "2 pcs @ 22.00 44.00", and the same by weight: "54.40  0.272 @ 200.00".
+    private static func inOrder(_ text: String) -> String {
+        guard text.contains("@"), let found = text.range(of: "(?<![\\d.,])\\d+[.,]\\d{2,3}\\s\\d{1,3}(?:[.,]\\d{3})?\\s?\\p{L}{0,3}\\s?@\\s?\\d+[.,]\\d{2,3}$", options: .regularExpression) else { return text }
+        let parts = text[found].split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let amount = price(parts[0]), let one = parts[1].split(whereSeparator: { " @".contains($0) }).last.flatMap({ price(String($0)) }),
+              let count = Money(text: String(parts[1].prefix { $0.isNumber || ".,".contains($0) })),
+              abs(one.fils * count.fils / 1000 - amount.fils) <= 10 else { return text }
+        return text[..<found.lowerBound] + parts[1] + " " + parts[0]
+    }
+
     /// "2 x Juice  1.000" → label "2 x Juice", BHD 1.000. nil when there is no price at the
     /// end. In rows with Arabic the price may also be at the start or between two names.
     static func split(_ raw: String) -> Row? {
-        var tokens = clean(raw).split(separator: " ").map(String.init)
+        let text = inOrder(clean(raw))
+        var tokens = text.split(separator: " ").map(String.init)
         guard let last = tokens.last else { return nil }
+        // "1.116kg @ 0.475/kg  0.530" (the @ is often misread): the name is on the row above.
+        if let amount = price(last), text.range(of: "(?i)^\\d{1,3}[.,]\\d{1,3}\\s?kg\\D{0,3}\\d?\\D{0,2}\\s\\d{1,3}[.,]\\d{2,3}\\s?(?:/?\\s?kg)?\\s\\S+$", options: .regularExpression) != nil {
+            return Row(label: "", price: amount)
+        }
         if price(last) == nil, !ReceiptRows.hasArabic(raw), let at = tokens.lastIndex(where: { price($0) != nil }),
            tokens.count - at <= 3, isSummary(tokens[..<at].joined(separator: " ")) {
             tokens.append(tokens.remove(at: at)) // "Delivery 20.00 via"
@@ -629,6 +1090,18 @@ enum ReceiptParser {
         var row = Row(label: tokens.joined(separator: " "), price: amount,
                       unitPrice: prices.count > 1 ? prices.last : nil,
                       numbers: numbers.map(\.value).reversed(), hasQuantitySign: hasSign)
+        // "1 PCS x 1.727" and "0.500 kg x 4.000": how many, not a name.
+        if tokens.count <= 2, let first = row.label.first, first.isNumber,
+           let at = row.label.firstIndex(where: \.isLetter), unitWords.contains(plain(String(row.label[at...]))) {
+            let count = row.label[..<at].trimmingCharacters(in: .whitespaces)
+            if let value = quantity(count) ?? Int(count.replacingOccurrences(of: "[.,]0+$", with: "", options: .regularExpression)) {
+                row.label = ""
+                row.numbers.insert(value, at: 0)
+            } else if hasSign, prices.count == 1, let weight = Money(text: count) {
+                row.label = ""
+                row.weight = weight.fils
+            }
+        }
         // "2.000 5.00 10.00" and "0.535 58.00 31.03": one of the two is how many (or the
         // weight), whichever way round the columns are.
         if prices.count == 3 {
@@ -682,6 +1155,9 @@ enum ReceiptParser {
         if let unit = row.unitPrice, unit > .zero {
             if let index = numbers.lastIndex(where: { isSame(unit * $0, row.price, count: $0) }) {
                 quantity = numbers.remove(at: index)
+            } else if row.label.isEmpty, numbers.count == 2, quantityIsInFront || (numbers[0] == 1 && numbers[1] >= 28) {
+                quantity = numbers[0] // "1  42  1250.00  500.00": 42 is the size
+                numbers = []
             } else if let last = numbers.last, last <= mostWithoutSign {
                 quantity = numbers.removeLast()
             } else if row.price.fils % unit.fils == 0, (2...99).contains(row.price.fils / unit.fils) {
@@ -712,11 +1188,15 @@ enum ReceiptParser {
         // its own column, it is only the line number.
         if plain(name).hasPrefix("7 up") {
             // A drink, not seven of them.
+        } else if quantity != nil, name.range(of: "^\\d{1,3}[xX×*]\\d", options: .regularExpression) != nil {
+            // "2X40W lamp" with its own quantity: a size.
         } else if let front = name.range(of: "^\\d{1,3}\\s*[xX×*]\\s*(?=\\S)|^\\d{1,2}\\s+(?=\\D|7 ?(?:UP|Up|up)\\b)", options: .regularExpression) {
+            // Read before `name` changes: `front` is a place in the old text only.
             let number = Int(name[front].filter(\.isNumber))
+            let hasTimesSign = name[front].contains(where: { "xX×*".contains($0) })
             name = String(name[front.upperBound...])
             // With a quantity column, a bare number in front is only the line's number.
-            if !hasQuantityColumn || name[front].contains(where: { "xX×*".contains($0) }) {
+            if !hasQuantityColumn || hasTimesSign {
                 quantity = quantity ?? number
             }
         }
@@ -735,7 +1215,12 @@ enum ReceiptParser {
     /// "Tomato جرام" → "Tomato"; "# each" → "".
     private static func withoutUnits(_ name: String) -> String {
         var words = name.split(separator: " ").map(String.init)
-        while let last = words.last, unitWords.contains(plain(last)) || last.allSatisfy({ $0 == "#" }) { words.removeLast() }
+        if words.count > 1, ["SR", "ZR", "ZRL"].contains(words.last) { words.removeLast() } // a tax group
+        // "Cream 1 LTR pc" is one litre: the size stays.
+        func isSize(_ word: String) -> Bool {
+            words.count > 2 && ["ltr", "kg", "g", "gm"].contains(plain(word)) && Int(words[words.count - 2]) != nil
+        }
+        while let last = words.last, (unitWords.contains(plain(last)) && !isSize(last)) || last.allSatisfy({ $0 == "#" }) { words.removeLast() }
         return words.contains(where: hasLetters) ? words.joined(separator: " ") : ""
     }
 
@@ -763,10 +1248,22 @@ enum ReceiptParser {
         return value
     }
 
-    private static let currency = "(?:EGP|L\\.?E\\.?|SAR|SR|AED|KWD|KD|QAR|OMR|USD|EUR|[$€£]|ج\\s?\\.\\s?م\\.?|(?<=\\s)ج(?=\\s|$)|جنيه|ريال|درهم|دينار)"
+    private static let currency = "(?:EGP|E0P|EGF|E[£€]|L\\.?E\\.?|RM|MYR|INR|PKR|SAR|SR|AED|KWD|KD|QAR|OMR|USD|EUR|[$€£]|ج\\s?\\.\\s?م\\.?|(?<=\\s)ج(?=\\s|$)|جنيه|ريال|درهم|دينار)"
 
     /// Latin digits, no currency, one space between words, and one way to write a minus.
     static func clean(_ raw: String) -> String {
+        if let known = cleaned.object(forKey: raw as NSString) { return known as String }
+        let text = cleanedUp(raw)
+        cleaned.setObject(text as NSString, forKey: raw as NSString)
+        return text
+    }
+
+    /// The same rows are read in several ways, and the patterns are slow: each is cleaned once.
+    /// 📘 Learning note: `NSCache` is like a dictionary that several threads may use at the
+    /// same time, and that empties itself when the phone is short of memory.
+    private static let cleaned = NSCache<NSString, NSString>()
+
+    private static func cleanedUp(_ raw: String) -> String {
         var text = ""
         for scalar in raw.unicodeScalars {
             switch scalar.value {
@@ -775,6 +1272,8 @@ enum ReceiptParser {
             case 0x066B: text += "."                                     // ٫ decimal mark
             case 0x066C: text += ","                                     // ٬ thousands
             case 0x066A: text += "%"
+            case 0xFF08: text += "("
+            case 0xFF09: text += ")"
             case 0x2212, 0x2013, 0x2014: text += "-"
             case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069, 0x0640: break // direction marks, ـ
             default: text.unicodeScalars.append(scalar)
@@ -782,17 +1281,34 @@ enum ReceiptParser {
         }
         let steps: [(String, String)] = [
             ("(?i)(?<=BHD|BD)\\s?O(?=[.,\\s]?\\d)", "0"),                     // "BHDO.160"
+            ("(?<![\\p{L}\\d])[OoQ](?=[.,]\\d{2,3}(?!\\d))", "0"),             // "O.925"
+            ("(?<![\\d:.,])(\\d{1,4}):(\\d{3})(?![\\d:])", "$1.$2"),            // "16:372"
+            ("(?<![\\d.,])(\\d{1,3})(?:\\s?[.,]\\s|\\s[.,])(\\d{3})(?=\\s*(?:[A-Z]|BHD|BD)?\\s*$)", "$1.$2"), // "3. 255"
+            ("(?<![\\d.,])(\\d{1,4})\\s([.,]\\d{2,3})$", "$1$2"),              // "33 .26"
+            ("(?<![\\d.,])(\\d{1,4}[.,])\\s(\\d{2})$", "$1$2"),                 // "405. 00"
+            ("(?<![\\d.,])(\\d{1,3})\\.(\\d{3})\\.(\\d{2})(?!\\S)", "$1$2.$3"),  // "1.099.00"
+            ("(\\d[.,]\\d{2,3})@", "$1 @ "),                                // "2.000@65.00"
+            ("(\\d[.,]\\d{2,3})[(\\[{|uU]$", "$1"),                         // "2.90(": a finger on the last zero
             ("(?<!\\S)0 (?=\\d{3}(?!\\S))", "0."),                           // "0 800": a faint dot
+            ("(?<![\\d.,])(\\d{1,5})\\s?(?:L\\.{0,2}E\\.?|EGP)$", "$1.00"),        // "130L.E"
+            ("(?<![\\p{L}\\d])(?:LE|EGP)\\s?(\\d+[.,]\\d)(?=\\s)", "$10"),              // "LE35.0  1  LE35.00": no room for the last digit
             ("(?i)(?<!\\p{L})(?:BHD|BD|B\\.D\\.?|د\\s?\\.\\s?ب\\.?)(?!\\p{L})", " "),
             // Other currencies, only next to a number: "LE. 45.00", "27.95 EGP", "ج.م 92.00".
             ("(?<![\\p{L}\\d])\(currency)\\s*(?=-?\\d)", " "),
             ("(?<=\\d)\\s*\(currency)(?![\\p{L}\\d])", " "),
             ("(\\d[.,]\\d{2,3})\\s+(?:\\d{1,2}(?:[.,]\\d+)?\\s?%|[#*]+)\\s*$", "$1"), // "15.71 5%", "59.90 #"
-            ("(\\d[.,]\\d{2,3})\\s+[A-Z]$", "$1"),                        // "6.15 T": the tax group
+            ("^\\d{1,2}/\\d{1,2}\\s+\\d{1,2}:\\d{2}\\s?(?:[AaPp][Mm]?)?\\s?(?=[A-Z]{3})", ""),  // "06/02 2:44pTOTAL"
+            ("(?<!\\S)\\*(?=-?\\d+[.,]\\d{2,3}(?!\\S))", ""),                 // "*99,00"
+            ("(?i)^(total\\s*:?)\\s+(?:\\d{0,2}\\*|[^\\d\\s.,()-]{1,2})(?=\\d+[.,]\\d{2,3}$)", "$1 "), // "TOTAL T69.00"
+            ("^(?!\\d)(.*[\\p{L}%\\d:])\\s+[xX](?=\\d+[.,]\\d{2,3}$)", "$1 "),       // "TOTAL x99.00", the same star misread
+            ("\\s%\\d{1,2}(?=\\s+\\d+[.,]\\d{2,3}$)", ""),                    // "Bermuda %14 59,00"
+            ("(\\d[.,]\\d{2,3})\\s+[Vv][\\doO]$", "$1"),                       // "81.50 V6": also a tax group
+            ("(\\d[.,]\\d{2,3})\\s+(?:[A-Z]|SR0?|ZR|ZRL|TX|OS)$", "$1"),      // "6.15 T": the tax group
             ("(?<!\\S)\\.(?=\\d{2,3}(?!\\S))", "0."),                      // ".95"
             ("(\\d[.,]\\d{2}\\s+\\d+[.,]\\d)$", "$10"),                       // "12.95  25.9"
+            ("^(\\d{1,2})(?=\\p{Lu}\\p{Ll}{2})", "$1 "),                        // "2Chicken"
             ("[._\\-]{2,}", " "),                                        // "Juice ...... 1.000"
-            ("(?<![\\d.,])\\d{8,14}(?![\\d.,])", " "),                      // barcodes
+            ("(?:\\s-\\s?)?(?<![\\d.,])\\d{8,14}(?![\\d.,])", " "),           // barcodes, "Cardigan - 8681387965124"
             ("\\(\\s*(\\d+[.,]\\d{2,3})\\s*\\)", " -$1 "),               // (1.000)
             ("(\\d[.,]\\d{2,3})\\s*-(?=\\s|$)", "$1-"),
             ("(?<!\\S)(\\d+[.,]\\d{2,3})-(?!\\S)", "-$1"),               // 1.000-
@@ -820,6 +1336,14 @@ enum ReceiptParser {
             .replacingOccurrences(of: "[^\\p{L}\\p{N}%]+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
     }
+
+    /// "Suntotal", "Totai", "Dalivery": one letter of a word that matters was misread.
+    private static func respelled(_ text: String) -> String {
+        text.split(separator: " ", omittingEmptySubsequences: false).map { word in
+            keyWords.first { key in key.count == word.count && key != word && zip(key, word).filter { $0 != $1 }.count == 1 } ?? String(word)
+        }.joined(separator: " ")
+    }
+    private static let keyWords = ["total", "subtotal", "delivery", "discount", "amount", "without"]
 
     /// True when one of the words is in the text as a whole word, so "Cardamom tea" is
     /// not taken for "card", nor "Ramadan box" for "mada".

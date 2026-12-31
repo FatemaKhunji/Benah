@@ -65,7 +65,8 @@ struct LammahPlanView: View {
                 // and what each person pays, instead of the attendance question.
                 if lammah.isFinalised && !lammah.isCancelled { whoIsComing }
                 if showsForm {
-                    LammahAttendanceForm(hasKids: $hasKids, children: $children, isWeighted: isWeighted)
+                    LammahAttendanceForm(hasKids: $hasKids, children: $children, isWeighted: isWeighted,
+                                         childAgeLimit: lammah.childAgeLimit)
                 }
                 if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
                     LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })

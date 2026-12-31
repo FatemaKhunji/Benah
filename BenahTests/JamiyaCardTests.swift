@@ -255,6 +255,46 @@ final class JamiyaCardTests: XCTestCase {
         XCTAssertEqual(filters(j, "ali"), [.needsAction])
     }
 
+    /// Whatever I have to do in a Jam'iya, Home shows the tag of its card.
+    func testHomeAndTheCardSayTheSame() {
+        // Round 1 is Sara's: Ali pays her, and Huda may have paid Ali's round 2 early.
+        func running(daysAgo: Double, check: Bool) -> Jamiya {
+            var j = jamiya(.active)
+            j.startDate = .now.addingTimeInterval(-daysAgo * 86_400)
+            j.turns = ["sara": 1, "ali": 2, "huda": 3]
+            if check {
+                j.payments = ["early": JamiyaPayment(id: "early", kind: .share, round: 2, memberId: "huda", payerId: "huda", receiverId: "ali",
+                                                     method: .cash, status: .sent, sentAt: .now)]
+            }
+            return j
+        }
+        var soon = jamiya(.active)
+        soon.startDate = .now.addingTimeInterval(2 * 86_400)
+        var turn = jamiya(.waiting)
+        turn.turns["ali"] = nil
+        let cases: [(String, Jamiya, String, BadgeTone, HomeActivity.MoneyStep?)] = [
+            ("owes and checks", finished { $0["2-ali"] = nil; $0["1-huda"]!.status = .sent }, "Owe BHD 50", .danger, .owe),
+            ("owes", finished { $0["2-ali"] = nil }, "Owe BHD 50", .danger, .owe),
+            ("checks", finished { $0["1-huda"]!.status = .sent }, "To check", .warning, .toCheck),
+            ("pays", running(daysAgo: 0, check: false), "Pay BHD 50", .warning, .toPay),
+            ("pays and checks", running(daysAgo: 0, check: true), "Pay BHD 50", .warning, .toCheck),
+            ("late", running(daysAgo: 2, check: false), "Late", .danger, .toPay),
+            ("late and checks", running(daysAgo: 2, check: true), "Late", .danger, .toCheck),
+            ("chooses a turn", turn, "Choose turn", .warning, nil),
+        ]
+        for (name, j, text, tone, money) in cases {
+            let home = HomeActivity(jamiya: j, me: "ali")
+            XCTAssertEqual(j.cardStatus(for: "ali").text, text, name)
+            XCTAssertEqual(home.badge, text, name)
+            XCTAssertEqual(home.badgeTone, tone, name)
+            XCTAssertEqual(home.money, money, "the place on Home stays: \(name)")
+            XCTAssertEqual(home.needsAction, money != nil, name)
+        }
+        // Running, but its first day hasn't come: nothing to pay yet.
+        XCTAssertEqual(HomeActivity(jamiya: soon, me: "sara").badge, soon.cardStatus(for: "sara").text)
+        XCTAssertEqual(HomeActivity(jamiya: soon, me: "sara").badge, "Starts in 2 days")
+    }
+
     func testCompletedCardSaysWhenItRan() throws {
         var j = finished()
         j.startDate = try XCTUnwrap(BenahTime.calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))

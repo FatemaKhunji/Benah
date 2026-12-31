@@ -70,6 +70,141 @@ service cloud.firestore {
         .data.lastSentAt == request.time;
     }
     function unchanged(field) { return !(field in changed()); }
+    function validGroupTitle(title) { return title is string && title.size() > 0 && title.size() <= 30; }
+
+    // An administrative report assignment is locked per group, not per report.
+    // Separate from groupReviews/groupHolds so joining and review behaviour is unchanged.
+    function groupLockPath(groupId) {
+      return /databases/$(database)/documents/groupAdminLocks/$(groupId);
+    }
+    function reportPath(reportId) {
+      return /databases/$(database)/documents/reports/$(reportId);
+    }
+    function lockOwnerOK(groupId) {
+      let lock = get(groupLockPath(groupId));
+      return lock == null || lock.data.reportIds.size() == 0 || lock.data.adminId == uid();
+    }
+    function lockContains(groupId, reportId) {
+      let lock = getAfter(groupLockPath(groupId));
+      return lock != null && lock.data.adminId == uid() && reportId in lock.data.reportIds;
+    }
+    function lockReleased(groupId, reportId) {
+      let lock = getAfter(groupLockPath(groupId));
+      return lock == null || !(reportId in lock.data.reportIds);
+    }
+    function ownedGroupReport(groupId, reportId) {
+      let r = get(reportPath(reportId));
+      return r != null && r.data.get('groupId', null) == groupId && r.data.status == 'open'
+        && r.data.get('handlerId', null) == uid();
+    }
+    function legacyHoldOwnerOK(groupId) {
+      let hold = get(/databases/$(database)/documents/groupHolds/$(groupId));
+      return hold == null || hold.data.reportId == 'review' || holdReportOwnerOK(hold.data.reportId);
+    }
+    function holdReportOwnerOK(id) {
+      let r = get(reportPath(id));
+      return r == null || r.data.status != 'open' || r.data.get('handlerId', null) in [null, uid()];
+    }
+    // The app saves adminReportId with a reported group's admin edit (and before deleting it).
+    // Unreported groups remain editable by staff. A review-only hold doesn't count as a report.
+    function adminGroupAction(groupId, group, members, reportId) {
+      let hold = get(/databases/$(database)/documents/groupHolds/$(groupId));
+      let lock = get(groupLockPath(groupId));
+      let reported = (hold != null && hold.data.reportId != 'review')
+        || (lock != null && lock.data.reportIds.size() > 0);
+      return isAdmin() && (!reported ||
+        (!(uid() in members) && group.hostId != uid() && reportId is string
+          && ownedGroupReport(groupId, reportId)
+          && (lock == null || lock.data.reportIds.size() == 0
+              || (lock.data.adminId == uid() && reportId in lock.data.reportIds))
+          && legacyHoldOwnerOK(groupId)));
+    }
+    // New claims and releases are atomic with the lock. The old group hold remains a
+    // compatibility check for assignments made before this ruleset was installed.
+    function reportHasGroup(r) { return r.get('groupId', null) is string; }
+    function groupGone(r) {
+      return reportHasGroup(r) && (
+        (r.get('module', '') == 'jamiya' && !exists(/databases/$(database)/documents/jamiyas/$(r.groupId)))
+        || (r.get('module', '') == 'lammah' && !exists(/databases/$(database)/documents/lammahs/$(r.groupId)))
+        || (r.get('module', '') == 'qattah' && !exists(/databases/$(database)/documents/qattahs/$(r.groupId))));
+    }
+    function groupReportHasHold(r, reportId) {
+      let hold = getAfter(/databases/$(database)/documents/groupHolds/$(r.groupId));
+      return hold != null && hold.data.id == r.groupId && hold.data.reportId != 'review'
+        && (hold.data.reportId == reportId || liveGroupHold(r.groupId, hold.data.reportId));
+    }
+    function liveGroupHold(groupId, id) {
+      let r = getAfter(reportPath(id));
+      return r != null && r.data.get('groupId', null) == groupId && r.data.status == 'open';
+    }
+    function groupReportClaimOK(r, reportId) {
+      return !reportHasGroup(r) || (lockContains(r.groupId, reportId) && legacyHoldOwnerOK(r.groupId));
+    }
+    function groupReportReleaseOK(r, reportId) {
+      return !reportHasGroup(r) || lockReleased(r.groupId, reportId);
+    }
+    function reportUpdateAllowed(reportId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let oldHandler = before.get('handlerId', null);
+      let newHandler = after.get('handlerId', null);
+      return before.status == 'open' && !changed().hasAny(['reporterId', 'groupId', 'paymentId', 'module'])
+        && (
+          // Take for yourself; don't let an admin steal someone else's assignment.
+          (after.status == 'open' && oldHandler in [null, uid()] && newHandler == uid()
+            && changed().hasOnly(['handlerId', 'handlerName']) && groupReportClaimOK(before, reportId))
+          // Give it back, or update your own report.
+          || (oldHandler == uid() && after.status == 'open' && newHandler == null
+            && changed().hasOnly(['handlerId', 'handlerName']) && groupReportReleaseOK(before, reportId))
+          || (oldHandler == uid() && after.status == 'open' && newHandler == uid()
+            && changed().hasOnly(['hostRemindedAt']) && (!reportHasGroup(before) || lockOwnerOK(before.groupId)))
+          // Resolve your own report; older unassigned non-group questions/appeals are
+          // resolved directly by the account-management flow.
+          || (after.status == 'resolved' && newHandler == uid() && after.get('resolvedById', uid()) == uid()
+            && (oldHandler == uid() || (oldHandler == null && !reportHasGroup(before)))
+            && groupReportReleaseOK(before, reportId))
+          // The group's already gone; the app automatically closes now-irrelevant reports.
+          || (after.status == 'resolved' && !reportHasGroup(before)
+            && before.get('reason', '') == 'Please review my restriction'
+            && after.get('adminNote', '') == 'Restriction lifted' && after.get('resolvedById', null) == uid())
+          || (after.status == 'resolved' && after.get('adminNote', '') == 'The group was deleted' 
+            && after.get('resolvedById', null) == uid() && groupGone(before)
+            && groupReportReleaseOK(before, reportId))
+        );
+    }
+    match /groupAdminLocks/{groupId} {
+      function fieldsOK() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['adminId', 'reportIds', 'editedReportId'])
+          && d.adminId is string && d.reportIds is list && d.editedReportId is string
+          && d.reportIds.toSet().size() == d.reportIds.size();
+      }
+      function editedClaimed() {
+        let d = request.resource.data;
+        let r = getAfter(reportPath(d.editedReportId));
+        return r != null && r.data.get('groupId', null) == groupId && r.data.status == 'open'
+          && r.data.get('handlerId', null) == uid() && d.adminId == uid();
+      }
+      function editedReleased() {
+        let d = request.resource.data;
+        let r = getAfter(reportPath(d.editedReportId));
+        return r != null && r.data.get('groupId', null) == groupId
+          && (r.data.status != 'open' || r.data.get('handlerId', null) != resource.data.adminId)
+          && (resource.data.adminId == uid() || (r.data.status == 'resolved' && groupGone(r.data)));
+      }
+      allow get: if isAdmin();
+      allow list, delete: if false;
+      allow create: if isAdmin() && fieldsOK() && request.resource.data.reportIds == [request.resource.data.editedReportId]
+        && editedClaimed() && legacyHoldOwnerOK(groupId);
+      allow update: if isAdmin() && fieldsOK() && (
+        ((resource.data.reportIds.size() == 0 || resource.data.adminId == uid())
+          && request.resource.data.reportIds.toSet() == resource.data.reportIds.toSet().union([request.resource.data.editedReportId].toSet())
+          && editedClaimed() && legacyHoldOwnerOK(groupId))
+        || (request.resource.data.adminId == resource.data.adminId
+          && request.resource.data.editedReportId in resource.data.reportIds
+          && request.resource.data.reportIds.toSet() == resource.data.reportIds.toSet().difference([request.resource.data.editedReportId].toSet())
+          && editedReleased()));
+    }
 
     // This admin has taken an open report about this Jam'iya payment, sent by its payer, its
     // receiver or the host. Their reports have fixed ids, {paymentId}_{reporterId}, so they can
@@ -81,7 +216,8 @@ service cloud.firestore {
     }
     function tookReportBy(person, jamiyaId, paymentId) {
       let path = /databases/$(database)/documents/reports/$(paymentId + '_' + person);
-      return exists(path) && isMyPaymentReport(get(path).data, person, jamiyaId, paymentId);
+      let r = get(path);
+      return r != null && isMyPaymentReport(r.data, person, jamiyaId, paymentId);
     }
     function isMyPaymentReport(report, person, jamiyaId, paymentId) {
       return report.reporterId == person
@@ -246,6 +382,7 @@ service cloud.firestore {
 
       allow create: if signedIn() && notLimited() && !paused('jamiya')
         && data().hostId == uid()
+        && validGroupTitle(data().name) && data().get('adminReportId', null) == null
         && data().memberIds == [uid()]
         && data().status == 'waiting'
         && data().memberCount >= 3 && data().memberCount <= 24;
@@ -253,9 +390,12 @@ service cloud.firestore {
       // Payment edits are checked on their own: Firestore stops a check after 1,000 steps,
       // and going through every other kind of edit first would use them up.
       allow update: if signedIn() && (
-        changesPayments() ? (editsOnePayment() || adminAnswersPayment()) : (editsJamiya() || isAdmin()));
+        changesPayments() ? (editsOnePayment() || (adminAnswersPayment() && lockOwnerOK(jamiyaId)))
+          : ((unchanged('adminReportId') && editsJamiya())
+             || adminGroupAction(jamiyaId, old(), old().memberIds, data().get('adminReportId', null))))
+        && (unchanged('name') || validGroupTitle(data().name));
       // Added (31 Dec, Sarah): the admin who took the report changes a wrong answer.
-      allow update: if isAdmin() && changesPayments() && adminDecidesPayment();
+      allow update: if isAdmin() && changesPayments() && adminDecidesPayment() && lockOwnerOK(jamiyaId);
 
       function changesPayments() { return changed().hasAny(['payments', 'paymentEdited']); }
       function editsJamiya() {
@@ -317,8 +457,11 @@ service cloud.firestore {
       // account can't (it would be joining a new group); declining still works.
       function acceptsInvitation() {
         return isMember() && notLimited() && !paused('jamiya') && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
-          && removesOnlyMe('invitedIds');
+          && removesOnlyMe('invitedIds') && notClosedJamiya();
       }
+
+      // Added (31 Dec, Sarah): an old invitation to a closed or finished Jam'iya can't be accepted.
+      function notClosedJamiya() { return old().status != 'completed'; }
 
       // Decline an invitation or leave before the start: remove only yourself (and your turn).
       function declinesOrLeaves() {
@@ -521,7 +664,8 @@ service cloud.firestore {
       }
 
       // The host before the start; an admin any time (fake or test groups, X3).
-      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || isAdmin());
+      // Added (31 Dec, Sarah): of the admins, only the super admin deletes.
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || (isSuperAdmin() && adminGroupAction(jamiyaId, old(), old().memberIds, old().get('adminReportId', null))));
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -645,51 +789,309 @@ service cloud.firestore {
     }
 
     // ---------- Lammah ----------
+    // Lammah (rules rewritten 31 Dec): the host runs it, everyone else changes only their own
+    // answers. Anyone may still join at any time before it has happened.
     match /lammahs/{lammahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       // Join with code shows a preview first; the id is only found through joinCodes/{code}.
       allow get: if signedIn() && resource.data.stage != 'completed';
-      // Join with code: add ONLY yourself to participantIds, before it has happened.
-      function joinsLammahWithCode() {
-        return notLimited() && !paused('lammah')
-          && resource.data.stage != 'completed'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
-          && request.resource.data.participantIds.toSet().difference(resource.data.participantIds.toSet()) == [uid()].toSet()
-          && resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet()).size() == 0
-          && request.resource.data.participantIds.size() <= 51;
-      }
       // Create (L2): the host is me; everyone else in it is only invited (they accept or
       // decline themselves); nobody has voted yet; the only availability is mine; a
       // Lammah starts by collecting days. (Older app versions start a place-first one
       // with the date vote, so that is still allowed.)
       allow create: if signedIn() && notLimited() && !paused('lammah')
-        && request.resource.data.hostId == uid()
-        && request.resource.data.title is string
-        && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 40
-        && request.resource.data.participantIds is list
-        && request.resource.data.participantIds.size() <= 51
-        && request.resource.data.participantIds.size() == request.resource.data.invitedIds.size() + 1
-        && request.resource.data.participantIds.toSet()
-             == request.resource.data.invitedIds.toSet().union([uid()].toSet())
-        && !(uid() in request.resource.data.invitedIds)
-        && request.resource.data.availability.keys().hasOnly([uid()])
-        && request.resource.data.dateVotes.size() == 0
-        && request.resource.data.venueVotes.size() == 0
-        && ((request.resource.data.approach in ['dateFirst', 'placeFirst']
-              && request.resource.data.stage == 'collectingAvailability')
-            || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
-                                      || isAdmin() || joinsLammahWithCode());
-      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId)) || isAdmin());
-      // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
-      // account can't (declining removes me from participantIds too, so it still works).
-      function acceptsLammahInvite() {
-        return uid() in resource.data.get('invitedIds', [])
-          && !(uid() in request.resource.data.get('invitedIds', []))
-          && uid() in request.resource.data.participantIds;
+        && data().hostId == uid()
+        && titleOK() && data().get('adminReportId', null) == null
+        && data().participantIds is list
+        && data().participantIds.size() >= 3 && data().participantIds.size() <= 50
+        && data().participantIds.size() == data().invitedIds.size() + 1
+        && data().participantIds.toSet() == data().invitedIds.toSet().union([uid()].toSet())
+        && !(uid() in data().invitedIds)
+        && data().availability.keys().hasOnly([uid()])
+        && data().dateVotes.size() == 0
+        && data().venueVotes.size() == 0
+        && data().get('confirmedDate', null) == null && data().get('finalisedAt', null) == null
+        && ((data().approach in ['dateFirst', 'placeFirst'] && data().stage == 'collectingAvailability')
+            || (data().approach == 'placeFirst' && data().stage == 'dateVote'));
+      allow update: if signedIn() && unchanged('adminReportId') && lammahStillOpen() && (
+        uid() == old().hostId ? (hostChanges() || handsOver())
+        : !(uid() in old().participantIds) ? joinsWithCode()
+        : !(uid() in data().participantIds) ? leaves(data(), old(), changed(), uid())
+        : uid() in old().get('invitedIds', []) ? acceptsInvite()
+        : memberAnswers(data(), old(), changed(), uid()));
+      allow update: if adminGroupAction(lammahId, old(), old().participantIds, data().get('adminReportId', null))
+        && (unchanged('title') || titleOK());
+      // Added (31 Dec, Sarah): the host can't delete one an admin closed, and of the admins only
+      // the super admin deletes.
+      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId) && !closedByAdmin()) || (isSuperAdmin() && adminGroupAction(lammahId, old(), old().participantIds, old().get('adminReportId', null))));
+
+      // ----- Added (31 Dec, Sarah): a closed Lammah -----
+      // An admin closing it saves closedByAdminAt. One closed before that field existed has no
+      // mark, so it works as before.
+      function closedByAdmin() { return 'closedByAdminAt' in resource.data; }
+      // Once an admin closed it, nothing in it changes any more: nobody leaves, removes people
+      // or edits it, and nobody but an admin adds or takes off the mark. Someone still invited
+      // can always decline. (Kept short: Firebase allows 1,000 steps per request.)
+      function lammahStillOpen() {
+        return 'closedByAdminAt' in resource.data
+          ? (uid() in resource.data.get('invitedIds', []) && !(uid() in request.resource.data.participantIds))
+          : !('closedByAdminAt' in request.resource.data);
+      }
+
+      // ----- small helpers -----
+      function data() { return request.resource.data; }
+      function old() { return resource.data; }
+      function ids(d, field) { return d.get(field, []).toSet(); }
+      // People who have accepted.
+      function joined(d) { return d.participantIds.toSet().difference(ids(d, 'invitedIds')); }
+      function titleOK() { return validGroupTitle(data().title); }
+      function notUnderReview() { return !exists(/databases/$(database)/documents/groupReviews/$(lammahId)); }
+      function mapChange(field) { return data().get(field, {}).diff(old().get(field, {})); }
+      // Below, `now` and `was` are the Lammah after and before, `c` the fields that change and
+      // `me` my id. They are passed along because Firebase allows only 1,000 steps per request.
+      // A list where at most my own id was added or taken out.
+      function onlyMeIn(now, was, me) { return now == was || now.removeAll([me]) == was.removeAll([me]); }
+      // A list where at most my own id was taken out.
+      function onlyMeOut(now, was, me) { return now == was || now == was.removeAll([me]); }
+      // A map (person → answer) where only my own answer changed.
+      function onlyMyAnswer(now, was, me) { return now.diff(was).affectedKeys().hasOnly([me]); }
+      // The host may clear answers (a new vote, someone removed) but never answers for others.
+      function noAnswersForOthers(field) {
+        return unchanged(field)
+          || mapChange(field).addedKeys().union(mapChange(field).changedKeys()).hasOnly([uid()]);
+      }
+
+      // ----- joining -----
+      // Join with code: add ONLY yourself to participantIds, before it has happened.
+      function joinsWithCode() {
+        return notLimited() && !paused('lammah') && notUnderReview()
+          && old().stage != 'completed'
+          && changed().hasOnly(['participantIds'])
+          && data().participantIds.toSet().difference(old().participantIds.toSet()) == [uid()].toSet()
+          && old().participantIds.toSet().difference(data().participantIds.toSet()).size() == 0
+          && data().participantIds.size() == old().participantIds.size() + 1
+          && data().participantIds.size() <= 50;
+      }
+      // Accepting: only my own id leaves invitedIds. A restricted account can't (declining still works).
+      function acceptsInvite() {
+        return notLimited() && !paused('lammah') && notUnderReview()
+          && changed().hasOnly(['invitedIds'])
+          && data().invitedIds == old().invitedIds.removeAll([uid()])
+          && old().stage != 'completed'; // Added (31 Dec, Sarah): not once it's closed or over
+      }
+
+      // ----- the host -----
+      function hostChanges() {
+        return data().hostId == uid() && uid() in joined(data())
+          && !changed().hasAny(['joinCode', 'approach', 'createdAt', 'id'])
+          && (unchanged('title') || titleOK())
+          && (unchanged('stage') || (old().stage != 'completed'
+              && data().stage in ['collectingAvailability', 'dateVote', 'venueVote', 'confirmed', 'completed']))
+          && (!changed().hasAny(['participantIds', 'invitedIds']) || invitesOrRemoves())
+          && noAnswersForOthers('dateVotes') && noAnswersForOthers('timeVotes')
+          && noAnswersForOthers('venueVotes') && noAnswersForOthers('attendance')
+          && noAnswersForOthers('childrenCount')
+          // Taking a day off also takes it out of people's free days, so those may change.
+          && (unchanged('availability') || mapChange('availability').addedKeys().hasOnly([uid()]));
+      }
+      // New people are only invited, and nobody is made to accept: whoever leaves invitedIds is out.
+      function invitesOrRemoves() {
+        let added = data().participantIds.toSet().difference(old().participantIds.toSet());
+        let invited = ids(data(), 'invitedIds');
+        return data().participantIds.size() <= 50
+          && invited.difference(ids(old(), 'invitedIds')) == added
+          && data().participantIds.toSet().hasAll(invited)
+          && !data().participantIds.toSet().hasAny(ids(old(), 'invitedIds').difference(invited));
+      }
+      // Before leaving, the host hands it to someone who has joined.
+      function handsOver() {
+        return changed().hasOnly(['hostId']) && data().hostId != uid() && data().hostId in joined(old());
+      }
+
+      // ----- a member's own answers -----
+      function memberAnswers(now, was, c, me) {
+        return 'optionalCosts' in c
+            ? (c.hasOnly(['optionalCosts']) && onlyMeInCosts(now.optionalCosts, was.optionalCosts, [me]))
+          : was.stage == 'collectingAvailability' ? sharesDays(now, was, c, me)
+          : was.stage == 'dateVote' && !('stayingIds' in c) ? votesOnDate(now, was, c, me)
+          : 'venues' in c ? suggestsPlace(now, was, c, me)
+          : was.stage == 'venueVote' && !('stayingIds' in c) ? votesOnPlace(now, was, c, me)
+          : (staysDespiteDate(now, was, c, me) || saysChildren(now, was, c, me));
+      }
+      // The fields that hold a result, and the lists that are cleared once there is one.
+      function resultFields() {
+        return ['stage', 'confirmedDate', 'confirmedParts', 'dateVoteClosed', 'timeVoteDay', 'confirmedVenueId',
+                'revoteIds', 'revoteDays', 'revoteVenueIds', 'passedOverIds'];
+      }
+      function sharesDays(now, was, c, me) {
+        return c.hasOnly(['availability', 'movedOnWithoutIds', 'staleAvailabilityIds', 'unavailableIds',
+                          'skippedIds'].concat(resultFields()))
+          && onlyMyAnswer(now.availability, was.availability, me) && me in now.availability
+          && onlyMeOut(now.get('movedOnWithoutIds', []), was.get('movedOnWithoutIds', []), me)
+          && onlyMeOut(now.get('staleAvailabilityIds', []), was.get('staleAvailabilityIds', []), me)
+          && onlyMeIn(now.get('unavailableIds', []), was.get('unavailableIds', []), me)
+          && onlyMeIn(now.get('skippedIds', []), was.get('skippedIds', []), me)
+          && resultOK(now, was, c, me);
+      }
+      // Also when someone joins and the vote was only waiting for them to do so.
+      function votesOnDate(now, was, c, me) {
+        return was.get('dateVoteClosed', false) != true
+          && c.hasOnly(['dateVotes', 'timeVotes'].concat(resultFields()))
+          && (!('dateVotes' in c) || (onlyMyAnswer(now.dateVotes, was.dateVotes, me)
+                                      && now.dateVotes[me] in was.candidateDates))
+          && (!('timeVotes' in c) || (onlyMyAnswer(now.timeVotes, was.get('timeVotes', {}), me)
+                                      && now.timeVotes[me] in ['morning', 'dhuhr', 'asr', 'maghrib', 'isha']))
+          && resultOK(now, was, c, me);
+      }
+      function votesOnPlace(now, was, c, me) {
+        return was.get('venueVoteOpen', false) == true
+          && c.hasOnly(['venueVotes', 'venueSkippedIds'].concat(resultFields()))
+          && onlyMyAnswer(now.venueVotes, was.venueVotes, me)
+          && onlyMeIn(now.get('venueSkippedIds', []), was.get('venueSkippedIds', []), me)
+          && resultOK(now, was, c, me);
+      }
+      // One more place at the end of the list, in my name, while the vote is open.
+      function suggestsPlace(now, was, c, me) {
+        let count = was.venues.size();
+        return was.stage == 'venueVote' && was.get('venueVoteOpen', false) == true
+          && was.approach == 'dateFirst' && c.hasOnly(['venues'])
+          && count < 8 && now.venues.size() == count + 1
+          && (count == 0 || now.venues[0:count] == was.venues)
+          && now.venues[count].suggestedBy == me;
+      }
+      function staysDespiteDate(now, was, c, me) {
+        return c.hasOnly(['stayingIds', 'unavailableIds'])
+          && onlyMeIn(now.get('stayingIds', []), was.get('stayingIds', []), me)
+          && onlyMeOut(now.get('unavailableIds', []), was.get('unavailableIds', []), me);
+      }
+      function saysChildren(now, was, c, me) {
+        return was.stage == 'confirmed' && c.hasOnly(['attendance', 'childrenCount'])
+          && onlyMyAnswer(now.attendance, was.get('attendance', {}), me)
+          && onlyMyAnswer(now.childrenCount, was.childrenCount, me)
+          && now.attendance[me] == true
+          && now.childrenCount[me] is int && now.childrenCount[me] >= 0 && now.childrenCount[me] <= 10
+          // Fixed once the host confirmed everything, except for someone who hadn't answered.
+          && (was.get('finalisedAt', null) == null || !(me in was.get('attendance', {})));
+      }
+      // The same extras (12 at most), with only my own id in or out of the people who chose them.
+      function onlyMeInCosts(now, was, mine) {
+        let n = was.size();
+        return now.size() == n && n <= 12 && onlyMeInCost(now[0], was[0], mine)
+          && (n < 2 || (onlyMeInCost(now[1], was[1], mine)
+          && (n < 3 || (onlyMeInCost(now[2], was[2], mine)
+          && (n < 4 || (onlyMeInCost(now[3], was[3], mine)
+          && (n < 5 || (costsFrom4(now, was, mine, n)))))))));
+      }
+      function costsFrom4(now, was, mine, n) {
+        return onlyMeInCost(now[4], was[4], mine)
+          && (n < 6 || (onlyMeInCost(now[5], was[5], mine)
+          && (n < 7 || (onlyMeInCost(now[6], was[6], mine)
+          && (n < 8 || (onlyMeInCost(now[7], was[7], mine)
+          && (n < 9 || costsFrom8(now, was, mine, n))))))));
+      }
+      function costsFrom8(now, was, mine, n) {
+        return onlyMeInCost(now[8], was[8], mine)
+          && (n < 10 || (onlyMeInCost(now[9], was[9], mine)
+          && (n < 11 || (onlyMeInCost(now[10], was[10], mine)
+          && (n < 12 || onlyMeInCost(now[11], was[11], mine))))));
+      }
+      function onlyMeInCost(now, was, mine) {
+        return now == was || (now.diff(was).affectedKeys().hasOnly(['optedIn'])
+                              && now.optedIn.removeAll(mine) == was.optedIn.removeAll(mine));
+      }
+
+      // ----- leaving (or declining) -----
+      // I take out myself and my own answers, nobody else's. The host hands over first.
+      function leaves(now, was, c, me) {
+        return c.hasOnly(['participantIds', 'invitedIds', 'availability', 'dateVotes', 'timeVotes', 'venueVotes',
+                          'venueSkippedIds', 'childrenCount', 'attendance', 'unavailableIds', 'skippedIds',
+                          'staleAvailabilityIds', 'stayingIds', 'movedOnWithoutIds', 'optionalCosts']
+                          .concat(resultFields()))
+          && now.participantIds == was.participantIds.removeAll([me])
+          && answerGone('availability', now, was, c, me) && answerGone('dateVotes', now, was, c, me)
+          && answerGone('timeVotes', now, was, c, me) && answerGone('venueVotes', now, was, c, me)
+          && answerGone('childrenCount', now, was, c, me) && answerGone('attendance', now, was, c, me)
+          && idGone('invitedIds', now, was, c, me) && idGone('venueSkippedIds', now, was, c, me)
+          && idGone('unavailableIds', now, was, c, me) && idGone('skippedIds', now, was, c, me)
+          && idGone('staleAvailabilityIds', now, was, c, me) && idGone('stayingIds', now, was, c, me)
+          && idGone('movedOnWithoutIds', now, was, c, me)
+          && (!('optionalCosts' in c) || onlyMeInCosts(now.optionalCosts, was.optionalCosts, [me]))
+          && resultOK(now, was, c, me);
+      }
+      function answerGone(field, now, was, c, me) {
+        return field in c ? (!(me in now[field]) && now[field].diff(was[field]).affectedKeys().hasOnly([me]))
+          : !(me in was.get(field, {}));
+      }
+      function idGone(field, now, was, c, me) {
+        return !(field in c) || now.get(field, []) == was[field].removeAll([me]);
+      }
+
+      // ----- what the app decides by itself -----
+      // The last answer (or someone leaving) settles the date or the place, on that person's
+      // phone. Only once at most one person is left to answer, and only for a day or place that
+      // was really offered. (The rules can't count votes, so which one won stays an app check.)
+      function resultOK(now, was, c, me) {
+        return !c.hasAny(['stage', 'confirmedDate', 'confirmedParts', 'dateVoteClosed', 'timeVoteDay',
+                          'confirmedVenueId', 'revoteDays', 'revoteVenueIds'])
+          ? (onlyMeOut(now.get('revoteIds', []), was.get('revoteIds', []), me)
+              && onlyMeOut(now.get('passedOverIds', []), was.get('passedOverIds', []), me))
+          : ((now.get('goingWithoutInvited', false) == true || now.get('invitedIds', []).size() == 0)
+              && (!('revoteIds' in now) || onlyMeOut(now.revoteIds, was.get('revoteIds', []), me))
+              && (!('passedOverIds' in now) || onlyMeOut(now.passedOverIds, was.get('passedOverIds', []), me))
+              && !('revoteDays' in c && 'revoteDays' in now) && !('revoteVenueIds' in c && 'revoteVenueIds' in now)
+              && (was.stage == 'collectingAvailability' ? daysSettleDate(now, was, c)
+                  : was.stage == 'dateVote' ? votesSettleDate(now, was, c, me)
+                  : was.stage == 'venueVote' && votesSettlePlace(now, was, c, me)));
+      }
+      function stageAfterDate(was) { return was.get('confirmedVenueId', null) == null ? 'venueVote' : 'confirmed'; }
+      // Everyone shared their days and one day suits them all.
+      function daysSettleDate(now, was, c) {
+        let passed = ids(was, 'passedOverIds');
+        return !c.hasAny(['confirmedVenueId', 'timeVoteDay'])
+          && now.stage == stageAfterDate(was) && now.dateVoteClosed == true
+          && now.confirmedDate in was.candidateDates
+          && now.get('unavailableIds', []).size() == 0
+          && ids(now, 'staleAvailabilityIds').difference(passed).size() == 0
+          && joined(now).difference(now.availability.keys().toSet()).difference(passed).size() == 0;
+      }
+      // Still to vote, out of `people`. Someone asked to choose again counts until they do.
+      function waiting(people, answered, now, was, me) {
+        return people.difference(ids(now, 'skippedIds')).difference(ids(was, 'passedOverIds'))
+          .difference(answered.difference(ids(was, 'revoteIds').difference([me].toSet())));
+      }
+      function votesSettleDate(now, was, c, me) {
+        let onTime = was.get('timeVoteDay', null) != null;
+        let votes = now.get(onTime ? 'timeVotes' : 'dateVotes', {});
+        let all = joined(now).difference(ids(now, 'unavailableIds'));
+        // Place first: the host offered the day, so the group votes on the time.
+        let people = onTime && was.approach == 'placeFirst' ? all.difference([was.hostId].toSet()) : all;
+        let left = waiting(people, votes.keys().toSet(), now, was, me).size();
+        return !('confirmedVenueId' in c) && now.dateVoteClosed == true
+          && (!('stage' in c)
+              // A tie: the vote only closes, and the host chooses.
+              ? (left == 0 && !c.hasAny(['confirmedDate', 'confirmedParts', 'timeVoteDay']))
+              : (left <= 1 && now.stage == stageAfterDate(was)
+                  && (onTime
+                      ? (now.confirmedDate == was.timeVoteDay && !('timeVoteDay' in now)
+                          && now.confirmedParts.size() == 1 && now.confirmedParts[0] in votes.values())
+                      : (now.confirmedDate in votes.values() && now.confirmedDate in was.candidateDates))));
+      }
+      function votesSettlePlace(now, was, c, me) {
+        let answered = now.venueVotes.keys().toSet().union(ids(now, 'venueSkippedIds'));
+        return !c.hasAny(['confirmedDate', 'confirmedParts', 'dateVoteClosed', 'timeVoteDay'])
+          && was.get('venueVoteOpen', false) == true
+          && now.stage == 'confirmed'
+          && now.confirmedVenueId in now.venueVotes.values()
+          && isPlace(now.confirmedVenueId, was.venues, was.venues.size())
+          && waiting(joined(now), answered, now, was, me).size() <= 1;
+      }
+      // One of the places in the vote (8 at most).
+      function isPlace(id, places, n) {
+        return places[0].id == id || (n > 1 && places[1].id == id) || (n > 2 && places[2].id == id)
+          || (n > 3 && places[3].id == id) || (n > 4 && places[4].id == id) || (n > 5 && places[5].id == id)
+          || (n > 6 && places[6].id == id) || (n > 7 && places[7].id == id);
       }
     }
-
     // ---------- Qattah ----------
     // Joining with a code (Q-7K2Q9): only where a new person doesn't change what others owe.
     // That's the two collections, and a receipt where everyone picks their items.
@@ -746,7 +1148,7 @@ service cloud.firestore {
       return q.hostId == uid()
         && q.participantIds is list && uid() in q.participantIds && q.participantIds.size() <= 50
         && q.kind in qattahKinds() && q.status == 'open'
-        && q.title is string && q.title.size() > 0
+        && validGroupTitle(q.title) && q.get('adminReportId', null) == null
         && q.get('total', 0) is int && q.get('total', 0) >= 0 && q.get('total', 0) <= 10000000
         && (q.get('target', null) == null || (q.target is int && q.target <= 10000000))
         && q.get('shares', {}).keys().hasOnly(q.participantIds)
@@ -1109,6 +1511,57 @@ service cloud.firestore {
         && getAfter(receipt).data.amount == was.amount;
     }
 
+    // Administrative payment decisions are restricted to the specific assigned report,
+    // and receipt/paid changes must agree atomically.
+    function paidRemovalOnly() {
+      let before = resource.data.get('paid', {});
+      let after = request.resource.data.get('paid', {});
+      let removed = before.keys().toSet().difference(after.keys().toSet());
+      return before.diff(after).affectedKeys() == removed
+        && !removed.hasAny(request.resource.data.participantIds);
+    }
+    function adminQattahPayment(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let before = resource.data.get('payments', {});
+      let after = request.resource.data.get('payments', {});
+      let oldPayment = before.get(id, null);
+      return id is string && id.size() > 0 && uid() != resource.data.hostId
+        && (oldPayment == null
+          ? unchanged('payments') && adminTakesBackReceipt(qattahId, id, null)
+          : after.diff(before).affectedKeys() == [id].toSet()
+            && adminAnswersQattah(qattahId, id, oldPayment, after[id]));
+    }
+    function adminAnswersQattah(qattahId, id, was, p) {
+      let host = resource.data.hostId;
+      return uid() != was.payerId && p.answeredBy == uid()
+        && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+        && (was.status == 'sent' || (was.status in ['rejected', 'confirmed'] && was.get('answeredBy', null) == host))
+        && (was.status == 'confirmed'
+          ? p.status == 'rejected' && adminTakesBackReceipt(qattahId, id, was)
+          : (tookAnyReportBy(was.payerId, qattahId, id) || tookAnyReportBy(host, qattahId, id))
+            && (p.status == 'rejected' ? changed().hasOnly(['payments', 'paymentEdited'])
+                : p.status == 'confirmed' && changed().hasOnly(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])
+                  && confirmRaisesPaid(was, id, qattahId)));
+    }
+    function adminTakesBackReceipt(qattahId, id, payment) {
+      let path = /databases/$(database)/documents/payments/$(id);
+      let receipt = get(path).data;
+      let payer = receipt.payerId;
+      return changed().hasOnly(['payments', 'paymentEdited', 'paid', 'closeRequestedAt', 'closeApprovals', 'hiddenFor', 'status'])
+        && receipt.get('module', '') == 'qattah' && receipt.groupId == qattahId && receipt.status == 'succeeded'
+        && payer != uid() && payer != resource.data.hostId
+        && (payment == null ? receipt.get('recordedBy', '') == resource.data.hostId
+                             : receipt.amount == payment.amount && payer == payment.payerId)
+        && receipt.amount > 0 && paidAfter(payer) >= 0 && paidAfter(payer) == paidBefore(payer) - receipt.amount
+        && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys() == [payer].toSet()
+        && (unchanged('status') || (resource.data.status == 'closed' && request.resource.data.status == 'open'))
+        && (unchanged('closeApprovals') || request.resource.data.get('closeApprovals', []).size() == 0)
+        && (unchanged('closeRequestedAt') || request.resource.data.get('closeRequestedAt', null) == null)
+        && (unchanged('hiddenFor') || request.resource.data.get('hiddenFor', []) == resource.data.get('hiddenFor', []).removeAll([payer, resource.data.hostId]))
+        && getAfter(path).data.status == 'failed'
+        && tookAnyReportBy(resource.data.hostId, qattahId, id);
+    }
+
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
@@ -1116,22 +1569,35 @@ service cloud.firestore {
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       // Payments are checked on their own (nothing else may change them): Firestore stops a
       // check after 1,000 steps, and trying every other kind of edit first would use them up.
-      allow update: if signedIn() && (changed().hasAny(['payments', 'paymentEdited'])
-        ? ((uid() in resource.data.participantIds
-              && (sendsQattahPayment(qattahId) || answersQattahPayment(qattahId))) || isAdmin())
+      allow update: if signedIn() && unchanged('adminReportId')
+        && (unchanged('title') || validGroupTitle(request.resource.data.title))
+        && (changed().hasAny(['payments', 'paymentEdited'])
+        ? (uid() in resource.data.participantIds
+              && (sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)))
         : ((uid() in resource.data.participantIds
               && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
                   || reservesItems()
                   || memberLeaves() || memberHidesAmount()
                   || hostEditsPeople() || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
-            || joinsQattahWithCode(qattahId) || isAdmin()));
+            || joinsQattahWithCode(qattahId)));
+      allow update: if !changed().hasAny(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])
+        && adminGroupAction(qattahId, resource.data, resource.data.participantIds, request.resource.data.get('adminReportId', null))
+        && (unchanged('title') || validGroupTitle(request.resource.data.title));
+      // Removing an unpaid member can also remove their zero-valued entry.
+      allow update: if !changed().hasAny(['payments', 'paymentEdited', 'lastPaymentId'])
+        && changed().hasAny(['participantIds']) && paidRemovalOnly()
+        && adminGroupAction(qattahId, resource.data, resource.data.participantIds, request.resource.data.get('adminReportId', null))
+        && (unchanged('title') || validGroupTitle(request.resource.data.title));
+      allow update: if isAdmin() && changed().hasAny(['paymentEdited', 'payments'])
+        && adminQattahPayment(qattahId) && lockOwnerOK(qattahId);
       // Only while nobody but the host has paid or recorded a payment (the history and its
       // proofs must stay), and not while there's an open report about it.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
+      // Added (31 Dec, Sarah): of the admins, only the super admin deletes.
       allow delete: if signedIn() && ((resource.data.hostId == uid()
         && resource.data.get('paid', {}).keys().hasOnly([uid()])
         && (resource.data.get('payments', null) == null || resource.data.payments.size() == 0)
-        && notHeld(qattahId)) || isAdmin());
+        && notHeld(qattahId)) || (isSuperAdmin() && adminGroupAction(qattahId, resource.data, resource.data.participantIds, resource.data.get('adminReportId', null))));
 
       // Reminders to pay a split: one stamp per person, server time only, at most one an hour.
       // Only the host sends and sees them. Collections are voluntary, so they have none.
@@ -1291,14 +1757,18 @@ service cloud.firestore {
     match /reports/{reportId} {
       // {paymentId}_{reporterId} is kept for that person's own report about that payment.
       allow create: if signedIn() && request.resource.data.reporterId == uid()
+        && request.resource.data.status == 'open' && request.resource.data.get('handlerId', null) == null
+        && (!reportHasGroup(request.resource.data) || groupReportHasHold(request.resource.data, reportId))
         && (!reportId.matches('.*_.*')
             || reportId == request.resource.data.get('paymentId', '') + '_' + uid());
       // Added (31 Dec, Sarah): and {paymentId}_{reporterId}_2 for that person's second report.
       allow create: if signedIn() && request.resource.data.reporterId == uid()
+        && request.resource.data.status == 'open' && request.resource.data.get('handlerId', null) == null
+        && (!reportHasGroup(request.resource.data) || groupReportHasHold(request.resource.data, reportId))
         && reportId == request.resource.data.get('paymentId', '') + '_' + uid() + '_2';
       allow read: if signedIn() && (resource.data.reporterId == uid() || isAdmin());
       // Who reported what stays as it was: it decides which payment the admin can see.
-      allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId']);
+      allow update: if isAdmin() && reportUpdateAllowed(reportId);
       allow delete: if false;
     }
 
@@ -1323,16 +1793,29 @@ service cloud.firestore {
     // report (it names the report, never who sent it), or by an admin. Anyone signed in can see
     // that it exists (the host's Delete checks it); only admins remove it.
     match /groupHolds/{groupId} {
-      function heldReport() { return get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data; }
-      allow create, update: if signedIn()
-        && request.resource.data.keys().hasOnly(['id', 'reportId', 'createdAt'])
-        && request.resource.data.id == groupId
-        && (isAdmin()
-            || (exists(/databases/$(database)/documents/reports/$(request.resource.data.reportId))
-                && heldReport().reporterId == uid() && heldReport().status == 'open'
-                && heldReport().get('groupId', null) == groupId));
+      function heldReport() { return getAfter(reportPath(request.resource.data.reportId)).data; }
+      function holdShape() {
+        return request.resource.data.keys().hasOnly(['id', 'reportId', 'createdAt'])
+          && request.resource.data.id == groupId;
+      }
+      function validNewHold() {
+        return request.resource.data.reportId != 'review'
+          && heldReport().status == 'open' && heldReport().get('groupId', null) == groupId
+          && (isAdmin() || heldReport().reporterId == uid());
+      }
+      // Never overwrite the pointer to an open report merely to turn on a review or file another report.
+      // The same hold protects every report about that group.
+      function existingHoldClosed() {
+        return resource.data.reportId == 'review' || !liveGroupHold(groupId, resource.data.reportId);
+      }
+      allow create: if signedIn() && holdShape()
+        && (validNewHold() || (isAdmin() && request.resource.data.reportId == 'review'));
+      allow update: if signedIn() && holdShape()
+        && (request.resource.data.reportId == resource.data.reportId || existingHoldClosed())
+        && (validNewHold() || (isAdmin() && request.resource.data.reportId == 'review'));
       allow get: if signedIn();
-      allow list, delete: if isAdmin();
+      allow list: if isAdmin();
+      allow delete: if isAdmin() && lockOwnerOK(groupId) && existingHoldClosed();
     }
 
     // An account deleted in the last 30 days: only the name and when, written by its owner

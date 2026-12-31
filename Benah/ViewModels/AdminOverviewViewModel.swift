@@ -157,7 +157,7 @@ final class AdminOverviewViewModel {
     // MARK: - Rules (pure, so the unit tests can check them)
 
     /// New ones only (open, nobody took them yet), newest first, at most `limit`: the same
-    /// as Reports → New, so "View all" never opens an empty list.
+    /// as Reports → New, so "See all" never opens an empty list.
     nonisolated static func newestOpen(_ reports: [Report], limit: Int) -> [Report] {
         Array(reports
             .filter { $0.status == .open && $0.handlerId == nil && ReportKind.reports.matches($0) }

@@ -21,9 +21,6 @@ enum QattahAutoClose {
     }
 
     private static func close(_ qattah: Qattah, me uid: String, session: AppSession) async {
-        // Wait out the 8-second Undo after "Mark paid", so an undo isn't blocked by a
-        // Qattah that closed in the meantime. The check below runs on the newest copy.
-        if qattah.isSettled { try? await Task.sleep(for: .seconds(10)) }
         do {
             let saved = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattah.id)") { latest in
                 guard latest.status == .open, latest.isSettled || latest.everyoneAgreedToClose else { throw Skip() }

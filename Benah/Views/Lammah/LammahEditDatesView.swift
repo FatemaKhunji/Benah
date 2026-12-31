@@ -24,7 +24,7 @@ struct LammahEditDatesView: View {
     @State private var picked: [Date: [DayPart]] = [:]
     /// The days that were in the vote when the page opened.
     @State private var original: [Date: [DayPart]] = [:]
-    @State private var month: Date = BenahTime.today
+    @State private var month: Date = BenahTime.tomorrow // today can't be picked
     @State private var editing: Editing?
     /// A day from the vote the host wants to remove, waiting for "Remove" or "Keep".
     @State private var dayToRemove: Date?
@@ -169,7 +169,7 @@ struct LammahEditDatesView: View {
                 if day >= BenahTime.today && picked[day] == nil { dropped[day] = lammah.offeredParts(on: day) }
             }
         }
-        month = picked.keys.min() ?? BenahTime.today
+        month = picked.keys.filter { $0 > BenahTime.today }.min() ?? BenahTime.tomorrow
     }
 
     private func save() async {

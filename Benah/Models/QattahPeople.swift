@@ -102,7 +102,7 @@ extension Qattah {
     // MARK: Adding and removing people
 
     enum PeopleError: LocalizedError, Equatable {
-        case someonePaid, notPossible, tooFew, tooMany, notBalanced, paymentWaiting, changedSince
+        case someonePaid, notPossible, tooFew, tooMany, notBalanced, paymentWaiting, paymentToCheck, changedSince
         var errorDescription: String? {
             switch self {
             case .someonePaid: "Someone has paid, so the people can't change any more."
@@ -111,6 +111,7 @@ extension Qattah {
             case .tooMany: "A Qattah can have \(Qattah.maximumPeople) people at most."
             case .notBalanced: "The amounts must add up to the total."
             case .paymentWaiting: "Answer their payment first, then you can remove them."
+            case .paymentToCheck: "A payment is waiting for you to check. Answer it before you change what people owe."
             case .changedSince: "It changed since, so this can't be undone. Use Edit people instead."
             }
         }
@@ -145,11 +146,14 @@ extension Qattah {
 
         switch kind {
         case .equal:
-            shares = Dictionary(uniqueKeysWithValues: zip(people, total.split(into: people.count)))
+            let equal = Dictionary(uniqueKeysWithValues: zip(people, total.split(into: people.count)))
+            guard waitingPaymentsFit(equal) else { throw PeopleError.paymentToCheck }
+            shares = equal
         case .custom:
             let amounts = customShares ?? [:]
             guard Set(amounts.keys) == Set(people), amounts.values.allSatisfy({ $0 >= .zero }),
                   amounts.values.reduce(.zero, +) == total else { throw PeopleError.notBalanced }
+            guard waitingPaymentsFit(amounts) else { throw PeopleError.paymentToCheck }
             shares = amounts
         case .target, .flexible:
             // Someone who left and is added again gets a new invitation.
@@ -157,23 +161,36 @@ extension Qattah {
             leftIds.removeAll { returning.contains($0) }
             invitedIds = invitedIds.filter { wanted.contains($0) } + returning + added
         case .itemised:
-            break // everyone chooses their own items
+            // Everyone chooses their own items. What someone removed had chosen is free again.
+            picks = picks.filter { people.contains($0.key) }
+            shares = shares.filter { people.contains($0.key) }
         }
         // The host's own share counts as paid: they paid the bill.
         if kind == .equal || kind == .custom, paid[hostId] != nil { paid[hostId] = shares[hostId] }
         participantIds = people
     }
 
+    /// With these shares, can the host still confirm every payment that waits? (A payment can't
+    /// be more than what its sender owes.)
+    private func waitingPaymentsFit(_ shares: [String: Money]) -> Bool {
+        waitingPayments.allSatisfy { payment in
+            guard let share = shares[payment.payerId] else { return true }
+            return (paid[payment.payerId] ?? .zero) + payment.amount <= share
+        }
+    }
+
     /// Whether removing this person can be undone. Someone who had accepted a collection must
-    /// accept again, so putting them back wouldn't restore what was.
+    /// accept again, and items someone had chosen on a receipt are free for the others, so
+    /// putting them back wouldn't restore what was.
     func canUndoRemoving(_ userIds: [String]) -> Bool {
-        !isCollection || userIds.allSatisfy(invitedIds.contains)
+        isCollection ? userIds.allSatisfy(invitedIds.contains) : userIds.allSatisfy { picks[$0] == nil }
     }
 
     /// Undo of `setPeople`: exactly as it was `before`, if nothing changed since it became `after`.
     mutating func undoPeople(_ before: Qattah, _ after: Qattah) throws {
         guard canEditPeople, participantIds == after.participantIds, invitedIds == after.invitedIds,
               leftIds == after.leftIds, shares == after.shares, picks == after.picks else { throw PeopleError.changedSince }
+        guard waitingPaymentsFit(before.shares) else { throw PeopleError.paymentToCheck }
         participantIds = before.participantIds
         invitedIds = before.invitedIds
         shares = before.shares

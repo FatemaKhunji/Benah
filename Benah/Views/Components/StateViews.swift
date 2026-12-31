@@ -79,6 +79,56 @@ struct EmptyStateView: View {
     }
 }
 
+// MARK: - Start page
+
+/// The Jam'iya, Lammah and Qattah tabs when there is nothing in them yet: the module's icon in a
+/// small tile, a headline, one line, and the two ways to start.
+struct ModuleStartView: View {
+    let module: Module
+    let title: String
+    let message: String
+    let createTitle: String
+    let onCreate: () -> Void
+    let onJoin: () -> Void
+
+    @Environment(AppSession.self) private var session
+
+    /// Greyed out when my account is restricted or an admin paused it for me.
+    private func isOff(_ action: PauseAction) -> Bool {
+        session.isLimited || FeatureFlags.shared.blocks(module, action)
+    }
+
+    var body: some View {
+        VStack(spacing: Space.s16) {
+            BenahIconView(module.icon, size: 40)
+                .foregroundStyle(module.color)
+                .frame(width: 72, height: 72)
+                .background(module.tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title)
+                .benahFont(.title2)
+                .foregroundStyle(Color.benah.textPrimary)
+                .multilineTextAlignment(.center)
+            Text(message)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+            VStack(spacing: Space.s8) {
+                Button(createTitle, action: onCreate)
+                    .buttonStyle(.benah(.primary))
+                    .disabled(isOff(.create))
+                Button("Join with a code", action: onJoin)
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isOff(.join))
+            }
+            .padding(.top, Space.s8)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 460)
+        .padding(.horizontal, Space.s16)
+    }
+}
+
 // MARK: - Error
 
 struct ErrorStateView: View {

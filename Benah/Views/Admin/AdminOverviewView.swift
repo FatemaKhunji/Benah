@@ -330,7 +330,7 @@ struct AdminOverviewView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
                 if (model?.openCount ?? 0) > 0 {
-                    Button("View all") { reportsTab = .new; reportsKind = .reports; selectedTab = .reports }
+                    Button("See all") { reportsTab = .new; reportsKind = .reports; selectedTab = .reports }
                         .benahFont(.labelM)
                         .foregroundStyle(Color.benah.brandNavy)
                 }

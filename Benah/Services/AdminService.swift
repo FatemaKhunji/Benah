@@ -284,7 +284,7 @@ final class AdminService {
                                             whereField: "groupId", equals: group.id)) ?? []
         let me = (id: admin.id, name: admin.fullName)
         for report in theirs where report.status == .open && report.id != keptReportId {
-            _ = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+            _ = try? await editAssignment(report, taking: false) { saved in
                 saved.handlerId = saved.handlerId ?? me.id
                 saved.handlerName = saved.handlerName ?? me.name
                 Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
@@ -330,7 +330,7 @@ final class AdminService {
             return false   // couldn't check (offline, or no access): leave it as it is
         }
         let me = (id: admin.id, name: admin.fullName)
-        let closed = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        let closed = try? await editAssignment(report, taking: false) { saved in
             guard saved.status == .open else { return }
             saved.handlerId = saved.handlerId ?? me.id
             saved.handlerName = saved.handlerName ?? me.name
@@ -395,7 +395,7 @@ final class AdminService {
         }
 
         let me = (id: admin.id, name: admin.fullName)
-        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        _ = try await editAssignment(report, taking: false) { saved in
             Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
                            by: me.id, name: me.name)
         }
@@ -734,6 +734,10 @@ final class AdminService {
     private func updateGroupHold(_ groupId: String, closed reportId: String? = nil) async {
         let reports = (try? await store.list(Report.self, in: FirestorePath.reports,
                                              whereField: "groupId", equals: groupId)) ?? []
+        if let hold = try? await store.get(GroupHold.self, at: FirestorePath.groupHold(groupId)),
+           reports.contains(where: { $0.id == hold.reportId && $0.status == .open && $0.id != reportId }) {
+            return
+        }
         if let next = reports.first(where: { $0.status == .open && $0.id != reportId && !$0.isAsk && !$0.isAppeal }) {
             try? await store.set(GroupHold(id: groupId, reportId: next.id), at: FirestorePath.groupHold(groupId))
             return
@@ -785,6 +789,45 @@ final class AdminService {
         }
     }
 
+    /// Separate from a group review: atomically serialises assignment of all open reports
+    /// about one group. Reports previously assigned before this ruleset can still be released.
+    private struct GroupAdminLock: Codable, Sendable {
+        var adminId: String
+        var reportIds: [String]
+        var editedReportId: String
+    }
+
+    private func editAssignment(_ report: Report, taking: Bool,
+                                _ edit: @escaping @Sendable (inout Report) throws -> Void) async throws -> Report {
+        let path = "\(FirestorePath.reports)/\(report.id)"
+        guard let groupId = report.groupId, !groupId.isEmpty, !report.isAsk, !report.isAppeal else {
+            return try await store.update(Report.self, at: path, edit)
+        }
+        let lockPath = "groupAdminLocks/\(groupId)"
+        var lock = try await store.get(GroupAdminLock.self, at: lockPath)
+        if taking {
+            if let existing = lock, !existing.reportIds.isEmpty, existing.adminId != admin.id {
+                throw AdminError.blocked("Another admin is handling a report about this group.")
+            }
+            if lock == nil || lock?.reportIds.isEmpty == true {
+                lock = GroupAdminLock(adminId: admin.id, reportIds: [], editedReportId: report.id)
+            }
+            if lock?.reportIds.contains(report.id) == false { lock?.reportIds.append(report.id) }
+        } else {
+            // Old assignments may not have a lock yet. Release/resolve those normally.
+            guard lock?.reportIds.contains(report.id) == true else {
+                return try await store.update(Report.self, at: path, edit)
+            }
+            lock?.reportIds.removeAll { $0 == report.id }
+        }
+        guard var updated = lock else { throw AdminError.blocked("The report assignment couldn't be saved.") }
+        updated.editedReportId = report.id
+        // Firestore's rules check both sides of this atomic transaction, including if another
+        // administrator took a different report between this read and the write.
+        return try await store.update(Report.self, at: path,
+                                      alsoCreating: BatchWrite(path: lockPath, value: updated), edit)
+    }
+
     /// "Take this report": it moves to my Mine list and other admins see who has it.
     /// Fails if it's already resolved, another admin took it first, or another admin has a
     /// different open report about the same group (31 Dec: one admin at a time for a group).
@@ -796,7 +839,7 @@ final class AdminService {
                 throw AdminError.blocked("\(held.handlerName ?? "Another admin") is handling another report about this group. You can take this one once they give theirs back or resolve it.")
             }
         }
-        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        return try await editAssignment(report, taking: true) { saved in
             try Self.taking(&saved, by: me.id, name: me.name)
         }
     }
@@ -815,7 +858,7 @@ final class AdminService {
     /// "Give it back": back to New, for another admin to take.
     func release(_ report: Report) async throws -> Report {
         let myId = admin.id
-        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        return try await editAssignment(report, taking: false) { saved in
             guard saved.status == .open, saved.handlerId == myId else { return }
             saved.handlerId = nil
             saved.handlerName = nil
@@ -1006,7 +1049,9 @@ final class AdminService {
         _ = try await reportToChange(group)
         guard group.takesNewPeople else { throw AdminError.blocked(Self.reviewNotNeeded) }
         // The hold first: a review never starts without it.
-        try await store.set(GroupHold(id: group.id, reportId: GroupHold.review), at: FirestorePath.groupHold(group.id))
+        if try await store.get(GroupHold.self, at: FirestorePath.groupHold(group.id)) == nil {
+            try await store.set(GroupHold(id: group.id, reportId: GroupHold.review), at: FirestorePath.groupHold(group.id))
+        }
         do {
             try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
                                 at: FirestorePath.groupReview(group.id))

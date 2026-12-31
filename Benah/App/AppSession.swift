@@ -277,16 +277,19 @@ final class AppSession {
     /// to say their name. RootView shows the "Nice to meet you" step (task A2).
     var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
 
-    /// Agreed to the Jam'iya rules already (creating or joining): once per account, so the
+    /// Agreed to this module's rules already (creating or joining): once per account, so the
     /// rules pages are skipped from then on.
-    var hasAcceptedTerms: Bool { currentUser?.termsAcceptedAt != nil }
+    func hasAcceptedTerms(for module: Module) -> Bool { currentUser?.hasAcceptedTerms(for: module) ?? false }
 
     /// Saves the agreement on the profile (Firestore), so it survives a reinstall. If saving
     /// fails, `currentUser` stays as it was and the rules are shown again next time.
-    func recordTermsAccepted() async {
-        guard var user = currentUser, user.termsAcceptedAt == nil else { return }
-        user.termsAcceptedAt = .now
-        try? await saveProfile(user)
+    func recordTermsAccepted(for module: Module) async {
+        guard let user = currentUser, !user.hasAcceptedTerms(for: module) else { return }
+        // Only this date, on the newest copy: another save at the same moment isn't undone.
+        guard (try? await store.update(AppUser.self, at: FirestorePath.user(user.id), {
+            $0.acceptTerms(for: module)
+        })) != nil else { return }
+        currentUser?.acceptTerms(for: module)
     }
 
     /// Admins see the separate administrator view (tasks X1–X3).

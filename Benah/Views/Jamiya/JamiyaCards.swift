@@ -19,8 +19,8 @@ enum JamiyaCardColor {
     static let host     = Color(lightHex: 0x4A1F73, darkHex: 0xCDB4E6)
     /// A status that asks nothing of me.
     static let status = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.88, darkAlpha: 0.75)
-    static let dueText = Color(lightHex: 0x3B2600, darkHex: 0xFFD98A)
-    static let dueFill = Color(lightHex: 0xF5BE4F, darkHex: 0xF5B83D, lightAlpha: 1, darkAlpha: 0.2)
+    /// What I have to do, written on the card itself (a tag's softer yellow text is too light for that).
+    static let actionText = Color(lightHex: 0x3B2600, darkHex: 0xFFD98A)
     static let urgentText = Color(lightHex: 0xFFFFFF, darkHex: 0xFFB3AD)
     static let urgentFill = Color(lightHex: 0xB3261E, darkHex: 0xFF453A, lightAlpha: 1, darkAlpha: 0.22)
 
@@ -180,7 +180,8 @@ struct CardPillView: View {
     }
 }
 
-/// The status of a card in the stack: a red or yellow tag, or plain text.
+/// The status of a card in the stack: a red or yellow tag with a dot, or plain text.
+/// The yellow one looks like the badges on Home.
 struct CardStatusView: View {
     let status: Jamiya.CardStatus
 
@@ -188,28 +189,37 @@ struct CardStatusView: View {
         let text = Text(status.text).benahFont(.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
         switch status.tone {
         case .plain: text.foregroundStyle(JamiyaCardColor.status)
-        case .yellow: tag(text, JamiyaCardColor.dueText, JamiyaCardColor.dueFill)
+        case .yellow: tag(text, BadgeTone.warning.foreground, BadgeTone.warning.background)
         case .red: tag(text, JamiyaCardColor.urgentText, JamiyaCardColor.urgentFill)
         }
     }
 
     private func tag(_ text: some View, _ color: Color, _ fill: Color) -> some View {
-        text.foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .background(fill, in: Capsule())
+        HStack(spacing: 6) {
+            Circle().frame(width: 6, height: 6).accessibilityHidden(true)
+            text
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 28)
+        .background(fill, in: Capsule())
     }
 }
 
-/// A Jam'iya's whole name, with the host mark right after it: a little smaller when it's long, then on
-/// two lines. Never cut off.
+/// A Jam'iya's whole name, with the host mark right after it, then the crossed bell if I muted it:
+/// a little smaller when it's long, then on two lines. Never cut off.
 struct JamiyaNameLabel: View {
     let name: String
     let isHost: Bool
+    /// A card gives it, for the crossed bell. nil on the open page: no bell there.
+    var jamiyaId: String? = nil
     var color = JamiyaCardColor.text
     var isCentered = false
     /// No room for a second line: a long name gets smaller, then ends in "…".
     var isOneLine = false
+
+    @Environment(AppSession.self) private var session: AppSession?
+    private var isMuted: Bool { jamiyaId.map { session?.currentUser?.hasMuted($0) ?? false } ?? false }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -218,24 +228,34 @@ struct JamiyaNameLabel: View {
             if isOneLine {
                 line(.button)
             } else {
-                // The space doesn't break, so the mark stays with the last word.
-                (Text(name) + (isHost ? Text("\u{00A0}") + HostMark.text : Text("")))
+                // The space doesn't break, so the marks stay with the last word.
+                (Text(name) + hostText + muteText)
                     .benahFont(.button)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
+                    .imageScale(.medium)
             }
         }
         .foregroundStyle(color)
         .multilineTextAlignment(isCentered ? .center : .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isHost ? "\(name), You're the host" : name)
+        .accessibilityLabel(name + (isHost ? ", You're the host" : "") + (isMuted ? ", Muted" : ""))
+    }
+
+    private var hostText: Text {
+        isHost ? Text("\u{00A0}") + HostMark.text : Text("")
+    }
+
+    private var muteText: Text {
+        isMuted ? MuteMarkIcon.text(color: Module.jamiya.muteMarkColor) : Text("")
     }
 
     private func line(_ font: BenahTextStyle) -> some View {
         HStack(spacing: 6) {
             Text(name).benahFont(font).lineLimit(1).minimumScaleFactor(0.8)
             if isHost { HostMark() }
+            if isMuted { MuteMarkIcon(color: Module.jamiya.muteMarkColor) }
         }
     }
 }
@@ -256,8 +276,11 @@ struct CardAmount: View {
     }
 }
 
-/// Next to the name of a Jam'iya I host: a person with a small star, always purple.
+/// Next to the name of a group I host: a person with a small star. Purple on every Jam'iya,
+/// red on a Lammah.
 struct HostMark: View {
+    var color: Color = JamiyaCardColor.host
+
     /// Inside a name on two lines.
     static var text: Text {
         // Smaller, so the second line isn't taller than the first.
@@ -270,7 +293,7 @@ struct HostMark: View {
 
     var body: some View {
         Image("HostMark")
-            .foregroundStyle(JamiyaCardColor.host)
+            .foregroundStyle(color)
             .accessibilityLabel("You're the host")
     }
 }
@@ -315,7 +338,7 @@ struct CardProgress: View {
                 Spacer(minLength: Space.s8)
                 if let right {
                     Text(right)
-                        .foregroundStyle(isAction ? JamiyaCardColor.dueText : JamiyaCardColor.text)
+                        .foregroundStyle(isAction ? JamiyaCardColor.actionText : JamiyaCardColor.text)
                         .multilineTextAlignment(.trailing)
                 }
             }
@@ -406,7 +429,7 @@ struct JamiyaStackCard: View {
             : isFront && jamiya.status == .waiting && real.tone == .plain ? nil : real
         JamiyaCardFace(amount: jamiya.payout, caption: caption, progress: progress) {
             HStack(spacing: Space.s8) {
-                JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), isOneLine: isTight)
+                JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), jamiyaId: jamiya.id, isOneLine: isTight)
                 Spacer(minLength: 0)
                 if let status { CardStatusView(status: status).layoutPriority(1) }
                 BenahIconView(.chevron, size: 13).foregroundStyle(JamiyaCardColor.muted)
@@ -575,6 +598,8 @@ struct JamiyaCardStack: View {
     /// Many cards may lie closer together.
     var mayTighten = false
 
+    @Environment(AppSession.self) private var session: AppSession?
+
     /// How much of a card behind another one shows.
     @ScaledMetric(relativeTo: .body) private var fullStrip: CGFloat = 64
     @ScaledMetric(relativeTo: .body) private var leastStrip: CGFloat = 50
@@ -597,7 +622,7 @@ struct JamiyaCardStack: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame(jamiya, $0) }
                 .modifier(SpreadsWithPull(pull: pull, place: jamiyas.count - 1 - depth, count: jamiyas.count))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(jamiya.name), \(jamiya.isHost(myId) ? "You're the host, " : "")\(spoken(jamiya))")
+                .accessibilityLabel("\(jamiya.name), \(jamiya.isHost(myId) ? "You're the host, " : "")\(mutedText(jamiya))\(spoken(jamiya))")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens \(jamiya.name)")
                 // VoiceOver reads the front card, the most important one, first.
@@ -605,6 +630,10 @@ struct JamiyaCardStack: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func mutedText(_ jamiya: Jamiya) -> String {
+        session?.currentUser?.hasMuted(jamiya.id) == true ? "Muted, " : ""
     }
 
     private func spoken(_ jamiya: Jamiya) -> String {

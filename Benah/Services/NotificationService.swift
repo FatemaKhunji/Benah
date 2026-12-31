@@ -96,8 +96,12 @@ final class NotificationService {
 
     func markAllRead(for userId: String) async throws {
         let all = try await store.list(AppNotification.self, in: FirestorePath.notifications(of: userId))
-        for notification in all where !notification.isRead {
-            try await markRead(notification, for: userId)
+        // Together, so a long list doesn't wait for one at a time.
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for notification in all where !notification.isRead {
+                group.addTask { try await self.markRead(notification, for: userId) }
+            }
+            try await group.waitForAll()
         }
     }
 

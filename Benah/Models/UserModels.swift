@@ -47,6 +47,10 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// When this person agreed to the Jam'iya terms. Asked once per account, the first
     /// time they create OR join (not again for the other role, not again on a new phone).
     var termsAcceptedAt: Date?
+    /// The same for the Lammah and the Qattah rules.
+    /// Optional so profiles saved before these fields still load.
+    var lammahTermsAcceptedAt: Date?
+    var qattahTermsAcceptedAt: Date?
     /// Set by an administrator with "Restrict account" (task X3): when the restriction ends by
     /// itself. nil while `status` is "limited" means "until an admin lifts it".
     var restrictedUntil: Date?
@@ -57,27 +61,57 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
 
     var fullName: String { "\(firstName) \(surname)" }
 
+    func hasAcceptedTerms(for module: Module) -> Bool {
+        switch module {
+        case .jamiya: termsAcceptedAt != nil
+        case .lammah: lammahTermsAcceptedAt != nil
+        case .qattah: qattahTermsAcceptedAt != nil
+        }
+    }
+
+    mutating func acceptTerms(for module: Module, at date: Date = .now) {
+        switch module {
+        case .jamiya: termsAcceptedAt = date
+        case .lammah: lammahTermsAcceptedAt = date
+        case .qattah: qattahTermsAcceptedAt = date
+        }
+    }
+
     func wantsNotifications(about topic: NotificationTopic) -> Bool {
-        notificationsEnabled && !(disabledNotificationTopics ?? []).contains(topic.rawValue)
+        notificationsEnabled && !offTopics.contains(topic.rawValue)
     }
 
-    /// The topics switched off. An older account that turned "All notifications" off counts as
-    /// having every topic off, so one topic can be switched on by itself.
+    /// Should this notification show on the phone? Every switch it belongs to must be on: a
+    /// turn swap needs both "Jam'iya" and "Turn swap requests".
+    /// The list behind the bell on Home always has everything.
+    func wantsNotification(_ notification: AppNotification) -> Bool {
+        notificationsEnabled && NotificationTopic.topics(for: notification).allSatisfy { wantsNotifications(about: $0) }
+    }
+
+    /// The topics switched off by themselves.
     var offTopics: Set<String> {
-        notificationsEnabled ? Set(disabledNotificationTopics ?? []) : Set(NotificationTopic.allCases.map(\.rawValue))
+        let saved = disabledNotificationTopics ?? []
+        // A choice made before each group had its own switch counts for every group.
+        let older = saved.flatMap { NotificationTopic.older[$0] ?? [] }.map(\.rawValue)
+        return Set(saved + older).intersection(NotificationTopic.allCases.map(\.rawValue))
     }
 
-    /// "All notifications" shows as on only when every topic is on.
-    var allNotificationsOn: Bool {
-        notificationsEnabled && Set(disabledNotificationTopics ?? []).isDisjoint(with: NotificationTopic.allCases.map(\.rawValue))
+    /// One switch in Profile → Notifications. Turning a group on turns all its types on; turning one
+    /// type off leaves its group on.
+    mutating func setTopic(_ topic: NotificationTopic, on: Bool) {
+        var off = offTopics
+        if on {
+            off.subtract([topic.rawValue] + topic.types.map(\.rawValue))
+        } else {
+            off.insert(topic.rawValue)
+        }
+        disabledNotificationTopics = off.sorted()
     }
 
-    /// Saves which topics are off. `notificationsEnabled` stays false only when all of them are.
-    mutating func setOffTopics(_ off: Set<String>) {
-        let known = Set(NotificationTopic.allCases.map(\.rawValue))
-        let offKnown = off.intersection(known)
-        disabledNotificationTopics = offKnown.sorted()
-        notificationsEnabled = offKnown.count < known.count
+    /// The "All notifications" switch: off silences everything, on turns every switch on.
+    mutating func setAllNotifications(_ on: Bool) {
+        notificationsEnabled = on
+        if on { disabledNotificationTopics = [] }
     }
     var initials: String { fullName.initials }
     /// Restricted right now: "limited", and a timed restriction hasn't ended yet.
@@ -93,29 +127,86 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// The notification switches on Profile → Preferences (Figma: LanguageNotifications).
+/// The notification switches on Profile → Notifications. Jam'iya, Qattah and Lammah each have
+/// a switch for the whole group, and open to show one for each type of notification they send.
 enum NotificationTopic: String, CaseIterable, Identifiable, Sendable {
-    case paymentReminders, invitations, lammahUpdates, swapRequests, collectionUpdates
+    // The names are saved on the profile: add new ones, never rename.
+    case jamiyaUpdates, jamiyaReminders, jamiyaInvitations, swapRequests
+    case qattahUpdates, qattahReminders, qattahInvitations, collectionUpdates
+    case lammahUpdates, lammahReminders, lammahInvitations
+    case monthlyLimit
 
     var id: String { rawValue }
 
-    var title: String {
+    /// One switch for everything from that kind of group.
+    static let groups: [NotificationTopic] = [.jamiyaUpdates, .qattahUpdates, .lammahUpdates]
+
+    /// Names saved before each group had its own switch, and what they mean now.
+    static let older: [String: [NotificationTopic]] = [
+        "paymentReminders": [.jamiyaReminders, .qattahReminders],
+        "invitations": [.jamiyaInvitations, .qattahInvitations, .lammahInvitations],
+    ]
+
+    /// Set for the three group switches only.
+    var module: Module? {
         switch self {
-        case .paymentReminders: "Payment reminders"
-        case .invitations: "Invitations & join requests"
-        case .lammahUpdates: "Lammah updates"
-        case .swapRequests: "Turn swap requests"
-        case .collectionUpdates: "Collection updates"
+        case .jamiyaUpdates: .jamiya
+        case .qattahUpdates: .qattah
+        case .lammahUpdates: .lammah
+        default: nil
         }
     }
 
-    var subtitle: String {
+    /// The types inside a group; empty for a type.
+    var types: [NotificationTopic] {
         switch self {
-        case .paymentReminders: "Due dates and unpaid amounts"
-        case .invitations: "When someone invites you or asks to join"
-        case .lammahUpdates: "Votes, plan changes and reminders"
-        case .swapRequests: "Requests to swap your Jam’iya turn"
-        case .collectionUpdates: "New contributions to collections you host"
+        case .jamiyaUpdates: [.jamiyaReminders, .jamiyaInvitations, .swapRequests]
+        case .qattahUpdates: [.qattahReminders, .qattahInvitations, .collectionUpdates]
+        case .lammahUpdates: [.lammahReminders, .lammahInvitations]
+        default: []
+        }
+    }
+
+    /// The switches a notification belongs to: its group's, and its type's if it has one.
+    /// Empty for a message from the Benah team, which only "All notifications" turns off.
+    static func topics(for notification: AppNotification) -> Set<NotificationTopic> {
+        if DeviceNotificationContent.isFromBenahTeam(notification) { return [] }
+        guard let module = notification.module, let group = groups.first(where: { $0.module == module }) else { return [] }
+        var topics: Set<NotificationTopic> = [group]
+        switch notification.kind {
+        case .invitation, .invitationReminder, .invitationDeclined, .joinRequest, .requestApproved, .requestDeclined:
+            switch module {
+            case .jamiya: topics.insert(.jamiyaInvitations)
+            case .qattah: topics.insert(.qattahInvitations)
+            case .lammah: topics.insert(.lammahInvitations)
+            }
+        case .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled:
+            topics.insert(.swapRequests)
+        case .paymentReceived where module == .qattah:
+            topics.insert(.collectionUpdates)
+        case .reminder:
+            switch module {
+            // A Jam'iya one says what it is in its event (below).
+            case .jamiya: if notification.jamiyaEvent == nil { topics.insert(.jamiyaReminders) }
+            case .qattah: topics.insert(.qattahReminders)
+            case .lammah: topics.insert(.lammahReminders)
+            }
+        default: break
+        }
+        if notification.jamiyaEvent?.isReminder == true { topics.insert(.jamiyaReminders) }
+        return topics
+    }
+
+    var title: String {
+        switch self {
+        case .jamiyaUpdates, .qattahUpdates, .lammahUpdates: module?.displayName ?? ""
+        case .jamiyaReminders, .qattahReminders: "Payment reminders"
+        case .lammahReminders: "Reminders"
+        case .jamiyaInvitations: "Invitations & join requests"
+        case .qattahInvitations, .lammahInvitations: "Invitations"
+        case .swapRequests: "Turn swap requests"
+        case .collectionUpdates: "Payments"
+        case .monthlyLimit: "Monthly limit"
         }
     }
 }

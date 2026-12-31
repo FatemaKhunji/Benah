@@ -98,12 +98,15 @@ final class PaymentHistoryViewModel {
         // so the placeholders never wait for them.
         isLoading = false
         await loadGroupNames(for: records + received)
-        await SpendingLimitAlert.check(history: history, session: session)
+        // Not after a failed load: an empty history would look like nothing was spent.
+        if errorMessage == nil { await SpendingLimitAlert.check(history: history, session: session) }
     }
     
     /// Jam'iya payments live on the Jam'iya itself, so the history always shows their latest answer.
     nonisolated static func records(from jamiya: Jamiya, payer uid: String) -> [PaymentRecord] {
-        (jamiya.payments ?? [:]).values.filter { $0.payerId == uid && $0.kind != .forgiven }.map { payment in
+        (jamiya.payments ?? [:]).values.filter {
+            $0.payerId == uid && $0.kind != .forgiven && !PaymentHistory.wasTakenBack($0, in: jamiya)
+        }.map { payment in
             let status: PaymentRecord.Status = switch payment.status {
             case .sent: .processing
             case .confirmed: .succeeded

@@ -32,10 +32,6 @@ struct GroupMenu: View {
     @State private var showRules = false
     @State private var calendarAdder = CalendarAdder()
 
-    private var isMuted: Bool {
-        session.currentUser?.hasMuted(groupId) ?? false
-    }
-
     var body: some View {
         Menu {
             if let shareText {
@@ -53,20 +49,12 @@ struct GroupMenu: View {
             if showsJamiyaRules {
                 Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
             }
-            Button {
-                Task { await toggleMute() }
-            } label: {
-                if isMuted {
-                    Label("Unmute", systemImage: "bell")
-                } else {
-                    Label("Mute", systemImage: "bell.slash")
-                }
-            }
             if let onSchedule {
                 Button(action: onSchedule) {
                     Label("Turns & swaps", systemImage: "arrow.left.arrow.right")
                 }
             }
+            MuteMenuItem(groupId: groupId, groupName: groupName, session: session, toasts: toasts)
             // In red at the bottom, like WhatsApp.
             Divider()
             Button(role: .destructive) {
@@ -88,7 +76,7 @@ struct GroupMenu: View {
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: groupId, groupName: groupName, module: module, memberIds: memberIds)
         }
-        .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
+        .sheet(isPresented: $showRules) { GroupRulesSheet(module: .jamiya) }
         .alert("Leave \(groupName)?", isPresented: $confirmLeave) {
             Button("Leave", role: .destructive) {
                 Task { await onLeave?() }
@@ -98,9 +86,33 @@ struct GroupMenu: View {
             Text("You won't see this group or get its updates any more.")
         }
     }
+}
+
+/// "Mute" / "Unmute" in a group's ⋯ menu, just above Report a problem: the same in a Jam'iya,
+/// a Qattah and a Lammah. Muted groups are listed in Profile → Muted groups.
+/// The page passes `session` and `toasts`, because this item is gone once the menu closes.
+struct MuteMenuItem: View {
+    let groupId: String
+    let groupName: String
+    let session: AppSession
+    let toasts: ToastCenter
+
+    private var isMuted: Bool { session.currentUser?.hasMuted(groupId) ?? false }
+
+    var body: some View {
+        Button {
+            Task { await toggle() }
+        } label: {
+            if isMuted {
+                Label("Unmute", systemImage: "bell")
+            } else {
+                Label("Mute", systemImage: "bell.slash")
+            }
+        }
+    }
 
     /// Adds or removes this group in the user's muted list, saved on their profile.
-    private func toggleMute() async {
+    private func toggle() async {
         guard var user = session.currentUser else { return }
         var muted = Set(user.mutedGroupIds ?? [])
         if muted.contains(groupId) {
@@ -111,7 +123,7 @@ struct GroupMenu: View {
         user.mutedGroupIds = muted.sorted()
         do {
             try await session.saveProfile(user)
-            toasts.show(isMuted ? "\(groupName) muted" : "\(groupName) unmuted")
+            toasts.show(muted.contains(groupId) ? "\(groupName) muted" : "\(groupName) unmuted")
         } catch {
             toasts.show("Couldn't save. Try again.", tone: .danger)
         }

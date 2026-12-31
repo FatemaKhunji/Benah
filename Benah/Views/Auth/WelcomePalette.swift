@@ -1,17 +1,17 @@
 // WelcomePalette.swift
 // Tasks A1/A2, owner: Sarah. Colours shared by Welcome and Onboarding.
 // Light mode: the light canvas with navy text and buttons.
-// Dark mode: deep brand navy with white text and white buttons.
+// Dark mode: the app's near-black canvas with white text and white buttons.
 
 import SwiftUI
 
 enum WelcomePalette {
-    static let background = Color(lightHex: 0xF5F7FA, darkHex: 0x1A2B45)
+    static let background = Color(lightHex: 0xF5F7FA, darkHex: 0x121417)
     static let title      = Color(lightHex: 0x1F1A24, darkHex: 0xFFFFFF)
     static let body       = Color(lightHex: 0x5F5768, darkHex: 0xE7ECF4)
     static let accent     = Color(lightHex: 0x263D60, darkHex: 0xFFFFFF)   // links, active dot
     static let buttonFill = Color(lightHex: 0x263D60, darkHex: 0xFFFFFF)
-    static let buttonText = Color(lightHex: 0xFFFFFF, darkHex: 0x1A2B45)
+    static let buttonText = Color(lightHex: 0xFFFFFF, darkHex: 0x121417)
 }
 
 /// Big filled button: navy in light mode, white in dark mode.

@@ -9,6 +9,8 @@ import SwiftUI
 
 struct JamiyaDetailView: View {
     let jamiyaId: String
+    /// Each new version, so the list underneath already shows it on the way back.
+    let onUpdate: (Jamiya) -> Void
 
     @Environment(AppSession.self) private var session
     @State private var jamiya: Jamiya?
@@ -17,8 +19,9 @@ struct JamiyaDetailView: View {
     @State private var isStale = false
 
     /// `known`: the copy the list already has, shown at once instead of the loading shapes.
-    init(jamiyaId: String, known: Jamiya? = nil) {
+    init(jamiyaId: String, known: Jamiya? = nil, onUpdate: @escaping (Jamiya) -> Void = { _ in }) {
         self.jamiyaId = jamiyaId
+        self.onUpdate = onUpdate
         _jamiya = State(initialValue: known)
     }
 
@@ -91,6 +94,7 @@ struct JamiyaDetailView: View {
                     isStale = false
                     isGone = latest == nil
                     if let latest {
+                        onUpdate(latest)
                         await MemberNames.shared.load(latest.memberIds, from: session.store)
                         if latest.isDueToStart { await service.autoStartIfDue(latest.id) }
                         await service.moveOnIfDue(latest)

@@ -3,7 +3,7 @@
 // It shows the same page as Profile → Terms of use (`TermsView`), so there is only one text to keep up to date.
 //
 // 📘 Learning note: one source of truth
-// The words live in `TermsView.sections`. This sheet only wraps that screen with a Done button,
+// The words live in `TermsView`. This sheet only wraps that screen with a Done button,
 // so the sign-up terms and the Profile terms can never say different things.
 
 import SwiftUI

@@ -1,7 +1,7 @@
 // SetPINView.swift
 // Profile → Privacy & security → Benah PIN: the person picks 4 or 6 digits, types the PIN,
-// then types it again to be sure. Changing a PIN asks for the current one first. Saved on
-// this phone only.
+// then types it again to be sure. Changing a PIN asks for the current one first, or for the
+// account's password after "Forgot PIN?". Saved on this phone only.
 //
 // 📘 Learning note: a screen with steps
 // One `step` value decides what the screen shows: the current PIN (when changing), the
@@ -20,7 +20,7 @@ struct SetPINView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
 
-    private enum Step { case current, length, enter, confirm }
+    private enum Step { case current, forgot, length, enter, confirm }
     @State private var step: Step = .length
     @State private var started = false
     @State private var length = 4
@@ -36,6 +36,16 @@ struct SetPINView: View {
             case .current:
                 PINPadView(length: BenahPIN.length(for: uid), title: "Enter your current PIN",
                            message: problem, isError: problem != nil) { checkCurrent($0) }
+                Button("Forgot PIN?") { step = .forgot }
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textPrimary)
+            case .forgot:
+                // The old PIN keeps working until the new one is saved.
+                ForgotPINView(onBack: { step = .current }) {
+                    BenahPIN.clearTries(for: uid)
+                    problem = nil
+                    step = .length
+                }
             case .length:
                 lengthPicker
             case .enter:
@@ -60,10 +70,11 @@ struct SetPINView: View {
                     }
                 }
             }
-            Spacer()
+            if step != .forgot { Spacer() }
         }
-        .padding(Space.s20)
-        .padding(.top, Space.s24)
+        // ForgotPINView has its own margins.
+        .padding(step == .forgot ? 0 : Space.s20)
+        .padding(.top, step == .forgot ? 0 : Space.s24)
         .frame(maxWidth: .infinity)
         .benahScreenBackground()
         .navigationTitle("Benah PIN")

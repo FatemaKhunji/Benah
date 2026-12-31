@@ -66,9 +66,9 @@ struct LammahCostBreakdownView: View {
                 InfoRow(label: item.title, value: item.amount.formatted())
             }
             InfoRow(label: "Adults coming", value: "\(people.count)")
-            InfoRow(label: "Children under 12", value: "\(current.childrenComing)")
+            InfoRow(label: "Children under \(current.childAgeLimit)", value: "\(current.childrenComing)")
             if current.confirmedVenue?.cost?.split == .weighted {
-                Text("Adult 1.0 share · child under 12 0.5 share")
+                Text("Adult 1.0 share · child under \(current.childAgeLimit) 0.5 share")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
         }

@@ -1,32 +1,26 @@
 // PreferencesView.swift
-// Profile → Preferences (opened from the icon at the top right of Profile).
-// Language and notification switches are saved in your profile (Firestore);
-// Appearance is saved on this phone. Changes apply straight away, like iOS Settings.
+// NotificationSettingsView: Profile → Notifications. The switches are saved in your profile
+// (Firestore) and apply straight away, like iOS Settings.
+// PreferencesView: the administrator's Preferences (appearance and what the bell shows).
+// Members choose the appearance in Profile → Appearance (AppearanceView).
 
 import SwiftUI
 import UIKit
 
-struct PreferencesView: View {
+// MARK: - Notifications (members)
+
+struct NotificationSettingsView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: PreferencesViewModel?
-    /// false for administrators (task X4): no payment, turn or Lammah alerts to switch;
-    /// they get their own switches instead (what the bell on the Overview shows).
-    var showsMemberNotifications = true
-    @AppStorage(AdminNoticePrefs.resolvedKey) private var noticeResolved = true
-    @AppStorage(AdminNoticePrefs.announcementsKey) private var noticeAnnouncements = true
 
     var body: some View {
         ScrollView {
             if let viewModel {
-                VStack(alignment: .leading, spacing: Space.s24) {
-                    appearanceSection
-                    if showsMemberNotifications {
-                        notificationsSection(viewModel)
-                    } else {
-                        adminNotificationsSection
-                    }
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    permissionNote(viewModel)
+                    switches(viewModel)
                     if let error = viewModel.errorMessage {
                         Text(error)
                             .benahFont(.caption)
@@ -34,15 +28,14 @@ struct PreferencesView: View {
                     }
                 }
                 .padding(Space.s20)
-                .padding(.bottom, showsMemberNotifications ? 0 : 80) // room for the admin's tab bar
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
         }
         .benahScreenBackground()
-        .navigationTitle("Preferences")
+        .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
-        .trackScreen("Preferences")
+        .trackScreen("Notification settings")
         .onAppear {
             if viewModel == nil { viewModel = PreferencesViewModel(session: session) }
         }
@@ -58,62 +51,53 @@ struct PreferencesView: View {
         await viewModel?.refreshPermission()
     }
 
-    // MARK: Sections
-
-    /// The administrator's notifications: the lines the bell on the Overview shows.
-    private var adminNotificationsSection: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Notifications")
-            card {
-                toggleRow(icon: "checkmark.circle", title: "Handled by other admins",
-                          subtitle: "When another admin resolves a report or answers a question",
-                          isOn: $noticeResolved)
-                Divider()
-                toggleRow(icon: "megaphone", title: "Announcements that ended",
-                          subtitle: "When an announcement ends by itself",
-                          isOn: $noticeAnnouncements)
-            }
-            Text("New reports, appeals and questions are always in Needs you. You're always told when a pause ends.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-        }
-    }
-
-    private var appearanceSection: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Appearance")
-            card {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.vertical, Space.s12)
-            }
-        }
-    }
-    
-    private func notificationsSection(_ viewModel: PreferencesViewModel) -> some View {
+    private func switches(_ viewModel: PreferencesViewModel) -> some View {
         // Grey until the iPhone allows notifications for Benah (and again if it is turned off there).
         let allowed = viewModel.permission == .allowed
+        let groupsOn = NotificationTopic.groups.map { viewModel.isOn($0) }
         return VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Notifications")
-            permissionNote(viewModel)
-            VStack(alignment: .leading, spacing: Space.s8) {
-                card {
-                    toggleRow(icon: "bell", title: "All notifications", subtitle: nil,
-                              isOn: Binding(get: { viewModel.allNotificationsOn },
-                                            set: { on in Task { await viewModel.setAllNotifications(on) } }))
-                }
-                card {
-                    ForEach(Array(NotificationTopic.allCases.enumerated()), id: \.element.id) { index, topic in
-                        if index > 0 { Divider() }
-                        toggleRow(icon: icon(for: topic), title: topic.title, subtitle: topic.subtitle,
-                                  isOn: topicBinding(viewModel, topic))
-                    }
+            PreferencesCard {
+                PreferencesSwitch(title: "All notifications", subtitle: nil,
+                                  isOn: Binding(get: { viewModel.allNotificationsOn },
+                                                set: { on in Task { await viewModel.setAllNotifications(on) } })) {
+                    PreferencesIcon(name: "bell")
                 }
             }
-            .disabled(!allowed)
-            .opacity(allowed ? 1 : 0.5)
+            // Hidden while everything is off.
+            if viewModel.allNotificationsOn {
+                PreferencesCard {
+                    PreferencesSwitch(title: NotificationTopic.monthlyLimit.title, subtitle: nil,
+                                      isOn: viewModel.binding(.monthlyLimit)) {
+                        PreferencesIcon(name: "gauge.with.needle")
+                    }
+                }
+                ForEach(NotificationTopic.groups) { groupCard(viewModel, $0) }
+            }
+        }
+        .disabled(!allowed)
+        .opacity(allowed ? 1 : 0.5)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: viewModel.allNotificationsOn)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: groupsOn)
+    }
+
+    /// Jam'iya, Qattah or Lammah. Turning it on opens its types right here; off closes them.
+    private func groupCard(_ viewModel: PreferencesViewModel, _ group: NotificationTopic) -> some View {
+        PreferencesCard {
+            PreferencesSwitch(title: group.title, subtitle: nil,
+                              isOn: viewModel.binding(group)) { GroupTopicIcon(group: group) }
+            if viewModel.isOn(group) {
+                ForEach(group.types) { topic in
+                    Divider()
+                    Toggle(isOn: viewModel.binding(topic)) {
+                        Text(topic.title)
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    }
+                    .tint(Color.benah.brandNavy)
+                    .padding(.vertical, Space.s12)
+                    .padding(.leading, 32 + Space.s12) // under the group's name
+                }
+            }
         }
     }
 
@@ -148,8 +132,69 @@ struct PreferencesView: View {
         .background(Color.benah.bgSurface,
                     in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
+}
 
-    // MARK: Pieces
+// MARK: - Preferences (administrators)
+
+/// Administrators have no payment, turn or Lammah alerts to switch (task X4). They get the
+/// appearance and their own switches (what the bell on the Overview shows).
+struct PreferencesView: View {
+    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
+    @AppStorage(AdminNoticePrefs.resolvedKey) private var noticeResolved = true
+    @AppStorage(AdminNoticePrefs.pausesKey) private var noticePauses = true
+    @AppStorage(AdminNoticePrefs.announcementsKey) private var noticeAnnouncements = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s24) {
+                appearanceSection
+                notificationsSection
+            }
+            .padding(Space.s20)
+            .padding(.bottom, 80) // room for the admin's tab bar
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .benahScreenBackground()
+        .navigationTitle("Preferences")
+        .navigationBarTitleDisplayMode(.inline)
+        .trackScreen("Preferences")
+    }
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            sectionTitle("Appearance")
+            PreferencesCard {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.vertical, Space.s12)
+            }
+        }
+    }
+
+    private var notificationsSection: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            sectionTitle("Notifications")
+            PreferencesCard {
+                PreferencesSwitch(title: "Handled by other admins",
+                                  subtitle: "When another admin resolves a report or answers a question",
+                                  isOn: $noticeResolved) { PreferencesIcon(name: "checkmark.circle") }
+                Divider()
+                PreferencesSwitch(title: "Pauses that ended",
+                                  subtitle: "When a paused feature is working again",
+                                  isOn: $noticePauses) { PreferencesIcon(name: "pause.circle") }
+                Divider()
+                PreferencesSwitch(title: "Announcements that ended",
+                                  subtitle: "When an announcement ends by itself",
+                                  isOn: $noticeAnnouncements) { PreferencesIcon(name: "megaphone") }
+            }
+            Text("New reports, appeals and questions are always in Needs you.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+    }
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
@@ -157,80 +202,35 @@ struct PreferencesView: View {
             .foregroundStyle(Color.benah.textSecondary)
             .accessibilityAddTraits(.isHeader)
     }
+}
 
-    /// A white rounded box that holds rows.
-    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 0) { content() }
+// MARK: - Shared pieces
+
+/// A white rounded box that holds rows.
+private struct PreferencesCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        VStack(spacing: 0) { content }
             .padding(.horizontal, Space.s16)
             .background(Color.benah.bgSurface,
                         in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
+}
 
-    /// A tappable choice card (language or appearance); the chosen one has a navy border.
-    private func optionCard<Preview: View>(isSelected: Bool, label: String,
-                                           action: @escaping () -> Void,
-                                           @ViewBuilder preview: () -> Preview) -> some View {
-        Button(action: action) {
-            VStack(spacing: Space.s8) {
-                preview()
-                HStack(spacing: 4) {
-                    Text(verbatim: label).benahFont(.bodyMStrong)
-                    if isSelected {
-                        Image(systemName: "checkmark").font(.caption.bold())
-                    }
-                }
-            }
-            .foregroundStyle(Color.benah.textPrimary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.s12)
-            .background(isSelected ? Color.benah.brandNavyTint : Color.benah.bgSurface,
-                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .strokeBorder(isSelected ? Color.benah.brandNavy : Color.benah.borderStrong,
-                                  lineWidth: isSelected ? 2 : 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
+/// An icon, a title, maybe a description, and a switch.
+private struct PreferencesSwitch<Icon: View>: View {
+    let title: String
+    let subtitle: String?
+    let isOn: Binding<Bool>
+    @ViewBuilder let icon: Icon
 
-    /// A small light, dark or half-and-half box that shows how each Appearance looks.
-    @ViewBuilder
-    private func appearancePreview(_ option: AppAppearance) -> some View {
-        let dark = Color(white: 0.17)
-        switch option {
-        case .system: swatch(.white, dark)
-        case .light: swatch(.white, .white)
-        case .dark: swatch(dark, dark)
-        }
-    }
-
-    private func swatch(_ left: Color, _ right: Color) -> some View {
-        HStack(spacing: 0) {
-            left
-            right
-        }
-        .frame(height: 36)
-        .padding(.horizontal, Space.s12)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Color.benah.borderDefault, lineWidth: 1)
-                .padding(.horizontal, Space.s12)
-        }
-    }
-
-    private func toggleRow(icon: String, title: String, subtitle: String?,
-                           isOn: Binding<Bool>) -> some View {
+    var body: some View {
         Toggle(isOn: isOn) {
             HStack(spacing: Space.s12) {
-                Image(systemName: icon)
-                    .font(.body)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(width: 32, height: 32)
-                    .background(Color.benah.brandNavyTint,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                icon
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .benahFont(.bodyMStrong)
@@ -246,22 +246,51 @@ struct PreferencesView: View {
         .tint(Color.benah.brandNavy)
         .padding(.vertical, Space.s12)
     }
+}
 
-    private func icon(for topic: NotificationTopic) -> String {
-        switch topic {
-        case .paymentReminders: "creditcard"
-        case .invitations: "person.badge.plus"
-        case .lammahUpdates: "calendar"
-        case .swapRequests: "arrow.left.arrow.right"
-        case .collectionUpdates: "banknote"
+/// A navy icon in a small tinted square.
+private struct PreferencesIcon: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.body)
+            .foregroundStyle(Color.benah.brandNavy)
+            .frame(width: 32, height: 32)
+            .background(Color.benah.brandNavyTint,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// The group's own icon, in its own colour.
+private struct GroupTopicIcon: View {
+    let group: NotificationTopic
+
+    var body: some View {
+        if let module = group.module {
+            BenahIconView(icon(of: module), size: 18)
+                .foregroundStyle(module.color)
+                .frame(width: 32, height: 32)
+                .background(module.tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
         }
     }
-    
+
+    private func icon(of module: Module) -> BenahIcon {
+        switch module {
+        case .jamiya: .jamiya
+        case .qattah: .qattah
+        case .lammah: .lammah
+        }
+    }
+}
+
+private extension PreferencesViewModel {
     // 📘 Learning note: a custom Binding
     // A Toggle needs a Binding (get + set). Here "set" saves to the profile instead of
     // changing a local variable, and "get" reads the saved value back.
-    private func topicBinding(_ viewModel: PreferencesViewModel, _ topic: NotificationTopic) -> Binding<Bool> {
-        Binding(get: { viewModel.isOn(topic) },
-                set: { on in Task { await viewModel.set(topic, on: on) } })
+    func binding(_ topic: NotificationTopic) -> Binding<Bool> {
+        Binding(get: { self.isOn(topic) },
+                set: { on in Task { await self.set(topic, on: on) } })
     }
 }

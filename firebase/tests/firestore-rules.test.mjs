@@ -9,6 +9,35 @@ async function t(name, expect, fn) {
   try { await fn(); got = 'allow'; } catch (e) { got = (e.code === 'permission-denied' || /PERMISSION_DENIED/.test(e.message)) ? 'deny' : 'error: ' + e.message; }
   results.push({ name, expect, got, pass: got === expect });
 }
+// The app claims/releases an assignment and its per-group lock in the same transaction.
+async function takeGroupReport(ctx, groupId, reportId, adminId) {
+  const path = doc(ctx, 'groupAdminLocks/' + groupId);
+  const lock = (await getDoc(path)).data();
+  const ids = [...new Set([...(lock?.reportIds ?? []), reportId])];
+  const b = writeBatch(ctx);
+  b.update(doc(ctx, 'reports/' + reportId), { handlerId: adminId, handlerName: adminId });
+  b.set(path, { adminId, reportIds: ids, editedReportId: reportId });
+  return b.commit();
+}
+async function releaseGroupReport(ctx, groupId, reportId) {
+  const path = doc(ctx, 'groupAdminLocks/' + groupId);
+  const lock = (await getDoc(path)).data();
+  const b = writeBatch(ctx);
+  b.update(doc(ctx, 'reports/' + reportId), { handlerId: deleteField(), handlerName: deleteField() });
+  if (lock?.reportIds.includes(reportId)) b.set(path, { ...lock, reportIds: lock.reportIds.filter(id => id !== reportId), editedReportId: reportId });
+  return b.commit();
+}
+async function sendGroupReport(ctx, reportId, reportData) {
+  const holdPath = doc(ctx, 'groupHolds/' + reportData.groupId);
+  const hold = (await getDoc(holdPath)).data();
+  if (hold && hold.reportId !== 'review') {
+    return setDoc(doc(ctx, 'reports/' + reportId), reportData);
+  }
+  const batch = writeBatch(ctx);
+  batch.set(doc(ctx, 'reports/' + reportId), reportData);
+  batch.set(holdPath, { id: reportData.groupId, reportId });
+  return batch.commit();
+}
 const db = (u) => u ? env.authenticatedContext(u).firestore() : env.unauthenticatedContext().firestore();
 const [A, B, C, D, anon] = [db('alice'), db('bob'), db('carol'), db('dave'), db(null)];
 const profile = (id) => ({ id, firstName: id, surname: 'X', phone: '973391234' + id.length, role: 'member', status: 'active' });
@@ -376,14 +405,14 @@ await t('Alice declines Bob\'s request', 'allow', () => updateDoc(doc(A, 'jamiya
 await t('Bob reopens the declined request', 'deny', () => updateDoc(doc(B, 'jamiyas/s1/swapRequests/q1'), { status: 'pending' }));
 
 // Lammah: create (L2)
-const lam = { title: 'Family Winter Camp', description: '', hostId: 'alice', participantIds: ['alice', 'bob'], invitedIds: ['bob'],
+const lam = { title: 'Family Winter Camp', description: '', hostId: 'alice', participantIds: ['alice', 'bob', 'erin'], invitedIds: ['bob', 'erin'],
   approach: 'dateFirst', stage: 'collectingAvailability', joinCode: 'L-7K2Q9', candidateDates: [future], placeTimes: [],
   availability: { alice: [{ day: future, parts: ['maghrib', 'isha'] }] }, dateVotes: {}, venues: [], venueVotes: {},
   childrenCount: {}, optionalCosts: [], createdAt: serverTimestamp() };
-await t('Alice creates a people-first Lammah and invites Bob', 'allow', () => setDoc(doc(A, 'lammahs/l1'), lam));
+await t('Alice creates a people-first Lammah and invites two people', 'allow', () => setDoc(doc(A, 'lammahs/l1'), lam));
 await t('Alice creates a place-first Lammah (date vote open)', 'allow', () => setDoc(doc(A, 'lammahs/l2'), { ...lam, approach: 'placeFirst', stage: 'dateVote', availability: {} }));
 await t('Alice creates a place-first Lammah (collecting days)', 'allow', () => setDoc(doc(A, 'lammahs/l2b'), { ...lam, approach: 'placeFirst', availability: { alice: [] } }));
-await t('Alice creates a Lammah with nobody invited', 'allow', () => setDoc(doc(A, 'lammahs/l3'), { ...lam, participantIds: ['alice'], invitedIds: [] }));
+await t('Alice creates a Lammah with nobody invited', 'deny', () => setDoc(doc(A, 'lammahs/l3'), { ...lam, participantIds: ['alice'], invitedIds: [] }));
 await t('Alice creates a Lammah hosted by Bob', 'deny', () => setDoc(doc(A, 'lammahs/l4'), { ...lam, hostId: 'bob' }));
 await t('Alice adds Bob as a member without inviting him', 'deny', () => setDoc(doc(A, 'lammahs/l5'), { ...lam, invitedIds: [] }));
 await t('Alice creates a Lammah without herself in it', 'deny', () => setDoc(doc(A, 'lammahs/l6'), { ...lam, participantIds: ['bob'], invitedIds: ['bob'] }));
@@ -393,7 +422,7 @@ await t('Alice creates a Lammah that is already confirmed', 'deny', () => setDoc
 await t('Alice creates a Lammah with no name', 'deny', () => setDoc(doc(A, 'lammahs/l10'), { ...lam, title: '' }));
 await t('Alice lists her Lammahs (participantIds contains alice)', 'allow', () => getDocs(query(collection(A, 'lammahs'), where('participantIds', 'array-contains', 'alice'))));
 await t('Bob (invited) reads the Lammah', 'allow', () => getDoc(doc(B, 'lammahs/l1')));
-await t('Carol (not invited) reads the Lammah', 'deny', () => getDoc(doc(C, 'lammahs/l1')));
+await t('Carol (not invited) previews the open Lammah', 'allow', () => getDoc(doc(C, 'lammahs/l1')));
 await t('Alice creates the Lammah join code entry', 'allow', () => setDoc(doc(A, 'joinCodes/L7K2Q9'), { id: 'L7K2Q9', module: 'lammah', groupId: 'l1', hostId: 'alice' }));
 
 // Qattah: members only pay their own share, with a receipt saved in the same write
@@ -813,11 +842,13 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
 
   // Reports with the fixed id
   const mine = (o = {}) => rep('new1', 'bob', { handlerId: null, handlerName: null, createdAt: Timestamp.now(), ...o });
-  await t('Carol takes the id of Bob\'s report', 'deny', () => setDoc(doc(C, 'reports/new1_bob'), mine({ reporterId: 'carol' })));
-  await t('Bob reports his payment', 'allow', () => setDoc(doc(B, 'reports/new1_bob'), mine()));
-  await t('Bob reports it again under the same id', 'deny', () => setDoc(doc(B, 'reports/new1_bob'), mine()));
-  await t('Bob reports it again under a new id', 'allow', () => setDoc(doc(B, 'reports/again1'), mine({ id: 'again1' })));
-  await t('Gina takes Bob\'s report', 'allow', () => updateDoc(doc(G, 'reports/new1_bob'), { handlerId: 'gina', handlerName: 'Gina' }));
+  await t('Carol takes the id of Bob\'s report', 'deny', () => sendGroupReport(C, 'new1_bob', mine({ reporterId: 'carol' })));
+  await t('Bob cannot submit the first group report without a hold', 'deny', () => setDoc(doc(B, 'reports/new1_bob'), mine()));
+  await t('Bob reports his payment', 'allow', () => sendGroupReport(B, 'new1_bob', mine()));
+  await t('Bob reports it again under the same id', 'deny', () => sendGroupReport(B, 'new1_bob', mine()));
+  await t('Bob reports it again under a new id', 'allow', () => sendGroupReport(B, 'again1', mine({ id: 'again1' })));
+  await t('Gina takes Bob\'s report', 'allow', () => takeGroupReport(G, 'rj', 'new1_bob', 'gina'));
+  await t('Gina releases the assignment', 'allow', () => releaseGroupReport(G, 'rj', 'new1_bob'));
   await t('Gina points a report at another payment', 'deny', () => updateDoc(doc(G, 'reports/erins_erin'), { paymentId: 'none' }));
   await t('Gina changes who reported it', 'deny', () => updateDoc(doc(G, 'reports/erins_erin'), { reporterId: 'bob' }));
 
@@ -890,19 +921,20 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
   await t('Gina reads the proof from a second report', 'allow', () => proof(G, 'noSecond', 'rjFix'));
   await t('Gina decides from the host\'s second report', 'allow', () => answer(G, 'rjFix', 'noSecond', 'gina'));
   await t('Gina undoes a wrong "paid" from Carol\'s second report', 'allow', () => answer(G, 'rjFix', 'cash2', 'gina', 'rejected'));
-  await t('Bob sends his second report', 'allow', () => setDoc(doc(B, 'reports/new1_bob_2'), mine({ id: 'new1_bob_2' })));
-  await t('Carol uses Bob\'s second report id', 'deny', () => setDoc(doc(C, 'reports/new2_bob_2'), mine({ id: 'new2_bob_2', paymentId: 'new2', reporterId: 'carol' })));
+  await t('Bob sends his second report', 'allow', () => sendGroupReport(B, 'new1_bob_2', mine({ id: 'new1_bob_2' })));
+  await t('Carol uses Bob\'s second report id', 'deny', () => sendGroupReport(C, 'new2_bob_2', mine({ id: 'new2_bob_2', paymentId: 'new2', reporterId: 'carol' })));
 
   // Only the admin who took a report works on it
   const put = (id, o = {}) => env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), `reports/${id}`), rep('x', 'bob', { id, ...o })));
   await put('own1'); await put('own2', { handlerId: null, handlerName: null }); await put('own3'); await put('own4', { status: 'resolved' }); await put('own5');
   const closing = (note, by) => ({ status: 'resolved', outcome: 'noAction', adminNote: note, resolvedAt: Timestamp.now(), resolvedById: by, resolvedByName: by });
   await t('Gina gives it back', 'allow', () => updateDoc(doc(G, 'reports/own1'), { handlerId: null, handlerName: null }));
-  await t('Dave takes it now', 'allow', () => updateDoc(doc(D, 'reports/own1'), { handlerId: 'dave', handlerName: 'Dave' }));
+  await t('Dave takes it now', 'allow', () => takeGroupReport(D, 'rj', 'own1', 'dave'));
+  await t('Dave gives the assignment back', 'allow', () => releaseGroupReport(D, 'rj', 'own1'));
   await t('Gina resolves her report with a warning', 'allow', () => updateDoc(doc(G, 'reports/own3'), { ...closing('Late', 'gina'), outcome: 'warning', aboutUserId: 'carol', aboutName: 'Carol' }));
-  await t('Dave deleted the group: Gina\'s report closes by itself', 'allow', () => updateDoc(doc(D, 'reports/own5'), closing('The group was deleted', 'dave')));
+  await t('Dave cannot auto-close another admin’s report while its group still exists', 'deny', () => updateDoc(doc(D, 'reports/own5'), closing('The group was deleted', 'dave')));
 
-  await t('Dave (admin) still closes a Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/rj'), { status: 'completed' }));
+  await t('Dave (admin) cannot close a reported Jamiya without taking it', 'deny', () => updateDoc(doc(D, 'jamiyas/rj'), { status: 'completed' }));
   // The last round ends with a payment still waiting.
   await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/rjLast'), { ...running, currentRound: 3, startDate: ago(65), payments: { w: P('w', { round: 3, receiverId: 'bob', memberId: 'alice', payerId: 'alice' }) } }));
   await t('Bob finishes it while a payment waits', 'allow', () => updateDoc(doc(B, 'jamiyas/rjLast'), { status: 'completed' }));
@@ -939,8 +971,7 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
   const paid = { alice: 10000, bob: 10000 };
 
   await make('qa1', one('qa1'), { by: 'bob' });
-  // The published rules let any admin change a Qattah, a Lammah or a report, so "only the admin
-  // who took it" is checked in the app for those (AdminService.checkIsMine). Not tested here.
+  // Only the admin handling the specific report can decide a disputed Qattah payment.
   await t('Qattah report: Dave decides one Gina took', 'deny', () => receive(D, 'qa1', 'dave'));
   await t('Qattah report: Gina receives more than the payment', 'deny', () => receive(G, 'qa1', 'gina', { amount: 20000 }));
   await t('Qattah report: Gina says received', 'allow', () => receive(G, 'qa1'));
@@ -996,9 +1027,9 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
       { id, payerId: 'bob', amount: 10000, method: 'cash', module: 'qattah', groupId: 'qr1', status: 'succeeded', createdAt: serverTimestamp(), recordedBy: 'alice' }));
     await t(`Again ${n}: Alice saves the same receipt twice`, 'deny', () => setDoc(doc(A, `payments/${id}`),
       { id, payerId: 'bob', amount: 10000, method: 'cash', module: 'qattah', groupId: 'qr1', status: 'succeeded', createdAt: serverTimestamp(), recordedBy: 'alice' }));
-    await t(`Again ${n}: Alice reports it`, 'allow', () => setDoc(doc(A, `reports/${id}_alice`),
+    await t(`Again ${n}: Alice reports it`, 'allow', () => sendGroupReport(A, `${id}_alice`,
       { id: `${id}_alice`, reporterId: 'alice', reporterName: 'alice', module: 'qattah', groupId: 'qr1', paymentId: id, reason: 'x', status: 'open' }));
-    await t(`Again ${n}: Gina takes the report`, 'allow', () => updateDoc(doc(G, `reports/${id}_alice`), { handlerId: 'gina' }));
+    await t(`Again ${n}: Gina takes the report`, 'allow', () => takeGroupReport(G, 'qr1', `${id}_alice`, 'gina'));
     await t(`Again ${n}: Gina changes it to not paid`, 'allow', () => { const b = writeBatch(G);
       b.update(doc(G, 'qattahs/qr1'), { paymentEdited: id, 'paid.bob': deleteField(), status: 'open' });
       b.update(doc(G, `payments/${id}`), { status: 'failed' }); return b.commit(); });
@@ -1435,13 +1466,13 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
   const L = (u, id) => doc(u, `lammahs/${id}`);
   await seed('la1');
   await t('Lammah: an admin removes Bob, nothing reported', 'allow', () => updateDoc(L(Z, 'la1'), { participantIds: ['alice'] }));
-  await t('Lammah: an admin deletes it, nothing reported', 'allow', () => del(Z, 'lammahs/la1'));
+  await t('Lammah: a normal admin cannot delete it, nothing reported', 'deny', () => del(Z, 'lammahs/la1'));
   await seed('la2', null);
   await seed('la3', 'zain');
   await t('Lammah: Zain, who took it, removes Bob', 'allow', () => updateDoc(L(Z, 'la3'), { participantIds: ['alice'], adminReportId: 'repla3' }));
   await t('Lammah: Alice (host) still edits it while it is reported', 'allow', () => updateDoc(L(A, 'la3'), { title: 'Beach day' }));
   await t('Lammah: Zain, who took it, cancels it', 'allow', () => updateDoc(L(Z, 'la3'), { stage: 'completed', adminReportId: 'repla3' }));
-  await t('Lammah: Zain, who took it, deletes it', 'allow', () => del(Z, 'lammahs/la3'));
+  await t('Lammah: Zain, who took it, cannot delete it as a normal admin', 'deny', () => del(Z, 'lammahs/la3'));
   await seed('la4', 'zain', { adminReportId: 'repla4' });
   await t('Lammah: Zain gives the report back', 'allow', () => updateDoc(doc(Z, 'reports/repla4'), { handlerId: deleteField() }));
 }
@@ -1506,17 +1537,66 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
     await seed(a);
     await t(`${module}: an admin removes Bob, nothing reported`, 'allow', () => updateDoc(g(Z, a), remove));
     await t(`${module}: an admin closes it, nothing reported`, 'allow', () => updateDoc(g(Z, a), close));
-    await t(`${module}: an admin deletes it, nothing reported`, 'allow', () => del(Z, `${coll}/${a}`));
+    await t(`${module}: a normal admin cannot delete it, nothing reported`, 'deny', () => del(Z, `${coll}/${a}`));
     await seed(b, null);
     await seed(c, 'zain');
     await t(`${module}: Zain, who took it, removes Bob`, 'allow', () => updateDoc(g(Z, c), { ...remove, adminReportId: `rep${c}` }));
     await t(`${module}: Zain gives the report back`, 'allow', () => updateDoc(doc(Z, `reports/rep${c}`), { handlerId: deleteField() }));
-    await t(`${module}: Dave takes it now`, 'allow', () => updateDoc(doc(D, `reports/rep${c}`), { handlerId: 'dave' }));
+    await t(`${module}: Dave takes it now`, 'allow', () => takeGroupReport(D, c, `rep${c}`, 'dave'));
     await t(`${module}: Dave, who has it now, closes it`, 'allow', () => updateDoc(g(D, c), { ...close, adminReportId: `rep${c}` }));
     await t(`${module}: Dave, who has it now, deletes it`, 'allow', () => del(D, `${coll}/${c}`));
   }
 }
 
+// Title boundaries (create and rename); unrelated writes retain old, longer names.
+{
+  const short = 'A'.repeat(30), long = 'B'.repeat(31);
+  for (const [collectionName, seed, field] of [
+    ['jamiyas', jam, 'name'], ['lammahs', lam, 'title'], ['qattahs', qat, 'title']
+  ]) {
+    const ref = (id) => doc(A, collectionName + '/' + id);
+    await t(collectionName + ': 30 characters accepted', 'allow', () => setDoc(ref('name30'), { ...seed, [field]: short }));
+    await t(collectionName + ': 31 characters rejected', 'deny', () => setDoc(ref('name31'), { ...seed, [field]: long }));
+    await t(collectionName + ': rename to 31 characters rejected', 'deny', () => updateDoc(ref('name30'), { [field]: long }));
+    await t(collectionName + ': rename to 30 characters accepted', 'allow', () => updateDoc(ref('name30'), { [field]: 'C'.repeat(30) }));
+  }
+}
+// Group ownership: a second admin cannot claim another report about the same group,
+// even in a concurrent transaction, or manage/close a group without its own assignment.
+{
+  const Z = db('zain');
+  for (const [module, coll, seed, field, close] of [
+    ['jamiya', 'jamiyas', { ...jam, memberIds: ['alice', 'bob'] }, 'name', { status: 'completed' }],
+    ['lammah', 'lammahs', { ...lam, participantIds: ['alice', 'bob'], invitedIds: [] }, 'title', { stage: 'completed' }],
+    ['qattah', 'qattahs', qat, 'title', { status: 'closed' }]
+  ]) {
+    const id = 'lock-' + module, r1 = id + '-one', r2 = id + '-two';
+    const group = u => doc(u, coll + '/' + id);
+    await env.withSecurityRulesDisabled(async ctx => {
+      const f = ctx.firestore();
+      await setDoc(doc(f, coll + '/' + id), seed);
+      for (const r of [r1, r2]) await setDoc(doc(f, 'reports/' + r),
+        { id: r, reporterId: 'bob', groupId: id, module, status: 'open', reason: 'x' });
+      await setDoc(doc(f, 'groupHolds/' + id), { id, reportId: r1 });
+    });
+    await t(module + ': cannot edit before taking a report', 'deny', () => updateDoc(group(Z), close));
+    await t(module + ': cannot claim without the group lock', 'deny', () => updateDoc(doc(Z, 'reports/' + r1), { handlerId: 'zain' }));
+    await t(module + ': first admin claims', 'allow', () => takeGroupReport(Z, id, r1, 'zain'));
+    await t(module + ': second admin cannot claim another report', 'deny', () => takeGroupReport(D, id, r2, 'dave'));
+    await t(module + ': second admin cannot close group', 'deny', () => updateDoc(group(D), { ...close, adminReportId: r1 }));
+    await t(module + ': second admin cannot steal handler', 'deny', () => updateDoc(doc(D, 'reports/' + r1), { handlerId: 'dave' }));
+    await t(module + ': second admin cannot delete reported group', 'deny', () => del(D, coll + '/' + id));
+    await t(module + ': member/host ordinary rename unaffected', 'allow', () => updateDoc(group(A), { [field]: 'Updated name' }));
+    await t(module + ': first admin claims second report too', 'allow', () => takeGroupReport(Z, id, r2, 'zain'));
+    await t(module + ': first admin releases one report', 'allow', () => releaseGroupReport(Z, id, r1));
+    await t(module + ': lock still belongs to first admin', 'deny', () => takeGroupReport(D, id, r1, 'dave'));
+    await t(module + ': assigned admin closes group', 'allow', () => updateDoc(group(Z), { ...close, adminReportId: r2 }));
+    await t(module + ': first admin releases last report', 'allow', () => releaseGroupReport(Z, id, r2));
+    await t(module + ': second admin can take released report', 'allow', () => takeGroupReport(D, id, r1, 'dave'));
+    await t(module + ': super admin records assignment before deletion', 'allow', () => updateDoc(group(D), { adminReportId: r1 }));
+    await t(module + ': assigned super admin deletes', 'allow', () => del(D, coll + '/' + id));
+  }
+}
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

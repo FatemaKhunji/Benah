@@ -6,6 +6,8 @@
 // The check runs after payments and when Payment history opens. Without a memory it would
 // send the same notification again each time. We save one number per person and month:
 // 0 = nothing sent, 80 = the warning, 100 = the limit reached.
+// When a payment is taken back and the total drops, the number drops too, so reaching
+// the level again is announced again.
 
 import Foundation
 import UserNotifications
@@ -14,9 +16,7 @@ import UserNotifications
 enum SpendingLimitAlert {
     /// After a payment: loads every payment (Qattah, Lammah and Jam'iya), then checks.
     static func check(session: AppSession) async {
-        let model = PaymentHistoryViewModel(session: session)
-        await model.load()
-        await check(history: model.history, session: session)
+        await PaymentHistoryViewModel(session: session).load() // it checks once the payments are in
     }
 
     /// Looks at this month's total and sends a notification if a new level was reached.
@@ -25,11 +25,11 @@ enum SpendingLimitAlert {
         let spent = history.total(inMonthOf: .now)
         let percent = Double(spent.fils) / Double(limit.fils) * 100
         let level = percent >= 100 ? 100 : percent >= 80 ? 80 : 0
-        guard level > 0 else { return }
 
         let key = "spendingLimit.level.\(uid).\(PaymentHistory.monthStart(of: .now).timeIntervalSince1970)"
-        guard UserDefaults.standard.integer(forKey: key) < level else { return }
-        UserDefaults.standard.set(level, forKey: key)
+        let sent = UserDefaults.standard.integer(forKey: key)
+        if sent != level { UserDefaults.standard.set(level, forKey: key) }
+        guard level > sent else { return }
 
         // No amounts: they would show on the lock screen.
         if level == 100 {
@@ -46,7 +46,8 @@ enum SpendingLimitAlert {
         // until the team adds it, this is refused and only the iPhone notification shows.
         try? await session.notifications.send(to: [uid], kind: .general, module: nil,
                                               title: title, body: body, from: uid)
-        // On the iPhone itself (banner and lock screen).
+        // On the iPhone itself (banner and lock screen), unless it's off in Preferences.
+        guard session.currentUser?.wantsNotifications(about: .monthlyLimit) ?? true else { return }
         guard await NotificationPermission.requestIfNeeded() else { return }
         let content = UNMutableNotificationContent()
         content.title = title

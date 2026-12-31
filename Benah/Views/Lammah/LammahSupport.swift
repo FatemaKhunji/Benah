@@ -22,8 +22,9 @@ extension Lammah {
         if let uid, invitedIds.contains(uid) { return .invitation }
         switch stage {
         case .collectingAvailability, .dateVote, .venueVote: return .planning
-        // Still planning until the host confirms everything; then "upcoming" until it is over.
-        case .confirmed, .completed: return isOver ? .completed : (isFinalised || stage == .completed ? .upcoming : .planning)
+        // The date and place are both decided: "upcoming" until it is over, also while the host
+        // still has to add costs or confirm everything.
+        case .confirmed, .completed: return isOver ? .completed : .upcoming
         }
     }
 
@@ -261,6 +262,8 @@ struct LammahAnswerStatus: View {
 /// so the choice can be made at a glance with one tap.
 struct LammahSplitPicker: View {
     @Binding var split: VenueCost.Split
+    /// Weighted: children younger than this pay half.
+    @Binding var childAgeLimit: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -270,10 +273,37 @@ struct LammahSplitPicker: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .top, spacing: Space.s12) {
                 option(.equal, icon: .users, title: "Equal", text: "Everyone pays the same")
-                option(.weighted, icon: .child, title: "Weighted", text: "Children under 12 pay half")
+                option(.weighted, icon: .child, title: "Weighted", text: "Children under \(childAgeLimit) pay half")
             }
             .fixedSize(horizontal: false, vertical: true)
+            if split == .weighted { ageCard }
         }
+        .animation(.snappy(duration: 0.2), value: split)
+    }
+
+    /// Only with a weighted split: who counts as a child.
+    private var ageCard: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            HStack(spacing: Space.s12) {
+                LammahIconTile(icon: .childFace, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Child age limit")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text("Half-price eligibility")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                CompactStepper(value: $childAgeLimit, range: VenueCost.childAgeRange, label: "Child age limit")
+            }
+            Text("Children younger than \(childAgeLimit) pay half a share.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+        .padding(Space.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 
     private func option(_ value: VenueCost.Split, icon: BenahIcon, title: String, text: String) -> some View {
@@ -308,7 +338,45 @@ struct LammahSplitPicker: View {
     }
 }
 
+// MARK: - List of people
+
+/// Names in a white card, for the "See who" lists.
+struct LammahPeopleCard: View {
+    let people: [String]
+    let myId: String?
+
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(people.enumerated()), id: \.element) { index, id in
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: MemberNames.shared.name(id).initials)
+                    Text(MemberNames.shared.display(id, me: myId))
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, Space.s12)
+                .accessibilityElement(children: .combine)
+                .overlay(alignment: .bottom) { if index < people.count - 1 { Divider() } }
+            }
+        }
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s4)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .elevation(.card)
+    }
+}
+
 // MARK: - Calendar
+
+/// The short line under today's number, on every Lammah calendar.
+struct LammahTodayUnderline: View {
+    var color: Color = Color.benah.brandNavy
+
+    var body: some View {
+        Capsule().fill(color).frame(width: 16, height: 2)
+    }
+}
 
 /// A month of days to tap. The screen decides which days can be tapped, which are picked
 /// and what happens on a tap, so the same grid works for every Lammah calendar.
@@ -453,6 +521,7 @@ struct LammahCalendar: View {
                 }
             }
             .foregroundStyle(selected ? Color.benah.textOnBrand
+                             : isToday ? Color.benah.brandNavy
                              : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
             .frame(maxWidth: .infinity, minHeight: 44)
             .background {
@@ -462,11 +531,11 @@ struct LammahCalendar: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.bgSunken)
                 }
             }
-            // Today is ringed, whether or not it can be picked.
-            .overlay {
+            // Today is underlined, whether or not it can be picked.
+            .overlay(alignment: .bottom) {
                 if isToday {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.benah.brandNavy, lineWidth: 2)
+                    LammahTodayUnderline(color: selected ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                        .padding(.bottom, 3)
                 }
             }
             .contentShape(Rectangle())
@@ -484,8 +553,7 @@ struct LammahCalendar: View {
             if highlightsEnabled { legendItem(Color.benah.bgSunken, availableLegend) }
             if showsWeekBoxes { legendItem(Color.benah.brandNavySolid, "Whole week") }
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 3).strokeBorder(Color.benah.brandNavy, lineWidth: 2)
-                    .frame(width: 12, height: 12)
+                LammahTodayUnderline().frame(height: 12, alignment: .bottom)
                 Text("Today").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
         }

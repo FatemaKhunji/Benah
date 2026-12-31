@@ -21,6 +21,7 @@ struct LammahCostsSetupView: View {
     @State private var depositText: String
     @State private var insuranceText: String
     @State private var split: VenueCost.Split
+    @State private var childAgeLimit: Int
     @State private var extras: [CostItem]
 
     @State private var extraTitle = ""
@@ -37,6 +38,7 @@ struct LammahCostsSetupView: View {
         _depositText = State(initialValue: cost?.deposit?.plainText ?? "")
         _insuranceText = State(initialValue: cost?.insurance?.plainText ?? "")
         _split = State(initialValue: cost?.split ?? .equal)
+        _childAgeLimit = State(initialValue: cost?.childAgeLimit ?? VenueCost.defaultChildAgeLimit)
         _extras = State(initialValue: lammah.optionalCosts)
     }
 
@@ -113,7 +115,7 @@ struct LammahCostsSetupView: View {
             moneyField("Insurance amount (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
-            LammahSplitPicker(split: $split)
+            LammahSplitPicker(split: $split, childAgeLimit: $childAgeLimit)
         }
     }
 
@@ -203,7 +205,8 @@ struct LammahCostsSetupView: View {
         if hasCosts && hasVenue {
             guard let price, depositError == nil, insuranceError == nil else { return }
             venueCost = VenueCost(price: price, deposit: deposit,
-                                  insurance: insurance, split: split)
+                                  insurance: insurance, split: split,
+                                  childAgeLimit: split == .weighted ? childAgeLimit : nil)
         }
         if hasCosts && venueCost == nil && extras.isEmpty {
             toasts.show("Add the venue price or an extra cost, or turn costs off.", tone: .danger, reduceMotion: reduceMotion)

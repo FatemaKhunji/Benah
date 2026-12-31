@@ -4,7 +4,7 @@
 //
 //   ┌ header: avatar, name, phone, Hosting / Participating
 //   ├ Account:  Personal details, Payment history, Money owed
-//   ├ Settings: Preferences, Privacy & security
+//   ├ Settings: Muted groups, Notifications, Appearance, Privacy & security
 //   ├ Developer (Debug builds only)
 //   └ Sign out
 
@@ -15,12 +15,17 @@ struct ProfileView: View {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
-    @State private var showSettings = false
     @State private var showQuestions = false
     /// Live, for the Money owed row.
     @State private var jamiyas: [Jamiya] = []
     /// Set to true after "Join the pieces"; false = the puzzle plays again.
     @AppStorage("hasJoinedPieces") private var hasJoinedPieces = true
+
+    /// "None", or how many groups are muted, under the Muted groups row.
+    private var mutedSubtitle: String {
+        let count = session.currentUser?.mutedGroupIds?.count ?? 0
+        return count == 0 ? "None" : "\(count) muted"
+    }
 
     var body: some View {
         List {
@@ -39,6 +44,15 @@ struct ProfileView: View {
                 NavigationLink { MoneyOwedView(jamiyas: jamiyas, myId: session.userId ?? "") } label: {
                     ProfileRow(icon: .banknote, title: "Money owed",
                                subtitle: jamiyas.moneyOwed(for: session.userId ?? "").text)
+                }
+                NavigationLink { MutedGroupsView() } label: {
+                    ProfileRow(icon: .mute, title: "Muted groups", subtitle: mutedSubtitle)
+                }
+                NavigationLink { NotificationSettingsView() } label: {
+                    ProfileRow(icon: .bell, title: "Notifications", subtitle: session.currentUser?.notificationsSummary)
+                }
+                NavigationLink { AppearanceView() } label: {
+                    ProfileRow(icon: .sun, title: "Appearance", subtitle: appearance.title)
                 }
                 NavigationLink { PrivacySecurityView() } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")
@@ -67,7 +81,6 @@ struct ProfileView: View {
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showSettings) { PreferencesView() }
         .navigationDestination(isPresented: $showQuestions) { MyQuestionsView() }
         .onChange(of: NotificationRouter.shared.pendingQuestions, initial: true) { _, on in
             if on {
@@ -106,13 +119,6 @@ struct ProfileView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
-            Button { showSettings = true } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.title3)
-                    .foregroundStyle(Color.benah.brandNavy)
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Preferences")
         }
     }
 

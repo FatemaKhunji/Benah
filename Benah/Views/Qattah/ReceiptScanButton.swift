@@ -1,5 +1,5 @@
 // ReceiptScanButton.swift
-// Task R1: "Scan receipt" under the bill total of the two splits (camera or a photo).
+// Task R1: "Scan receipt" under the bill total of the two splits (camera, a photo or a file).
 // The text is read on the phone; nothing is uploaded.
 
 import SwiftUI
@@ -11,12 +11,13 @@ struct ReceiptScanButton: View {
     @State private var choosingSource = false
     @State private var showCamera = false
     @State private var showPhotos = false
+    @State private var showFiles = false
     @State private var photo: PhotosPickerItem?
     @State private var isReading = false
 
     var body: some View {
         Button {
-            if ReceiptCamera.isAvailable { choosingSource = true } else { showPhotos = true }
+            choosingSource = true
         } label: {
             HStack(spacing: Space.s8) {
                 if isReading { ProgressView() } else { BenahIconView(.scan, size: 20) }
@@ -30,16 +31,30 @@ struct ReceiptScanButton: View {
         .buttonStyle(.plain)
         .disabled(isReading)
         .confirmationDialog("Scan the receipt", isPresented: $choosingSource) {
-            Button("Use the camera") { showCamera = true }
+            if ReceiptLiveCamera.isAvailable {
+                Button("Use the camera") { showCamera = true }
+            }
             Button("Choose a photo") { showPhotos = true }
+            Button("Choose from files") { showFiles = true }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .images)
-        .fullScreenCover(isPresented: $showCamera) {
-            ReceiptCamera { pages in
-                showCamera = false
-                read(pages, cropToPaper: false) // the camera already crops
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: ReceiptFile.types) { result in
+            guard case .success(let url) = result else { return }
+            isReading = true
+            Task {
+                let file = await ReceiptFile.pages(at: url)
+                isReading = false
+                if let file { read(file.images, cropToPaper: file.isPhoto) } else {
+                    viewModel.errorMessage = "Couldn't open this file. Try a photo or a PDF without a password."
+                }
             }
-            .ignoresSafeArea()
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            // Guides the person, and reads the receipt before it closes.
+            ReceiptLiveCamera(onFinish: { rows in
+                showCamera = false
+                _ = viewModel.applyScan(rows: rows)
+            }, onCancel: { showCamera = false })
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -65,9 +80,10 @@ struct ReceiptScanButton: View {
         Task {
             defer { isReading = false }
             do {
-                let rows = try await ReceiptScanner.rows(in: pages, cropToPaper: cropToPaper)
-                if !viewModel.applyScan(rows: rows) {
-                    viewModel.errorMessage = "No prices found on this photo. Try again in good light, with the whole receipt in view."
+                let scan = try await ReceiptScanner.scan(pages, cropToPaper: cropToPaper)
+                if !viewModel.applyScan(rows: scan.rows) {
+                    let tip = scan.light ?? .unclear
+                    viewModel.errorMessage = "\(tip.title). \(tip.advice)"
                 }
             } catch {
                 viewModel.errorMessage = error.localizedDescription

@@ -78,6 +78,7 @@ struct QattahHostAddSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { BenahIconView(.close, size: 18) }
                         .accessibilityLabel("Close")
+                        .disabled(busy) // closed while saving, it could be added a second time
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -119,6 +120,7 @@ struct QattahHostAddSheet: View {
     }
 
     private func add() async {
+        guard !busy else { return }
         showErrors = true
         guard let amount, amount > .zero, !isOverMaximum else { return }
         problem = nil

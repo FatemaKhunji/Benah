@@ -438,7 +438,31 @@ struct ReportProblemView: View {
             for id in ids {
                 report.id = id
                 do {
-                    try await session.store.set(report, at: "\(FirestorePath.reports)/\(id)")
+                    let reportPath = "\(FirestorePath.reports)/\(id)"
+                    if groupId.isEmpty {
+                        try await session.store.set(report, at: reportPath)
+                    } else {
+                        let holdPath = FirestorePath.groupHold(groupId)
+                        // A group's existing open report hold protects subsequent reports too.
+                        // The server checks it when accepting the report.
+                        if let hold = try await session.store.get(GroupHold.self, at: holdPath),
+                           hold.reportId != GroupHold.review {
+                            do {
+                                try await session.store.set(report, at: reportPath)
+                            } catch let error as NSError where error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+                                // The old hold may just have expired. Save the new report and hold together.
+                                try await session.store.writeTogether([
+                                    BatchWrite(path: reportPath, value: report),
+                                    BatchWrite(path: holdPath, value: GroupHold(id: groupId, reportId: id))
+                                ])
+                            }
+                        } else {
+                            try await session.store.writeTogether([
+                                BatchWrite(path: reportPath, value: report),
+                                BatchWrite(path: holdPath, value: GroupHold(id: groupId, reportId: id))
+                            ])
+                        }
+                    }
                     break
                 } catch let error as NSError where id != newId && error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
                     continue
@@ -448,11 +472,6 @@ struct ReportProblemView: View {
             if let about {
                 try? await session.store.set(ReportHold(id: report.id, userId: about),
                                              at: FirestorePath.reportHold(report.id))
-            }
-            // And on the group, so its host can't delete it while it's open (30 Dec, Sarah).
-            if !groupId.isEmpty {
-                try? await session.store.set(GroupHold(id: groupId, reportId: report.id),
-                                             at: FirestorePath.groupHold(groupId))
             }
             toasts.show("Thanks. Your report was sent.")
             dismiss()

@@ -82,6 +82,9 @@ enum DeviceNotificationContent {
         .invitation, .invitationReminder, .reminder, .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled,
     ]
 
+    /// The `referenceId` of "You're now the host", so it is told apart from other Lammah updates.
+    static let newLammahHost = "newLammahHost"
+
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
         make(for: notification) != nil
@@ -140,6 +143,10 @@ enum DeviceNotificationContent {
         if notification.module == .jamiya, notification.kind == .paymentReceived {
             return ("Payment update", safe(notification.title))
         }
+        // The old host left and this person took over: they have things to do now.
+        if notification.module == .lammah, notification.referenceId == newLammahHost {
+            return ("New Lammah host", safe(notification.title))
+        }
         guard kinds.contains(notification.kind) else { return nil }
         // A Lammah invitation also says what it is about (the description opens its body).
         if notification.kind == .invitation && notification.module == .lammah {
@@ -195,8 +202,8 @@ final class LocalNotifier {
 
     /// Asks whether the signed-in person muted a group. Set by MainTabView.
     var isMuted: (String) -> Bool = { _ in false }
-    /// The "Payment reminders" switch in Preferences: only reminders depend on it. Set by MainTabView.
-    var allows: (JamiyaEvent) -> Bool = { _ in true }
+    /// The notification switches in Preferences. Set by MainTabView.
+    var allows: (AppNotification) -> Bool = { _ in true }
 
     /// Jam'iya events that just arrived. One change (a new round) sends several a moment apart:
     /// they wait `gathering` for each other, then only the useful ones are announced.
@@ -294,7 +301,7 @@ final class LocalNotifier {
     }
 
     private func gather(_ items: [AppNotification]) {
-        waiting += items.filter { $0.jamiyaEvent.map(allows) ?? true }
+        waiting += items
         guard !waiting.isEmpty, flushTask == nil else { return }
         flushTask = Task { [weak self] in
             // Leaving the app: iOS stops it within seconds, so don't wait.
@@ -339,6 +346,7 @@ final class LocalNotifier {
         let seen = Self.seen(for: userId)
         let announce = Self.toAnnounce(items, seen: seen, isFirstSnapshot: isFirstSnapshot)
             .filter { !isMuted($0.groupId ?? "") }   // no alerts from muted groups
+            .filter(allows)                          // or ones switched off in Preferences
         Self.remember(items.map(\.id), for: userId)
         AppIconBadge.set(unread)
         guard await NotificationPermission.isAllowed(), self.userId == userId else { return } // signed out meanwhile

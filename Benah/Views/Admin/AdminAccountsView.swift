@@ -48,7 +48,9 @@ struct AdminAccountsView: View {
             }
             // One block, close together (like the action log).
             Section {
-                AdminSearchRow(text: $search, prompt: "Name, number or email", y: $searchY)
+                AdminSearchRow(text: $search, prompt: "Name, number or email", suggestsNumbers: true, y: $searchY)
+            }
+            Section {
                 Picker("Show", selection: $filter) {
                     ForEach(AccountFilter.tabs) { option in
                         Text(showsCounts ? "\(option.title) · \(model?.count(option) ?? 0)" : option.title).tag(option)
@@ -172,7 +174,7 @@ struct AdminAccountsView: View {
         .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
-        .adminStickySearch(text: $search, prompt: "Name, number or email", rowY: searchY)
+        .adminStickySearch(text: $search, prompt: "Name, number or email", suggestsNumbers: true, rowY: searchY)
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")

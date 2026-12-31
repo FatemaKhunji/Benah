@@ -13,17 +13,25 @@ enum ReceiptScanner {
         var errorDescription: String? { "Couldn't read this photo. Try again in good light, with the whole receipt in view." }
     }
 
+    struct Scan {
+        var rows: [String] = []
+        /// What is wrong with the light on the photo, for a tip if the receipt wasn't read well.
+        var light: ReceiptPhotoTip?
+    }
+
     /// The text rows of every page, top to bottom. A photo from the library is cut down to
     /// the receipt first; pages from the document camera already are.
-    static func rows(in images: [UIImage], cropToPaper: Bool) async throws -> [String] {
-        var all: [String] = []
+    static func scan(_ images: [UIImage], cropToPaper: Bool) async throws -> Scan {
+        var all = Scan()
         for image in images {
-            all += try await Self.rows(in: image, cropToPaper: cropToPaper)
+            let page = try await Self.scan(image, cropToPaper: cropToPaper)
+            all.rows += page.rows
+            all.light = all.light ?? page.light
         }
         return all
     }
 
-    private static func rows(in image: UIImage, cropToPaper: Bool) async throws -> [String] {
+    private static func scan(_ image: UIImage, cropToPaper: Bool) async throws -> Scan {
         guard let original = image.cgImage else { throw Failure() }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
         // Vision is slow on big photos: run it away from the main thread.
@@ -43,15 +51,32 @@ enum ReceiptScanner {
                 if best == nil || score > best!.score { best = (rows, score) }
                 if receipt.addsUp { break }
             }
-            return best?.rows ?? []
+            // Without the edges of the paper, a dark table would look like a shadow.
+            var light = ReceiptPhotoTip.light(brightness(of: paper ?? original))
+            if cropToPaper, paper == nil, light == .shadow { light = nil }
+            return Scan(rows: best?.rows ?? [], light: light)
         }.value
+    }
+
+    /// The photo as a small grid of grey squares, 0 (black) to 1 (white).
+    private nonisolated static func brightness(of image: CGImage) -> [Double] {
+        let width = ReceiptPhotoTip.columns, height = ReceiptPhotoTip.rows
+        var squares = [UInt8](repeating: 0, count: width * height)
+        let isDrawn = squares.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return isDrawn ? squares.map { Double($0) / 255 } : []
     }
 
     /// The rows of a payment screenshot, for ReferenceFinder. Never logged: they show payment details.
     static func privateRows(in image: UIImage) async throws -> [String] {
         guard let picture = image.cgImage else { throw Failure() }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]) }.value
+        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]).filter { !$0.isEmpty } }.value
     }
 
     private struct Photo { let image: CGImage; let orientation: CGImagePropertyOrientation }
@@ -96,7 +121,7 @@ enum ReceiptScanner {
                              width: found.boundingBox.width, height: height)
             return ReceiptRows.Block(text: text, box: box, slope: (right - left) / width)
         }
-        return ReceiptRows.group(blocks)
+        return ReceiptRows.groupWithGaps(blocks)
     }
 
     private nonisolated static func log(_ rows: [String], _ source: String, addsUp: Bool) {

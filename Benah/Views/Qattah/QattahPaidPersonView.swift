@@ -106,26 +106,8 @@ struct QattahPaidPersonView: View {
             InfoRow(label: "Paid by", value: "Marked as paid")
         }
         .benahCard()
-        note("This one has no saved receipt. Marked it as paid by mistake? You can still report it: its receipt is saved first, so Benah's team can change it to not paid.")
-        if couldntPrepare {
-            Text("Couldn't open the report. Check your connection and try again. If it keeps happening, use the ⋯ menu, then Report a problem.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.danger)
-        }
-        Button {
-            Task {
-                isPreparing = true
-                couldntPrepare = false
-                let receipt = await viewModel.receiptToReport(for: personId)
-                isPreparing = false
-                if let receipt { onReport(receipt) } else { couldntPrepare = true }
-            }
-        } label: {
-            if isPreparing { ProgressView() } else { Text("Report a problem") }
-        }
-        .buttonStyle(.benah(.tertiary))
-        .disabled(isPreparing)
-        .needsConnection()
+        note("This older payment has no saved receipt. Use Report a problem from the group menu so Benah's team can review it.")
+
     }
 
     private func note(_ text: String) -> some View {

@@ -18,7 +18,7 @@ enum BenahIcon: String, CaseIterable {
     case shield, info, pin, down, receipt, flag, user, more, minus, vote, logout, home
     case card, swap, share, gift, target, sliders, message, link, eye, refresh, send, ban
     case bank, sun, bell, child, childFace, trophy, scan, camera, search, wifi, flash, image
-    case arrowUp, arrowDown, copy, trash, banknote, calendarMinus
+    case arrowUp, arrowDown, copy, trash, banknote, calendarMinus, mute
 
     /// SF Symbol name for the icon (nil for the custom ones).
     var systemName: String? {
@@ -76,6 +76,7 @@ enum BenahIcon: String, CaseIterable {
         case .trash: return "trash"
         case .banknote: return "banknote"
         case .calendarMinus: return "calendar.badge.minus"
+        case .mute: return "bell.slash"
         }
     }
 }

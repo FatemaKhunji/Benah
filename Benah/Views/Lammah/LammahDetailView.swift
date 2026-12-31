@@ -1,5 +1,5 @@
 // LammahDetailView.swift
-// Figma: LammahHome-* cards open here; Participants-HudaInvited (the people button)
+// Figma: LammahHome-* cards open here; Participants-HudaInvited (⋯ → Participants)
 // Task: L3+ · Open one Lammah
 //
 // Opens one Lammah and shows the right screen for its stage, like JamiyaDetailView:
@@ -9,10 +9,10 @@
 //   venueVote                   → LammahVenueView
 //   confirmed / completed       → LammahPlanView
 // It listens live, so when the host moves the Lammah on, everyone's screen switches by itself.
-// The top bar has the people button for every stage, and the host also gets Delete.
+// The ⋯ menu has Participants, Mute, Report a problem and Leave for every stage. The host also gets
+// the join code and Delete.
 
 import SwiftUI
-import UIKit
 
 struct LammahDetailView: View {
     let lammahId: String
@@ -29,6 +29,12 @@ struct LammahDetailView: View {
     @State private var confirmDelete = false
     @State private var busy = false
     @State private var showReport = false
+    @State private var showRules = false
+    /// The Lammah as it was when Participants or Leave was tapped. Kept apart from the live copy,
+    /// which goes away the moment I leave, while those screens are still open.
+    @State private var openedParticipants: Lammah?
+    @State private var leaving: Lammah?
+    @State private var hasLeft = false
 
     private var myId: String? { session.currentUser?.id }
 
@@ -58,46 +64,14 @@ struct LammahDetailView: View {
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let lammah, !lammah.invitedIds.contains(myId ?? "") {
-                    NavigationLink {
-                        LammahParticipantsView(lammah: lammah)
-                    } label: {
-                        BenahIconView(.users, size: 18)
-                    }
-                    .accessibilityLabel("Participants")
-                }
-                if let lammah, lammah.isHost(myId) {
-                    Menu {
-                        // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
-                        if lammah.stage != .completed {
-                            ShareLink(item: "Join my Lammah \"\(lammah.title)\" on Benah: open the Lammah tab, tap + then Join with a code, and enter \(lammah.joinCode)") {
-                                Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
-                            }
-                            Button { UIPasteboard.general.string = lammah.joinCode } label: {
-                                Label("Copy join code", systemImage: "doc.on.doc")
-                            }
-                            Divider()
-                        }
-                        ReportProblemMenuItem(isPresented: $showReport)
-                        if lammah.closedByAdminAt == nil {
-                            Button(role: .destructive) { confirmDelete = true } label: {
-                                Label("Delete Lammah", systemImage: "trash")
-                            }
-                        }
-                    } label: {
-                        BenahIconView(.more, size: 18)
-                    }
-                    .accessibilityLabel("More options")
-                } else if let lammah, !lammah.invitedIds.contains(myId ?? "") {
-                    Menu {
-                        ReportProblemMenuItem(isPresented: $showReport)
-                    } label: {
-                        BenahIconView(.more, size: 18)
-                    }
-                    .accessibilityLabel("More options")
-                }
+            if let lammah {
+                ToolbarItem(placement: .topBarTrailing) { optionsMenu(lammah) }
             }
+        }
+        .navigationDestination(item: $openedParticipants) { LammahParticipantsView(lammah: $0) }
+        // The page closes once the pop-up is gone, so the two don't close at the same time.
+        .sheet(item: $leaving, onDismiss: { if hasLeft { dismiss() } }) { lammah in
+            LammahLeaveSheet(lammah: lammah) { hasLeft = true }
         }
         .alert("Delete \(lammah?.title ?? "this Lammah")?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { Task { await deleteLammah() } }
@@ -114,7 +88,49 @@ struct LammahDetailView: View {
                                   memberIds: lammah.participantIds)
             }
         }
+        .sheet(isPresented: $showRules) { GroupRulesSheet(module: .lammah) }
         .task { await listen() }
+    }
+
+    private var rulesItem: some View {
+        Button { showRules = true } label: { Label("Lammah rules", systemImage: "list.bullet.clipboard") }
+    }
+
+    /// The ⋯ menu. Someone only invited just sees the rules.
+    private func optionsMenu(_ lammah: Lammah) -> some View {
+        Menu {
+            // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
+            if lammah.isHost(myId) && lammah.stage != .completed {
+                ShareLink(item: lammah.joinShareText) {
+                    Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
+                }
+                Divider()
+            }
+            if lammah.invitedIds.contains(myId ?? "") {
+                rulesItem
+            } else {
+                Button { openedParticipants = lammah } label: {
+                    Label("Participants", systemImage: "person.2")
+                }
+                Divider()
+                rulesItem
+                MuteMenuItem(groupId: lammah.id, groupName: lammah.title, session: session, toasts: toasts)
+                ReportProblemMenuItem(isPresented: $showReport)
+                if !lammah.isOver {
+                    Button(role: .destructive) { leaving = lammah } label: {
+                        Label("Leave Lammah", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                }
+                if lammah.isHost(myId) && lammah.closedByAdminAt == nil {
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Label("Delete Lammah", systemImage: "trash")
+                    }
+                }
+            }
+        } label: {
+            BenahIconView(.more, size: 18)
+        }
+        .accessibilityLabel("More options")
     }
 
     @ViewBuilder
@@ -177,52 +193,14 @@ private struct LammahInvitationView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var busy = false
-
+    @State private var confirmDecline = false
+    @State private var showAgreement = false
     private var names: MemberNames { MemberNames.shared }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                LammahIconTile(size: 56)
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("You're invited")
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.lammah)
-                    Text(lammah.title)
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("From \(names.name(lammah.hostId))")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    // The host's details sit with the rest of the information.
-                    if !lammah.description.isEmpty {
-                        infoRow(.info, lammah.description)
-                    }
-                    // What has been decided so far, so someone joining late sees it.
-                    if let when = lammah.confirmedWhenText {
-                        infoRow(.calendar, "Date decided: \(when)")
-                    } else if let range = lammah.dateRangeText {
-                        infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
-                    }
-                    if let venue = lammah.confirmedVenue {
-                        infoRow(.pin, "Place: \(venue.name)")
-                        // Place first: the place is the offer, so everything about it is here.
-                        if lammah.approach == .placeFirst {
-                            placeDetails(venue)
-                        }
-                    } else {
-                        infoRow(.pin, "Place not decided yet")
-                    }
-                    if let next = nextStepText {
-                        infoRow(.vote, next)
-                    }
-                }
-                .benahCard()
-
+                LammahInvitationInfo(lammah: lammah, overline: "You're invited")
                 invitedList
             }
             .padding(.horizontal, Space.s20)
@@ -241,96 +219,39 @@ private struct LammahInvitationView: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    Button("Accept invitation") { Task { await accept() } }
-                        .buttonStyle(.benah(.primary))
-                        .disabled(busy || session.isLimited)
+                    Button("Accept invitation") {
+                        // Paused for me? Say so now, not after the rule pages.
+                        if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
+                            toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
+                        } else if session.hasAcceptedTerms(for: .lammah) {
+                            Task { await accept() }
+                        } else {
+                            showAgreement = true // the rules are accepted once per account
+                        }
+                    }
+                    .buttonStyle(.benah(.primary))
+                    .needsConnection()
+                    .disabled(busy || session.isLimited)
                 }
-                Button("Decline") { Task { await decline() } }
+                Button("Decline") { confirmDecline = true }
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)
             }
         }
-    }
-
-    /// What I'll be asked to do if I join. Nil once the date and place are both fixed.
-    private var nextStepText: String? {
-        switch lammah.stage {
-        case .collectingAvailability: "You'll pick the days you're free."
-        case .dateVote: lammah.timeVoteDay != nil ? "You'll vote on the time." : "You'll vote on a date."
-        case .venueVote: lammah.isVenueVoteOpen ? "You'll vote on the place." : "The place is being chosen."
-        case .confirmed, .completed: nil
+        .sheet(isPresented: $showAgreement) {
+            GroupTermsSheet(module: .lammah, purpose: .join) { Task { await accept() } }
+        }
+        .alert("Decline the invitation?", isPresented: $confirmDecline) {
+            Button("Decline", role: .destructive) { Task { await decline() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(names.name(lammah.hostId)) will be notified.")
         }
     }
 
     /// Everyone the host invited, whether or not they've joined yet.
     private var invitedList: some View {
-        let invited = lammah.participantIds.filter { $0 != lammah.hostId }
-        return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Invited")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(invited, id: \.self) { id in
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: names.name(id).initials)
-                    Text(names.display(id, me: session.currentUser?.id))
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .benahCard()
-    }
-
-    /// The area, map link, notes and costs, lined up under the place's name.
-    private func placeDetails(_ venue: Venue) -> some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            if !venue.area.isEmpty {
-                Text(venue.area).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            }
-            if let url = venue.lammahMapURL {
-                Link(destination: url) {
-                    Text("Open in maps")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Open \(venue.name) in maps")
-            }
-            if !venue.notes.isEmpty {
-                Text(venue.notes)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let cost = venue.cost {
-                InfoRow(label: "Price", value: cost.price.formatted())
-                if let deposit = cost.deposit {
-                    InfoRow(label: "Booking deposit", value: deposit.formatted())
-                }
-                if let insurance = cost.insurance {
-                    InfoRow(label: "Insurance (returned)", value: insurance.formatted())
-                }
-                InfoRow(label: "Split", value: cost.split == .equal ? "Equal shares" : "Adult 1.0 · Child 0.5")
-            } else {
-                Text("No shared cost").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            }
-        }
-        .padding(.leading, 24 + Space.s12) // under the text of the rows above
-    }
-
-    private func infoRow(_ icon: BenahIcon, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: Space.s12) {
-            BenahIconView(icon, size: 18)
-                .foregroundStyle(Color.benah.lammah)
-                .frame(width: 24)
-            Text(text)
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textPrimary)
-        }
+        LammahNamesCard(title: "Invited", ids: lammah.participantIds.filter { $0 != lammah.hostId })
     }
 
     private func accept() async {

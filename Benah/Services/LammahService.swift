@@ -27,12 +27,16 @@ enum LammahError: LocalizedError, Equatable {
 
 /// Limits for creating a Lammah, in one place so the screens and the rules agree.
 enum LammahRules {
-    static let nameLimit = 40
+    static let nameLimit = 30
     static let descriptionLimit = 120
     static let placeNameLimit = 60
     static let areaLimit = 40
-    /// Most people one Lammah can invite (the host not counted).
-    static let maxInvites = 50
+    /// How many people a Lammah is for, the host included.
+    static let minPeople = 3
+    static let maxPeople = 50
+    /// The same limits for the people the host invites (the host not counted).
+    static let minInvites = minPeople - 1
+    static let maxInvites = maxPeople - 1
     /// How far ahead the calendar goes.
     static let monthsAhead = 12
 }
@@ -68,13 +72,20 @@ struct LammahService {
     /// Place first offers the days the place is free, and the place is already chosen: the host
     /// picked those days because they suit them, so they aren't asked for free days.
     func create(_ new: NewLammah) async throws -> Lammah {
+        let title = new.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.count <= LammahRules.nameLimit else {
+            throw LammahError.invalid("Use 1 to 30 characters for the Lammah name")
+        }
         try await PauseCheck.ensureAllowed(.lammah, .create, me: me, store: store)
         var seen: Set<String> = [me.id] // never the host, never the same person twice
         let invitees = new.invitees.filter { seen.insert($0).inserted }
+        guard invitees.count >= LammahRules.minInvites else {
+            throw LammahError.invalid("Invite at least \(LammahRules.minInvites) people")
+        }
         guard invitees.count <= LammahRules.maxInvites else {
             throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
         }
-        var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
+        var lammah = Lammah(id: store.newId(), title: title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())
         if new.approach == .dateFirst {
@@ -124,7 +135,7 @@ struct LammahService {
             }
             let adding = new.filter { !lammah.participantIds.contains($0) }
             guard lammah.participantIds.count - 1 + adding.count <= LammahRules.maxInvites else {
-                throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
+                throw LammahError.invalid("A Lammah can have up to \(LammahRules.maxPeople) people")
             }
             lammah.participantIds += adding
             lammah.invitedIds += adding

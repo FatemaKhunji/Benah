@@ -91,9 +91,10 @@ final class JamiyaRemindersTests: XCTestCase {
 
     func testMuteLeavingAndPreferences() {
         var muted = user(); muted.mutedGroupIds = ["j"]
-        var off = user(); off.disabledNotificationTopics = [NotificationTopic.paymentReminders.rawValue]
+        var off = user(); off.disabledNotificationTopics = [NotificationTopic.jamiyaReminders.rawValue]
         var noAlerts = user(); noAlerts.notificationsEnabled = false
-        for person in [muted, off, noAlerts, user("left")] { XCTAssertEqual(plan(jamiya(), person, now: bh(1, 1, 8)), []) }
+        var noJamiya = user(); noJamiya.disabledNotificationTopics = [NotificationTopic.jamiyaUpdates.rawValue]
+        for person in [muted, off, noJamiya, noAlerts, user("left")] { XCTAssertEqual(plan(jamiya(), person, now: bh(1, 1, 8)), []) }
     }
 
     func testStaysWithinTheLimit() {
@@ -127,6 +128,7 @@ final class JamiyaRemindersTests: XCTestCase {
         j.startDate = BenahTime.today
         XCTAssertEqual(j.cardDetail(for: "ali"), "Round 1 of 4 · Your turn", "the round is named once")
         XCTAssertEqual(j.cardDetail(for: "sara"), "Round 1 of 4 · You still need to pay")
-        XCTAssertEqual(HomeActivity(jamiya: j, me: "sara").badge, "Unpaid")
+        XCTAssertEqual(HomeActivity(jamiya: j, me: "sara").badge, j.cardStatus(for: "sara").text)
+        XCTAssertTrue(HomeActivity(jamiya: j, me: "sara").badge.hasPrefix("Pay BHD "))
     }
 }

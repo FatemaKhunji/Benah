@@ -40,7 +40,7 @@ struct LammahAddDatesView: View {
     @State private var removal: Removal?
     /// The day whose list of members is open.
     @State private var listDay: PickedDay?
-    @State private var month: Date = BenahTime.today
+    @State private var month: Date = BenahTime.tomorrow // today can't be picked
     @State private var editing: Editing?
     @State private var isSaving = false
 
@@ -193,20 +193,9 @@ struct LammahAddDatesView: View {
         let people = pickers(on: day)
         return NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(people, id: \.self) { id in
-                        HStack(spacing: Space.s12) {
-                            AvatarView(initials: names.name(id).initials)
-                            Text(names.display(id, me: session.currentUser?.id))
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, Space.s8)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .padding(.horizontal, Space.s20)
+                LammahPeopleCard(people: people, myId: session.currentUser?.id)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.vertical, Space.s16)
             }
             .benahScreenBackground()
             .navigationTitle("\(people.count) picked · \(day.lammahShortDay)")

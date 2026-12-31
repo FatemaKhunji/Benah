@@ -2,6 +2,7 @@
 // Recording a payment, confirming it, covering a late member, and Money owed.
 // Benah never moves money: people pay outside the app and record it here.
 
+import PDFKit
 import PhotosUI
 import SwiftUI
 
@@ -115,6 +116,31 @@ enum PaymentScreenshot {
         }
         return nil
     }
+
+    /// The picture in a file the person chose. Banks share receipts as a PDF: its first page becomes a
+    /// picture. nil if it can't be used (also a PDF with a password).
+    static func image(fromFile url: URL) -> UIImage? {
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data) ?? firstPage(ofPDF: data)
+    }
+
+    static func firstPage(ofPDF data: Data) -> UIImage? {
+        guard let document = PDFDocument(data: data), !document.isLocked, let page = document.page(at: 0) else { return nil }
+        // Large enough to read the small print (and the reference). `jpeg` makes it smaller after.
+        let picture = page.thumbnail(of: CGSize(width: 2000, height: 2000), for: .cropBox)
+        guard picture.size.width > 0, picture.size.height > 0 else { return nil }
+        // On white: a PDF without a background would turn black as a JPEG.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: picture.size, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: picture.size))
+            picture.draw(at: .zero)
+        }
+    }
 }
 
 // MARK: - Record a payment
@@ -137,6 +163,9 @@ struct RecordPaymentView: View {
     @State private var scanFoundNothing = false
     @State private var screenshot: Data?
     @State private var picked: PhotosPickerItem?
+    @State private var showSource = false
+    @State private var showLibrary = false
+    @State private var showFiles = false
     @State private var showErrors = false
     @State private var problem: String?
     @State private var busy = false
@@ -190,7 +219,7 @@ struct RecordPaymentView: View {
                                   maxLength: 60, showsCounter: false, singleLine: true)
                         .autocorrectionDisabled()
                     if let scannedReference, reference == scannedReference {
-                        Text("Read from your screenshot. Check it's right.")
+                        Text("Read from your receipt. Check it's right.")
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     } else if scanFoundNothing, method.needsProof, !showErrors, details.cleanReference.isEmpty {
                         Text("Couldn't read it. Type it from your receipt.")
@@ -227,7 +256,7 @@ struct RecordPaymentView: View {
     private var screenshotField: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 2) {
-                Text(method.needsProof ? "Screenshot" : "Screenshot (optional)")
+                Text(method.needsProof ? "Screenshot or PDF" : "Screenshot or PDF (optional)")
                     .benahFont(.labelM).foregroundStyle(Color.benah.textSecondary)
                 if method.needsProof {
                     Text("*").benahFont(.labelM).foregroundStyle(Color.benah.danger).accessibilityHidden(true)
@@ -238,8 +267,8 @@ struct RecordPaymentView: View {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: 56, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-                        .accessibilityLabel("Your screenshot")
-                    PhotosPicker("Change", selection: $picked, matching: .images)
+                        .accessibilityLabel("Your payment proof")
+                    Button("Change") { showSource = true }
                         .buttonStyle(.benah(.secondary, size: .small, fullWidth: false, hasLargeTapArea: true))
                     Button("Remove") {
                         self.screenshot = nil
@@ -248,15 +277,25 @@ struct RecordPaymentView: View {
                         .buttonStyle(.benah(.tertiary, size: .small, fullWidth: false, hasLargeTapArea: true))
                 }
             } else {
-                PhotosPicker(selection: $picked, matching: .images) {
-                    Label("Add screenshot", systemImage: "photo")
+                Button { showSource = true } label: {
+                    Label("Add screenshot or PDF", systemImage: "arrow.up.circle")
                 }
                 .buttonStyle(.benah(.secondary))
                 if showErrors && method.needsProof {
-                    Text("Add a screenshot of the payment").benahFont(.caption).foregroundStyle(Color.benah.danger)
+                    Text("Add a screenshot or PDF of the payment").benahFont(.caption).foregroundStyle(Color.benah.danger)
                 }
             }
             Text(whoSees).benahFont(.caption).foregroundStyle(Color.benah.textTertiary)
+        }
+        .confirmationDialog("Add payment proof", isPresented: $showSource, titleVisibility: .visible) {
+            Button("Choose from photos") { showLibrary = true }
+            Button("Choose from files (PDF)") { showFiles = true }
+            Button("Cancel", role: .cancel) {}
+        }
+        .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .pdf]) { result in
+            guard case .success(let url) = result else { return }
+            use(PaymentScreenshot.image(fromFile: url))
         }
     }
 
@@ -269,13 +308,18 @@ struct RecordPaymentView: View {
 
     private func load(_ item: PhotosPickerItem) async {
         defer { picked = nil }
-        if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
-           let jpeg = PaymentScreenshot.jpeg(from: image) {
+        let data = try? await item.loadTransferable(type: Data.self)
+        use(data.flatMap(UIImage.init(data:)))
+    }
+
+    /// Keeps the picture (made small enough to save) and reads its reference.
+    private func use(_ image: UIImage?) {
+        if let image, let jpeg = PaymentScreenshot.jpeg(from: image) {
             screenshot = jpeg
             problem = nil
             readReference(from: image)
         } else {
-            problem = "That picture couldn't be used. Try another one."
+            problem = "That file couldn't be used. Try another one, or a screenshot of it."
         }
     }
 
@@ -876,6 +920,8 @@ private struct DebtSheet: View {
     @State private var confirmForgive = false
     @State private var problem: String?
     @State private var busy = false
+    /// The last time it was still open: what the sheet keeps showing while it closes.
+    @State private var last: JamiyaShare?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -889,7 +935,7 @@ private struct DebtSheet: View {
     }
 
     var body: some View {
-        let share = current ?? debt.share
+        let share = current ?? last ?? debt.share
         let iOwe = share.memberId == myId
         let person = iOwe ? share.creditorId : share.memberId
         let first = names.firstName(person)
@@ -912,6 +958,7 @@ private struct DebtSheet: View {
         } message: {
             Text("\(first) won't owe you \(debt.amount.formatted()) any more. This can't be undone.")
         }
+        .onChange(of: current, initial: true) { _, share in if let share { last = share } }
         .onChange(of: current == nil, initial: true) { _, settled in if settled { dismiss() } }
     }
 

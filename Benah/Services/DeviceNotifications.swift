@@ -49,6 +49,9 @@ enum DeviceNotificationContent {
         .invitation, .invitationReminder, .reminder, .swapRequest, .swapAccepted, .swapDeclined, .swapCancelled,
     ]
 
+    /// The `referenceId` of "You're now the host", so it is told apart from other Lammah updates.
+    static let newLammahHost = "newLammahHost"
+
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
         make(for: notification) != nil
@@ -94,6 +97,10 @@ enum DeviceNotificationContent {
         // can't be told apart from the phone's own reminders.)
         if notification.module == .jamiya, notification.kind == .paymentReceived {
             return ("Payment update", safe(notification.title))
+        }
+        // The old host left and this person took over: they have things to do now.
+        if notification.module == .lammah, notification.referenceId == newLammahHost {
+            return ("New Lammah host", safe(notification.title))
         }
         guard kinds.contains(notification.kind) else { return nil }
         // A Lammah invitation also says what it is about (the description opens its body).

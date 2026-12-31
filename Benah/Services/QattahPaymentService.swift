@@ -27,6 +27,8 @@ enum QattahPaymentError: LocalizedError {
     case notJoined
     case left
     case tooMuch
+    case memberRecorded
+    case memberChanged
 
     var errorDescription: String? {
         switch self {
@@ -42,6 +44,8 @@ enum QattahPaymentError: LocalizedError {
         case .proofNeeded: "Add the reference number and a screenshot, or choose cash."
         case .notHost: "Only the host can answer a payment."
         case .alreadyAnswered: "This payment was already answered."
+        case .memberRecorded: "They recorded a payment themselves. Check that one instead."
+        case .memberChanged: "What they owe has changed, so they weren't marked as paid. Check it and try again."
         }
     }
 }
@@ -240,6 +244,37 @@ extension QattahPaymentService {
                 body: "Check it, then record it again · \(updated.title)",
                 groupId: updated.id, referenceId: Self.paymentReference(paymentId), from: hostId)
         }
+    }
+
+    /// Host: a member paid outside the app (cash). Their `paid` and their cash receipt are saved
+    /// in ONE transaction, so nobody is "paid" without a receipt. `amount` is what the host saw
+    /// they owe: checked again on the newest copy, so it never replaces a payment made meanwhile.
+    func markPaid(_ userId: String, amount: Money, in qattahId: String) async throws {
+        guard let me = session.currentUser else { throw DataStoreError.notFound }
+        let hostId = me.id
+        let record = PaymentRecord(id: store.newId(), payerId: userId, amount: amount, method: .cash,
+                                   module: .qattah, groupId: qattahId, status: .succeeded, recordedBy: hostId)
+        let receipt = BatchWrite(path: "\(FirestorePath.payments)/\(record.id)", value: record)
+        let qattah = try await store.update(Qattah.self, at: path(qattahId), alsoCreating: receipt) { qattah in
+            try Self.applyCash(amount, from: userId, by: hostId, to: &qattah)
+            qattah.lastPaymentId = record.id
+        }
+        try? await session.notifications.send(
+            to: [userId], kind: .paymentReceived, module: .qattah,
+            title: "\(me.fullName) marked you as paid in \(qattah.title)",
+            body: "You gave \(amount.formatted()) in cash.",
+            groupId: qattah.id, referenceId: record.id, from: hostId)
+    }
+
+    /// Adds cash the host received to what a member of a split paid: exactly what they still owe.
+    nonisolated static func applyCash(_ amount: Money, from userId: String, by hostId: String,
+                                      to qattah: inout Qattah) throws {
+        guard qattah.hostId == hostId, userId != hostId else { throw QattahPaymentError.notHost }
+        guard qattah.waitingPayment(of: userId) == nil else { throw QattahPaymentError.memberRecorded }
+        // On a receipt people pay for their own items.
+        guard qattah.status == .open, !qattah.isPicking, amount > .zero, let share = qattah.shares[userId],
+              share - (qattah.paid[userId] ?? .zero) == amount else { throw QattahPaymentError.memberChanged }
+        qattah.paid[userId] = share
     }
 
     /// The reference and screenshot. Only the payer and the host can read them.

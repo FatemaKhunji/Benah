@@ -299,31 +299,13 @@ struct JamiyaHomeView: View {
         .accessibilityLabel("Loading")
     }
 
-    /// The Jam'iya icon in a small tile (like Lammah's), a headline, one line, and the two ways to start.
     private var emptyState: some View {
-        VStack(spacing: Space.s16) {
-            JamiyaIconTile(size: 72)
-                .accessibilityHidden(true)
-            Text("Start your first Jam'iya")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text("Save together with people you trust. Each month, one of you takes the full pot.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-            VStack(spacing: Space.s8) {
-                Button("Create a Jam'iya") { showCreate = true }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .create))
-                Button("Join with a code") { showJoinWithCode = true }
-                    .buttonStyle(.benah(.secondary))
-                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .join))
-            }
-            .padding(.top, Space.s8)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 460)
-        .padding(.horizontal, Space.s16)
+        ModuleStartView(module: .jamiya,
+                        title: "Start your first Jam'iya",
+                        message: "Save together with people you trust. Each month, one of you takes the full pot.",
+                        createTitle: "Create a Jam'iya",
+                        onCreate: { showCreate = true },
+                        onJoin: { showJoinWithCode = true })
     }
 
     // MARK: - Data

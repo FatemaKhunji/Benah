@@ -3,10 +3,17 @@
 // Task: L1 · Lammah list
 //
 // The Lammah tab, built the same way as the Jam'iya tab (JamiyaHomeView): title with a +
-// to create, then my Lammahs grouped as Invitations, Planning, Upcoming and Completed.
+// to create, the days of this week, then my Lammahs on a timeline: the chosen day, Planning, Upcoming
+// and Completed.
 // "Join with a code" is in the + menu (any module's code works there).
 
 import SwiftUI
+
+/// The list button: which group of my Lammahs is shown.
+private enum LammahHomeFilter: String, CaseIterable, Identifiable {
+    case all = "All", planning = "Planning", upcoming = "Upcoming", completed = "Completed"
+    var id: Self { self }
+}
 
 struct LammahHomeView: View {
     @Environment(AppSession.self) private var session
@@ -36,14 +43,25 @@ struct LammahHomeView: View {
     /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
     @State private var tappedLammahId: String?
     @State private var showJoinWithCode = false
+    @State private var filter = LammahHomeFilter.all
+    /// The day tapped in the week strip. nil = today.
+    @State private var weekDay: Date?
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
 
     private var invitations: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .invitation } }
     private var planning: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .planning } }
-    private var upcoming: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .upcoming } }
-    private var completed: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .completed } }
+    /// The next one first.
+    private var upcoming: [Lammah] {
+        lammahs.filter { $0.listGroup(for: myId) == .upcoming }
+            .sorted { ($0.confirmedDate ?? .distantFuture) < ($1.confirmedDate ?? .distantFuture) }
+    }
+    /// The latest one first.
+    private var completed: [Lammah] {
+        lammahs.filter { $0.listGroup(for: myId) == .completed }
+            .sorted { ($0.confirmedDate ?? .distantPast) > ($1.confirmedDate ?? .distantPast) }
+    }
 
     var body: some View {
         ScrollView {
@@ -65,9 +83,13 @@ struct LammahHomeView: View {
                 }
 
                 // Invitations: the envelope in the header.
-                section("Planning", planning)
-                section("Upcoming", upcoming)
-                section("Completed", completed)
+                if hasLoaded && loadError == nil && !(planning.isEmpty && upcoming.isEmpty && completed.isEmpty) {
+                    LammahWeekStrip(confirmed: confirmed, selectedDay: selectedDay, onSelect: { day in
+                        weekDay = day
+                        filter = .all // the chosen day is only shown with everything
+                    }) { filterMenu }
+                    timeline
+                }
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
@@ -177,24 +199,103 @@ struct LammahHomeView: View {
 
     // MARK: - Sections
 
-    @ViewBuilder
-    private func section(_ title: String, _ items: [Lammah]) -> some View {
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.overline)
+    /// Date and place set, and I've joined: these have a dot in the week strip.
+    private var confirmed: [Lammah] { lammahs.filter { $0.isConfirmed(for: myId) } }
+
+    /// The day tapped in the week strip; back to today once that week has passed.
+    private var selectedDay: Date {
+        guard let weekDay, BenahTime.week(containing: BenahTime.today).contains(weekDay) else { return BenahTime.today }
+        return weekDay
+    }
+
+    private var timeline: some View {
+        let groups = shownGroups
+        return VStack(alignment: .leading, spacing: Space.s20) {
+            if filter == .all { daySection }
+            ForEach(groups) { group in section(group) }
+            if groups.isEmpty && filter != .all {
+                Text("No \(filter.rawValue.lowercased()) Lammahs")
+                    .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(items) { lammah in swipeableCard(lammah) }
             }
-            .padding(.top, Space.s8)
+        }
+        .lammahTimelineLine(isShown: filter == .all || !groups.isEmpty)
+    }
+
+    /// "1 January" and the confirmed Lammahs of that day.
+    private var daySection: some View {
+        let items = confirmed.on(selectedDay)
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            LammahTimelineHeader(title: selectedDay.formatted(Date.FormatStyle.dateTime.day().month(.wide).inBahrain),
+                                 count: nil)
+            if items.isEmpty {
+                Text(selectedDay == BenahTime.today ? "No confirmed Lammahs today" : "No confirmed Lammahs on this day")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            ForEach(items) { lammah in swipeableCard(lammah, showsDay: true) }
+        }
+    }
+
+    /// The sections the list button leaves in, without the empty ones.
+    private var shownGroups: [LammahHomeFilter] {
+        [.planning, .upcoming, .completed].filter { (filter == .all || filter == $0) && !lammahs(in: $0).isEmpty }
+    }
+
+    /// Without the ones already shown under the chosen day, so no Lammah is listed twice.
+    private func lammahs(in group: LammahHomeFilter) -> [Lammah] {
+        let all = switch group {
+        case .all: planning + upcoming + completed
+        case .planning: planning
+        case .upcoming: upcoming
+        case .completed: completed
+        }
+        guard filter == .all else { return all }
+        let shown = Set(confirmed.on(selectedDay).map(\.id))
+        return all.filter { !shown.contains($0.id) }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter) {
+                ForEach(LammahHomeFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            BenahIconView(.sliders, size: 18)
+                .foregroundStyle(Color.benah.lammah)
+                .frame(width: 36, height: 36)
+                // Tinted, with a dot, only while some Lammahs are filtered out.
+                .background(filter == .all ? Color.clear : Color.benah.lammahTint, in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if filter != .all {
+                        Circle().fill(Color.benah.lammah)
+                            .frame(width: 10, height: 10)
+                            .padding(2)
+                            .background(Color.benah.bgCanvas, in: Circle())
+                            .offset(x: 2, y: -2)
+                    }
+                }
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.rawValue)
+    }
+
+    private func section(_ group: LammahHomeFilter) -> some View {
+        let items = lammahs(in: group)
+        return VStack(alignment: .leading, spacing: Space.s12) {
+            LammahTimelineHeader(title: group.rawValue, count: items.count)
+            ForEach(items) { lammah in swipeableCard(lammah, showsDay: group != .planning) }
         }
     }
 
     /// The host swipes a card left to delete it; everyone else gets the plain card.
-    private func swipeableCard(_ lammah: Lammah) -> some View {
+    private func swipeableCard(_ lammah: Lammah, showsDay: Bool) -> some View {
         SwipeActionsRow(actions: swipeActions(for: lammah)) {
-            Button { openLammahId = lammah.id } label: { card(lammah) }
+            Button { openLammahId = lammah.id } label: {
+                LammahHomeCard(lammah: lammah, myId: myId, showsDay: showsDay)
+            }
                 .buttonStyle(.plain)
         }
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
@@ -207,83 +308,14 @@ struct LammahHomeView: View {
         }]
     }
 
-    /// Name, who organises it and where it stands, as three lines of text (no badges).
-    private func card(_ lammah: Lammah) -> some View {
-        let isHost = lammah.isHost(myId)
-        return HStack(alignment: .top, spacing: Space.s12) {
-            LammahIconTile(icon: lammah.isOver ? .check : .calendar)
-            VStack(alignment: .leading, spacing: Space.s4) {
-                Text(lammah.title)
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Text(subtitle(lammah, isHost: isHost))
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-                Text(detailText(lammah))
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(Color.benah.lammah)
-            }
-            Spacer(minLength: Space.s8)
-            BenahIconView(.chevron, size: 14)
-                .foregroundStyle(Color.benah.textTertiary)
-                .frame(maxHeight: .infinity)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .benahCard()
-        .accessibilityElement(children: .combine)
-    }
-
-    /// "You organise · 8 people" or "From Huda Kamal · 8 people".
-    private func subtitle(_ lammah: Lammah, isHost: Bool) -> String {
-        let people = "\(lammah.participantIds.count) \(lammah.participantIds.count == 1 ? "person" : "people")"
-        let who = isHost ? "You organise" : "From \(names.name(lammah.hostId))"
-        if let date = lammah.confirmedDate {
-            return "\(who) · \(date.lammahShortDay)\(lammah.confirmedVenue.map { " · \($0.name)" } ?? "")"
-        }
-        return "\(who) · \(people)"
-    }
-
-    private func detailText(_ lammah: Lammah) -> String {
-        switch lammah.stage {
-        case .collectingAvailability:
-            return "\(lammah.answeredAvailabilityCount) of \(lammah.memberCount) shared their days"
-        case .dateVote:
-            let voters = lammah.memberIds.filter(lammah.votesOnDate)
-            return "\(voters.filter { lammah.hasVotedOnDate($0) }.count) of \(voters.count) voted"
-        case .venueVote:
-            guard lammah.isVenueVoteOpen else {
-                return lammah.isHost(myId) ? "Add places to vote on" : "Waiting for places to vote on"
-            }
-            let voted = lammah.askedToVoteIds.filter { lammah.hasVotedOnVenue($0) }.count
-            return "\(voted) of \(lammah.askedToVoteIds.count) voted on a place"
-        case .confirmed, .completed:
-            if lammah.isOver { return "\(lammah.memberCount) attended" }
-            if lammah.isFinalised { return "\(lammah.attendingIds.count) going" }
-            let answered = lammah.memberIds.filter { lammah.attendance?[$0] != nil }.count
-            return "\(answered) of \(lammah.memberCount) answered about children"
-        }
-    }
-
     private var emptyState: some View {
-        VStack(spacing: Space.s12) {
-            LammahIconTile(size: 72)
-            Text("No Lammahs yet")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text("Plan a get-together, find a date that suits everyone and share the costs fairly.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-            // Grey when it can't be used, so it doesn't look pressable (30 Dec, Sarah).
-            let cantPlan = session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .create)
-            Button("Plan a Lammah") { showCreate = true }
-                .benahFont(.labelM)
-                .foregroundStyle(cantPlan ? Color.benah.textTertiary : Color.benah.brandNavy)
-                .disabled(cantPlan)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s32)
-        .padding(.horizontal, Space.s16)
+        ModuleStartView(module: .lammah,
+                        title: "Plan your first Lammah",
+                        message: "Plan a get-together, find a date that suits everyone and share the costs fairly.",
+                        createTitle: "Plan a Lammah",
+                        onCreate: { showCreate = true },
+                        onJoin: { showJoinWithCode = true })
+            .padding(.top, Space.s24) // the same height as in the Jam'iya tab
     }
 
     // MARK: - Data
@@ -308,7 +340,10 @@ struct LammahHomeView: View {
                 lammahs = items.sorted { $0.createdAt > $1.createdAt }
                 loadError = nil
                 hasLoaded = true
-                await names.load(items.map(\.hostId), from: session.store)
+                // The host (for invitations) and the three people shown on each card. On its own,
+                // so a slow name never holds back the next change to the list.
+                let people = items.flatMap { [$0.hostId] + $0.memberIds.prefix(3) }
+                Task { await names.load(people, from: session.store) }
             }
         } catch {
             if !Task.isCancelled {

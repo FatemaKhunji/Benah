@@ -47,8 +47,6 @@ struct LammahAvailabilityView: View {
     /// The host is picking the time in the pop-up.
     @State private var isPickingTime = false
     @State private var timePick: DayPart?
-    /// The host's "Invite more people" sheet.
-    @State private var showInvite = false
     /// "None of these days work for me" is ticked.
     @State private var noneWork = false
     /// "Not sure yet, I won't vote" is ticked.
@@ -135,9 +133,6 @@ struct LammahAvailabilityView: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("They leave this Lammah and their answer is deleted.")
-        }
-        .sheet(isPresented: $showInvite) {
-            LammahInviteSheet(lammah: lammah)
         }
         .task(id: lammah.participantIds) {
             // Again after an invite, so new people show by name.
@@ -612,23 +607,13 @@ struct LammahAvailabilityView: View {
     }
 
     private func notFreeList(_ day: Date) -> some View {
-        let people = notFree(on: day)
+        // The same people as the count next to "See who".
+        let people = notFreeThen(day)
         return NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(people, id: \.self) { id in
-                        HStack(spacing: Space.s12) {
-                            AvatarView(initials: names.name(id).initials)
-                            Text(names.display(id, me: myId))
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, Space.s8)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .padding(.horizontal, Space.s20)
+                LammahPeopleCard(people: people, myId: myId)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.vertical, Space.s16)
             }
             .benahScreenBackground()
             .navigationTitle("\(people.count) not free · \(day.lammahShortDay)")
@@ -668,12 +653,12 @@ struct LammahAvailabilityView: View {
         }
     }
 
-    private func goAheadWithoutInvited() async {
+    private func moveOn() async {
         guard let me = session.currentUser else { return }
         isSaving = true
         defer { isSaving = false }
         do {
-            try await LammahService(store: session.store, me: me).goAheadWithoutInvited(lammah.id)
+            try await LammahService(store: session.store, me: me).moveOnWithoutWaiting(lammah.id, from: .collectingAvailability)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
@@ -703,18 +688,11 @@ struct LammahAvailabilityView: View {
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer(minLength: 0)
-                if lammah.participantIds.count <= LammahRules.maxInvites {
-                    Button { showInvite = true } label: {
-                        HStack(spacing: Space.s4) {
-                            BenahIconView(.plus, size: 14)
-                            Text("Add").benahFont(.labelM)
-                        }
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(minWidth: 44, minHeight: 32, alignment: .trailing)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Invite more people")
+                // Adding people is on the Participants page (⋯ menu).
+                if !waitingPeople.isEmpty {
+                    LammahMoveOnButton(waiting: waitingPeople, action: "shared their days",
+                                       outcome: "The date will be decided with the answers you have.",
+                                       isBusy: isSaving) { await moveOn() }
                 }
             }
             ProgressView(value: Double(done), total: Double(max(total, 1)))
@@ -737,24 +715,6 @@ struct LammahAvailabilityView: View {
                 .buttonStyle(.benah(.secondary))
                 .disabled(isSaving)
             }
-            // Quieter than the reminder: a plain row of text.
-            if !lammah.awaitedInvitedIds.isEmpty && lammah.waitingForAvailability.isEmpty {
-                Button { Task { await goAheadWithoutInvited() } } label: {
-                    HStack(spacing: Space.s8) {
-                        Text("Decide without those who haven't joined")
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: Space.s8)
-                        BenahIconView(.chevron, size: 12)
-                            .foregroundStyle(Color.benah.textTertiary)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(isSaving)
-            }
         }
         .benahCard()
     }
@@ -770,9 +730,12 @@ struct LammahAvailabilityView: View {
         let isSkipping = lammah.skipped.contains(id) && lammah.hasSharedAvailability(id)
         let isInvited = lammah.invitedIds.contains(id)
         let shared = lammah.hasSharedAvailability(id)
+        // The host moved on without them.
+        let isPassedOver = !shared && lammah.passedOver.contains(id)
         let badge = isUnavailable ? "Can't make it"
-            : (isSkipping ? "Not voting" : (shared ? "Shared" : (isInvited ? "Invited" : "Waiting")))
-        let tone: BadgeTone = isUnavailable || isSkipping ? .neutral
+            : (isSkipping ? "Not voting" : (shared ? "Shared" : (isInvited ? "Invited"
+            : (isPassedOver ? "No answer" : "Waiting"))))
+        let tone: BadgeTone = isUnavailable || isSkipping || isPassedOver ? .neutral
             : (shared ? .success : (isInvited ? .neutral : .warning))
         return LammahPlanMemberRow(userId: id, myId: myId, badge: badge, tone: tone)
             .padding(.vertical, Space.s4)

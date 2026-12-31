@@ -208,33 +208,8 @@ final class QattahSetupViewModel {
         return true
     }
 
-    /// Everything a scan filled in, so removing it can be undone.
-    struct Receipt {
-        fileprivate let amountText: String, byItems: Bool, items: [DraftItem]
-        fileprivate let vatText: String, serviceText: String, discountText: String
-        fileprivate let vatIncluded: Bool, vatNeedsCheck: Bool, scannedTotal: Money?, totalNotFound: Bool
-    }
-
-    /// Puts a removed receipt back, unless another one was scanned or typed since.
-    func putBack(_ receipt: Receipt) -> Bool {
-        guard items.isEmpty, amountText.isEmpty else { return false }
-        amountText = receipt.amountText
-        byItems = receipt.byItems
-        items = receipt.items
-        (vatText, serviceText, discountText) = (receipt.vatText, receipt.serviceText, receipt.discountText)
-        vatIncluded = receipt.vatIncluded
-        vatNeedsCheck = receipt.vatNeedsCheck // after vatIncluded, which clears it
-        scannedTotal = receipt.scannedTotal
-        totalNotFound = receipt.totalNotFound
-        return true
-    }
-
-    /// As if nothing was scanned: the bill total is empty again too. Returns what was there.
-    @discardableResult
-    func removeReceipt() -> Receipt {
-        let removed = Receipt(amountText: amountText, byItems: byItems, items: items, vatText: vatText,
-                              serviceText: serviceText, discountText: discountText, vatIncluded: vatIncluded,
-                              vatNeedsCheck: vatNeedsCheck, scannedTotal: scannedTotal, totalNotFound: totalNotFound)
+    /// As if nothing was scanned: the bill total is empty again too.
+    func removeReceipt() {
         defer { showErrors = false } // the amount is empty because of this, not a mistake
         amountText = ""
         byItems = false
@@ -243,7 +218,6 @@ final class QattahSetupViewModel {
         vatIncluded = false
         scannedTotal = nil
         totalNotFound = false
-        return removed
     }
 
     /// A new empty line, for the edit sheet. It's only added when saved.

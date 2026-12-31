@@ -47,6 +47,10 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// When this person agreed to the Jam'iya terms. Asked once per account, the first
     /// time they create OR join (not again for the other role, not again on a new phone).
     var termsAcceptedAt: Date?
+    /// The same for the Lammah and the Qattah rules.
+    /// Optional so profiles saved before these fields still load.
+    var lammahTermsAcceptedAt: Date?
+    var qattahTermsAcceptedAt: Date?
     /// Set by an administrator with "Restrict account" (task X3): when the restriction ends by
     /// itself. nil while `status` is "limited" means "until an admin lifts it".
     var restrictedUntil: Date?
@@ -56,6 +60,22 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     var restrictionNote: String?
 
     var fullName: String { "\(firstName) \(surname)" }
+
+    func hasAcceptedTerms(for module: Module) -> Bool {
+        switch module {
+        case .jamiya: termsAcceptedAt != nil
+        case .lammah: lammahTermsAcceptedAt != nil
+        case .qattah: qattahTermsAcceptedAt != nil
+        }
+    }
+
+    mutating func acceptTerms(for module: Module, at date: Date = .now) {
+        switch module {
+        case .jamiya: termsAcceptedAt = date
+        case .lammah: lammahTermsAcceptedAt = date
+        case .qattah: qattahTermsAcceptedAt = date
+        }
+    }
 
     func wantsNotifications(about topic: NotificationTopic) -> Bool {
         notificationsEnabled && !(disabledNotificationTopics ?? []).contains(topic.rawValue)

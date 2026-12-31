@@ -556,6 +556,74 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.waitingForAvailabilityIncludingInvited, ["d"])
     }
 
+    // MARK: - The host moves on without waiting
+
+    func testMovingOnSelectsTheDayTheOthersAgreeOn() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([2])])
+        l.participantIds = ["a", "b", "c", "d"]
+        l.invitedIds = ["d"]
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.confirmedDate, day(2))
+        XCTAssertEqual(l.stage, .venueVote)
+        XCTAssertNil(l.passedOverIds, "c votes on the place like everyone else")
+        XCTAssertTrue(l.askedToVoteIds.contains("c"))
+    }
+
+    func testMovingOnLeavesADrawToTheHost() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2])])
+        l.participantIds = ["a", "b", "c"]
+        XCTAssertFalse(l.needsHostDayDecision)
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.availabilityDrawDays, [day(1), day(2)])
+        XCTAssertEqual(l.stage, .collectingAvailability)
+    }
+
+    func testMovingOnKeepsWhatSomeoneSaidBeforeDaysWereAdded() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.addDays(times([2]))
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.availability["b"], times([1]))
+        XCTAssertEqual(l.confirmedDate, day(1))
+    }
+
+    func testAddingDaysWaitsForEveryoneAgain() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2])])
+        l.participantIds = ["a", "b", "c"]
+        l.moveOnWithoutWaiting()
+        l.addDays(times([3]))
+        XCTAssertTrue(l.waitingForAvailability.contains("c"))
+    }
+
+    func testMovingOnClosesTheDateVoteWithTheVotesThatAreIn() {
+        var l = dateVote(votes: ["a": 2])
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.confirmedDate, day(2))
+        var tied = dateVote(votes: ["a": 1, "b": 2])
+        tied.moveOnWithoutWaiting()
+        XCTAssertEqual(tied.stage, .dateVote)
+        XCTAssertEqual(tied.dateVoteTieDays, [day(1), day(2)])
+        var empty = dateVote(votes: [:])
+        empty.moveOnWithoutWaiting()
+        XCTAssertEqual(empty.dateVoteTieDays, [day(1), day(2), day(3)], "nobody voted: the host chooses")
+    }
+
+    func testMovingOnClosesThePlaceVoteWithTheVotesThatAreIn() {
+        var l = venueVote(votes: ["a": "v1"])
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+        XCTAssertEqual(l.stage, .confirmed)
+        var tied = venueVote(votes: ["a": "v1", "b": "v2"])
+        tied.moveOnWithoutWaiting()
+        XCTAssertEqual(Set(tied.venueTie.map(\.id)), ["v1", "v2"])
+    }
+
+    func testTheNewHostGetsABanner() {
+        let note = AppNotification(id: "n", kind: .general, module: .lammah, title: "You're now the host of Farm",
+                                   body: "", groupId: "l1", referenceId: DeviceNotificationContent.newLammahHost,
+                                   fromUserId: "a", event: nil)
+        XCTAssertEqual(DeviceNotificationContent.make(for: note)?.body, "You're now the host of Farm")
+    }
+
     // MARK: - Place vote tie
 
     private func venueVote(votes: [String: String]) -> Lammah {
@@ -772,6 +840,73 @@ final class LammahPlanningTests: XCTestCase {
         let old = AppNotification(id: "n1", kind: .reminder, module: .lammah, title: "Huda is waiting",
                                   body: "Vote on a place for Picnic.", groupId: "l1")
         XCTAssertEqual(LammahReminderTopic(old), .venueVote)
+    }
+
+    // MARK: - This week on the Lammah tab
+
+    func testAWeekRunsFromSundayAcrossTheNewYear() {
+        func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            BenahTime.calendar.date(from: DateComponents(year: year, month: month, day: day))!
+        }
+        // 31 Dec 2026 is a Thursday.
+        let week = BenahTime.week(containing: date(2026, 12, 31).addingTimeInterval(15 * 3600))
+        XCTAssertEqual(week.count, 7)
+        XCTAssertEqual(week.first, date(2026, 12, 27))
+        XCTAssertEqual(week.last, date(2027, 1, 2))
+        XCTAssertEqual(BenahTime.week(containing: date(2027, 1, 3)).first, date(2027, 1, 3))
+    }
+
+    func testOnlyALammahWithDateAndPlaceSetIsOnMyWeek() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        l.invitedIds = ["b"]
+        XCTAssertFalse(l.isConfirmed(for: "a"))
+        l.confirmedDate = day(1)
+        l.stage = .venueVote
+        XCTAssertFalse(l.isConfirmed(for: "a")) // the place is still open
+        l.stage = .confirmed
+        XCTAssertTrue(l.isConfirmed(for: "a"))
+        XCTAssertFalse(l.isConfirmed(for: "b")) // hasn't accepted yet
+        XCTAssertFalse(l.isConfirmed(for: nil))
+    }
+
+    func testADaysLammahsAreListedEarliestFirst() {
+        func set(_ id: String, on number: Int, _ parts: [DayPart]) -> Lammah {
+            var l = lammah(candidates: [number], answers: ["a": times([number])])
+            l.id = id
+            l.confirmedDate = day(number)
+            l.confirmedParts = parts
+            return l
+        }
+        let all = [set("noTime", on: 1, DayPart.allCases), set("night", on: 1, [.isha]),
+                   set("other", on: 2, [.asr]), set("noon", on: 1, [.dhuhr])]
+        XCTAssertEqual(all.on(day(1)).map(\.id), ["noon", "night", "noTime"])
+        XCTAssertTrue(all.on(day(3)).isEmpty)
+    }
+
+    // MARK: - The line under a Lammah's name on the Lammah tab
+
+    func testTheCardSaysWhereALammahStands() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        XCTAssertEqual(l.homeStatus(for: "a"), "1 of 2 shared free days")
+
+        l = dateVote(votes: ["a": 1])
+        XCTAssertEqual(l.homeStatus(for: "b"), "Your vote is needed")
+        XCTAssertNotEqual(l.homeStatus(for: "a"), "Your vote is needed")
+    }
+
+    func testTheCardShowsTheDayAndPlaceOnceEverythingIsSet() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.stage = .confirmed
+        l.confirmedDate = day(1)
+        l.confirmedParts = [.maghrib, .isha]
+        XCTAssertTrue(l.homeStatus(for: "a").hasSuffix("0 of 1 answered about children"))
+        l.finalisedAt = .now
+        XCTAssertEqual(l.homeStatus(for: "a"), l.confirmedWhenText)
+        l.venues = [Venue(id: "v1", name: "Family house", suggestedBy: "a")]
+        l.confirmedVenueId = "v1"
+        XCTAssertEqual(l.homeStatus(for: "a"), (l.confirmedWhenText ?? "") + " · Family house")
     }
 
     // MARK: - Invite limits

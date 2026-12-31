@@ -105,4 +105,66 @@ final class QattahPaymentWaitingTests: XCTestCase {
         XCTAssertThrowsError(try QattahPaymentService.prepareSend(
             Money(fils: 3000), for: ["a": ReceiptItem.partsPerPiece], by: "host", in: &q))
     }
+
+    // MARK: Marked as paid in cash by the host
+
+    func testCashIsExactlyWhatTheyStillOwe() throws {
+        var q = split()
+        q.paid["bob"] = Money(dinars: 4)
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(Money(dinars: 10), from: "bob", by: "host", to: &q),
+                             "the host saw an older amount")
+        XCTAssertEqual(q.paid["bob"], Money(dinars: 4))
+        try QattahPaymentService.applyCash(Money(dinars: 6), from: "bob", by: "host", to: &q)
+        XCTAssertEqual(q.paid["bob"], Money(dinars: 10))
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(Money(dinars: 6), from: "bob", by: "host", to: &q),
+                             "a second phone of the host can't add it again")
+    }
+
+    func testCashDoesntReplaceAPaymentTheyRecorded() {
+        var q = split()
+        q.payments = ["p": sent("p", by: "bob", 10)]
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(Money(dinars: 10), from: "bob", by: "host", to: &q)) {
+            guard case QattahPaymentError.memberRecorded = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertNil(q.paid["bob"], "the host can still confirm what they recorded")
+    }
+
+    func testWhoAndWhenCashCanBeMarked() {
+        let ten = Money(dinars: 10)
+        var q = split()
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(ten, from: "carol", by: "bob", to: &q), "not the host")
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(ten, from: "host", by: "host", to: &q), "the host themselves")
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(ten, from: "zed", by: "host", to: &q), "not in it")
+        q.status = .closed
+        XCTAssertThrowsError(try QattahPaymentService.applyCash(ten, from: "bob", by: "host", to: &q), "closed")
+        XCTAssertNil(q.paid["bob"])
+    }
+
+    // MARK: Changing the people while a payment waits
+
+    func testAddingSomeoneCantMakeAWaitingPaymentTooBig() throws {
+        var q = split()
+        q.payments = ["p": sent("p", by: "bob", 10)]
+        XCTAssertThrowsError(try q.setPeople(["bob", "carol", "dana"])) {
+            XCTAssertEqual($0 as? Qattah.PeopleError, .paymentToCheck)
+        }
+        XCTAssertEqual(q.shares["bob"], Money(dinars: 10), "nothing changed")
+        // Fewer people: everyone owes more, so what waits still fits.
+        try q.setPeople(["bob"])
+        XCTAssertEqual(q.shares["bob"], Money(dinars: 15))
+        // Answered: people can be added again.
+        q.payments?["p"]?.status = .rejected
+        XCTAssertNoThrow(try q.setPeople(["bob", "carol", "dana"]))
+    }
+
+    func testUndoCantMakeAWaitingPaymentTooBig() throws {
+        let before = split()
+        var q = before
+        try q.setPeople(["bob"])
+        let after = q
+        q.payments = ["p": sent("p", by: "bob", 15)] // the new, higher share
+        XCTAssertThrowsError(try q.undoPeople(before, after)) {
+            XCTAssertEqual($0 as? Qattah.PeopleError, .paymentToCheck)
+        }
+    }
 }

@@ -1,6 +1,6 @@
 // LammahDateFitPrompt.swift
 // Tells a member that the set date or time doesn't suit them. It only informs: leaving is up to them,
-// from the Participants page. It belongs to the Lammah's own screen: it shows when the member opens
+// from the ⋯ menu. It belongs to the Lammah's own screen: it shows when the member opens
 // that Lammah, or the moment the date is decided while they're in it. Only "OK" answers it.
 
 import SwiftUI

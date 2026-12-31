@@ -677,13 +677,14 @@ service cloud.firestore {
       return q.status == 'open' && q.get('joinCode', null) != null && supportsCode(q);
     }
     // Only my own id is added: nobody's items, shares or payments change.
-    function joinsQattahWithCode() {
+    function joinsQattahWithCode(qattahId) {
       let before = resource.data.participantIds;
       let after = request.resource.data.participantIds;
       return notLimited() && !paused('qattah') && openToCode(resource.data)
         && changed().hasOnly(['participantIds']) && after is list
         && !(uid() in before) && uid() in after
-        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before);
+        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before)
+        && !exists(/databases/$(database)/documents/groupReviews/$(qattahId));
     }
 
     // Amounts are whole fils. Payments are simulated, but the records must stay honest:
@@ -716,6 +717,10 @@ service cloud.firestore {
         && q.get('closeApprovals', []).size() == 0
         && q.get('leftIds', []).size() == 0 && q.get('hiddenAmountIds', []).size() == 0
         && invitationsAreNew(q) && codeFieldOK(q)
+        // Payments, reminders and close requests come after creation.
+        && (q.get('payments', null) == null || q.payments == {})
+        && q.get('paymentEdited', null) == null
+        && q.get('closeRequestedAt', null) == null && q.get('lastRemindedAt', null) == null
         && !('lastPaymentId' in q);
     }
 
@@ -752,14 +757,26 @@ service cloud.firestore {
       let after = request.resource.data;
       return uid() == before.hostId && before.status == 'open'
         && changed().hasAny(['participantIds', 'leftIds'])
-        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds', 'picks'])
         && before.get('linkedLammahId', null) == null
         && before.get('paid', {}).keys().hasOnly([uid()])
         && after.participantIds is list && uid() in after.participantIds
         && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
         && after.participantIds.toSet().size() == after.participantIds.size()
-        && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
+        && (before.kind in ['equal', 'custom'] ? newSharesOK() : unchanged('paid'))
+        && (before.kind == 'itemised' ? ((unchanged('picks') && unchanged('shares')) // older app versions
+                                         || (isPicking() && freesItemsOfRemoved('picks') && freesItemsOfRemoved('shares')))
+            : (unchanged('picks') && (before.kind in ['equal', 'custom'] || unchanged('shares'))))
         && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')));
+    }
+    // A receipt: what someone removed had chosen (and not paid) is free again, or nobody
+    // could pay for it. Nobody else's items or share change.
+    function freesItemsOfRemoved(field) {
+      let people = request.resource.data.participantIds;
+      let after = request.resource.data.get(field, {});
+      let change = after.diff(resource.data.get(field, {}));
+      return after.keys().hasOnly(people)
+        && change.affectedKeys() == change.removedKeys() && !change.removedKeys().hasAny(people);
     }
     function newSharesOK() {
       let after = request.resource.data;
@@ -782,10 +799,10 @@ service cloud.firestore {
 
     // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
     // account can't (it would be joining a new group); declining still works.
-    function acceptsQattahInvite() {
-      return resource.data.status == 'open' && notLimited() && !paused('qattah')
-        && changed().hasOnly(['invitedIds'])
-        && onlyILeave('invitedIds');
+    function acceptsQattahInvite(qattahId) {
+      return resource.data.status == 'open' && changed().hasOnly(['invitedIds'])
+        && onlyILeave('invitedIds') && notLimited() && !paused('qattah')
+        && !exists(/databases/$(database)/documents/groupReviews/$(qattahId));
     }
     // Decline: I leave both lists.
     function declinesQattahInvite() {
@@ -837,10 +854,36 @@ service cloud.firestore {
         && (!isPicking() || !changed().hasAny(['shares', 'picks', 'paid']) || choosesOwnItems())
         && request.resource.data.get('paid', {}).keys().hasOnly(resource.data.participantIds)
         && (resource.data.status == 'open' || (unchanged('status') && unchanged('paid')))
+        && (unchanged('paid') || isPicking() || hostMarksCash())
+        && (unchanged('lastPaymentId') || savesNewCashReceipt())
         && unchanged('closeApprovals') // people agree for themselves
         && !changed().hasAny(['payments', 'paymentEdited']) // hosts answer payments, never edit them
         && (unchanged('status') || closeAllowed())
         && reminderStampOK();
+    }
+
+    // Marking cash (and undoing it) is only for splits, one person at a time: in a collection
+    // `paid` always comes with a receipt. The newest receipt still counts: a payment that was
+    // confirmed can't be wiped as if it was an undo.
+    // (The rules can't look up who changed, so "not above their share" stays an app check.)
+    function hostMarksCash() {
+      let who = request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys();
+      return !(resource.data.kind in ['target', 'flexible'])
+        && who.size() == 1 && who.hasOnly(resource.data.get('shares', {}).keys())
+        && (resource.data.get('lastPaymentId', null) == null || keepsLastReceipt(resource.data.lastPaymentId));
+    }
+    function keepsLastReceipt(receiptId) {
+      let path = /databases/$(database)/documents/payments/$(receiptId);
+      return !exists(path) || get(path).data.payerId == resource.data.hostId
+        || paidAfter(get(path).data.payerId) >= get(path).data.amount
+        || paidBefore(get(path).data.payerId) < get(path).data.amount; // not a receipt of what's here
+    }
+    // `paid` and the member's cash receipt saved together (isCashReceipt checks the amount).
+    function savesNewCashReceipt() {
+      let id = request.resource.data.get('lastPaymentId', null);
+      return !unchanged('paid') && id is string && id.size() > 0
+        && !exists(/databases/$(database)/documents/payments/$(id))
+        && existsAfter(/databases/$(database)/documents/payments/$(id));
     }
 
     // Once someone has paid, the host can only close it if everyone who paid agreed, or
@@ -899,6 +942,7 @@ service cloud.firestore {
         && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && onlyMine('paid')
         && paidAfter(uid()) > paidBefore(uid())
+        && !(uid() in resource.data.get('leftIds', []))
         && (isPicking()
             ? changed().hasOnly(['paid', 'lastPaymentId', 'picks', 'shares']) && choosesOwnItems()
               && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
@@ -909,7 +953,7 @@ service cloud.firestore {
     }
     function receiptMatches(receiptId, qattahId) {
       let path = /databases/$(database)/documents/payments/$(receiptId);
-      return existsAfter(path)
+      return !exists(path) && existsAfter(path)
         && getAfter(path).data.payerId == uid()
         && getAfter(path).data.get('module', '') == 'qattah'
         && getAfter(path).data.groupId == qattahId
@@ -958,6 +1002,7 @@ service cloud.firestore {
         && uid() != resource.data.hostId
         && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && (isPicking() ? recordsPickedPayment() : changed().hasOnly(['payments', 'paymentEdited']))
+        && !(uid() in resource.data.get('leftIds', []))
         && id is string && id.size() > 0 && !(id in before)
         && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
         && validQattahPayment(request.resource.data.payments[id], id, qattahId);
@@ -1025,17 +1070,24 @@ service cloud.firestore {
       // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
       allow get: if signedIn() && openToCode(resource.data);
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
-      allow update: if signedIn() && ((uid() in resource.data.participantIds
-                                        && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
-                                            || reservesItems()
-                                            || memberLeaves() || memberHidesAmount()
-                                            || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
-                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))
-                                      || joinsQattahWithCode() || isAdmin());
-      // Only while nobody but the host has paid: the payment history must stay.
+      // Payments are checked on their own (nothing else may change them): Firestore stops a
+      // check after 1,000 steps, and trying every other kind of edit first would use them up.
+      allow update: if signedIn() && (changed().hasAny(['payments', 'paymentEdited'])
+        ? ((uid() in resource.data.participantIds
+              && (sendsQattahPayment(qattahId) || answersQattahPayment(qattahId))) || isAdmin())
+        : ((uid() in resource.data.participantIds
+              && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                  || reservesItems()
+                  || memberLeaves() || memberHidesAmount()
+                  || hostEditsPeople() || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
+            || joinsQattahWithCode(qattahId) || isAdmin()));
+      // Only while nobody but the host has paid or recorded a payment (the history and its
+      // proofs must stay), and not while there's an open report about it.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
-        && resource.data.get('paid', {}).keys().hasOnly([uid()])) || isAdmin());
+        && resource.data.get('paid', {}).keys().hasOnly([uid()])
+        && (resource.data.get('payments', null) == null || resource.data.payments.size() == 0)
+        && notHeld(qattahId)) || isAdmin());
 
       // Reminders to pay a split: one stamp per person, server time only, at most one an hour.
       // Only the host sends and sees them. Collections are voluntary, so they have none.
@@ -1103,9 +1155,25 @@ service cloud.firestore {
         && request.resource.data.amount is int && request.resource.data.amount > 0
         && request.resource.data.amount <= 10000000 // BHD 10,000 at most (Qattah.maximum)
         && ((request.resource.data.payerId == uid()
+             // Nobody else's name on it: it would show in their "Received".
+             && request.resource.data.get('recordedBy', null) in [null, uid()]
              && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
-            || isCashReceipt() || isConfirmedReceipt(paymentId));
+            || isCashReceipt(paymentId) || isConfirmedReceipt(paymentId) || isAdminDecidedReceipt(paymentId));
       allow update, delete: if false;
+    }
+    // The admin who took a report about a Qattah payment decided it was received (31 Dec,
+    // Sarah): its receipt, saved with that answer. Never the admin's own or their Qattah.
+    function isAdminDecidedReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return isAdmin() && p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId != uid()
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].answeredBy == uid()
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount
+        && (tookReportBy(p.payerId, p.groupId, paymentId) || tookReportBy(get(q).data.hostId, p.groupId, paymentId));
     }
     // The host saves the receipt of a payment they just confirmed (see answersQattahPayment).
     function isConfirmedReceipt(paymentId) {
@@ -1119,14 +1187,19 @@ service cloud.firestore {
         && getAfter(q).data.payments[paymentId].payerId == p.payerId
         && getAfter(q).data.payments[paymentId].amount == p.amount;
     }
-    function isCashReceipt() {
+    function isCashReceipt(paymentId) {
       let p = request.resource.data;
       let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
       return p.get('method', '') == 'cash' && p.get('module', '') == 'qattah'
         && p.get('recordedBy', '') == uid() && p.payerId != uid()
         && exists(q) && get(q).data.hostId == uid()
         && p.payerId in get(q).data.participantIds
-        && get(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount;
+        // Saved together with `paid` going up by exactly this amount. (Older app versions
+        // save the receipt a few seconds later, when `paid` is already up.)
+        && (getAfter(q).data.get('lastPaymentId', '') == paymentId
+            ? getAfter(q).data.get('paid', {}).get(p.payerId, 0)
+                == get(q).data.get('paid', {}).get(p.payerId, 0) + p.amount
+            : get(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount);
     }
     function isQattahReceipt(paymentId) {
       let q = /databases/$(database)/documents/qattahs/$(request.resource.data.groupId);
@@ -1222,7 +1295,9 @@ service cloud.firestore {
       return request.resource.data.get(m + 'Paused', false) != true
         && (!(pz.get('create', false) == true || pz.get('join', false) == true)
             || (resource != null && resource.data.get(m + 'Pause', {}) == pz)
-            || (pz.get('until', null) != null && pz.until <= request.time + duration.value(65, 'm')));
+            || (pz.get('until', null) != null && pz.until <= request.time + duration.value(65, 'm')
+                // ... and only for new accounts: stopping everyone is the super admin's (31 Dec, Sarah).
+                && pz.get('scope', 'everyone') == 'newAccounts'));
     }
     match /announcements/{announcementId} {
       allow read: if signedIn();

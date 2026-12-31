@@ -86,8 +86,9 @@ struct InvitationsSheet: View {
 
     /// Title bar plus the cards, so the sheet is only as tall as it needs to be.
     @State private var fittedHeight: CGFloat = 320
-    /// The Jam'iya whose card was tapped. It opens once this sheet has closed.
+    /// The Jam'iya or Qattah whose card was tapped. It opens once this sheet has closed.
     @State private var toOpen: String?
+    @State private var toOpenQattah: String?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -121,7 +122,10 @@ struct InvitationsSheet: View {
                     }
                     ForEach(qattahs) { qattah in
                         QattahInvitationCard(qattah: qattah, hostName: hostName(qattah.hostId),
-                                             showsModule: showsModule)
+                                             showsModule: showsModule) {
+                            toOpenQattah = qattah.id
+                            dismiss()
+                        }
                     }
                 }
                 .padding(Space.s20)
@@ -139,9 +143,10 @@ struct InvitationsSheet: View {
         }
         .presentationDetents([.height(fittedHeight)])
         .presentationDragIndicator(.visible)
-        // Same path as a tapped notification: the Jam'iya tab opens it, also from Home.
+        // Same path as a tapped notification: its own tab opens it, also from Home.
         .onDisappear {
             if let toOpen { NotificationRouter.shared.pendingJamiyaId = toOpen }
+            if let toOpenQattah { NotificationRouter.shared.pendingQattahId = toOpenQattah }
         }
     }
 }
@@ -257,18 +262,16 @@ private struct JamiyaInvitationCard: View {
                              onOpen: onOpen,
                              onDecline: { confirmDecline = true },
                              onAccept: {
-                                 // Paused for me? Say so now, not after the 5 rule pages.
-                                 if FeatureFlags.shared.blocks(.jamiya, .join) {
-                                     toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya),
-                                                                    module: .jamiya, action: .join),
-                                                 tone: .danger, reduceMotion: reduceMotion)
+                                 // Paused for me? Say so now, not after the rule pages.
+                                 if let paused = FeatureFlags.shared.pausedMessage(.jamiya, .join) {
+                                     toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
                                      return
                                  }
                                  // The rules are accepted once per account.
-                                 if session.hasAcceptedTerms { Task { await accept() } } else { showAgreement = true }
+                                 if session.hasAcceptedTerms(for: .jamiya) { Task { await accept() } } else { showAgreement = true }
                              })
             .sheet(isPresented: $showAgreement) {
-                JamiyaTermsSheet(purpose: .join) { Task { await accept() } }
+                GroupTermsSheet(module: .jamiya, purpose: .join) { Task { await accept() } }
             }
             .alert("Decline the invitation?", isPresented: $confirmDecline) {
                 Button("Decline", role: .destructive) { Task { await decline() } }
@@ -316,6 +319,7 @@ private struct LammahInvitationCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var busy = false
     @State private var confirmDecline = false
+    @State private var showAgreement = false
 
     var body: some View {
         InvitationCardLayout(module: .lammah, title: lammah.title,
@@ -324,7 +328,18 @@ private struct LammahInvitationCard: View {
                              busy: busy,
                              onOpen: onOpen,
                              onDecline: { confirmDecline = true },
-                             onAccept: { Task { await accept() } })
+                             onAccept: {
+                                 // Paused for me? Say so now, not after the rule pages.
+                                 if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
+                                     toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
+                                     return
+                                 }
+                                 // The rules are accepted once per account.
+                                 if session.hasAcceptedTerms(for: .lammah) { Task { await accept() } } else { showAgreement = true }
+                             })
+            .sheet(isPresented: $showAgreement) {
+                GroupTermsSheet(module: .lammah, purpose: .join) { Task { await accept() } }
+            }
             .alert("Decline the invitation?", isPresented: $confirmDecline) {
                 Button("Decline", role: .destructive) { Task { await decline() } }
                 Button("Cancel", role: .cancel) {}
@@ -334,11 +349,12 @@ private struct LammahInvitationCard: View {
     }
 
     private func accept() async {
-        guard let me = session.currentUser else { return }
+        guard !busy, let me = session.currentUser else { return }
         busy = true
         defer { busy = false }
         do {
             try await LammahService(store: session.store, me: me).acceptInvitation(lammah.id)
+            Task { await askForNotificationsAtMeaningfulMoment(session) }
             toasts.show("You've joined \(lammah.title).", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)

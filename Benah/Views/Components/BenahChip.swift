@@ -44,7 +44,7 @@ struct BenahChip: View {
 }
 
 #Preview {
-    struct Demo: View {
+    struct PreviewHost: View {
         @State var selected = "Fri"
         var body: some View {
             HStack {
@@ -55,5 +55,5 @@ struct BenahChip: View {
             .padding()
         }
     }
-    return Demo()
+    return PreviewHost()
 }

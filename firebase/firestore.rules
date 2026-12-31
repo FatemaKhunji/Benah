@@ -1,13 +1,14 @@
 // firestore.rules
 // Security rules for Cloud Firestore: the server checks these on EVERY read/write.
 //
-// 📘 Learning note
-// The app code can be changed by anyone who copies it, so the real protection is
-// here, on Google's servers. Each `match` is a path; each `allow` says who may
-// read / create / update / delete there. `request.auth.uid` is the signed-in user.
-// `resource.data` = the document as it is now; `request.resource.data` = as it would be after the write.
+// Principles (Sprint 2 rewrite):
+//  • You only read a group you belong to. Non-members find a group through
+//    joinCodes/{code}, which holds a short preview, never through a full list.
+//  • The host changes a group's settings. A member changes only their own turn,
+//    their own payment, or their own membership (accept, decline, leave, join).
+//  • Profiles can be read one at a time by signed-in users (names in groups), never listed.
 //
-// How to publish: Firebase console → Firestore Database → Rules → paste this file → Publish.
+// Publish: firebase deploy --only firestore:rules  (after the emulator tests pass)
 
 rules_version = '2';
 
@@ -15,101 +16,1864 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---------- helpers ----------
+    // Signed in with this Bahrain number (8 local digits) by SMS code.
+    function ownsNumber(digits) {
+      return signedIn() && request.auth.token.phone_number == '+973' + digits;
+    }
+
     function signedIn() { return request.auth != null; }
-    function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    function uid() { return request.auth.uid; }
+    function isMe(id) { return signedIn() && uid() == id; }
+    // Staff: a document admins/{uid} that the super admin hasn't turned off (active: false).
     function isAdmin() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      let staff = /databases/$(database)/documents/admins/$(uid());
+      return signedIn() && exists(staff) && get(staff).data.get('active', true) == true;
     }
-    function myProfile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    // The one super admin (admins/{uid}.superAdmin == true, set in the console): sees every
+    // admin's actions and can turn other admins off or back on.
+    function isSuperAdmin() {
+      return isAdmin()
+        && get(/databases/$(database)/documents/admins/$(uid())).data.get('superAdmin', false) == true;
     }
-    // Restricted accounts (the Khalid flow) cannot create new groups.
-    function notLimited() { return myProfile().get('status', 'active') != 'limited'; }
+    // Restricted accounts (the Khalid flow) cannot create or join groups.
+    // A signed-in user whose profile is not saved yet counts as not limited.
+    // A timed restriction (task X3: 7 or 30 days) ends by itself at restrictedUntil.
+    function notLimited() {
+      let path = /databases/$(database)/documents/users/$(uid());
+      return !exists(path) || get(path).data.get('status', 'active') != 'limited'
+        || (get(path).data.get('restrictedUntil', null) != null
+            && get(path).data.restrictedUntil <= request.time);
+    }
+    // Manage → Emergency controls (X5): an admin paused creating or joining in this feature.
+    // The old full pause (<module>Paused), or a pause of this action that hasn't reached its
+    // end time. A security pause (scope newAccounts) only stops accounts newer than 7 days.
+    function paused(module) {
+      let p = /databases/$(database)/documents/appConfig/features;
+      return exists(p) && (get(p).data.get(module + 'Paused', false) == true
+        || pauseStops(get(p).data.get(module + 'Pause', {}), request.method == 'create' ? 'create' : 'join'));
+    }
+    function pauseStops(pz, action) {
+      return pz.get(action, false) == true
+        && (pz.get('until', null) == null || request.time < pz.until)
+        && (pz.get('scope', 'everyone') != 'newAccounts' || isNewAccount());
+    }
+    function isNewAccount() {
+      let u = /databases/$(database)/documents/users/$(uid());
+      return !exists(u) || get(u).data.get('createdAt', request.time) > request.time - duration.value(7, 'd');
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // A group with an open report can't be deleted by its host (groupHolds, 30 Dec, Sarah).
+    function notHeld(groupId) { return !exists(/databases/$(database)/documents/groupHolds/$(groupId)); }
+    // The reminder stamp for this member is written in the same batch, at this moment.
+    function reminderStampedNow(jamiyaId, memberId) {
+      return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/inviteReminders/$(memberId))
+        .data.lastSentAt == request.time;
+    }
+    function unchanged(field) { return !(field in changed()); }
+    function validGroupTitle(title) { return title is string && title.size() > 0 && title.size() <= 30; }
+
+    // An administrative report assignment is locked per group, not per report.
+    // Separate from groupReviews/groupHolds so joining and review behaviour is unchanged.
+    function groupLockPath(groupId) {
+      return /databases/$(database)/documents/groupAdminLocks/$(groupId);
+    }
+    function reportPath(reportId) {
+      return /databases/$(database)/documents/reports/$(reportId);
+    }
+    function lockOwnerOK(groupId) {
+      let lock = get(groupLockPath(groupId));
+      return lock == null || lock.data.reportIds.size() == 0 || lock.data.adminId == uid();
+    }
+    function lockContains(groupId, reportId) {
+      let lock = getAfter(groupLockPath(groupId));
+      return lock != null && lock.data.adminId == uid() && reportId in lock.data.reportIds;
+    }
+    function lockReleased(groupId, reportId) {
+      let lock = getAfter(groupLockPath(groupId));
+      return lock == null || !(reportId in lock.data.reportIds);
+    }
+    function ownedGroupReport(groupId, reportId) {
+      let r = get(reportPath(reportId));
+      return r != null && r.data.get('groupId', null) == groupId && r.data.status == 'open'
+        && r.data.get('handlerId', null) == uid();
+    }
+    function legacyHoldOwnerOK(groupId) {
+      let hold = get(/databases/$(database)/documents/groupHolds/$(groupId));
+      return hold == null || hold.data.reportId == 'review' || holdReportOwnerOK(hold.data.reportId);
+    }
+    function holdReportOwnerOK(id) {
+      let r = get(reportPath(id));
+      return r == null || r.data.status != 'open' || r.data.get('handlerId', null) in [null, uid()];
+    }
+    // The app saves adminReportId with a reported group's admin edit (and before deleting it).
+    // Unreported groups remain editable by staff. A review-only hold doesn't count as a report.
+    function adminGroupAction(groupId, group, members, reportId) {
+      let hold = get(/databases/$(database)/documents/groupHolds/$(groupId));
+      let lock = get(groupLockPath(groupId));
+      let reported = (hold != null && hold.data.reportId != 'review')
+        || (lock != null && lock.data.reportIds.size() > 0);
+      return isAdmin() && (!reported ||
+        (!(uid() in members) && group.hostId != uid() && reportId is string
+          && ownedGroupReport(groupId, reportId)
+          && (lock == null || lock.data.reportIds.size() == 0
+              || (lock.data.adminId == uid() && reportId in lock.data.reportIds))
+          && legacyHoldOwnerOK(groupId)));
+    }
+    // New claims and releases are atomic with the lock. The old group hold remains a
+    // compatibility check for assignments made before this ruleset was installed.
+    function reportHasGroup(r) { return r.get('groupId', null) is string; }
+    function groupGone(r) {
+      return reportHasGroup(r) && (
+        (r.get('module', '') == 'jamiya' && !exists(/databases/$(database)/documents/jamiyas/$(r.groupId)))
+        || (r.get('module', '') == 'lammah' && !exists(/databases/$(database)/documents/lammahs/$(r.groupId)))
+        || (r.get('module', '') == 'qattah' && !exists(/databases/$(database)/documents/qattahs/$(r.groupId))));
+    }
+    function groupReportHasHold(r, reportId) {
+      let hold = getAfter(/databases/$(database)/documents/groupHolds/$(r.groupId));
+      return hold != null && hold.data.id == r.groupId && hold.data.reportId != 'review'
+        && (hold.data.reportId == reportId || liveGroupHold(r.groupId, hold.data.reportId));
+    }
+    function liveGroupHold(groupId, id) {
+      let r = getAfter(reportPath(id));
+      return r != null && r.data.get('groupId', null) == groupId && r.data.status == 'open';
+    }
+    function groupReportClaimOK(r, reportId) {
+      return !reportHasGroup(r) || (lockContains(r.groupId, reportId) && legacyHoldOwnerOK(r.groupId));
+    }
+    function groupReportReleaseOK(r, reportId) {
+      return !reportHasGroup(r) || lockReleased(r.groupId, reportId);
+    }
+    function reportUpdateAllowed(reportId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let oldHandler = before.get('handlerId', null);
+      let newHandler = after.get('handlerId', null);
+      return before.status == 'open' && !changed().hasAny(['reporterId', 'groupId', 'paymentId', 'module'])
+        && (
+          // Take for yourself; don't let an admin steal someone else's assignment.
+          (after.status == 'open' && oldHandler in [null, uid()] && newHandler == uid()
+            && changed().hasOnly(['handlerId', 'handlerName']) && groupReportClaimOK(before, reportId))
+          // Give it back, or update your own report.
+          || (oldHandler == uid() && after.status == 'open' && newHandler == null
+            && changed().hasOnly(['handlerId', 'handlerName']) && groupReportReleaseOK(before, reportId))
+          || (oldHandler == uid() && after.status == 'open' && newHandler == uid()
+            && changed().hasOnly(['hostRemindedAt']) && (!reportHasGroup(before) || lockOwnerOK(before.groupId)))
+          // Resolve your own report; older unassigned non-group questions/appeals are
+          // resolved directly by the account-management flow.
+          || (after.status == 'resolved' && newHandler == uid() && after.get('resolvedById', uid()) == uid()
+            && (oldHandler == uid() || (oldHandler == null && !reportHasGroup(before)))
+            && groupReportReleaseOK(before, reportId))
+          // The group's already gone; the app automatically closes now-irrelevant reports.
+          || (after.status == 'resolved' && !reportHasGroup(before)
+            && before.get('reason', '') == 'Please review my restriction'
+            && after.get('adminNote', '') == 'Restriction lifted' && after.get('resolvedById', null) == uid())
+          || (after.status == 'resolved' && after.get('adminNote', '') == 'The group was deleted' 
+            && after.get('resolvedById', null) == uid() && groupGone(before)
+            && groupReportReleaseOK(before, reportId))
+        );
+    }
+    match /groupAdminLocks/{groupId} {
+      function fieldsOK() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['adminId', 'reportIds', 'editedReportId'])
+          && d.adminId is string && d.reportIds is list && d.editedReportId is string
+          && d.reportIds.toSet().size() == d.reportIds.size();
+      }
+      function editedClaimed() {
+        let d = request.resource.data;
+        let r = getAfter(reportPath(d.editedReportId));
+        return r != null && r.data.get('groupId', null) == groupId && r.data.status == 'open'
+          && r.data.get('handlerId', null) == uid() && d.adminId == uid();
+      }
+      function editedReleased() {
+        let d = request.resource.data;
+        let r = getAfter(reportPath(d.editedReportId));
+        return r != null && r.data.get('groupId', null) == groupId
+          && (r.data.status != 'open' || r.data.get('handlerId', null) != resource.data.adminId)
+          && (resource.data.adminId == uid() || (r.data.status == 'resolved' && groupGone(r.data)));
+      }
+      allow get: if isAdmin();
+      allow list, delete: if false;
+      allow create: if isAdmin() && fieldsOK() && request.resource.data.reportIds == [request.resource.data.editedReportId]
+        && editedClaimed() && legacyHoldOwnerOK(groupId);
+      allow update: if isAdmin() && fieldsOK() && (
+        ((resource.data.reportIds.size() == 0 || resource.data.adminId == uid())
+          && request.resource.data.reportIds.toSet() == resource.data.reportIds.toSet().union([request.resource.data.editedReportId].toSet())
+          && editedClaimed() && legacyHoldOwnerOK(groupId))
+        || (request.resource.data.adminId == resource.data.adminId
+          && request.resource.data.editedReportId in resource.data.reportIds
+          && request.resource.data.reportIds.toSet() == resource.data.reportIds.toSet().difference([request.resource.data.editedReportId].toSet())
+          && editedReleased()));
+    }
+
+    // This admin has taken an open report about this Jam'iya payment, sent by its payer, its
+    // receiver or the host. Their reports have fixed ids, {paymentId}_{reporterId}, so they can
+    // be looked up here. Nothing any more once it's resolved or given back.
+    function tookPaymentReport(jamiyaId, paymentId, hostId, payerId, receiverId) {
+      return isAdmin() && (tookReportBy(payerId, jamiyaId, paymentId)
+        || tookReportBy(receiverId, jamiyaId, paymentId)
+        || tookReportBy(hostId, jamiyaId, paymentId));
+    }
+    function tookReportBy(person, jamiyaId, paymentId) {
+      let path = /databases/$(database)/documents/reports/$(paymentId + '_' + person);
+      let r = get(path);
+      return r != null && isMyPaymentReport(r.data, person, jamiyaId, paymentId);
+    }
+    function isMyPaymentReport(report, person, jamiyaId, paymentId) {
+      return report.reporterId == person
+        && report.get('groupId', null) == jamiyaId && report.get('paymentId', null) == paymentId
+        && report.status == 'open' && report.get('handlerId', null) == uid();
+    }
+
+    // ---------- Added for admin decisions on reported payments (31 Dec, Sarah) ----------
+    // The same as tookReportBy, also for a person's second report: {paymentId}_{reporterId}_2.
+    function tookAnyReportBy(person, groupId, paymentId) {
+      return tookSecondReportBy(person, groupId, paymentId) || tookReportBy(person, groupId, paymentId);
+    }
+    function tookSecondReportBy(person, groupId, paymentId) {
+      // No exists() first: a rule may look up at most 10 documents.
+      let report = get(/databases/$(database)/documents/reports/$(paymentId + '_' + person + '_2'));
+      return report != null && isMyPaymentReport(report.data, person, groupId, paymentId);
+    }
+
+    // Notifications only between people in the same group: the notification names its group
+    // (module + groupId), and both the sender and the person receiving it must be its host
+    // or in it (Jam'iya memberIds includes invited people; Lammah/Qattah participantIds).
+    // Stops anyone signed in from sending fake messages to strangers.
+    function inGroup(group, person) {
+      return person == group.hostId
+        || person in group.get('memberIds', [])
+        || person in group.get('participantIds', []);
+    }
+    function bothIn(group, recipient) { return inGroup(group, uid()) && inGroup(group, recipient); }
+    function sharesGroupWith(recipient) {
+      let n = request.resource.data;
+      return n.get('groupId', null) is string && (
+           (n.get('module', '') == 'jamiya' && bothIn(get(/databases/$(database)/documents/jamiyas/$(n.groupId)).data, recipient))
+        || (n.get('module', '') == 'lammah' && bothIn(get(/databases/$(database)/documents/lammahs/$(n.groupId)).data, recipient))
+        || (n.get('module', '') == 'qattah' && bothIn(get(/databases/$(database)/documents/qattahs/$(n.groupId)).data, recipient)));
+    }
 
     // ---------- users ----------
-    match /users/{uid} {
-      // Members see each other's names in groups.
-      allow read: if signedIn();
-      // You create your own profile, as an ordinary active member.
-      allow create: if isMe(uid)
+    match /users/{userId} {
+      // One profile at a time (member names in groups). Only staff can list or count
+      // the whole collection (admin Overview and Accounts, tasks X1 and X3).
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow create: if isMe(userId)
         && request.resource.data.role == 'member'
         && request.resource.data.status == 'active';
-      // You may edit your profile but not promote or un-restrict yourself. Admins may change status.
-      allow update: if (isMe(uid)
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.status == resource.data.status)
-        || isAdmin();
-      allow delete: if false;
+      // You edit your own profile, but never your role or a restriction. Admins restrict
+      // and unrestrict (X3) but can't make anyone an admin: that's only in the console.
+      // The reason for a restriction is private, so it never goes on the profile (any
+      // signed-in member can open one): it lives in restrictions/{userId} below.
+      allow update: if (isMe(userId) && unchanged('role') && unchanged('status')
+                         && unchanged('restrictedUntil') && unchanged('restrictionNote'))
+                    || (isAdmin() && unchanged('role')
+                        && request.resource.data.get('restrictionNote', null) == null);
+      // Delete account: a member removes their own profile (never an admin's, which stays),
+      // and not while restricted (29 Dec, Sarah). A timed restriction that ended doesn't count.
+      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member'
+        && (resource.data.get('status', 'active') != 'limited'
+            || (resource.data.get('restrictedUntil', null) != null
+                && resource.data.restrictedUntil <= request.time));
 
-      match /people/{personId} { allow read, write: if isMe(uid); }
-      match /savedGroups/{groupId} { allow read, write: if isMe(uid); }
+      match /people/{personId} { allow read, write: if isMe(userId); }
+      match /savedGroups/{groupId} { allow read, write: if isMe(userId); }
+      // This person's signed-in devices (push tokens, for remote push later). Only they
+      // can read or change them; the Cloud Function uses admin access.
+      match /devices/{deviceId} { allow read, write: if isMe(userId); }
       match /notifications/{notificationId} {
-        allow read, update, delete: if isMe(uid);
-        // Other members create notifications for you (e.g. "Yousif wants to join").
-        allow create: if signedIn();
+        allow read, update, delete: if isMe(userId);
+        // Other members create notifications for you (invited, joined, payment due…).
+        // A sender, if named, must be the signed-in person. An invitation reminder must be
+        // saved together with its reminder stamp (30-minute limit, see inviteReminders).
+        allow create: if signedIn() && request.resource.data.isRead == false
+          && request.resource.data.get('fromUserId', uid()) == uid()
+          && (sharesGroupWith(userId) || isAdmin()
+              || (userId == uid() && request.resource.data.get('kind', '') == 'general'))
+          && (request.resource.data.get('kind', '') != 'invitationReminder'
+              || reminderStampedNow(request.resource.data.groupId, userId))
+          // A Qattah payment reminder is saved together with the Qattah's hourly stamp.
+          && (request.resource.data.get('kind', '') != 'reminder'
+              || request.resource.data.get('module', '') != 'qattah'
+              || getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId))
+                   .data.get('lastRemindedAt', null) == request.time
+              // ... or with this person's own hourly stamp (see paymentReminders in qattahs).
+              || getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId)/paymentReminders/$(userId))
+                   .data.lastSentAt == request.time);
       }
+    }
+
+    // Why an account is restricted (task X3). Only that member and administrators read it;
+    // only administrators write it, under their own id.
+    match /restrictions/{userId} {
+      allow get: if isMe(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.adminId == uid();
+      allow delete: if isAdmin();
+    }
+
+    // A group under review (task X2): nobody new can join while an administrator looks at
+    // it. Everyone signed in reads it (members see the banner, joining checks it); only
+    // administrators write it, under their own id.
+    match /groupReviews/{groupId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin() && request.resource.data.adminId == uid();
+      allow delete: if isAdmin();
+    }
+
+    // Phone number (8 local digits, e.g. 39123456) → user id. Used to match contacts.
+    match /phoneIndex/{phone} {
+      // One number at a time, also before sign-in, so "Create account" can say the
+      // number already has an account before sending an SMS. Listing stays closed.
+      allow get: if true;
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow update: if signedIn() && resource.data.userId == uid() && request.resource.data.userId == uid();
+      allow delete: if signedIn() && resource.data.userId == uid();
+    }
+
+    // Number → the email that number logs in with (once the user adds one). Read before
+    // sign-in, so "number + password" works after the email replaces the hidden address.
+    // One document per number; only the person signed in with that number can write it.
+    match /loginEmails/{phone} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if ownsNumber(phone) && request.resource.data.userId == uid()
+                    && request.resource.data.email is string;
+      allow update: if ownsNumber(phone) && resource.data.userId == uid()
+                    && request.resource.data.userId == uid() && request.resource.data.email is string;
+      allow delete: if ownsNumber(phone) && resource.data.userId == uid();
+    }
+
+    // Join code (e.g. J-7K2Q9) → group id + preview. Knowing the code is the invitation.
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.resource.data.hostId == uid() && qattahCodeOK(code);
+      allow update: if signedIn() && resource.data.hostId == uid() && qattahCodeOK(code);
+      // The host, or an admin deleting the group it opens (X3).
+      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
 
     // ---------- Jam'iya ----------
     match /jamiyas/{jamiyaId} {
-      // Any signed-in user can read, so "join with code" can show a preview.
-      allow read: if signedIn();
-      allow create: if signedIn() && notLimited()
-        && request.resource.data.hostId == request.auth.uid
-        && request.auth.uid in request.resource.data.memberIds;
-      allow update: if signedIn() && (request.auth.uid in resource.data.memberIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == request.auth.uid;
+      function isMember() { return uid() in resource.data.memberIds; }
+      function isHost() { return resource.data.hostId == uid(); }
+      function data() { return request.resource.data; }
+      function old() { return resource.data; }
+      function turnsChanged() { return data().turns.diff(old().turns); }
+      function paidChanged() { return data().paidThisRound.diff(old().paidThisRound); }
+      // Each turn belongs to at most one member.
+      function uniqueTurns() { return data().get('turns', {}).values().toSet().size() == data().get('turns', {}).size(); }
+      // memberIds after the write = memberIds before, minus me only.
+      function removesOnlyMe(field) {
+        return old().get(field, []).toSet().difference(data().get(field, []).toSet()) == [uid()].toSet()
+          && data().get(field, []).toSet().difference(old().get(field, []).toSet()).size() == 0;
+      }
+
+      // Members read their own groups; a list query must filter on memberIds contains me.
+      allow list: if signedIn() && (uid() in resource.data.memberIds || isAdmin());
+      // One document by id: members, or anyone while it is still waiting for members
+      // (join with code shows a preview; the id is only found through joinCodes/{code}).
+      allow get: if signedIn() && (uid() in resource.data.memberIds || isAdmin()
+        || resource.data.status == 'waiting');
+
+      allow create: if signedIn() && notLimited() && !paused('jamiya')
+        && data().hostId == uid()
+        && validGroupTitle(data().name) && data().get('adminReportId', null) == null
+        && data().memberIds == [uid()]
+        && data().status == 'waiting'
+        && data().memberCount >= 3 && data().memberCount <= 24;
+
+      // Payment edits are checked on their own: Firestore stops a check after 1,000 steps,
+      // and going through every other kind of edit first would use them up.
+      allow update: if signedIn() && (
+        changesPayments() ? (editsOnePayment() || (adminAnswersPayment() && lockOwnerOK(jamiyaId)))
+          : ((unchanged('adminReportId') && editsJamiya())
+             || adminGroupAction(jamiyaId, old(), old().memberIds, data().get('adminReportId', null))))
+        && (unchanged('name') || validGroupTitle(data().name));
+      // Added (31 Dec, Sarah): the admin who took the report changes a wrong answer.
+      allow update: if isAdmin() && changesPayments() && adminDecidesPayment() && lockOwnerOK(jamiyaId);
+
+      function changesPayments() { return changed().hasAny(['payments', 'paymentEdited']); }
+      function editsJamiya() {
+        return hostEdits()
+          || joinsWithCode()
+          || addsPeople()
+          || acceptsInvitation()
+          || declinesOrLeaves()
+          || choosesOwnTurn()
+          || paysOwnContribution()
+          || movesOnByDate()
+          || swapsTurns()
+          || givesMyTurn()
+          || startsOnStartDate()
+          || recordsNoticeSent();
+      }
+
+      // Host: anything except who the host is, the join code and the payments. Once a Jam'iya
+      // that records payments is running, only its name, description and start date.
+      function hostEdits() {
+        return isHost() && unchanged('hostId') && unchanged('joinCode') && uniqueTurns()
+          && !changed().hasAny(['payments', 'paymentEdited', 'rulesAccepted'])
+          && (old().status == 'waiting' || old().get('ledgerStart', null) == null
+              || changed().hasOnly(['name', 'description', 'startDate']));
+      }
+
+      // Accepting the rules is saved with joining, only for yourself.
+      function acceptsOwnRules() {
+        return unchanged('rulesAccepted')
+          || data().rulesAccepted.diff(old().get('rulesAccepted', {})).affectedKeys().hasOnly([uid()]);
+      }
+
+      // Join with code: add ONLY yourself, before the start, while there's a free place.
+      function joinsWithCode() {
+        return notLimited() && !paused('jamiya')
+          && old().status == 'waiting'
+          && old().memberIds.size() < old().memberCount
+          && changed().hasOnly(['memberIds', 'rulesAccepted']) && acceptsOwnRules()
+          && data().memberIds.toSet().difference(old().memberIds.toSet()) == [uid()].toSet()
+          && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
+      }
+
+      // Any member who has joined adds people before the start, while there are places. They're
+      // only invited (in both lists), so each still accepts for themselves. Nobody is removed.
+      function addsPeople() {
+        let was = old().memberIds;
+        let wasInvited = old().get('invitedIds', []);
+        let now = data().memberIds;
+        return changed().hasOnly(['memberIds', 'invitedIds'])
+          && isMember() && !(uid() in wasInvited)
+          && old().status == 'waiting' && notLimited() && !paused('jamiya')
+          && now.size() > was.size() && now.size() <= old().memberCount
+          && now.toSet().size() == now.size() && now.hasAll(was)
+          && data().invitedIds.toSet().size() == data().invitedIds.size() && data().invitedIds.hasAll(wasInvited)
+          && data().invitedIds.toSet().difference(wasInvited.toSet()) == now.toSet().difference(was.toSet());
+      }
+
+      // Invited member accepts: removes only themselves from invitedIds. A restricted
+      // account can't (it would be joining a new group); declining still works.
+      function acceptsInvitation() {
+        return isMember() && notLimited() && !paused('jamiya') && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
+          && removesOnlyMe('invitedIds') && notClosedJamiya();
+      }
+
+      // Added (31 Dec, Sarah): an old invitation to a closed or finished Jam'iya can't be accepted.
+      function notClosedJamiya() { return old().status != 'completed'; }
+
+      // Decline an invitation or leave before the start: remove only yourself (and your turn).
+      function declinesOrLeaves() {
+        return isMember() && !isHost() && old().status == 'waiting'
+          && changed().hasOnly(['memberIds', 'invitedIds', 'turns'])
+          && removesOnlyMe('memberIds')
+          && (unchanged('invitedIds') || removesOnlyMe('invitedIds'))
+          && turnsChanged().changedKeys().union(turnsChanged().removedKeys()).union(turnsChanged().addedKeys()).hasOnly([uid()]);
+      }
+
+      // Choose or change your own turn before the start.
+      function choosesOwnTurn() {
+        return isMember() && old().status == 'waiting'
+          && changed().hasOnly(['turns'])
+          && turnsChanged().changedKeys().union(turnsChanged().addedKeys()).hasOnly([uid()])
+          && turnsChanged().removedKeys().size() == 0
+          && uniqueTurns();
+      }
+
+      // Older Jam'iyas (before payments were confirmed): mark your own contribution as paid.
+      function paysOwnContribution() {
+        return isMember() && old().status == 'active' && old().get('ledgerStart', null) == null
+          && changed().hasOnly(['paidThisRound'])
+          && paidChanged().changedKeys().union(paidChanged().addedKeys()).hasOnly([uid()])
+          && paidChanged().removedKeys().size() == 0
+          && data().paidThisRound[uid()] == true;
+      }
+
+      // ----- Payments (made outside the app, recorded here; see JamiyaLedger.swift) -----
+
+      // Exactly one payment changes, the one named in paymentEdited: a new one is recorded
+      // (or a debt forgiven), or one already there is answered.
+      function editsOnePayment() {
+        let id = data().paymentEdited;
+        let before = old().get('payments', {});
+        let p = data().payments[id];
+        return isMember() && old().status in ['active', 'completed']
+          && changed().hasOnly(['payments', 'paymentEdited'])
+          && data().payments.diff(before).affectedKeys() == [id].toSet()
+          && (id in before
+              ? answersPayment(p, before[id])
+              : validPayment(p, id) && (p.kind == 'forgiven' ? forgivesDebt(p) : p.status == 'confirmed' ? receivesCash(p) : recordsPayment(p, id)));
+      }
+      function hasTurn(person, round) { return old().turns.get(person, -1) == round; }
+      function validPayment(p, id) {
+        return p.id == id
+          && p.round >= 1 && p.round <= old().currentRound
+          && p.memberId in old().memberIds && p.receiverId in old().memberIds
+          && p.memberId != p.receiverId && !hasTurn(p.memberId, p.round)
+          && p.sentAt > request.time - duration.value(1, 'h') && p.sentAt < request.time + duration.value(1, 'h')
+          && p.keys().hasOnly(['id', 'kind', 'round', 'memberId', 'payerId', 'receiverId', 'method', 'status',
+                               'sentAt', 'answeredAt', 'answeredBy', 'hasProof']);
+      }
+
+      // Record a payment I made: my own, a repayment, or covering someone. It waits for the
+      // receiver's answer. BenefitPay and bank transfers need the proof saved with it.
+      function recordsPayment(p, id) {
+        return p.payerId == uid() && p.receiverId != uid()
+          && p.status == 'sent'
+          && p.get('answeredBy', null) == null
+          && ((p.kind == 'share' && p.memberId == uid() && hasTurn(p.receiverId, p.round))
+              || (p.kind == 'repayment' && p.memberId == uid())
+              || (p.kind == 'cover' && p.memberId != uid() && hasTurn(p.receiverId, p.round)))
+          && (p.method == 'cash'
+              || (p.method in ['benefitPay', 'bankTransfer'] && p.hasProof == true
+                  && existsAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/paymentProofs/$(id))));
+      }
+
+      // The person owed lets a debt go. (It only counts if they really are the one owed.)
+      function forgivesDebt(p) {
+        return p.status == 'confirmed'
+          && p.receiverId == uid() && p.payerId == p.memberId
+          && p.answeredBy == uid();
+      }
+
+      // The person owed got it in cash, so the payer doesn't have to record it. Never a cover:
+      // that would put the member in debt to someone who may not have paid.
+      function receivesCash(p) {
+        return p.method == 'cash' && p.get('hasProof', false) == false
+          && p.receiverId == uid() && p.payerId == p.memberId
+          && p.answeredBy == uid()
+          && ((p.kind == 'share' && hasTurn(uid(), p.round)) || p.kind == 'repayment');
+      }
+
+      // "I received it" / "I didn't": only the receiver, however long it takes. Answered once.
+      function answersPayment(p, was) {
+        return was.receiverId == uid() && isAnswer(p, was);
+      }
+      function isAnswer(p, was) {
+        return was.status == 'sent' && p.status in ['confirmed', 'rejected']
+          && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+          && p.answeredBy == uid();
+      }
+
+      // A payment its receiver didn't answer: the admin who took a report about it answers
+      // instead. Never one they made, got, owe or host. It's the only thing an admin can
+      // change in the payments.
+      function adminAnswersPayment() {
+        let id = data().paymentEdited;
+        let was = old().payments[id];
+        return old().status in ['active', 'completed']
+          && changed().hasOnly(['payments', 'paymentEdited'])
+          && data().payments.diff(old().payments).affectedKeys() == [id].toSet()
+          && isAnswer(data().payments[id], was)
+          && !(uid() in [old().hostId, was.payerId, was.receiverId, was.memberId])
+          && tookPaymentReport(jamiyaId, id, old().hostId, was.payerId, was.receiverId);
+      }
+
+      // Added (31 Dec, Sarah): the admin who took a report about this payment (a first or a second
+      // one) answers it, or changes what the receiver answered, once: "didn't receive" to received
+      // (or keeps it, as their own decision), or a confirmed one to not received when the receiver
+      // reported it (marked by mistake). Never one they made, got, owe or host. An admin's own
+      // answer stays. (That nothing newer was recorded is checked in the app: canChangeAnswer.)
+      function adminDecidesPayment() {
+        let id = data().paymentEdited;
+        let was = old().payments[id];
+        let p = data().payments[id];
+        return old().status in ['active', 'completed']
+          && changed().hasOnly(['payments', 'paymentEdited'])
+          && data().payments.diff(old().payments).affectedKeys() == [id].toSet()
+          && !(uid() in [old().hostId, was.payerId, was.receiverId, was.memberId])
+          && (isAnswer(p, was) || changesAnswer(p, was))
+          && (tookAnyReportBy(was.receiverId, jamiyaId, id)
+              || (was.status != 'confirmed' && (tookAnyReportBy(was.payerId, jamiyaId, id)
+                                                || tookAnyReportBy(old().hostId, jamiyaId, id))));
+      }
+      function changesAnswer(p, was) {
+        return was.kind != 'forgiven'
+          && was.get('answeredBy', was.receiverId) in [was.receiverId, old().hostId]
+          && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+          && p.answeredBy == uid()
+          && ((was.status == 'rejected' && p.status in ['confirmed', 'rejected'])
+              || (was.status == 'confirmed' && p.status == 'rejected'));
+      }
+
+      // The next round starts on its date (months are at least 28 days), and the Jam'iya
+      // finishes in its last round. Any member's app does it.
+      function movesOnByDate() {
+        return isMember() && old().status == 'active'
+          && changed().hasOnly(['currentRound', 'ledgerStart', 'status'])
+          && data().currentRound >= old().currentRound && data().currentRound <= old().memberCount
+          && request.time >= old().startDate + duration.value(28 * (data().currentRound - 1), 'd')
+          && (unchanged('ledgerStart')
+              || (old().get('ledgerStart', null) == null && data().ledgerStart == old().currentRound))
+          && data().get('ledgerStart', null) != null
+          && (data().status == 'active' || (data().status == 'completed' && data().currentRound == old().memberCount));
+      }
+
+      // Accept a swap: exactly two members' turns change, one of them is you, and the
+      // set of turns stays the same (each turn belongs to one member, so they exchanged).
+      function swapsTurns() {
+        return isMember()
+          && changed().hasOnly(['turns'])
+          && turnsChanged().addedKeys().size() == 0 && turnsChanged().removedKeys().size() == 0
+          && turnsChanged().changedKeys().size() == 2
+          && uid() in turnsChanged().changedKeys()
+          && data().turns.values().toSet() == old().turns.values().toSet();
+      }
+
+      // Someone without a turn asked for my month and I agree: they get it and I take a free one.
+      // Saved together with their request being accepted (turnRequest is that request).
+      function givesMyTurn() {
+        return changed().hasOnly(['turns', 'turnRequest']) && old().status == 'waiting' && isMember()
+          && agreesTo(/databases/$(database)/documents/jamiyas/$(jamiyaId)/swapRequests/$(data().turnRequest));
+      }
+      function agreesTo(request) {
+        let ask = get(request).data;
+        let mine = old().turns[uid()];
+        let now = data().turns;
+        return ask.status == 'pending' && getAfter(request).data.status == 'accepted'
+          && ask.toUserIds == [uid()] && ask.toRound == mine && ask.get('fromRound', null) == null
+          && ask.fromUserId in old().memberIds && !(ask.fromUserId in old().get('invitedIds', []))
+          && turnsChanged().addedKeys() == [ask.fromUserId].toSet() && now[ask.fromUserId] == mine
+          && turnsChanged().changedKeys() == [uid()].toSet() && turnsChanged().removedKeys().size() == 0
+          && now[uid()] is int && now[uid()] >= 1 && now[uid()] <= old().memberCount
+          && uniqueTurns();
+      }
+
+      // Automatic start: any member, only on or after the start date, only when full,
+      // without changing a turn someone already chose.
+      function startsOnStartDate() {
+        return isMember()
+          && old().status == 'waiting' && data().status == 'active'
+          && request.time >= old().startDate
+          && old().memberIds.size() == old().memberCount
+          && changed().hasOnly(['status', 'turns', 'currentRound', 'ledgerStart'])
+          && data().get('ledgerStart', 1) == 1
+          && data().currentRound == 1
+          && turnsChanged().changedKeys().size() == 0
+          && turnsChanged().removedKeys().size() == 0
+          && uniqueTurns();
+      }
+
+      // Automatic notices: mark that a reminder, late or debt notice went out.
+      function recordsNoticeSent() {
+        return isMember() && old().status != 'waiting'
+          && changed().hasOnly(['remindedRound', 'lateNoticeRound', 'noticeKey', 'debtNoticeWeek', 'answerReminders'])
+          && (unchanged('remindedRound') || data().remindedRound == old().currentRound)
+          && (unchanged('lateNoticeRound') || data().lateNoticeRound == old().currentRound);
+      }
+
+      // The host before the start; an admin any time (fake or test groups, X3).
+      // Added (31 Dec, Sarah): of the admins, only the super admin deletes.
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || (isSuperAdmin() && adminGroupAction(jamiyaId, old(), old().memberIds, old().get('adminReportId', null))));
+
+      // Host reminders to invited members: one stamp per member, server time only,
+      // at most one every 30 minutes (the notification needs a fresh stamp, see above).
+      match /inviteReminders/{memberId} {
+        function parentJamiya() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        function validStamp() {
+          return parentJamiya().hostId == uid()
+            && parentJamiya().status == 'waiting'
+            && memberId in parentJamiya().get('invitedIds', [])
+            && request.resource.data.keys().hasOnly(['id', 'lastSentAt', 'sentBy'])
+            && request.resource.data.get('id', memberId) == memberId
+            && request.resource.data.lastSentAt == request.time
+            && request.resource.data.sentBy == uid();
+        }
+        allow get: if signedIn() && parentJamiya().hostId == uid();
+        allow list: if false;
+        allow create: if signedIn() && validStamp();
+        allow update: if signedIn() && validStamp()
+          && request.time >= resource.data.lastSentAt + duration.value(30, 'm');
+        allow delete: if false;
+      }
+
+      // Payment and debt reminders sent with "Remind": one stamp per reminded member, server
+      // time only, at most one an hour whoever sends it. (The notification rule doesn't ask for
+      // the stamp: automatic notices use the same kind, and older apps send without one.)
+      match /paymentReminders/{memberId} {
+        function parentJamiya() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        // The host, and whoever's round has come: they are, or were, owed by the others.
+        function hostOrReceiver(jamiya) {
+          return jamiya.hostId == uid()
+            || (uid() in jamiya.memberIds && jamiya.get('turns', {}).get(uid(), 999) <= jamiya.currentRound);
+        }
+        // Owed for this round: its receiver, or whoever covered this member's payment.
+        function isOwed(jamiya, stamp) {
+          return jamiya.turns.get(uid(), -1) == stamp.round
+            || (stamp.get('coverId', null) is string
+                && coveredByMe(jamiya.get('payments', {}).get(stamp.coverId, {}), stamp));
+        }
+        function coveredByMe(p, stamp) {
+          return p.get('kind', '') == 'cover' && p.status == 'confirmed' && p.payerId == uid()
+            && p.memberId == memberId && p.round == stamp.round;
+        }
+        function validStamp() {
+          let jamiya = parentJamiya();
+          let stamp = request.resource.data;
+          return jamiya.status in ['active', 'completed']
+            && uid() in jamiya.memberIds && memberId in jamiya.memberIds
+            && memberId != uid()
+            && stamp.keys().hasOnly(['id', 'lastSentAt', 'sentBy', 'round', 'coverId'])
+            && stamp.id == memberId && stamp.sentBy == uid()
+            && stamp.lastSentAt == request.time
+            && stamp.round is int && stamp.round >= 1 && stamp.round <= jamiya.currentRound
+            && jamiya.turns.get(memberId, -1) != stamp.round
+            && (jamiya.hostId == uid() || isOwed(jamiya, stamp));
+        }
+        // Any member may find that there is no stamp: that's how the app knows this rule is live.
+        allow get: if signedIn() && (hostOrReceiver(parentJamiya())
+          || (resource == null ? uid() in parentJamiya().memberIds : resource.data.sentBy == uid()));
+        allow list: if signedIn() && hostOrReceiver(parentJamiya());
+        allow create: if signedIn() && validStamp();
+        allow update: if signedIn() && validStamp()
+          && request.time >= resource.data.lastSentAt + duration.value(1, 'h');
+        allow delete: if false;
+      }
+
+      // The reference and screenshot of one payment: only the payer, the receiver and the
+      // host see them, and the admin who took an open report about it. Saved together with
+      // the payment, and never changed after.
+      match /paymentProofs/{paymentId} {
+        function proofJamiya() { return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        function proof() { return request.resource.data; }
+        allow get: if signedIn() && (resource.data.payerId == uid() || resource.data.receiverId == uid()
+          || proofJamiya().hostId == uid()
+          || tookPaymentReport(jamiyaId, paymentId, proofJamiya().hostId, resource.data.payerId, resource.data.receiverId));
+        // Added (31 Dec, Sarah): also from a second report.
+        allow get: if isAdmin() && (tookSecondReportBy(resource.data.payerId, jamiyaId, paymentId)
+          || tookSecondReportBy(resource.data.receiverId, jamiyaId, paymentId)
+          || tookSecondReportBy(proofJamiya().hostId, jamiyaId, paymentId));
+        allow list, update, delete: if false;
+        allow create: if signedIn() && savedWithItsPayment();
+        function savedWithItsPayment() {
+          let jamiya = proofJamiya();
+          let p = jamiya.payments[paymentId];
+          return proof().payerId == uid() && proof().id == paymentId
+            && jamiya.paymentEdited == paymentId
+            && p.payerId == uid() && p.receiverId == proof().receiverId
+            && proof().reference is string && proof().reference.size() <= 200
+            && (proof().get('imageBase64', null) == null || proof().imageBase64.size() <= 700000)
+            && (p.method == 'cash'
+                || (proof().reference.size() > 0 && proof().get('imageBase64', null) != null));
+        }
+      }
 
       match /swapRequests/{requestId} {
-        allow read, write: if signedIn()
-          && request.auth.uid in get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data.memberIds;
+        function parentData() { return get(/databases/$(database)/documents/jamiyas/$(jamiyaId)).data; }
+        function memberOfParent() { return uid() in parentData().memberIds; }
+        function newRequest() { return request.resource.data; }
+        allow read: if signedIn() && memberOfParent();
+        // A new request is pending, from me, for the turn I hold now (and, for a direct
+        // request, the turn the other member holds now).
+        allow create: if signedIn() && memberOfParent() && newRequest().fromUserId == uid()
+          && newRequest().status == 'pending'
+          && (asksForTurn(parentData()) || (newRequest().get('fromRound', -1) == parentData().turns.get(uid(), -2)
+          && (!('toRound' in newRequest())
+              || newRequest().toRound == parentData().turns.get(newRequest().toUserIds[0], -2))));
+        // I've joined and have no turn yet: I ask one person for the month they hold now.
+        function asksForTurn(jamiya) {
+          let ask = newRequest();
+          return jamiya.status == 'waiting' && !('fromRound' in ask) && ask.kind == 'direct'
+            && !(uid() in jamiya.turns) && !(uid() in jamiya.get('invitedIds', []))
+            && ask.toUserIds.size() == 1 && ask.toRound == jamiya.turns.get(ask.toUserIds[0], -2);
+        }
+        // Only the people in it answer or cancel it, only while it's pending, and nobody
+        // rewrites who asked whom for which turns.
+        allow update: if signedIn() && memberOfParent()
+          && (resource.data.fromUserId == uid() || uid() in resource.data.toUserIds)
+          && resource.data.status == 'pending'
+          && !changed().hasAny(['fromUserId', 'toUserIds', 'kind', 'fromRound', 'toRound', 'createdAt', 'wantsLater']);
+        allow delete: if signedIn() && resource.data.fromUserId == uid();
       }
     }
 
     // ---------- Lammah ----------
+    // Lammah (rules rewritten 31 Dec): the host runs it, everyone else changes only their own
+    // answers. Anyone may still join at any time before it has happened.
     match /lammahs/{lammahId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && notLimited() && request.resource.data.hostId == request.auth.uid;
-      allow update: if signedIn() && (request.auth.uid in resource.data.participantIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == request.auth.uid;
-    }
+      allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // Join with code shows a preview first; the id is only found through joinCodes/{code}.
+      allow get: if signedIn() && resource.data.stage != 'completed';
+      // Create (L2): the host is me; everyone else in it is only invited (they accept or
+      // decline themselves); nobody has voted yet; the only availability is mine; a
+      // Lammah starts by collecting days. (Older app versions start a place-first one
+      // with the date vote, so that is still allowed.)
+      allow create: if signedIn() && notLimited() && !paused('lammah')
+        && data().hostId == uid()
+        && titleOK() && data().get('adminReportId', null) == null
+        && data().participantIds is list
+        && data().participantIds.size() >= 3 && data().participantIds.size() <= 50
+        && data().participantIds.size() == data().invitedIds.size() + 1
+        && data().participantIds.toSet() == data().invitedIds.toSet().union([uid()].toSet())
+        && !(uid() in data().invitedIds)
+        && data().availability.keys().hasOnly([uid()])
+        && data().dateVotes.size() == 0
+        && data().venueVotes.size() == 0
+        && data().get('confirmedDate', null) == null && data().get('finalisedAt', null) == null
+        && ((data().approach in ['dateFirst', 'placeFirst'] && data().stage == 'collectingAvailability')
+            || (data().approach == 'placeFirst' && data().stage == 'dateVote'));
+      allow update: if signedIn() && unchanged('adminReportId') && lammahStillOpen() && (
+        uid() == old().hostId ? (hostChanges() || handsOver())
+        : !(uid() in old().participantIds) ? joinsWithCode()
+        : !(uid() in data().participantIds) ? leaves(data(), old(), changed(), uid())
+        : uid() in old().get('invitedIds', []) ? acceptsInvite()
+        : memberAnswers(data(), old(), changed(), uid()));
+      allow update: if adminGroupAction(lammahId, old(), old().participantIds, data().get('adminReportId', null))
+        && (unchanged('title') || titleOK());
+      // Added (31 Dec, Sarah): the host can't delete one an admin closed, and of the admins only
+      // the super admin deletes.
+      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId) && !closedByAdmin()) || (isSuperAdmin() && adminGroupAction(lammahId, old(), old().participantIds, old().get('adminReportId', null))));
 
+      // ----- Added (31 Dec, Sarah): a closed Lammah -----
+      // An admin closing it saves closedByAdminAt. One closed before that field existed has no
+      // mark, so it works as before.
+      function closedByAdmin() { return 'closedByAdminAt' in resource.data; }
+      // Once an admin closed it, nothing in it changes any more: nobody leaves, removes people
+      // or edits it, and nobody but an admin adds or takes off the mark. Someone still invited
+      // can always decline. (Kept short: Firebase allows 1,000 steps per request.)
+      function lammahStillOpen() {
+        return 'closedByAdminAt' in resource.data
+          ? (uid() in resource.data.get('invitedIds', []) && !(uid() in request.resource.data.participantIds))
+          : !('closedByAdminAt' in request.resource.data);
+      }
+
+      // ----- small helpers -----
+      function data() { return request.resource.data; }
+      function old() { return resource.data; }
+      function ids(d, field) { return d.get(field, []).toSet(); }
+      // People who have accepted.
+      function joined(d) { return d.participantIds.toSet().difference(ids(d, 'invitedIds')); }
+      function titleOK() { return validGroupTitle(data().title); }
+      function notUnderReview() { return !exists(/databases/$(database)/documents/groupReviews/$(lammahId)); }
+      function mapChange(field) { return data().get(field, {}).diff(old().get(field, {})); }
+      // Below, `now` and `was` are the Lammah after and before, `c` the fields that change and
+      // `me` my id. They are passed along because Firebase allows only 1,000 steps per request.
+      // A list where at most my own id was added or taken out.
+      function onlyMeIn(now, was, me) { return now == was || now.removeAll([me]) == was.removeAll([me]); }
+      // A list where at most my own id was taken out.
+      function onlyMeOut(now, was, me) { return now == was || now == was.removeAll([me]); }
+      // A map (person → answer) where only my own answer changed.
+      function onlyMyAnswer(now, was, me) { return now.diff(was).affectedKeys().hasOnly([me]); }
+      // The host may clear answers (a new vote, someone removed) but never answers for others.
+      function noAnswersForOthers(field) {
+        return unchanged(field)
+          || mapChange(field).addedKeys().union(mapChange(field).changedKeys()).hasOnly([uid()]);
+      }
+
+      // ----- joining -----
+      // Join with code: add ONLY yourself to participantIds, before it has happened.
+      function joinsWithCode() {
+        return notLimited() && !paused('lammah') && notUnderReview()
+          && old().stage != 'completed'
+          && changed().hasOnly(['participantIds'])
+          && data().participantIds.toSet().difference(old().participantIds.toSet()) == [uid()].toSet()
+          && old().participantIds.toSet().difference(data().participantIds.toSet()).size() == 0
+          && data().participantIds.size() == old().participantIds.size() + 1
+          && data().participantIds.size() <= 50;
+      }
+      // Accepting: only my own id leaves invitedIds. A restricted account can't (declining still works).
+      function acceptsInvite() {
+        return notLimited() && !paused('lammah') && notUnderReview()
+          && changed().hasOnly(['invitedIds'])
+          && data().invitedIds == old().invitedIds.removeAll([uid()])
+          && old().stage != 'completed'; // Added (31 Dec, Sarah): not once it's closed or over
+      }
+
+      // ----- the host -----
+      function hostChanges() {
+        return data().hostId == uid() && uid() in joined(data())
+          && !changed().hasAny(['joinCode', 'approach', 'createdAt', 'id'])
+          && (unchanged('title') || titleOK())
+          && (unchanged('stage') || (old().stage != 'completed'
+              && data().stage in ['collectingAvailability', 'dateVote', 'venueVote', 'confirmed', 'completed']))
+          && (!changed().hasAny(['participantIds', 'invitedIds']) || invitesOrRemoves())
+          && noAnswersForOthers('dateVotes') && noAnswersForOthers('timeVotes')
+          && noAnswersForOthers('venueVotes') && noAnswersForOthers('attendance')
+          && noAnswersForOthers('childrenCount')
+          // Taking a day off also takes it out of people's free days, so those may change.
+          && (unchanged('availability') || mapChange('availability').addedKeys().hasOnly([uid()]));
+      }
+      // New people are only invited, and nobody is made to accept: whoever leaves invitedIds is out.
+      function invitesOrRemoves() {
+        let added = data().participantIds.toSet().difference(old().participantIds.toSet());
+        let invited = ids(data(), 'invitedIds');
+        return data().participantIds.size() <= 50
+          && invited.difference(ids(old(), 'invitedIds')) == added
+          && data().participantIds.toSet().hasAll(invited)
+          && !data().participantIds.toSet().hasAny(ids(old(), 'invitedIds').difference(invited));
+      }
+      // Before leaving, the host hands it to someone who has joined.
+      function handsOver() {
+        return changed().hasOnly(['hostId']) && data().hostId != uid() && data().hostId in joined(old());
+      }
+
+      // ----- a member's own answers -----
+      function memberAnswers(now, was, c, me) {
+        return 'optionalCosts' in c
+            ? (c.hasOnly(['optionalCosts']) && onlyMeInCosts(now.optionalCosts, was.optionalCosts, [me]))
+          : was.stage == 'collectingAvailability' ? sharesDays(now, was, c, me)
+          : was.stage == 'dateVote' && !('stayingIds' in c) ? votesOnDate(now, was, c, me)
+          : 'venues' in c ? suggestsPlace(now, was, c, me)
+          : was.stage == 'venueVote' && !('stayingIds' in c) ? votesOnPlace(now, was, c, me)
+          : (staysDespiteDate(now, was, c, me) || saysChildren(now, was, c, me));
+      }
+      // The fields that hold a result, and the lists that are cleared once there is one.
+      function resultFields() {
+        return ['stage', 'confirmedDate', 'confirmedParts', 'dateVoteClosed', 'timeVoteDay', 'confirmedVenueId',
+                'revoteIds', 'revoteDays', 'revoteVenueIds', 'passedOverIds'];
+      }
+      function sharesDays(now, was, c, me) {
+        return c.hasOnly(['availability', 'movedOnWithoutIds', 'staleAvailabilityIds', 'unavailableIds',
+                          'skippedIds'].concat(resultFields()))
+          && onlyMyAnswer(now.availability, was.availability, me) && me in now.availability
+          && onlyMeOut(now.get('movedOnWithoutIds', []), was.get('movedOnWithoutIds', []), me)
+          && onlyMeOut(now.get('staleAvailabilityIds', []), was.get('staleAvailabilityIds', []), me)
+          && onlyMeIn(now.get('unavailableIds', []), was.get('unavailableIds', []), me)
+          && onlyMeIn(now.get('skippedIds', []), was.get('skippedIds', []), me)
+          && resultOK(now, was, c, me);
+      }
+      // Also when someone joins and the vote was only waiting for them to do so.
+      function votesOnDate(now, was, c, me) {
+        return was.get('dateVoteClosed', false) != true
+          && c.hasOnly(['dateVotes', 'timeVotes'].concat(resultFields()))
+          && (!('dateVotes' in c) || (onlyMyAnswer(now.dateVotes, was.dateVotes, me)
+                                      && now.dateVotes[me] in was.candidateDates))
+          && (!('timeVotes' in c) || (onlyMyAnswer(now.timeVotes, was.get('timeVotes', {}), me)
+                                      && now.timeVotes[me] in ['morning', 'dhuhr', 'asr', 'maghrib', 'isha']))
+          && resultOK(now, was, c, me);
+      }
+      function votesOnPlace(now, was, c, me) {
+        return was.get('venueVoteOpen', false) == true
+          && c.hasOnly(['venueVotes', 'venueSkippedIds'].concat(resultFields()))
+          && onlyMyAnswer(now.venueVotes, was.venueVotes, me)
+          && onlyMeIn(now.get('venueSkippedIds', []), was.get('venueSkippedIds', []), me)
+          && resultOK(now, was, c, me);
+      }
+      // One more place at the end of the list, in my name, while the vote is open.
+      function suggestsPlace(now, was, c, me) {
+        let count = was.venues.size();
+        return was.stage == 'venueVote' && was.get('venueVoteOpen', false) == true
+          && was.approach == 'dateFirst' && c.hasOnly(['venues'])
+          && count < 8 && now.venues.size() == count + 1
+          && (count == 0 || now.venues[0:count] == was.venues)
+          && now.venues[count].suggestedBy == me;
+      }
+      function staysDespiteDate(now, was, c, me) {
+        return c.hasOnly(['stayingIds', 'unavailableIds'])
+          && onlyMeIn(now.get('stayingIds', []), was.get('stayingIds', []), me)
+          && onlyMeOut(now.get('unavailableIds', []), was.get('unavailableIds', []), me);
+      }
+      function saysChildren(now, was, c, me) {
+        return was.stage == 'confirmed' && c.hasOnly(['attendance', 'childrenCount'])
+          && onlyMyAnswer(now.attendance, was.get('attendance', {}), me)
+          && onlyMyAnswer(now.childrenCount, was.childrenCount, me)
+          && now.attendance[me] == true
+          && now.childrenCount[me] is int && now.childrenCount[me] >= 0 && now.childrenCount[me] <= 10
+          // Fixed once the host confirmed everything, except for someone who hadn't answered.
+          && (was.get('finalisedAt', null) == null || !(me in was.get('attendance', {})));
+      }
+      // The same extras (12 at most), with only my own id in or out of the people who chose them.
+      function onlyMeInCosts(now, was, mine) {
+        let n = was.size();
+        return now.size() == n && n <= 12 && onlyMeInCost(now[0], was[0], mine)
+          && (n < 2 || (onlyMeInCost(now[1], was[1], mine)
+          && (n < 3 || (onlyMeInCost(now[2], was[2], mine)
+          && (n < 4 || (onlyMeInCost(now[3], was[3], mine)
+          && (n < 5 || (costsFrom4(now, was, mine, n)))))))));
+      }
+      function costsFrom4(now, was, mine, n) {
+        return onlyMeInCost(now[4], was[4], mine)
+          && (n < 6 || (onlyMeInCost(now[5], was[5], mine)
+          && (n < 7 || (onlyMeInCost(now[6], was[6], mine)
+          && (n < 8 || (onlyMeInCost(now[7], was[7], mine)
+          && (n < 9 || costsFrom8(now, was, mine, n))))))));
+      }
+      function costsFrom8(now, was, mine, n) {
+        return onlyMeInCost(now[8], was[8], mine)
+          && (n < 10 || (onlyMeInCost(now[9], was[9], mine)
+          && (n < 11 || (onlyMeInCost(now[10], was[10], mine)
+          && (n < 12 || onlyMeInCost(now[11], was[11], mine))))));
+      }
+      function onlyMeInCost(now, was, mine) {
+        return now == was || (now.diff(was).affectedKeys().hasOnly(['optedIn'])
+                              && now.optedIn.removeAll(mine) == was.optedIn.removeAll(mine));
+      }
+
+      // ----- leaving (or declining) -----
+      // I take out myself and my own answers, nobody else's. The host hands over first.
+      function leaves(now, was, c, me) {
+        return c.hasOnly(['participantIds', 'invitedIds', 'availability', 'dateVotes', 'timeVotes', 'venueVotes',
+                          'venueSkippedIds', 'childrenCount', 'attendance', 'unavailableIds', 'skippedIds',
+                          'staleAvailabilityIds', 'stayingIds', 'movedOnWithoutIds', 'optionalCosts']
+                          .concat(resultFields()))
+          && now.participantIds == was.participantIds.removeAll([me])
+          && answerGone('availability', now, was, c, me) && answerGone('dateVotes', now, was, c, me)
+          && answerGone('timeVotes', now, was, c, me) && answerGone('venueVotes', now, was, c, me)
+          && answerGone('childrenCount', now, was, c, me) && answerGone('attendance', now, was, c, me)
+          && idGone('invitedIds', now, was, c, me) && idGone('venueSkippedIds', now, was, c, me)
+          && idGone('unavailableIds', now, was, c, me) && idGone('skippedIds', now, was, c, me)
+          && idGone('staleAvailabilityIds', now, was, c, me) && idGone('stayingIds', now, was, c, me)
+          && idGone('movedOnWithoutIds', now, was, c, me)
+          && (!('optionalCosts' in c) || onlyMeInCosts(now.optionalCosts, was.optionalCosts, [me]))
+          && resultOK(now, was, c, me);
+      }
+      function answerGone(field, now, was, c, me) {
+        return field in c ? (!(me in now[field]) && now[field].diff(was[field]).affectedKeys().hasOnly([me]))
+          : !(me in was.get(field, {}));
+      }
+      function idGone(field, now, was, c, me) {
+        return !(field in c) || now.get(field, []) == was[field].removeAll([me]);
+      }
+
+      // ----- what the app decides by itself -----
+      // The last answer (or someone leaving) settles the date or the place, on that person's
+      // phone. Only once at most one person is left to answer, and only for a day or place that
+      // was really offered. (The rules can't count votes, so which one won stays an app check.)
+      function resultOK(now, was, c, me) {
+        return !c.hasAny(['stage', 'confirmedDate', 'confirmedParts', 'dateVoteClosed', 'timeVoteDay',
+                          'confirmedVenueId', 'revoteDays', 'revoteVenueIds'])
+          ? (onlyMeOut(now.get('revoteIds', []), was.get('revoteIds', []), me)
+              && onlyMeOut(now.get('passedOverIds', []), was.get('passedOverIds', []), me))
+          : ((now.get('goingWithoutInvited', false) == true || now.get('invitedIds', []).size() == 0)
+              && (!('revoteIds' in now) || onlyMeOut(now.revoteIds, was.get('revoteIds', []), me))
+              && (!('passedOverIds' in now) || onlyMeOut(now.passedOverIds, was.get('passedOverIds', []), me))
+              && !('revoteDays' in c && 'revoteDays' in now) && !('revoteVenueIds' in c && 'revoteVenueIds' in now)
+              && (was.stage == 'collectingAvailability' ? daysSettleDate(now, was, c)
+                  : was.stage == 'dateVote' ? votesSettleDate(now, was, c, me)
+                  : was.stage == 'venueVote' && votesSettlePlace(now, was, c, me)));
+      }
+      function stageAfterDate(was) { return was.get('confirmedVenueId', null) == null ? 'venueVote' : 'confirmed'; }
+      // Everyone shared their days and one day suits them all.
+      function daysSettleDate(now, was, c) {
+        let passed = ids(was, 'passedOverIds');
+        return !c.hasAny(['confirmedVenueId', 'timeVoteDay'])
+          && now.stage == stageAfterDate(was) && now.dateVoteClosed == true
+          && now.confirmedDate in was.candidateDates
+          && now.get('unavailableIds', []).size() == 0
+          && ids(now, 'staleAvailabilityIds').difference(passed).size() == 0
+          && joined(now).difference(now.availability.keys().toSet()).difference(passed).size() == 0;
+      }
+      // Still to vote, out of `people`. Someone asked to choose again counts until they do.
+      function waiting(people, answered, now, was, me) {
+        return people.difference(ids(now, 'skippedIds')).difference(ids(was, 'passedOverIds'))
+          .difference(answered.difference(ids(was, 'revoteIds').difference([me].toSet())));
+      }
+      function votesSettleDate(now, was, c, me) {
+        let onTime = was.get('timeVoteDay', null) != null;
+        let votes = now.get(onTime ? 'timeVotes' : 'dateVotes', {});
+        let all = joined(now).difference(ids(now, 'unavailableIds'));
+        // Place first: the host offered the day, so the group votes on the time.
+        let people = onTime && was.approach == 'placeFirst' ? all.difference([was.hostId].toSet()) : all;
+        let left = waiting(people, votes.keys().toSet(), now, was, me).size();
+        return !('confirmedVenueId' in c) && now.dateVoteClosed == true
+          && (!('stage' in c)
+              // A tie: the vote only closes, and the host chooses.
+              ? (left == 0 && !c.hasAny(['confirmedDate', 'confirmedParts', 'timeVoteDay']))
+              : (left <= 1 && now.stage == stageAfterDate(was)
+                  && (onTime
+                      ? (now.confirmedDate == was.timeVoteDay && !('timeVoteDay' in now)
+                          && now.confirmedParts.size() == 1 && now.confirmedParts[0] in votes.values())
+                      : (now.confirmedDate in votes.values() && now.confirmedDate in was.candidateDates))));
+      }
+      function votesSettlePlace(now, was, c, me) {
+        let answered = now.venueVotes.keys().toSet().union(ids(now, 'venueSkippedIds'));
+        return !c.hasAny(['confirmedDate', 'confirmedParts', 'dateVoteClosed', 'timeVoteDay'])
+          && was.get('venueVoteOpen', false) == true
+          && now.stage == 'confirmed'
+          && now.confirmedVenueId in now.venueVotes.values()
+          && isPlace(now.confirmedVenueId, was.venues, was.venues.size())
+          && waiting(joined(now), answered, now, was, me).size() <= 1;
+      }
+      // One of the places in the vote (8 at most).
+      function isPlace(id, places, n) {
+        return places[0].id == id || (n > 1 && places[1].id == id) || (n > 2 && places[2].id == id)
+          || (n > 3 && places[3].id == id) || (n > 4 && places[4].id == id) || (n > 5 && places[5].id == id)
+          || (n > 6 && places[6].id == id) || (n > 7 && places[7].id == id);
+      }
+    }
     // ---------- Qattah ----------
-    match /qattahs/{qattahId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && notLimited() && request.resource.data.hostId == request.auth.uid;
-      allow update: if signedIn() && (request.auth.uid in resource.data.participantIds || isAdmin());
-      allow delete: if signedIn() && resource.data.hostId == request.auth.uid;
+    // Joining with a code (Q-7K2Q9): only where a new person doesn't change what others owe.
+    // That's the two collections, and a receipt where everyone picks their items.
+    function supportsCode(q) {
+      return q.get('linkedLammahId', null) == null
+        && (q.kind in ['target', 'flexible']
+            || (q.kind == 'itemised' && (q.get('shares', {}).size() == 0 || q.get('picks', {}).size() > 0)));
+    }
+    function codeFieldOK(q) {
+      return q.get('joinCode', null) == null
+        || (supportsCode(q) && q.joinCode is string && q.joinCode.matches('^Q-[A-Z2-9]{5}$'));
+    }
+    // The host of an older Qattah gives it a code once. It never changes after that.
+    function joinCodeKept() {
+      return unchanged('joinCode')
+        || (resource.data.get('joinCode', null) == null && resource.data.status == 'open'
+            && codeFieldOK(request.resource.data));
+    }
+    // An entry in joinCodes for a Qattah: only its host's, and only for the code it really has.
+    function qattahCodeOK(code) {
+      return request.resource.data.get('module', '') != 'qattah'
+        || isCodeOf(getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId)).data, code);
+    }
+    function isCodeOf(q, code) {
+      return q.hostId == uid() && supportsCode(q) && q.get('joinCode', '').replace('-', '') == code;
+    }
+    // Open to new people: whoever has the code sees the preview and can join.
+    function openToCode(q) {
+      return q.status == 'open' && q.get('joinCode', null) != null && supportsCode(q);
+    }
+    // Only my own id is added: nobody's items, shares or payments change.
+    function joinsQattahWithCode(qattahId) {
+      let before = resource.data.participantIds;
+      let after = request.resource.data.participantIds;
+      return notLimited() && !paused('qattah') && openToCode(resource.data)
+        && changed().hasOnly(['participantIds']) && after is list
+        && !(uid() in before) && uid() in after
+        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before)
+        && !exists(/databases/$(database)/documents/groupReviews/$(qattahId));
     }
 
-    // ---------- Join requests ----------
+    // Amounts are whole fils. Payments are simulated, but the records must stay honest:
+    // a member's `paid` only goes up together with a receipt (payments/{id}) saved in the
+    // same transaction, for exactly that amount. Only the host closes it or marks cash.
+    function qattahKinds() { return ['equal', 'custom', 'target', 'flexible', 'itemised']; }
+    function qattahStatuses() { return ['open', 'closed', 'voting', 'finalised']; }
+    function paidBefore(person) { return resource.data.get('paid', {}).get(person, 0); }
+    function paidAfter(person) { return request.resource.data.get('paid', {}).get(person, 0); }
+
+    // A new Qattah: hosted and joined by the creator, open, only the host's own share paid.
+    // (The rules can't add up a map, so "shares add up to the total" stays an app check.)
+    function qattahIsNew() {
+      let q = request.resource.data;
+      return q.hostId == uid()
+        && q.participantIds is list && uid() in q.participantIds && q.participantIds.size() <= 50
+        && q.kind in qattahKinds() && q.status == 'open'
+        && validGroupTitle(q.title) && q.get('adminReportId', null) == null
+        && q.get('total', 0) is int && q.get('total', 0) >= 0 && q.get('total', 0) <= 10000000
+        && (q.get('target', null) == null || (q.target is int && q.target <= 10000000))
+        && q.get('shares', {}).keys().hasOnly(q.participantIds)
+        && q.get('paid', {}).keys().hasOnly([uid()])
+        && q.get('paid', {}).get(uid(), 0) <= q.get('shares', {}).get(uid(), 0)
+        && q.get('claims', {}).keys().hasOnly([uid()])
+        && q.get('items', []).size() <= 200
+        && q.get('extras', 0) is int && q.get('extras', 0) >= 0
+        && q.get('discount', 0) is int && q.get('discount', 0) >= 0
+        && q.get('includedVat', 0) is int && q.get('includedVat', 0) >= 0
+        && q.get('picks', {}).size() == 0
+        && q.get('closeApprovals', []).size() == 0
+        && q.get('leftIds', []).size() == 0 && q.get('hiddenAmountIds', []).size() == 0
+        && invitationsAreNew(q) && codeFieldOK(q)
+        // Payments, reminders and close requests come after creation.
+        && (q.get('payments', null) == null || q.payments == {})
+        && q.get('paymentEdited', null) == null
+        && q.get('closeRequestedAt', null) == null && q.get('lastRemindedAt', null) == null
+        && !('lastPaymentId' in q);
+    }
+
+    // Collections are voluntary: everyone except the host is invited and answers first.
+    // (Empty is allowed too: splits, and app versions from before invitations.)
+    function invitationsAreNew(q) {
+      return q.get('invitedIds', []) is list
+        && (q.get('invitedIds', []).size() == 0
+            || (q.kind in ['target', 'flexible']
+                && q.invitedIds.toSet() == q.participantIds.toSet().difference([uid()].toSet())));
+    }
+
+    // A receipt (itemised) where each person chooses what they had and pays for it.
+    // (Older receipts the host finalised have shares but no picks: they work like a split.)
+    function isPicking() {
+      return resource.data.kind == 'itemised'
+        && (resource.data.get('shares', {}).size() == 0 || resource.data.get('picks', {}).size() > 0);
+    }
+
+    // Set at creation, never changed afterwards (by anyone).
+    function qattahFixedKept() {
+      return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'invitedIds', 'linkedLammahId', 'createdAt',
+                                'total', 'items', 'extras', 'discount', 'includedVat', 'claims',
+                                'leftIds', 'hiddenAmountIds'])
+        && joinCodeKept()
+        && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
+    }
+
+    // Until anyone else has paid, the host can add and remove people. An equal or custom
+    // split gets new shares; people added to a collection are invited, and only they
+    // themselves can accept. (That the shares add up to the total stays an app check.)
+    function hostEditsPeople() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return uid() == before.hostId && before.status == 'open'
+        && changed().hasAny(['participantIds', 'leftIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds', 'picks'])
+        && before.get('linkedLammahId', null) == null
+        && before.get('paid', {}).keys().hasOnly([uid()])
+        && after.participantIds is list && uid() in after.participantIds
+        && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
+        && after.participantIds.toSet().size() == after.participantIds.size()
+        && (before.kind in ['equal', 'custom'] ? newSharesOK() : unchanged('paid'))
+        && (before.kind == 'itemised' ? ((unchanged('picks') && unchanged('shares')) // older app versions
+                                         || (isPicking() && freesItemsOfRemoved('picks') && freesItemsOfRemoved('shares')))
+            : (unchanged('picks') && (before.kind in ['equal', 'custom'] || unchanged('shares'))))
+        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')));
+    }
+    // A receipt: what someone removed had chosen (and not paid) is free again, or nobody
+    // could pay for it. Nobody else's items or share change.
+    function freesItemsOfRemoved(field) {
+      let people = request.resource.data.participantIds;
+      let after = request.resource.data.get(field, {});
+      let change = after.diff(resource.data.get(field, {}));
+      return after.keys().hasOnly(people)
+        && change.affectedKeys() == change.removedKeys() && !change.removedKeys().hasAny(people);
+    }
+    function newSharesOK() {
+      let after = request.resource.data;
+      return after.get('shares', {}).keys().toSet() == after.participantIds.toSet()
+        && after.get('paid', {}).keys().hasOnly([uid()])
+        && paidAfter(uid()) <= after.shares[uid()];
+    }
+    // Still invited: whoever was and stays, plus everyone just added, and those who had left
+    // and are added again (they must accept again).
+    function newInvitesOK() {
+      let people = request.resource.data.participantIds.toSet();
+      let left = resource.data.get('leftIds', []).toSet();
+      let stillLeft = request.resource.data.get('leftIds', []).toSet();
+      return left.hasAll(stillLeft)
+        && request.resource.data.get('invitedIds', []).toSet()
+        == resource.data.get('invitedIds', []).toSet().intersection(people)
+             .union(people.difference(resource.data.participantIds.toSet()))
+             .union(left.difference(stillLeft));
+    }
+
+    // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
+    // account can't (it would be joining a new group); declining still works.
+    function acceptsQattahInvite(qattahId) {
+      return resource.data.status == 'open' && changed().hasOnly(['invitedIds'])
+        && onlyILeave('invitedIds') && notLimited() && !paused('qattah')
+        && !exists(/databases/$(database)/documents/groupReviews/$(qattahId));
+    }
+    // Decline: I leave both lists.
+    function declinesQattahInvite() {
+      return uid() != resource.data.hostId
+        && changed().hasOnly(['invitedIds', 'participantIds'])
+        && onlyILeave('invitedIds') && onlyILeave('participantIds');
+    }
+    function onlyILeave(field) {
+      let before = resource.data.get(field, []).toSet();
+      let after = request.resource.data.get(field, []).toSet();
+      return before.difference(after) == [uid()].toSet() && after.difference(before).size() == 0;
+    }
+
+    // In a map of person → value, only my own entry changed.
+    function onlyMine(field) {
+      return request.resource.data.get(field, {}).diff(resource.data.get(field, {})).affectedKeys().hasOnly([uid()]);
+    }
+    // A choice on a receipt: only my entries, and my share is exactly what I have paid.
+    // (The rules can't add up the items, so "enough is left" and the price are app checks.)
+    function choosesOwnItems() {
+      return onlyMine('picks') && onlyMine('shares') && onlyMine('paid')
+        && paidAfter(uid()) == request.resource.data.get('shares', {}).get(uid(), 0)
+        && paidAfter(uid()) <= resource.data.total;
+    }
+
+    // A member keeps the items they chose on a receipt ("Confirm your items") before they pay,
+    // so nobody else, the host included, can pick the same ones meanwhile. Only their own
+    // `picks` and `shares` change, nothing is paid, and the share is never below what they
+    // already paid. (The rules can't add up the items, so the price stays an app check.)
+    // The host's own items are saved with "Confirm your items" through hostManages.
+    function reservesItems() {
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return isPicking() && resource.data.status == 'open'
+        && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', []))
+        && changed().hasOnly(['picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && mine > 0 && mine >= paidBefore(uid()) && mine <= resource.data.total;
+    }
+
+    // The host: close it, mark a cash payment (and undo it), while it is open. A closed
+    // Qattah keeps its records: no reopening, no changes to `paid`.
+    function hostManages() {
+      return uid() == resource.data.hostId
+        && qattahFixedKept()
+        && request.resource.data.status in qattahStatuses()
+        // On a receipt members pay for their own items; the host only confirms theirs.
+        && (!isPicking() || !changed().hasAny(['shares', 'picks', 'paid']) || choosesOwnItems())
+        && request.resource.data.get('paid', {}).keys().hasOnly(resource.data.participantIds)
+        && (resource.data.status == 'open' || (unchanged('status') && unchanged('paid')))
+        && (unchanged('paid') || isPicking() || hostMarksCash())
+        && (unchanged('lastPaymentId') || savesNewCashReceipt())
+        && unchanged('closeApprovals') // people agree for themselves
+        && !changed().hasAny(['payments', 'paymentEdited']) // hosts answer payments, never edit them
+        && (unchanged('status') || closeAllowed())
+        && reminderStampOK();
+    }
+
+    // Marking cash (and undoing it) is only for splits, one person at a time: in a collection
+    // `paid` always comes with a receipt. The newest receipt still counts: a payment that was
+    // confirmed can't be wiped as if it was an undo.
+    // (The rules can't look up who changed, so "not above their share" stays an app check.)
+    function hostMarksCash() {
+      let who = request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys();
+      return !(resource.data.kind in ['target', 'flexible'])
+        && who.size() == 1 && who.hasOnly(resource.data.get('shares', {}).keys())
+        && (resource.data.get('lastPaymentId', null) == null || keepsLastReceipt(resource.data.lastPaymentId));
+    }
+    function keepsLastReceipt(receiptId) {
+      let path = /databases/$(database)/documents/payments/$(receiptId);
+      return !exists(path) || get(path).data.payerId == resource.data.hostId
+        || paidAfter(get(path).data.payerId) >= get(path).data.amount
+        || paidBefore(get(path).data.payerId) < get(path).data.amount; // not a receipt of what's here
+    }
+    // `paid` and the member's cash receipt saved together (isCashReceipt checks the amount).
+    function savesNewCashReceipt() {
+      let id = request.resource.data.get('lastPaymentId', null);
+      return !unchanged('paid') && id is string && id.size() > 0
+        && !exists(/databases/$(database)/documents/payments/$(id))
+        && existsAfter(/databases/$(database)/documents/payments/$(id));
+    }
+
+    // Once someone has paid, the host can only close it if everyone who paid agreed, or
+    // everything is paid. (The rules can't add up a map or the items, so for a target, a
+    // receipt, or a split where someone owes 0, "everything is paid" stays an app check.)
+    // A flexible collection has no goal, so the host ends it without asking.
+    function closeAllowed() {
+      let q = resource.data;
+      let shares = q.get('shares', {});
+      let payers = q.get('paid', {}).keys().toSet().difference([q.hostId].toSet());
+      return payers.difference(q.get('closeApprovals', []).toSet()).size() == 0
+        || q.kind in ['flexible', 'target', 'itemised']
+        || (shares.size() > 0
+            && (shares.keys().toSet().difference(q.get('paid', {}).keys().toSet()).size() == 0
+                || 0 in shares.values()));
+    }
+
+    // Someone who paid answers the host's request to close: yes adds only their own id,
+    // no removes the request (and everyone's yes). The last yes also closes it.
+    function memberAnswersClose() {
+      let before = resource.data.get('closeApprovals', []);
+      let after = request.resource.data.get('closeApprovals', []);
+      return resource.data.status == 'open'
+        && uid() != resource.data.hostId && paidBefore(uid()) > 0
+        && resource.data.get('closeRequestedAt', null) != null
+        && after is list
+        && ((changed().hasOnly(['closeApprovals', 'status']) && (unchanged('status') || lastYesCloses())
+             && after.hasAll(before) && after.size() == before.size() + 1
+             && after.toSet().difference(before.toSet()) == [uid()].toSet())
+            || (changed().hasOnly(['closeApprovals', 'closeRequestedAt']) && after.size() == 0
+                && request.resource.data.get('closeRequestedAt', null) == null));
+    }
+
+    // Everyone who paid has now agreed (this answer included). Flexible ones never ask.
+    function lastYesCloses() {
+      let q = resource.data;
+      return request.resource.data.status == 'closed' && q.kind != 'flexible'
+        && q.get('paid', {}).keys().toSet().difference([q.hostId].toSet())
+             .difference(request.resource.data.closeApprovals.toSet())
+             .difference(q.get('leftIds', []).toSet()).size() == 0;
+    }
+
+    // "Remind unpaid": the time stamp is the server's clock, at most once an hour.
+    function reminderStampOK() {
+      return !('lastRemindedAt' in changed())
+        || (request.resource.data.lastRemindedAt == request.time
+            && (!('lastRemindedAt' in resource.data)
+                || request.time > resource.data.lastRemindedAt + duration.value(1, 'h')));
+    }
+
+    // A member pays: only their own `paid` goes up (never above their share), and the
+    // receipt named in `lastPaymentId` is saved in the same transaction for that amount.
+    function memberPays(qattahId) {
+      let receiptId = request.resource.data.get('lastPaymentId', '');
+      return resource.data.status == 'open'
+        && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
+        && onlyMine('paid')
+        && paidAfter(uid()) > paidBefore(uid())
+        && !(uid() in resource.data.get('leftIds', []))
+        && (isPicking()
+            ? changed().hasOnly(['paid', 'lastPaymentId', 'picks', 'shares']) && choosesOwnItems()
+              && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+            : changed().hasOnly(['paid', 'lastPaymentId'])
+              && (!(uid() in resource.data.get('shares', {})) || paidAfter(uid()) <= resource.data.shares[uid()]))
+        && receiptId is string && receiptId.size() > 0
+        && receiptMatches(receiptId, qattahId);
+    }
+    function receiptMatches(receiptId, qattahId) {
+      let path = /databases/$(database)/documents/payments/$(receiptId);
+      return !exists(path) && existsAfter(path)
+        && getAfter(path).data.payerId == uid()
+        && getAfter(path).data.get('module', '') == 'qattah'
+        && getAfter(path).data.groupId == qattahId
+        && getAfter(path).data.amount == paidAfter(uid()) - paidBefore(uid());
+    }
+    // Only my own id goes into this list, or out of it (the undo). Nothing else changes.
+    function onlyITurn(field) {
+      let before = resource.data.get(field, []);
+      let after = request.resource.data.get(field, []);
+      return changed().hasOnly([field]) && after is list && after.size() <= before.size() + 1
+        && after.toSet().difference(before.toSet())
+             .union(before.toSet().difference(after.toSet())) == [uid()].toSet();
+    }
+    // Anyone in it can remove it from their own list, and put it back.
+    function memberHides() { return onlyITurn('hiddenFor'); }
+    // Someone who joined a collection leaves it while it's open, or undoes that. They stay in
+    // `participantIds`, so what they gave and its records are untouched.
+    function memberLeaves() {
+      return joinedCollection() && onlyITurn('leftIds')
+        && (resource.data.status == 'open' || uid() in resource.data.get('leftIds', []));
+    }
+    // They hide their own amount from the list of participants, or show it again.
+    function memberHidesAmount() { return joinedCollection() && onlyITurn('hiddenAmountIds'); }
+    function joinedCollection() {
+      return resource.data.kind in ['target', 'flexible'] && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', []));
+    }
+    // Votes (flexible collections, not built yet) will need their own member rule here,
+    // e.g. a member changing only `votes.<their id>`.
+
+    // ----- Payments the host checks (equal / custom / target / flexible) -----
+    // Like a Jam'iya payment: a member records what they paid outside Benah. It waits in the
+    // Qattah's `payments` map and only counts (`paid` goes up) when the HOST says they got it.
+    // Nothing here replaces the rules above: they stay for receipts, hosts and older app builds.
+    function qattahProofPath(qattahId, id) {
+      return /databases/$(database)/documents/qattahs/$(qattahId)/paymentProofs/$(id);
+    }
+
+    // A member records a payment: exactly one new entry in `payments`, sent and unanswered.
+    // BenefitPay and bank transfers need their proof saved in the same write. Never more than
+    // what the member still owes (a split). The host has nobody to confirm for them.
+    function sendsQattahPayment(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let before = resource.data.get('payments', {});
+      return resource.data.status == 'open'
+        && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
+        && (isPicking() ? recordsPickedPayment() : changed().hasOnly(['payments', 'paymentEdited']))
+        && !(uid() in resource.data.get('leftIds', []))
+        && id is string && id.size() > 0 && !(id in before)
+        && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
+        && validQattahPayment(request.resource.data.payments[id], id, qattahId);
+    }
+    // On a receipt the member's choice is saved with the payment (only their own `picks` and
+    // `shares`, nothing paid yet). The payment is then exactly what the choice still costs.
+    // (The rules can't add up the items, so "enough is left" and the price stay app checks.)
+    function recordsPickedPayment() {
+      let id = request.resource.data.get('paymentEdited', '');
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return changed().hasOnly(['payments', 'paymentEdited', 'picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && id is string && id in request.resource.data.get('payments', {})
+        && request.resource.data.payments[id].amount == mine - paidBefore(uid());
+    }
+    function validQattahPayment(p, id, qattahId) {
+      return p.id == id && p.payerId == uid() && p.status == 'sent'
+        && p.get('answeredBy', null) == null && p.get('answeredAt', null) == null
+        && p.amount is int && p.amount > 0 && p.amount <= 10000000
+        && (!(uid() in request.resource.data.get('shares', {})) || p.amount <= request.resource.data.shares[uid()] - paidBefore(uid()))
+        && p.method in ['benefitPay', 'bankTransfer', 'cash']
+        && p.sentAt > request.time - duration.value(1, 'h') && p.sentAt < request.time + duration.value(1, 'h')
+        && p.keys().hasOnly(['id', 'payerId', 'amount', 'method', 'status', 'sentAt', 'answeredAt', 'answeredBy', 'hasProof'])
+        && (p.method == 'cash'
+            || (p.get('hasProof', false) == true && existsAfter(qattahProofPath(qattahId, id))));
+    }
+
+    // The host answers once: "received" raises that member's `paid` by exactly the amount
+    // (with the receipt saved in the same write), "not received" changes only the answer.
+    // Also when it has closed meanwhile (a target closes by itself when it is full).
+    function answersQattahPayment(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let before = resource.data.get('payments', {});
+      let was = before.get(id, null);
+      let p = request.resource.data.get('payments', {}).get(id, null);
+      return uid() == resource.data.hostId && resource.data.status in ['open', 'closed']
+        && was != null && p != null
+        && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
+        && was.status == 'sent' && p.status in ['confirmed', 'rejected']
+        && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+        && p.answeredBy == uid()
+        && (p.status == 'rejected'
+            ? changed().hasOnly(['payments', 'paymentEdited'])
+            : changed().hasOnly(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])
+              && confirmRaisesPaid(was, id, qattahId));
+    }
+    function confirmRaisesPaid(was, id, qattahId) {
+      let payer = was.payerId;
+      let receipt = /databases/$(database)/documents/payments/$(id);
+      return payer in resource.data.participantIds
+        && paidAfter(payer) == paidBefore(payer) + was.amount
+        && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys() == [payer].toSet()
+        && (!(payer in resource.data.get('shares', {})) || paidAfter(payer) <= resource.data.shares[payer])
+        && request.resource.data.get('lastPaymentId', '') == id
+        && existsAfter(receipt)
+        && getAfter(receipt).data.payerId == payer
+        && getAfter(receipt).data.get('module', '') == 'qattah'
+        && getAfter(receipt).data.groupId == qattahId
+        && getAfter(receipt).data.amount == was.amount;
+    }
+
+    // Administrative payment decisions are restricted to the specific assigned report,
+    // and receipt/paid changes must agree atomically.
+    function paidRemovalOnly() {
+      let before = resource.data.get('paid', {});
+      let after = request.resource.data.get('paid', {});
+      let removed = before.keys().toSet().difference(after.keys().toSet());
+      return before.diff(after).affectedKeys() == removed
+        && !removed.hasAny(request.resource.data.participantIds);
+    }
+    function adminQattahPayment(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let before = resource.data.get('payments', {});
+      let after = request.resource.data.get('payments', {});
+      let oldPayment = before.get(id, null);
+      return id is string && id.size() > 0 && uid() != resource.data.hostId
+        && (oldPayment == null
+          ? unchanged('payments') && adminTakesBackReceipt(qattahId, id, null)
+          : after.diff(before).affectedKeys() == [id].toSet()
+            && adminAnswersQattah(qattahId, id, oldPayment, after[id]));
+    }
+    function adminAnswersQattah(qattahId, id, was, p) {
+      let host = resource.data.hostId;
+      return uid() != was.payerId && p.answeredBy == uid()
+        && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+        && (was.status == 'sent' || (was.status in ['rejected', 'confirmed'] && was.get('answeredBy', null) == host))
+        && (was.status == 'confirmed'
+          ? p.status == 'rejected' && adminTakesBackReceipt(qattahId, id, was)
+          : (tookAnyReportBy(was.payerId, qattahId, id) || tookAnyReportBy(host, qattahId, id))
+            && (p.status == 'rejected' ? changed().hasOnly(['payments', 'paymentEdited'])
+                : p.status == 'confirmed' && changed().hasOnly(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])
+                  && confirmRaisesPaid(was, id, qattahId)));
+    }
+    function adminTakesBackReceipt(qattahId, id, payment) {
+      let path = /databases/$(database)/documents/payments/$(id);
+      let receipt = get(path).data;
+      let payer = receipt.payerId;
+      return changed().hasOnly(['payments', 'paymentEdited', 'paid', 'closeRequestedAt', 'closeApprovals', 'hiddenFor', 'status'])
+        && receipt.get('module', '') == 'qattah' && receipt.groupId == qattahId && receipt.status == 'succeeded'
+        && payer != uid() && payer != resource.data.hostId
+        && (payment == null ? receipt.get('recordedBy', '') == resource.data.hostId
+                             : receipt.amount == payment.amount && payer == payment.payerId)
+        && receipt.amount > 0 && paidAfter(payer) >= 0 && paidAfter(payer) == paidBefore(payer) - receipt.amount
+        && request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys() == [payer].toSet()
+        && (unchanged('status') || (resource.data.status == 'closed' && request.resource.data.status == 'open'))
+        && (unchanged('closeApprovals') || request.resource.data.get('closeApprovals', []).size() == 0)
+        && (unchanged('closeRequestedAt') || request.resource.data.get('closeRequestedAt', null) == null)
+        && (unchanged('hiddenFor') || request.resource.data.get('hiddenFor', []) == resource.data.get('hiddenFor', []).removeAll([payer, resource.data.hostId]))
+        && getAfter(path).data.status == 'failed'
+        && tookAnyReportBy(resource.data.hostId, qattahId, id);
+    }
+
+    match /qattahs/{qattahId} {
+      allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
+      allow get: if signedIn() && openToCode(resource.data);
+      allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
+      // Payments are checked on their own (nothing else may change them): Firestore stops a
+      // check after 1,000 steps, and trying every other kind of edit first would use them up.
+      allow update: if signedIn() && unchanged('adminReportId')
+        && (unchanged('title') || validGroupTitle(request.resource.data.title))
+        && (changed().hasAny(['payments', 'paymentEdited'])
+        ? (uid() in resource.data.participantIds
+              && (sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)))
+        : ((uid() in resource.data.participantIds
+              && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                  || reservesItems()
+                  || memberLeaves() || memberHidesAmount()
+                  || hostEditsPeople() || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
+            || joinsQattahWithCode(qattahId)));
+      allow update: if !changed().hasAny(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])
+        && adminGroupAction(qattahId, resource.data, resource.data.participantIds, request.resource.data.get('adminReportId', null))
+        && (unchanged('title') || validGroupTitle(request.resource.data.title));
+      // Removing an unpaid member can also remove their zero-valued entry.
+      allow update: if !changed().hasAny(['payments', 'paymentEdited', 'lastPaymentId'])
+        && changed().hasAny(['participantIds']) && paidRemovalOnly()
+        && adminGroupAction(qattahId, resource.data, resource.data.participantIds, request.resource.data.get('adminReportId', null))
+        && (unchanged('title') || validGroupTitle(request.resource.data.title));
+      allow update: if isAdmin() && changed().hasAny(['paymentEdited', 'payments'])
+        && adminQattahPayment(qattahId) && lockOwnerOK(qattahId);
+      // Only while nobody but the host has paid or recorded a payment (the history and its
+      // proofs must stay), and not while there's an open report about it.
+      // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
+      // Added (31 Dec, Sarah): of the admins, only the super admin deletes.
+      allow delete: if signedIn() && ((resource.data.hostId == uid()
+        && resource.data.get('paid', {}).keys().hasOnly([uid()])
+        && (resource.data.get('payments', null) == null || resource.data.payments.size() == 0)
+        && notHeld(qattahId)) || (isSuperAdmin() && adminGroupAction(qattahId, resource.data, resource.data.participantIds, resource.data.get('adminReportId', null))));
+
+      // Reminders to pay a split: one stamp per person, server time only, at most one an hour.
+      // Only the host sends and sees them. Collections are voluntary, so they have none.
+      match /paymentReminders/{memberId} {
+        function remindedQattah() { return get(/databases/$(database)/documents/qattahs/$(qattahId)).data; }
+        function validReminder() {
+          let q = remindedQattah();
+          let stamp = request.resource.data;
+          return q.hostId == uid() && q.status == 'open' && q.kind in ['equal', 'custom', 'itemised']
+            && memberId in q.participantIds && memberId != uid()
+            && stamp.keys().hasOnly(['id', 'lastSentAt', 'sentBy'])
+            && stamp.id == memberId && stamp.sentBy == uid() && stamp.lastSentAt == request.time;
+        }
+        allow get, list: if signedIn() && remindedQattah().hostId == uid();
+        allow create: if signedIn() && validReminder();
+        allow update: if signedIn() && validReminder()
+          && request.time >= resource.data.lastSentAt + duration.value(1, 'h');
+        allow delete: if false;
+      }
+
+      // The reference and screenshot of one payment: only the payer and the host read them.
+      // Saved together with the payment (sendsQattahPayment), and never changed after.
+      match /paymentProofs/{paymentId} {
+        function proofQattah() { return getAfter(/databases/$(database)/documents/qattahs/$(qattahId)).data; }
+        function proof() { return request.resource.data; }
+        // ... and the admin who took an open report about this payment, sent by its payer or
+        // the host (30 Dec, Sarah), like a Jam'iya payment.
+        allow get: if signedIn() && (resource.data.payerId == uid()
+          || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid()
+          || (isAdmin() && (tookReportBy(resource.data.payerId, qattahId, paymentId)
+              || tookReportBy(get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId, qattahId, paymentId))));
+        // Added (31 Dec, Sarah): also from a second report.
+        allow get: if isAdmin() && (tookSecondReportBy(resource.data.payerId, qattahId, paymentId)
+          || tookSecondReportBy(get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId, qattahId, paymentId));
+        allow list, update, delete: if false;
+        allow create: if signedIn() && savedWithItsPayment();
+        function savedWithItsPayment() {
+          let q = proofQattah();
+          let p = q.payments[paymentId];
+          return proof().payerId == uid() && proof().id == paymentId
+            && q.paymentEdited == paymentId && p.payerId == uid()
+            && proof().reference is string && proof().reference.size() <= 200
+            && (proof().get('imageBase64', null) == null || proof().imageBase64.size() <= 700000)
+            && (p.method == 'cash'
+                || (proof().reference.size() > 0 && proof().get('imageBase64', null) != null));
+        }
+      }
+    }
+
+    // ---------- Join requests (Lammah / Qattah) ----------
     match /joinRequests/{requestId} {
-      allow create: if signedIn() && request.resource.data.requesterId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.requesterId == uid();
       allow read, update: if signedIn()
-        && (resource.data.requesterId == request.auth.uid || resource.data.hostId == request.auth.uid);
+        && (resource.data.requesterId == uid() || resource.data.hostId == uid());
     }
 
     // ---------- Payments (simulated: no real money) ----------
     match /payments/{paymentId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.payerId == request.auth.uid;
-      allow update: if signedIn() && resource.data.payerId == request.auth.uid;
-      allow delete: if false;
+      // Your own payments; a list query must filter on payerId == me. A Qattah host also
+      // reads the receipts they saved (recordedBy == me), for "Received" in Payment history.
+      allow read: if signedIn() && (resource.data.payerId == uid()
+                                    || resource.data.get('recordedBy', '') == uid() || isAdmin());
+      // Your own payment, for a real amount. A Qattah receipt is saved in the same
+      // transaction as the Qattah's `paid[you]` going up by exactly this amount, into a
+      // Qattah you're in that is still open (see memberPays).
+      // A cash receipt is saved by the Qattah host for a member they marked as paid.
+      allow create: if signedIn()
+        && request.resource.data.amount is int && request.resource.data.amount > 0
+        && request.resource.data.amount <= 10000000 // BHD 10,000 at most (Qattah.maximum)
+        && ((request.resource.data.payerId == uid()
+             // Nobody else's name on it: it would show in their "Received".
+             && request.resource.data.get('recordedBy', null) in [null, uid()]
+             && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
+            || isCashReceipt(paymentId) || isConfirmedReceipt(paymentId) || isAdminDecidedReceipt(paymentId));
+      allow update, delete: if false;
+      // Added (31 Dec, Sarah): the admin who took the report saves the receipt in the host's name,
+      // who got the money, or takes back a payment the host marked by mistake.
+      allow create: if isAdmin() && isReceiptForHost(paymentId);
+      allow update: if isAdmin() && isTakenBack(paymentId);
+    }
+    // The admin who took a report about a Qattah payment decided it was received (31 Dec,
+    // Sarah): its receipt, saved with that answer. Never the admin's own or their Qattah.
+    function isAdminDecidedReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return isAdmin() && p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId != uid()
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].answeredBy == uid()
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount
+        && (tookReportBy(p.payerId, p.groupId, paymentId) || tookReportBy(get(q).data.hostId, p.groupId, paymentId));
+    }
+    // Added (31 Dec, Sarah): the same receipt, naming the host so they see it under Received.
+    function isReceiptForHost(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return p.amount is int && p.amount > 0 && p.amount <= 10000000
+        && p.get('module', '') == 'qattah' && p.payerId != uid()
+        && get(q).data.hostId != uid() && p.get('recordedBy', '') == get(q).data.hostId
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].answeredBy == uid()
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount
+        && (tookAnyReportBy(p.payerId, p.groupId, paymentId) || tookAnyReportBy(get(q).data.hostId, p.groupId, paymentId));
+    }
+    // Added (31 Dec, Sarah): a receipt becomes failed, only its status, together with the
+    // Qattah's `paid` going down by this amount. From a report the host sent.
+    function isTakenBack(paymentId) {
+      let p = resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return changed().hasOnly(['status']) && p.status == 'succeeded' && request.resource.data.status == 'failed'
+        && p.get('module', '') == 'qattah' && p.payerId != uid() && get(q).data.hostId != uid()
+        && getAfter(q).data.get('paymentEdited', '') == paymentId
+        && getAfter(q).data.get('paid', {}).get(p.payerId, 0) == get(q).data.get('paid', {}).get(p.payerId, 0) - p.amount
+        && tookAnyReportBy(get(q).data.hostId, p.groupId, paymentId);
+    }
+    // The host saves the receipt of a payment they just confirmed (see answersQattahPayment).
+    function isConfirmedReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId == uid()
+        && p.payerId in get(q).data.participantIds
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount;
+    }
+    function isCashReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return p.get('method', '') == 'cash' && p.get('module', '') == 'qattah'
+        && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId == uid()
+        && p.payerId in get(q).data.participantIds
+        // Saved together with `paid` going up by exactly this amount. (Older app versions
+        // save the receipt a few seconds later, when `paid` is already up.)
+        && (getAfter(q).data.get('lastPaymentId', '') == paymentId
+            ? getAfter(q).data.get('paid', {}).get(p.payerId, 0)
+                == get(q).data.get('paid', {}).get(p.payerId, 0) + p.amount
+            : get(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount);
+    }
+    function isQattahReceipt(paymentId) {
+      let q = /databases/$(database)/documents/qattahs/$(request.resource.data.groupId);
+      return exists(q)
+        && get(q).data.status == 'open'
+        && uid() in get(q).data.participantIds
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.get('paid', {}).get(uid(), 0)
+             == get(q).data.get('paid', {}).get(uid(), 0) + request.resource.data.amount;
     }
 
     // ---------- Reports ----------
     match /reports/{reportId} {
-      allow create: if signedIn() && request.resource.data.reporterId == request.auth.uid;
-      allow read: if signedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
-      allow update: if isAdmin();
+      // {paymentId}_{reporterId} is kept for that person's own report about that payment.
+      allow create: if signedIn() && request.resource.data.reporterId == uid()
+        && request.resource.data.status == 'open' && request.resource.data.get('handlerId', null) == null
+        && (!reportHasGroup(request.resource.data) || groupReportHasHold(request.resource.data, reportId))
+        && (!reportId.matches('.*_.*')
+            || reportId == request.resource.data.get('paymentId', '') + '_' + uid());
+      // Added (31 Dec, Sarah): and {paymentId}_{reporterId}_2 for that person's second report.
+      allow create: if signedIn() && request.resource.data.reporterId == uid()
+        && request.resource.data.status == 'open' && request.resource.data.get('handlerId', null) == null
+        && (!reportHasGroup(request.resource.data) || groupReportHasHold(request.resource.data, reportId))
+        && reportId == request.resource.data.get('paymentId', '') + '_' + uid() + '_2';
+      allow read: if signedIn() && (resource.data.reporterId == uid() || isAdmin());
+      // Who reported what stays as it was: it decides which payment the admin can see.
+      allow update: if isAdmin() && reportUpdateAllowed(reportId);
       allow delete: if false;
+    }
+
+    // An open report about someone (29 Dec, Sarah): its reporter saves it right after the
+    // report, naming only the person it's about (never who reported). That person reads it so
+    // Delete account can wait; admins remove it when the report is closed.
+    match /reportHolds/{reportId} {
+      function heldReport() { return get(/databases/$(database)/documents/reports/$(reportId)).data; }
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'userId', 'createdAt'])
+        && request.resource.data.id == reportId
+        && exists(/databases/$(database)/documents/reports/$(reportId))
+        && heldReport().reporterId == uid()
+        && heldReport().status == 'open'
+        && heldReport().get('aboutUserId', null) == request.resource.data.userId;
+      allow get, list: if signedIn() && (resource.data.userId == uid() || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // A group with an open report (30 Dec, Sarah): saved by the reporter right after their
+    // report (it names the report, never who sent it), or by an admin. Anyone signed in can see
+    // that it exists (the host's Delete checks it); only admins remove it.
+    match /groupHolds/{groupId} {
+      function heldReport() { return getAfter(reportPath(request.resource.data.reportId)).data; }
+      function holdShape() {
+        return request.resource.data.keys().hasOnly(['id', 'reportId', 'createdAt'])
+          && request.resource.data.id == groupId;
+      }
+      function validNewHold() {
+        return request.resource.data.reportId != 'review'
+          && heldReport().status == 'open' && heldReport().get('groupId', null) == groupId
+          && (isAdmin() || heldReport().reporterId == uid());
+      }
+      // Never overwrite the pointer to an open report merely to turn on a review or file another report.
+      // The same hold protects every report about that group.
+      function existingHoldClosed() {
+        return resource.data.reportId == 'review' || !liveGroupHold(groupId, resource.data.reportId);
+      }
+      allow create: if signedIn() && holdShape()
+        && (validNewHold() || (isAdmin() && request.resource.data.reportId == 'review'));
+      allow update: if signedIn() && holdShape()
+        && (request.resource.data.reportId == resource.data.reportId || existingHoldClosed())
+        && (validNewHold() || (isAdmin() && request.resource.data.reportId == 'review'));
+      allow get: if signedIn();
+      allow list: if isAdmin();
+      allow delete: if isAdmin() && lockOwnerOK(groupId) && existingHoldClosed();
+    }
+
+    // An account deleted in the last 30 days: only the name and when, written by its owner
+    // just before the profile goes. Only admins read it (Accounts → Users → Deleted) and the
+    // admin app removes it after 30 days.
+    match /deletedAccounts/{userId} {
+      allow create: if isMe(userId)
+        && request.resource.data.keys().hasOnly(['id', 'name', 'deletedAt'])
+        && request.resource.data.id == userId && request.resource.data.name is string;
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
 
     // ---------- Admins ----------
     // Staff accounts are added by hand in the Firebase console (a document admins/{uid}).
+    // The super admin may only switch another, normal admin's 'active' on or off.
     match /admins/{adminId} {
-      allow read: if isMe(adminId);
-      allow write: if false;
+      allow read: if isMe(adminId) || isSuperAdmin();
+      allow update: if isSuperAdmin() && adminId != uid()
+                    && resource.data.get('superAdmin', false) != true
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+                    && request.resource.data.active is bool;
+      allow create, delete: if false;
+    }
+
+    // One line per admin action (X3): written at the moment of the action by the admin who
+    // did it, read by admins in Manage. Nobody can change or delete a line afterwards.
+    // Manage (X5): which features are paused, and announcements. Everyone signed in reads
+    // them (members see the notes); only admins write.
+    // A normal admin's pause ends within about an hour; longer ones (and the old full
+    // pause) need the super admin. Turning a pause off is always allowed.
+    match /appConfig/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin() && (docId != 'features' || isSuperAdmin() || shortPauses());
+    }
+    function shortPauses() { return shortPause('jamiya') && shortPause('lammah') && shortPause('qattah'); }
+    function shortPause(m) {
+      let pz = request.resource.data.get(m + 'Pause', {});
+      return request.resource.data.get(m + 'Paused', false) != true
+        && (!(pz.get('create', false) == true || pz.get('join', false) == true)
+            || (resource != null && resource.data.get(m + 'Pause', {}) == pz)
+            || (pz.get('until', null) != null && pz.until <= request.time + duration.value(65, 'm')
+                // ... and only for new accounts: stopping everyone is the super admin's (31 Dec, Sarah).
+                && pz.get('scope', 'everyone') == 'newAccounts'));
+    }
+    match /announcements/{announcementId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() && request.resource.data.adminId == uid();
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // The super admin reads every line; other admins only their own.
+    match /adminLog/{entryId} {
+      allow read: if isSuperAdmin() || (isAdmin() && resource.data.adminId == uid());
+      allow create: if isAdmin() && request.resource.data.adminId == uid()
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
   }
 }

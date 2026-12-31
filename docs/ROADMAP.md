@@ -9,10 +9,17 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | F2 | Firebase & Cloudinary setup | Done* | Auth, Firestore, Analytics via SPM; `Services/ImageUploadService.swift`. *Each dev adds their own GoogleService-Info.plist / Cloudinary.plist |
 | F3 | Data model & Firestore structure | Done, team to review | `Models/`, `docs/ARCHITECTURE.md` |
 | F4 | Design system & shared components | Done | `Views/DesignSystem/`, `Views/Components/` (incl. empty / loading / error) |
-| F5 | App name, icon & launch screen | Done | Assets: AppIcon, LaunchLogo, LaunchBackground; `Info.plist` |
+| F5 | App name, icon & launch screen | Done | Assets: AppIcon, BenahLaunchLogo, LaunchBackground; `Info.plist` |
 | F6 | App shell & navigation | Done | `Views/Shell/`: tabs (iPhone), NavigationSplitView (iPad), routing by login + role |
 | F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
-| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` |
+| A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |
+| H5 | Your lists (saved lists of people) | Done (owner: Sarah) | `Views/Groups/`, `ViewModels/YourGroupsViewModel.swift`; Home "Your Lists", Profile → Your lists, list buttons in the Jam'iya and Qattah people picker |
+| X1 | Admin tabs & Overview | In progress (owner: Sarah) | `Views/Admin/`: Overview (numbers, last 5 weeks, newest reports), Profile; staff log in with email, accounts made in the Firebase console (`docs/ADMIN_SETUP.md`) |
+| X3 | Admin Accounts & Groups | In progress (owner: Sarah) | `Views/Admin/AdminAccountsView`, `AdminPersonView`, `AdminGroupsView`, `AdminGroupDetailView`, `Services/AdminService.swift`: restrict / lift (timed), remove a member, close, delete; action log in `adminLog` |
+| X2 | Admin Reports | In progress (owner: Sarah) | `Views/Admin/AdminReportsView`, `AdminReportDetailView`: open / resolved, no action / warning / restrict, reporter and member told |
+| X4 | Admin Profile & settings | In progress (owner: Sarah) | `AdminProfileView`: Notifications (what the bell shows) and the same Appearance page as members |
+| X5+ | Admin Manage | In progress (owner: Sarah) | `AdminManageView`: pause a feature (`appConfig/features`), announcements, action log; members see `PausedBanner` / `AnnouncementBanner` |
+| X5 | Firestore security rules | Draft (owner: Sarah) | `firebase/firestore.rules` (admins may list users and reports, restrict, manage groups, write the action log) |
 
 ## For the feature owners
 
@@ -20,4 +27,4 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 * Replace the placeholder for your tab in `Views/Shell/MainTabView.swift` → `screen(for:)`.
 * Need a new field on a model? Make it **optional** (`var coverURL: String?`) so documents saved before it still load, and tell the team (F3 is shared).
 * Use `EmptyStateView`, `ErrorStateView`, `SkeletonList` / `LoadStateView` for your states.
-* Work on a branch, open a pull request into `main`, get it reviewed, then merge.
+* Work on a branch, open a pull request into `dev`, get it reviewed, then merge.

@@ -1,5 +1,5 @@
 // AvatarView.swift
-// The Figma "Avatar" component: a circle with initials. 6 tones × 2 sizes.
+// The Figma "Avatar" component: a circle with initials. 6 tones × 3 sizes.
 //
 //   AvatarView(initials: "FA")                         // tone picked from the initials
 //   AvatarView(initials: "YM", tone: .teal, size: .large)
@@ -8,7 +8,7 @@ import SwiftUI
 
 struct AvatarView: View {
     enum Tone: CaseIterable { case navy, saffron, coral, teal, blue, sand }
-    enum Size { case medium, large }
+    enum Size { case small, medium, large, extraLarge }
 
     let initials: String
     var tone: Tone? = nil
@@ -25,19 +25,36 @@ struct AvatarView: View {
     private var colors: (bg: Color, fg: Color) {
         let c = Color.benah
         switch resolvedTone {
-        case .navy: return (c.brandNavyTint, c.brandNavy)
-        case .saffron: return (c.brandSaffronTint, c.warning)
-        case .coral: return (c.lammahTint, c.lammah)
-        case .teal: return (c.qattahTint, c.qattah)
-        case .blue: return (c.infoTint, c.info)
-        case .sand: return (c.bgSunken, c.textSecondary)
+        case .navy: return (c.navyHomeTint, c.brandNavy)
+        case .saffron: return (c.saffronHomeTint, c.warningHomeText)
+        case .coral: return (c.lammahHomeTint, c.lammahHomeText)
+        case .teal: return (c.qattahHomeTint, c.qattahHomeText)
+        case .blue: return (c.infoHomeTint, c.infoHomeText)
+        case .sand: return (c.sandHomeTint, c.sandHomeText)
+        }
+    }
+
+    private var dimension: CGFloat {
+        switch size {
+        case .small: 24
+        case .medium: 40
+        case .large: 56
+        case .extraLarge: 84
+        }
+    }
+
+    private var fontSize: CGFloat {
+        switch size {
+        case .small: 10
+        case .medium: 15
+        case .large: 20
+        case .extraLarge: 30
         }
     }
 
     var body: some View {
-        let dimension: CGFloat = size == .large ? 56 : 40
         Text(initials.uppercased())
-            .font(.custom("PlusJakartaSans-Bold", size: size == .large ? 20 : 15))
+            .font(.custom("PlusJakartaSans-Bold", size: fontSize))
             .foregroundStyle(colors.fg)
             .frame(width: dimension, height: dimension)
             .background(colors.bg, in: Circle())
@@ -46,7 +63,7 @@ struct AvatarView: View {
 }
 
 extension String {
-    /// "Fatima Alrafaei" → "FA"
+    /// first name + surname → their two initials
     var initials: String {
         split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
     }

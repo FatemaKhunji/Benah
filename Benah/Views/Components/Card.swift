@@ -17,9 +17,14 @@ extension View {
             .elevation(.card)
     }
 
-    /// The standard screen background colour, extended behind the status bar.
+    /// The standard screen background colour, extended behind the status bar. The bar with the back
+    /// button has it too, so the content is cut off cleanly under it instead of fading out.
     func benahScreenBackground() -> some View {
         background(Color.benah.bgCanvas.ignoresSafeArea())
+            .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .scrollEdgeEffectHidden(true, for: .top)
+            .background { PlainBackButton().accessibilityHidden(true) }
     }
 }
 

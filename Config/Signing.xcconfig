@@ -1,0 +1,18 @@
+// Shared signing settings for every target (committed).
+//
+// Don't put your own Apple team or bundle ID in this file, or in Xcode's
+// Signing & Capabilities tab. Put them in Config/Local.xcconfig, which git
+// ignores, so a pull never changes your signing and you never change anyone else's.
+// First time: copy Config/Local.xcconfig.template to Config/Local.xcconfig.
+//
+// Bundle IDs come from BENAH_BUNDLE_ID:
+//   app      $(BENAH_BUNDLE_ID)
+//   widget   $(BENAH_BUNDLE_ID).UpNextWidget   (must start with the app's ID)
+//   tests    $(BENAH_BUNDLE_ID)Tests, $(BENAH_BUNDLE_ID)UITests
+// Keychain groups use $(AppIdentifierPrefix), which is your team, so they follow automatically.
+
+DEVELOPMENT_TEAM =
+BENAH_BUNDLE_ID = com.benah.app
+BENAH_LOCAL_SIGNING = NO
+
+#include? "Local.xcconfig"

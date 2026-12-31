@@ -49,29 +49,53 @@ struct BenahColors {
     let brandNavySolid      = Color(lightHex: 0x263D60, darkHex: 0x0973DE)
     let brandNavyStrongSolid = Color(lightHex: 0x1A2B45, darkHex: 0x3177C2)
     let brandSaffron        = Color(lightHex: 0xF2B456, darkHex: 0xFFD60A)
-    let brandSaffronTint    = Color(lightHex: 0xFDF3E1, darkHex: 0x49411A)
+    let brandSaffronTint    = Color(lightHex: 0xFAE6BE, darkHex: 0x49411A)
 
     // MARK: Modules (each feature has its own colour)
-    let jamiya       = Color(lightHex: 0x9A5B07, darkHex: 0xFF9F0A)
-    let jamiyaTint   = Color(lightHex: 0xFBF0DC, darkHex: 0x49361A)
-    let jamiyaSolid  = Color(lightHex: 0x9A5B07, darkHex: 0xA36606)
-    let lammah       = Color(lightHex: 0xB23F2A, darkHex: 0xFF6961)
-    let lammahTint   = Color(lightHex: 0xFCE9E4, darkHex: 0x492B2B)
+    let jamiya       = Color(lightHex: 0x7A3DAE, darkHex: 0xBF5AF2)
+    let jamiyaTint   = Color(lightHex: 0xE3D3F1, darkHex: 0x3A2547)
+    let jamiyaSolid  = Color(lightHex: 0x7A3DAE, darkHex: 0x8E3DBD)
+    let lammah       = Color(lightHex: 0xA63925, darkHex: 0xFF6961)
+    let lammahTint   = Color(lightHex: 0xF9D2C8, darkHex: 0x492B2B)
     let lammahSolid  = Color(lightHex: 0xB23F2A, darkHex: 0xC2504A)
-    let qattah       = Color(lightHex: 0x0F6E68, darkHex: 0x40C8E0)
-    let qattahTint   = Color(lightHex: 0xDDF1EF, darkHex: 0x233E45)
+    let qattah       = Color(lightHex: 0x0E6B65, darkHex: 0x40C8E0)
+    let qattahTint   = Color(lightHex: 0xC3E4E1, darkHex: 0x233E45)
     let qattahSolid  = Color(lightHex: 0x0F6E68, darkHex: 0x287E8D)
 
+    // MARK: Badges, avatars and Home tiles (the tints match the shared ones, with darker text on top; dark mode is the same)
+    let jamiyaHomeTint   = Color(lightHex: 0xE3D3F1, darkHex: 0x3A2547)
+    let jamiyaHomeText   = Color(lightHex: 0x5E2A8C, darkHex: 0xBF5AF2)
+    let jamiyaHomeMuted  = Color(lightHex: 0x3F2A52, darkHex: 0x98989F)
+    let lammahHomeTint   = Color(lightHex: 0xF9D2C8, darkHex: 0x492B2B)
+    let lammahHomeText   = Color(lightHex: 0x8A2C1A, darkHex: 0xFF6961)
+    let lammahHomeMuted  = Color(lightHex: 0x5A2A20, darkHex: 0x98989F)
+    let qattahHomeTint   = Color(lightHex: 0xC3E4E1, darkHex: 0x233E45)
+    let qattahHomeText   = Color(lightHex: 0x0A524D, darkHex: 0x40C8E0)
+    let qattahHomeMuted  = Color(lightHex: 0x1D4A46, darkHex: 0x98989F)
+    let navyHomeTint     = Color(lightHex: 0xD8E0EC, darkHex: 0x18314B)
+    let saffronHomeTint  = Color(lightHex: 0xFAE6BE, darkHex: 0x49411A)
+    let sandHomeTint     = Color(lightHex: 0xDDE3EA, darkHex: 0x2A2E33)
+    let sandHomeText     = Color(lightHex: 0x4A4353, darkHex: 0x98989F)
+    let infoHomeTint     = Color(lightHex: 0xD6DFF5, darkHex: 0x18314B)
+    let infoHomeText     = Color(lightHex: 0x2A4488, darkHex: 0x0A84FF)
+    /// Also the yellow tags on the Jam'iya cards.
+    let warningHomeTint  = Color(lightHex: 0xF9DAA3, darkHex: 0x49361A)
+    let warningHomeText  = Color(lightHex: 0x6B4300, darkHex: 0xFF9F0A)
+    let dangerHomeTint   = Color(lightHex: 0xF8D1CD, darkHex: 0x492424)
+    let dangerHomeText   = Color(lightHex: 0x8E1F18, darkHex: 0xFF453A)
+    let successHomeTint  = Color(lightHex: 0xC9E7D8, darkHex: 0x20402A)
+    let successHomeText  = Color(lightHex: 0x125437, darkHex: 0x30D158)
+
     // MARK: Backgrounds
-    let bgCanvas   = Color(lightHex: 0xF5F7FA, darkHex: 0x000000)   // screen background
-    let bgSurface  = Color(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E)   // cards, fields
-    let bgSunken   = Color(lightHex: 0xEAEEF3, darkHex: 0x2C2C2E)   // disabled, inset areas
-    let bgInverse  = Color(lightHex: 0x1F1A24, darkHex: 0x3A3A3C)   // toasts
-    let bgGlass    = Color(lightHex: 0xFFFFFF, darkHex: 0x1C1C1E, lightAlpha: 0.82, darkAlpha: 0.82)
+    let bgCanvas   = Color(lightHex: 0xF5F7FA, darkHex: 0x121417)   // screen background (soft charcoal, not pure black)
+    let bgSurface  = Color(lightHex: 0xFFFFFF, darkHex: 0x1E2125)   // cards, fields
+    let bgSunken   = Color(lightHex: 0xEAEEF3, darkHex: 0x2A2E33)   // disabled, inset areas
+    let bgInverse  = Color(lightHex: 0x1F1A24, darkHex: 0x3A3E44)   // toasts
+    let bgGlass    = Color(lightHex: 0xFFFFFF, darkHex: 0x1E2125, lightAlpha: 0.82, darkAlpha: 0.82)
 
     // MARK: Borders
-    let borderDefault = Color(lightHex: 0xDDE3EA, darkHex: 0x38383A)
-    let borderStrong  = Color(lightHex: 0xC4CCD7, darkHex: 0x48484A)
+    let borderDefault = Color(lightHex: 0xDDE3EA, darkHex: 0x33373D)
+    let borderStrong  = Color(lightHex: 0xC4CCD7, darkHex: 0x464B52)
 
     // MARK: Text
     let textPrimary        = Color(lightHex: 0x1F1A24, darkHex: 0xFFFFFF)
@@ -81,14 +105,20 @@ struct BenahColors {
     let textOnBrandMuted   = Color(lightHex: 0xE7ECF4, darkHex: 0xDCE6F5)
 
     // MARK: Status (always pair a colour with a written label: never colour alone)
-    let success      = Color(lightHex: 0x1F7A52, darkHex: 0x30D158)
-    let successTint  = Color(lightHex: 0xE1F2EA, darkHex: 0x20402A)
-    let warning      = Color(lightHex: 0x8F5A06, darkHex: 0xFF9F0A)
-    let warningTint  = Color(lightHex: 0xFBF0DC, darkHex: 0x49361A)
-    let danger       = Color(lightHex: 0xBE342B, darkHex: 0xFF453A)
-    let dangerTint   = Color(lightHex: 0xFBE7E5, darkHex: 0x492424)
+    let success      = Color(lightHex: 0x1B6E4A, darkHex: 0x30D158)
+    let successTint  = Color(lightHex: 0xC9E7D8, darkHex: 0x20402A)
+    let warning      = Color(lightHex: 0x885504, darkHex: 0xFF9F0A)
+    let warningTint  = Color(lightHex: 0xF9DAA3, darkHex: 0x49361A)
+    let danger       = Color(lightHex: 0xAF2E25, darkHex: 0xFF453A)
+    let dangerTint   = Color(lightHex: 0xF8D1CD, darkHex: 0x492424)
     let info         = Color(lightHex: 0x3A58A6, darkHex: 0x0A84FF)
-    let infoTint     = Color(lightHex: 0xE7ECF8, darkHex: 0x18314B)
+    let infoTint     = Color(lightHex: 0xD6DFF5, darkHex: 0x18314B)
+
+    // MARK: Round action buttons (see RowAction). White icons read well on all of them, also in dark mode.
+    let actionNavy   = Color(lightHex: 0x263D60, darkHex: 0x0973DE)
+    let actionGreen  = Color(lightHex: 0x1B6E4A, darkHex: 0x1F8A4C)
+    let actionTeal   = Color(lightHex: 0x0F6E68, darkHex: 0x287E8D)
+    let actionRed    = Color(lightHex: 0xAF2E25, darkHex: 0xFF453A)
 
     // MARK: Overlays
     /// Dim behind sheets and dialogs.
@@ -97,7 +127,7 @@ struct BenahColors {
     // MARK: Logo
     let logoCoral = Color(lightHex: 0xEE6F5B, darkHex: 0xEE6F5B)
     let logoTeal  = Color(lightHex: 0x2BA59A, darkHex: 0x2BA59A)
-    let logoAmber = Color(lightHex: 0xF2A93B, darkHex: 0xF2A93B)
+    let logoPurple = Color(lightHex: 0x7A3DAE, darkHex: 0xA855E0)
     /// The "B" stem is navy on light screens and cream on dark screens (Handoff notes).
     let logoStem  = Color(lightHex: 0x2C3E5F, darkHex: 0xF8F5F0)
 }

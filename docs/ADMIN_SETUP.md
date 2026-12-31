@@ -60,6 +60,7 @@ with the time now. An admin can never make someone an admin from the app.
 - **Pause a feature:** Manage → Feature status. Nobody can create or join in that feature
   (the rules check `appConfig/features` too); existing groups keep working.
 - **Announcements:** Manage → New announcement. Shows on every member's Home until ended.
+  Switch **Important** on (when posting, or later on its row) and members can't close it.
 - **Action log:** Manage → Action log. Every admin action, can't be edited or deleted.
 
 ## Backups

@@ -10,6 +10,7 @@
 //                    most. A confirm step shows exactly what stops and what keeps working.
 //                    Existing groups and payments always work; members see why.
 //   Announcements  · one short message at the top of every member's Home, until you end it.
+//                    Important ones can't be closed by members; the switch is on each row.
 //   Action log     · every admin action: who did what, to whom, when (append-only).
 
 import SwiftUI
@@ -91,7 +92,9 @@ struct AdminManageView: View {
             }
         }
         .sheet(isPresented: $showCompose) {
-            AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
+            AdminAnnouncementSheet { title, body, length, important in
+                await post(title: title, body: body, length: length, important: important)
+            }
         }
         .sheet(item: Binding(get: { pauseTarget.map(PauseTarget.init) }, set: { pauseTarget = $0?.module })) { target in
             AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length, onlyNew, wantsLonger, wantsEveryone in
@@ -234,11 +237,28 @@ struct AdminManageView: View {
                              + (item.endsAt.map { " · Ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))" } ?? ""))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textTertiary)
+                        Toggle(isOn: Binding(get: { item.isImportant },
+                                             set: { isOn in Task { await setImportant(isOn, item) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Important")
+                                    .benahFont(.labelM)
+                                    .foregroundStyle(Color.benah.textPrimary)
+                                Text(item.isImportant ? "Members can't close it" : "Members can close it with X")
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
+                        }
+                        .disabled(isWorking)
+                        .padding(.top, 4)
                     }
                 }
             }
         } header: {
             Text("Announcements")
+        } footer: {
+            if active.contains(where: { !$0.isImportant && $0.endsAt != nil }) {
+                Text("Switching Important on removes the end time: it stays until you end it.")
+            }
         }
         // Its own section, so the card above isn't cut by the button (30 Dec, Sarah).
         Section {
@@ -299,14 +319,15 @@ struct AdminManageView: View {
         }
     }
 
-    private func post(title: String, body: String, length: AnnouncementLength) async -> Bool {
+    private func post(title: String, body: String, length: AnnouncementLength, important: Bool) async -> Bool {
         guard let service = session.adminService else { return false }
         isWorking = true
         defer { isWorking = false }
         do {
-            let ends = length.end(from: .now)
-            try await service.announce(title: title, body: body, endsAt: ends)
-            done = "Posted. Members see it at the top of Home"
+            let ends = important ? nil : length.end(from: .now)
+            try await service.announce(title: title, body: body, endsAt: ends, important: important)
+            done = important ? "Posted as Important. It stays at the top of Home until you end it."
+                : "Posted. Members see it at the top of Home"
                 + (ends.map { " until \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))." } ?? ".")
             error = nil
             return true
@@ -314,6 +335,30 @@ struct AdminManageView: View {
             self.error = error.localizedDescription
             return false
         }
+    }
+
+    private func setImportant(_ isOn: Bool, _ item: Announcement) async {
+        guard !isWorking, let service = session.adminService,
+              let index = announcements.firstIndex(where: { $0.id == item.id }) else { return }
+        isWorking = true
+        defer { isWorking = false }
+        // The switch moves straight away, and goes back if saving fails.
+        announcements[index].setImportant(isOn)
+        do {
+            let saved = try await service.setImportant(isOn, for: item)
+            replace(item.id, with: saved)
+            done = isOn ? "\"\(item.title)\" is Important now. Members can't close it."
+                        : "\"\(item.title)\" isn't Important now. Members can close it with X."
+            error = nil
+        } catch {
+            replace(item.id, with: item)
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The list can change while saving, so the row is found again by its id.
+    private func replace(_ id: String, with item: Announcement) {
+        if let index = announcements.firstIndex(where: { $0.id == id }) { announcements[index] = item }
     }
 
     private func end(_ item: Announcement) async {
@@ -638,11 +683,12 @@ struct AdminPauseSheet: View {
 
 /// Title + message, with a preview of how members will see it.
 struct AdminAnnouncementSheet: View {
-    let onPost: (String, String, AnnouncementLength) async -> Bool
+    let onPost: (String, String, AnnouncementLength, Bool) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var message = ""
     @State private var length: AnnouncementLength = .untilEnded
+    @State private var important = false
     @State private var isWorking = false
 
     var body: some View {
@@ -658,16 +704,25 @@ struct AdminAnnouncementSheet: View {
                     Text("Message (optional)")
                 }
                 Section {
-                    Picker("Show for", selection: $length) {
-                        ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
-                    }
+                    Toggle("Important", isOn: $important)
                 } footer: {
-                    Text(length == .untilEnded ? "It shows until you end it in Manage."
-                                               : "It disappears by itself after \(length.title). You can still end it sooner.")
+                    Text(important ? "Members can't close it. It stays until you end it or switch Important off in Manage."
+                                   : "Members can close it with X.")
+                }
+                // An important one has no end time, so there is nothing to choose.
+                if !important {
+                    Section {
+                        Picker("Show for", selection: $length) {
+                            ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
+                        }
+                    } footer: {
+                        Text(length == .untilEnded ? "It shows until you end it in Manage."
+                                                   : "It disappears by itself after \(length.title). You can still end it sooner.")
+                    }
                 }
                 if !title.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Members will see") {
-                        AnnouncementCard(title: title, message: message)
+                        AnnouncementCard(title: title, message: message, isImportant: important)
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
@@ -682,7 +737,7 @@ struct AdminAnnouncementSheet: View {
                     Button(isWorking ? "Posting…" : "Post") {
                         Task {
                             isWorking = true
-                            let posted = await onPost(title, message, length)
+                            let posted = await onPost(title, message, length, important)
                             isWorking = false
                             if posted { dismiss() }
                         }
@@ -1016,7 +1071,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .restrict, .unrestrict, .warn: self = .people
         case .resolveReport, .decideAppeal, .answerQuestion, .remindHost, .decidePayment: self = .reports
         case .removeMember, .closeGroup, .deleteGroup, .startReview, .endReview: self = .groups
-        case .pauseFeature, .resumeFeature, .announce, .endAnnouncement: self = .app
+        case .pauseFeature, .resumeFeature, .announce, .endAnnouncement, .markImportant, .unmarkImportant: self = .app
         case .deactivateAdmin, .reactivateAdmin: self = .admins
         }
     }
@@ -1075,7 +1130,8 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .startReview, .endReview: ("checkmark.shield", Color.benah.info, Color.benah.infoTint)
         case .pauseFeature: ("pause.circle", Color.benah.warning, Color.benah.warningTint)
         case .resumeFeature: ("play.circle", Color.benah.success, Color.benah.successTint)
-        case .announce, .endAnnouncement: ("megaphone", Color.benah.warning, Color.benah.warningTint)
+        case .announce, .endAnnouncement, .markImportant, .unmarkImportant:
+            ("megaphone", Color.benah.warning, Color.benah.warningTint)
         case .deactivateAdmin, .reactivateAdmin: ("person.badge.key", Color.benah.jamiya, Color.benah.jamiyaTint)
         }
     }

@@ -197,6 +197,35 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertNil(AnnouncementLength.untilEnded.end(from: base))
     }
 
+    func testImportantAnnouncementCantBeClosedOrPushedAway() {
+        func make(_ id: String, _ minutes: Double, important: Bool = false) -> Announcement {
+            var a = Announcement(id: id, title: id, body: "", adminId: "s", adminName: "S",
+                                 createdAt: base.addingTimeInterval(minutes * 60))
+            if important { a.setImportant(true) }
+            return a
+        }
+        let old = make("important", 0, important: true), plain = make("plain", 5), newest = make("newest", 10)
+        let all = [plain, old, newest]
+        XCTAssertEqual(Announcement.forHome(all, hidden: [], at: base).map(\.id), ["important", "newest"])
+        XCTAssertEqual(Announcement.forHome(all, hidden: ["important", "newest"], at: base).map(\.id), ["important"],
+                       "Closed before it was made important: it comes back, and stays")
+        var ended = old; ended.isActive = false
+        XCTAssertTrue(Announcement.forHome([ended], hidden: [], at: base).isEmpty, "Ending it takes it away")
+        var off = old; off.setImportant(false)
+        XCTAssertTrue(Announcement.forHome([off], hidden: ["important"], at: base).isEmpty,
+                      "Important off: members can close it again")
+    }
+
+    func testSwitchingImportantOnRemovesTheEndTime() throws {
+        var a = Announcement(id: "x", title: "T", body: "", adminId: "s", adminName: "S",
+                             endsAt: base.addingTimeInterval(60))
+        a.setImportant(true)
+        XCTAssertTrue(a.isShowing(at: base.addingTimeInterval(1_000_000)))
+        let saved = #"{"id":"o","title":"T","body":"","adminId":"s","adminName":"S","isActive":true,"createdAt":0}"#
+        XCTAssertFalse(try JSONDecoder().decode(Announcement.self, from: Data(saved.utf8)).isImportant,
+                       "Announcements saved before this had no Important")
+    }
+
     func testBellShowsOthersDecisionsAndCountsOnlyNewOnes() {
         var done = report("d", open: false, hoursAgo: 5, resolvedHoursAgo: 1)
         done.resolvedById = "fatima"; done.resolvedByName = "Fatima Ahmed"

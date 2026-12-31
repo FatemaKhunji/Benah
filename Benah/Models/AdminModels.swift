@@ -15,6 +15,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case restrict, unrestrict, removeMember, closeGroup, deleteGroup
         /// Reports (X2) and Manage (X5)
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
+        /// Switched Important on or off on an announcement that is showing.
+        case markImportant, unmarkImportant
         /// The super admin turned another admin's access off or back on.
         case deactivateAdmin, reactivateAdmin
         /// Answered a Jam'iya payment its receiver didn't (from a report).
@@ -360,6 +362,8 @@ extension AdminAction {
         case .resumeFeature: "Turned a feature back on"
         case .announce: "Posted an announcement"
         case .endAnnouncement: "Ended an announcement"
+        case .markImportant: "Marked an announcement Important"
+        case .unmarkImportant: "Turned Important off"
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
         case .decidePayment: "Decided on a payment"
@@ -618,10 +622,31 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
     /// It stops showing by itself at this time (nil: until an admin ends it).
     var endsAt: Date? = nil
+    /// Important: members can't close it (no X). It stays until an admin ends it or
+    /// switches Important off. Optional, because older announcements don't have it saved.
+    var important: Bool? = nil
+
+    var isImportant: Bool { important == true }
 
     /// On members' Home right now: not ended, and its end time hasn't passed.
     func isShowing(at now: Date = .now) -> Bool {
         isActive && (endsAt.map { $0 > now } ?? true)
+    }
+
+    /// Switches Important on or off. An important one has no end time: it stays until an
+    /// admin acts.
+    mutating func setImportant(_ isOn: Bool) {
+        important = isOn
+        if isOn { endsAt = nil }
+    }
+
+    /// What a member's Home shows, top to bottom: every important one, then the newest
+    /// ordinary one unless this member closed it. So a new ordinary announcement never
+    /// pushes an important one away.
+    static func forHome(_ all: [Announcement], hidden: Set<String>, at now: Date = .now) -> [Announcement] {
+        let showing = all.filter { $0.isShowing(at: now) }.sorted { $0.createdAt > $1.createdAt }
+        let newest = showing.first { !$0.isImportant }
+        return showing.filter(\.isImportant) + [newest].compactMap { $0 }.filter { !hidden.contains($0.id) }
     }
 }
 

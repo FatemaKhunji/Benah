@@ -914,13 +914,24 @@ final class AdminService {
         await log(.resumeFeature, target: .app, id: module.rawValue, name: module.displayName, note: nil)
     }
 
-    func announce(title: String, body: String, endsAt: Date? = nil) async throws {
+    /// `important`: members can't close it, and it has no end time.
+    func announce(title: String, body: String, endsAt: Date? = nil, important: Bool = false) async throws {
         guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
         let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),
                                  body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName,
-                                 endsAt: endsAt)
+                                 endsAt: important ? nil : endsAt, important: important ? true : nil)
         try await store.create(entry, at: "\(FirestorePath.announcements)/\(entry.id)")
-        await log(.announce, target: .app, id: entry.id, name: entry.title, note: nil)
+        await log(.announce, target: .app, id: entry.id, name: entry.title, note: important ? "Important" : nil)
+    }
+
+    /// Switches Important on or off while the announcement is showing. Returns the saved copy.
+    func setImportant(_ isOn: Bool, for announcement: Announcement) async throws -> Announcement {
+        let saved = try await store.update(Announcement.self, at: "\(FirestorePath.announcements)/\(announcement.id)") {
+            guard $0.isShowing() else { throw AdminError.blocked("This announcement already ended.") }
+            $0.setImportant(isOn)
+        }
+        await log(isOn ? .markImportant : .unmarkImportant, target: .app, id: saved.id, name: saved.title, note: nil)
+        return saved
     }
 
     func end(_ announcement: Announcement) async throws {

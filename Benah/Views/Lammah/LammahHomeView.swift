@@ -48,37 +48,6 @@ struct LammahHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("Plan Lammahs together")
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.lammah)
-                    HStack(alignment: .center) {
-                        Text("Lammah")
-                            .benahFont(.title1)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
-                        InvitationsButton(count: invitations.count) { showInvitations = true }
-                        Menu {
-                            Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
-                                .disabled(session.currentUser?.isLimited == true)
-                            Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
-                        } label: {
-                            BenahIconView(.plus, size: 18)
-                                .foregroundStyle(Color.benah.brandNavy)
-                                .frame(width: 36, height: 36)
-                                .background(Color.benah.brandNavyTint, in: Circle())
-                                .frame(width: 44, height: 44) // bigger tap area
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
-                        .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah) ? 0.4 : 1)
-                        .accessibilityLabel("Plan or join a Lammah")
-                    }
-                }
-                .padding(.top, Space.s16)
-
                 RestrictedBanner()
                 PausedBanner(module: .lammah)
 
@@ -103,6 +72,9 @@ struct LammahHomeView: View {
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
         }
+        .scrollsToTopOnReselect()
+        // Stays in place when the list is pulled or scrolled, like the Jam'iya and Qattah tabs.
+        .fixedTabHeader { header }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openLammahId) { id in
@@ -164,6 +136,41 @@ struct LammahHomeView: View {
         }
         reminderNotice = ReminderNotice(title: text.title, message: text.message,
                                         viewId: result.canView ? lammahId : nil)
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text("Plan Lammahs together")
+                .benahFont(.overline)
+                .foregroundStyle(Color.benah.lammah)
+            HStack(alignment: .center) {
+                Text("Lammah")
+                    .benahFont(.title1)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                // Invitations (SF Symbol envelope), like the Jam'iya tab and Home.
+                InvitationsButton(count: invitations.count,
+                                  tint: Color.benah.lammah, fill: Color.benah.lammahTint) { showInvitations = true }
+                Menu {
+                    Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
+                        .disabled(session.currentUser?.isLimited == true)
+                    Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                } label: {
+                    BenahIconView(.plus, size: 18)
+                        .foregroundStyle(Color.benah.lammah)
+                        .frame(width: 36, height: 36)
+                        .background(Color.benah.lammahTint, in: Circle())
+                        .frame(width: 44, height: 44) // bigger tap area
+                        .contentShape(Rectangle())
+                }
+                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
+                .opacity(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah) ? 0.4 : 1)
+                .accessibilityLabel("Plan or join a Lammah")
+            }
+        }
     }
 
     // MARK: - Sections

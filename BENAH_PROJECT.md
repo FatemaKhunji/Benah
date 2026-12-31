@@ -17,7 +17,7 @@ Benah is a **native iOS app (SwiftUI, not Flutter)** for iPhone and iPad. It let
 | **Qattah** | Split a bill or collect money (equal, custom, target, flexible, scanned receipt) | Not finished ("coming soon") |
 | Home, Notifications, Profile, Onboarding, Auth | Shared screens | Working |
 
-Payments (Apple Pay, BenefitPay, card) are **simulated**: a payment record is saved in Firestore, no money moves.
+Payments (Apple Pay, BenefitPay, card) are **recorded**: a payment record is saved in Firestore, no money moves.
 
 ---
 
@@ -85,7 +85,7 @@ Writes that several members can make at once (`JamiyaService`) go through `DataS
 | `loginEmails/{8 digits}` | Number → verified email, so number + password keeps working |
 | `joinCodes/{code}` | Join code (J-XXXXX) → Jam'iya |
 | `jamiyas/{id}` (+ `/swapRequests`) | Jam'iya: members, turns, rounds, status |
-| `payments` | Simulated payment records |
+| `payments` | Payment records |
 | `joinRequests`, `lammahs`, `qattahs`, `reports`, `admins` | Other features |
 
 Rules live in `firebase/firestore.rules`; publish them with `firebase deploy --only firestore:rules --project benah-34f97` after the rules tests pass. No composite indexes are needed (every query is a single-field `array-contains`), so `firestore.indexes.json` is empty on purpose.
@@ -159,7 +159,7 @@ Upstream: `github.com/FatemaKhunji/Benah` (owner Fatima Khunji). Feature branche
 | Join with code | `joinCodes` → `jamiyas` | `testJoinWithCodeFromAnotherAccount` |
 | Turn selection (incl. same turn at once) | `jamiyas.turns` + rules | `testTwoMembersPickTheSameTurnAtOnceOnlyOneGetsIt` |
 | Auto start on start date | `jamiyas` transaction | `testAutoStartRunsOnceWhenTwoMembersOpenItTogether` |
-| Payments (simulated) | `payments` + `paidThisRound` | `testEveryoneCanPayAtTheSameMomentAndNoPaymentIsLost` |
+| Payments (recorded) | `payments` + `paidThisRound` | `testEveryoneCanPayAtTheSameMomentAndNoPaymentIsLost` |
 | Mark paid, remind, next round, complete | `jamiyas` + notifications | `testHostMarksPaidRemindsAndRunsAllRoundsToCompletion` |
 | Direct and group swaps | `swapRequests` + `turns` | `testDirectAndGroupSwaps` |
 | Live sync between members | snapshot listeners | `testChangesShowUpLiveForOtherMembers` |
@@ -293,7 +293,7 @@ Run: open `Benah.xcodeproj` → pick a device → ⌘R.
 
 | Area | Limit |
 |---|---|
-| Payments | Simulated only |
+| Payments | Recorded only, no money moves |
 | Push notifications | Local device notifications only while the app is running; nothing while it is closed. Remote push is prepared but needs a paid Apple account, an APNs key and Cloud Functions (Blaze). See `docs/remote-push/README.md` |
 | Automatic Jam'iya notices ("payment due tomorrow", "missed") | Sent only around real due dates, by the first member who opens the Jam'iya |
 | Free Apple team | App on a real iPhone expires after 7 days (re-run from Xcode); max 3 apps per device |

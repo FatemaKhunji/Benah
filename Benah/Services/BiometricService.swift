@@ -68,6 +68,12 @@ enum BiometricService {
         }
     }
 
+    /// True when this iPhone has a passcode (or Face ID / Touch ID), so App lock can work.
+    static var canLock: Bool {
+        var error: NSError?
+        return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+    }
+
     /// Face ID or Touch ID, and the iPhone's passcode if that doesn't work.
     static func unlock(reason: String) async -> Bool {
         let context = LAContext()

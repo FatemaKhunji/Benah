@@ -141,7 +141,6 @@ struct NotificationSettingsView: View {
 struct PreferencesView: View {
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @AppStorage(AdminNoticePrefs.resolvedKey) private var noticeResolved = true
-    @AppStorage(AdminNoticePrefs.pausesKey) private var noticePauses = true
     @AppStorage(AdminNoticePrefs.announcementsKey) private var noticeAnnouncements = true
 
     var body: some View {
@@ -182,15 +181,11 @@ struct PreferencesView: View {
                                   subtitle: "When another admin resolves a report or answers a question",
                                   isOn: $noticeResolved) { PreferencesIcon(name: "checkmark.circle") }
                 Divider()
-                PreferencesSwitch(title: "Pauses that ended",
-                                  subtitle: "When a paused feature is working again",
-                                  isOn: $noticePauses) { PreferencesIcon(name: "pause.circle") }
-                Divider()
                 PreferencesSwitch(title: "Announcements that ended",
                                   subtitle: "When an announcement ends by itself",
                                   isOn: $noticeAnnouncements) { PreferencesIcon(name: "megaphone") }
             }
-            Text("New reports, appeals and questions are always in Needs you.")
+            Text("New reports, appeals and questions are always in Needs you. You're always told when a pause ends.")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
         }

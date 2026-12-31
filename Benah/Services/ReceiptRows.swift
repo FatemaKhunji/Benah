@@ -22,25 +22,58 @@ enum ReceiptRows {
     }
 
     /// Blocks at the same height become one row; rows go top to bottom.
-    static func group(_ found: [Block]) -> [String] {
+    static func group(_ found: [Block]) -> [String] { groupWithGaps(found).filter { !$0.isEmpty } }
+
+    /// The same, with an empty row where the paper has a clear gap: what is above a gap (the
+    /// shop's address, the table number) doesn't belong to the name of the item under it.
+    static func groupWithGaps(_ found: [Block]) -> [String] {
         let blocks = joiningSplitPrices(straightened(found))
-        let sorted = blocks.sorted { $0.box.midY > $1.box.midY }
-        var rows: [[Block]] = []
-        for block in sorted {
-            if let last = rows.last?.last,
-               abs(last.box.midY - block.box.midY) < max(last.box.height, block.box.height) * 0.6 {
-                rows[rows.count - 1].append(block)
-            } else {
-                rows.append([block])
-            }
-        }
+        let rows = inRows(blocks)
         // An Arabic receipt may still have an English name on a row: "0.300 … Pepsi".
         let isArabicReceipt = blocks.contains { hasArabic($0.text) }
         let lines = rows.map { row in row.sorted { $0.box.minX < $1.box.minX }.map(\.text) }
         let isRightToLeft = lines.contains(where: isRightToLeftHeader)
-        return lines.map {
+        let texts = lines.map {
             readingOrder($0, isArabicReceipt: isArabicReceipt, isRightToLeft: isRightToLeft).joined(separator: "  ")
         }
+        let heights = rows.map { row in row.map(\.box.midY).reduce(0, +) / CGFloat(row.count) }
+        let steps = zip(heights, heights.dropFirst()).map { $0 - $1 }
+        guard steps.count > 3 else { return texts }
+        let usual = steps.sorted()[steps.count / 2]
+        var result: [String] = []
+        for (index, text) in texts.enumerated() {
+            if index > 0, steps[index - 1] > usual * 1.9 { result.append("") }
+            result.append(text)
+        }
+        return result
+    }
+
+    private static func inRows(_ blocks: [Block]) -> [[Block]] {
+        var rows: [[Block]] = []
+        for block in blocks.sorted(by: { $0.box.midY > $1.box.midY }) {
+            guard let row = rows.last, let last = row.last,
+                  abs(last.box.midY - block.box.midY) < max(last.box.height, block.box.height) * 0.6 else {
+                rows.append([block])
+                continue
+            }
+            guard let above = row.first(where: { isOver($0, block) }) else {
+                rows[rows.count - 1].append(block)
+                continue
+            }
+            // Two texts one above the other are two rows, however close ("Lebanese bread" under
+            // a sandwich). The pieces beside them go with the nearer one.
+            func isNearer(_ other: Block) -> Bool {
+                abs(other.box.midY - block.box.midY) < abs(other.box.midY - above.box.midY) && !isOver(other, block)
+            }
+            rows[rows.count - 1] = row.filter { !isNearer($0) }
+            rows.append(row.filter(isNearer) + [block])
+        }
+        return rows
+    }
+
+    /// One is above the other, not beside it. (Boxes side by side may touch a little.)
+    private static func isOver(_ a: Block, _ b: Block) -> Bool {
+        min(a.box.maxX, b.box.maxX) - max(a.box.minX, b.box.minX) > min(a.box.width, b.box.width) * 0.4
     }
 
     /// The table's header has the names on the right: "القيمة  السعر  الكمية  الصنف".

@@ -51,7 +51,7 @@ enum ReceiptScanner {
     static func privateRows(in image: UIImage) async throws -> [String] {
         guard let picture = image.cgImage else { throw Failure() }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]) }.value
+        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]).filter { !$0.isEmpty } }.value
     }
 
     private struct Photo { let image: CGImage; let orientation: CGImagePropertyOrientation }
@@ -96,7 +96,7 @@ enum ReceiptScanner {
                              width: found.boundingBox.width, height: height)
             return ReceiptRows.Block(text: text, box: box, slope: (right - left) / width)
         }
-        return ReceiptRows.group(blocks)
+        return ReceiptRows.groupWithGaps(blocks)
     }
 
     private nonisolated static func log(_ rows: [String], _ source: String, addsUp: Bool) {

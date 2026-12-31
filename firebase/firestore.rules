@@ -1422,10 +1422,11 @@ service cloud.firestore {
         && (resource.data.status == 'open' || uid() in resource.data.get('leftIds', []));
     }
     // They hide their own amount from the list of participants, or show it again.
-    function memberHidesAmount() { return joinedCollection() && onlyITurn('hiddenAmountIds'); }
-    function joinedCollection() {
-      return resource.data.kind in ['target', 'flexible'] && uid() != resource.data.hostId
-        && !(uid() in resource.data.get('invitedIds', []));
+    // The host too: only their own.
+    function hidesAmount() { return inCollection() && onlyITurn('hiddenAmountIds'); }
+    function joinedCollection() { return inCollection() && uid() != resource.data.hostId; }
+    function inCollection() {
+      return resource.data.kind in ['target', 'flexible'] && !(uid() in resource.data.get('invitedIds', []));
     }
     // Votes (flexible collections, not built yet) will need their own member rule here,
     // e.g. a member changing only `votes.<their id>`.
@@ -1577,7 +1578,7 @@ service cloud.firestore {
         : ((uid() in resource.data.participantIds
               && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
                   || reservesItems()
-                  || memberLeaves() || memberHidesAmount()
+                  || memberLeaves() || hidesAmount()
                   || hostEditsPeople() || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
             || joinsQattahWithCode(qattahId)));
       allow update: if !changed().hasAny(['payments', 'paymentEdited', 'paid', 'lastPaymentId'])

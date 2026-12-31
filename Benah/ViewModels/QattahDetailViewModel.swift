@@ -625,9 +625,10 @@ final class QattahDetailViewModel {
     }
 
     var hidesMyAmount: Bool { qattah?.hidesAmount(uid) ?? false }
+    /// Everyone who is in a collection, the host too.
     var canHideAmount: Bool {
         guard let qattah else { return false }
-        return qattah.isCollection && !isHost && qattah.joinedIds.contains(uid)
+        return qattah.isCollection && (isHost || qattah.joinedIds.contains(uid))
     }
 
     /// Returns the toast text when it was saved.

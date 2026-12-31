@@ -1344,6 +1344,10 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
   await t('Hidden amount: Bob hides his', 'allow', () => updateDoc(rq(B, 'n2'), { hiddenAmountIds: ['bob'] }));
   await t('Hidden amount: Bob hides Carol\'s', 'deny', () => updateDoc(rq(B, 'n2'), { hiddenAmountIds: ['bob', 'carol'] }));
   await t('Hidden amount: Alice (host) shows it again', 'deny', () => updateDoc(rq(A, 'n2'), { hiddenAmountIds: [] }));
+  await t('Hidden amount: Alice (host) hides hers', 'allow', () => updateDoc(rq(A, 'n2'), { hiddenAmountIds: ['bob', 'alice'] }));
+  await t('Hidden amount: Alice (host) hides Carol\'s', 'deny', () => updateDoc(rq(A, 'n2'), { hiddenAmountIds: ['bob', 'alice', 'carol'] }));
+  await t('Hidden amount: Alice (host) shows hers again', 'allow', () => updateDoc(rq(A, 'n2'), { hiddenAmountIds: ['bob'] }));
+  await t('Hidden amount: Alice (host) in a split', 'deny', () => updateDoc(rq(A, 'n1'), { hiddenAmountIds: ['alice'] }));
   await t('Hidden amount: Bob shows it again', 'allow', () => updateDoc(rq(B, 'n2'), { hiddenAmountIds: [] }));
   await t('Hidden amount: Bob in a split', 'deny', () => updateDoc(rq(B, 'n1'), { hiddenAmountIds: ['bob'] }));
 

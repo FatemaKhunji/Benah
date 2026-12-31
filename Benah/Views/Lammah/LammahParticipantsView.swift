@@ -84,7 +84,9 @@ struct LammahParticipantsView: View {
             Button("Remove", role: .destructive) { Task { await remove(id) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("They leave this Lammah and their answers are deleted.")
+            Text(lammah.closesWhenSomeoneLeaves
+                 ? "Nobody else is in this Lammah, so it will close."
+                 : "They leave this Lammah and their answers are deleted.")
         }
     }
 
@@ -189,6 +191,8 @@ struct LammahLeaveSheet: View {
     private var isHost: Bool { lammah.isHost(session.currentUser?.id) }
     private var others: [String] { (refreshed ?? lammah).memberIds.filter { $0 != session.currentUser?.id } }
     private var cannotHandOver: Bool { isHost && others.isEmpty }
+    /// Only one person would be left, so it closes and there's no new host to choose.
+    private var willClose: Bool { (refreshed ?? lammah).closesWhenSomeoneLeaves && !others.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
@@ -197,11 +201,12 @@ struct LammahLeaveSheet: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text(cannotHandOver ? "Nobody else has joined yet, so there's no one to host. You can delete the Lammah instead. This can't be undone."
+                 : willClose ? "Only one person will be left, so this Lammah will close. They'll be told."
                  : isHost ? "Transfer hosting to another member before you leave. The new host will be notified."
                  : "Your days and votes will be removed.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            if isHost && !others.isEmpty {
+            if isHost && !others.isEmpty && !willClose {
                 ScrollView {
                     VStack(spacing: Space.s8) {
                         optionCard(symbol: "shuffle", title: "Assign randomly",

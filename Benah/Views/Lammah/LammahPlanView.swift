@@ -53,7 +53,8 @@ struct LammahPlanView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
                 if lammah.isCancelled {
-                    Text("Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
+                    Text(lammah.isClosedAlone ? "Everyone else left, so this Lammah closed."
+                         : "Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -61,6 +62,7 @@ struct LammahPlanView: View {
                     LammahAgreedDateBanner(lammah: lammah)
                 }
                 if !lammah.isCancelled || lammah.confirmedDate != nil || lammah.confirmedVenue != nil || lammah.hasCosts { whenAndWhere }
+                LammahJoinCode(lammah: lammah)
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.
                 if lammah.isFinalised && !lammah.isCancelled { whoIsComing }

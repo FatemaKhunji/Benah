@@ -72,6 +72,7 @@ final class HomeViewModel {
                                               whereArray: "participantIds", contains: uid)
             for try await items in stream {
                 lammahs = items
+                LammahAutoClose.check(items, me: uid, store: session.store)
                 // Host names for the invitations sheet.
                 let hosts = items.filter { $0.listGroup(for: uid) == .invitation }.map(\.hostId)
                 if !hosts.isEmpty { Task { await MemberNames.shared.load(hosts, from: session.store) } }
@@ -403,11 +404,11 @@ struct HomeActivity: Identifiable, Hashable {
             needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnVenue(uid) || lammah.needsRevote(uid))
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
-            subtitle = lammah.isCancelled ? "Closed by Benah's team" : "\(date) · \(total) going"
+            subtitle = lammah.isClosedAlone ? "Everyone else left" : lammah.isCancelled ? "Closed by Benah's team" : "\(date) · \(total) going"
             badge = lammah.isFinalised ? "Confirmed" : "Confirming"
             badgeTone = lammah.isFinalised ? .success : .lammah
             if lammah.isCancelled {
-                badge = "Cancelled"
+                badge = lammah.isClosedAlone ? "Closed" : "Cancelled"
             }
         }
     }

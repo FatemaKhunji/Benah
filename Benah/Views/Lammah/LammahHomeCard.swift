@@ -12,7 +12,7 @@ extension Lammah {
     /// The grey line under the name: the day and place once everything is set, what is happening
     /// before that.
     func homeStatus(for userId: String?) -> String {
-        if isCancelled { return "Cancelled" }
+        if isCancelled { return isClosedAlone ? "Closed · everyone else left" : "Cancelled" }
         // Only the day and place once nothing is left to answer.
         if let when = confirmedWhenText, isFinalised || isOver || stage == .completed {
             return [when, confirmedVenue?.name].compactMap { $0 }.joined(separator: " · ")

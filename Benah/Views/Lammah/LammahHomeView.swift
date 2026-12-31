@@ -127,7 +127,7 @@ struct LammahHomeView: View {
             }
             Button("Keep it", role: .cancel) { lammahToDelete = nil }
         } message: {
-            Text("Everyone invited will be told it was cancelled. This can't be undone.")
+            Text("Everyone who joined will be told it was cancelled. This can't be undone.")
         }
         .task(id: "\(myId ?? "")-\(reloadToken)") { await listen() }
         // Opened from a notification (device banner or the in-app list).
@@ -329,7 +329,7 @@ struct LammahHomeView: View {
         guard let me = session.currentUser else { return }
         do {
             try await LammahService(store: session.store, me: me).delete(lammah.id)
-            toasts.show("\(lammah.title) was deleted. Everyone invited has been told.",
+            toasts.show("\(lammah.title) was deleted. Everyone who joined has been told.",
                         tone: .info, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
@@ -342,6 +342,7 @@ struct LammahHomeView: View {
             for try await items in session.store.listen(Lammah.self, in: FirestorePath.lammahs,
                                                        whereArray: "participantIds", contains: myId) {
                 lammahs = items.sorted { $0.createdAt > $1.createdAt }
+                LammahAutoClose.check(items, me: myId, store: session.store)
                 loadError = nil
                 hasLoaded = true
                 // The host (for invitations) and the three people shown on each card. On its own,

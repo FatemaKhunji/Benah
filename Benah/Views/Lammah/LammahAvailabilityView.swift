@@ -176,6 +176,7 @@ struct LammahAvailabilityView: View {
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
             }
+            LammahJoinCode(lammah: lammah)
             if hasNewDays {
                 LammahPlanBanner(title: "The host added more free dates",
                                  message: "Add any new days you're free: \((lammah.addedDays ?? []).filter { offered.contains($0) }.map(\.lammahShortDay).joined(separator: ", ")).")
@@ -270,6 +271,7 @@ struct LammahAvailabilityView: View {
     private var waiting: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             waitingHeader
+            LammahJoinCode(lammah: lammah)
             if iAmUnavailable {
                 LammahPlanBanner(title: "None of these days work for you",
                                  message: "Changed your mind? Tap \"Change my picks\".", tone: .warning)

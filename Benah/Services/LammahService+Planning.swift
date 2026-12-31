@@ -131,19 +131,32 @@ extension LammahService {
         if let before = try? await store.get(Lammah.self, at: path(lammahId)), before.hostId != myId {
             let invited = before.invitedIds.contains(myId)
             guard invited || !before.isCancelled else { throw LammahError.wrongStage }
-            await notify([before.hostId], kind: .invitationDeclined,
-                         title: invited ? "\(me.fullName) can't join \(before.title)" : "\(me.fullName) left \(before.title)",
-                         body: invited ? "They declined the invitation." : "They left the Lammah.", lammah: before)
+            if before.closesWhenSomeoneLeaves {
+                await notifyClosedAlone(before.hostId, lammah: before)
+            } else {
+                await notify([before.hostId], kind: .invitationDeclined,
+                             title: invited ? "\(me.fullName) can't join \(before.title)" : "\(me.fullName) left \(before.title)",
+                             body: invited ? "They declined the invitation." : "They left the Lammah.", lammah: before)
+            }
         }
         await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             guard lammah.hostId != myId else { throw LammahError.invalid("Choose who hosts before you leave") }
             lammah.removePerson(myId)
+            // One person left: it closes on the host's app, so nothing is decided.
+            guard lammah.participantIds.count > 1 else { return }
             // The dates or a vote may only have been waiting for me.
             lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
         }
+    }
+
+    /// Tells the last person left that the Lammah closed. Their app then closes it (LammahAutoClose).
+    private func notifyClosedAlone(_ userId: String, lammah: Lammah) async {
+        await notify([userId], kind: .general, title: "\(lammah.title) was closed",
+                     body: "\(me.fullName) isn't in it any more, so you were the only one left.", lammah: lammah,
+                     reference: DeviceNotificationContent.lammahClosed)
     }
 
     /// Host: hands the Lammah to another member and leaves. `newHostId` nil = pick one at
@@ -169,12 +182,17 @@ extension LammahService {
                             groupId: lammah.id, hostId: newHost)
         try? await store.set(code, at: FirestorePath.joinCode(code.id))
         // Sent while I'm still in it (the rules only allow notifications in a group).
-        await notify([newHost], kind: .general, title: "You're now the host of \(lammah.title)",
-                     body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah,
-                     reference: DeviceNotificationContent.newLammahHost)
+        if lammah.closesWhenSomeoneLeaves {
+            await notifyClosedAlone(newHost, lammah: lammah)
+        } else {
+            await notify([newHost], kind: .general, title: "You're now the host of \(lammah.title)",
+                         body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah,
+                         reference: DeviceNotificationContent.newLammahHost)
+        }
         await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             lammah.removePerson(myId)
+            guard lammah.participantIds.count > 1 else { return }
             lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
@@ -194,6 +212,11 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             lammah.removePerson(userId)
+            // Only the host is left: it closes.
+            if lammah.shouldCloseAlone(for: myId) {
+                lammah.stage = .completed
+                return
+            }
             // The dates or a vote may only have been waiting for them.
             lammah.applyDatePlan()
             lammah.settleDateVote()
@@ -303,7 +326,8 @@ extension LammahService {
     /// still in the Lammah can send its notifications.
     private func notifyIfLeavingAgreesADate(_ userId: String, _ path: String) async {
         guard let before = try? await store.get(Lammah.self, at: path),
-              before.stage == .collectingAvailability || before.stage == .dateVote else { return }
+              before.stage == .collectingAvailability || before.stage == .dateVote,
+              !before.closesWhenSomeoneLeaves else { return }
         var after = before
         after.removePerson(userId)
         after.applyDatePlan()

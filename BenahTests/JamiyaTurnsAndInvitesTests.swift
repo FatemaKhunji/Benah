@@ -280,6 +280,44 @@ final class JamiyaTurnsAndInvitesTests: XCTestCase {
         XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.participantIds, ["h", "a"])
     }
 
+    func testALammahClosesWhenOnlyOnePersonIsLeft() async throws {
+        store.docs["lammahs/l"] = lammah() // "h" hosts, "a" is in it
+        try await LammahService(store: store, me: person("a")).declineInvitation("l")
+        let alone = try XCTUnwrap(store.docs["lammahs/l"] as? Lammah)
+        XCTAssertTrue(alone.shouldCloseAlone(for: "h"))
+        await LammahAutoClose.close("l", me: "h", store: store)
+        let closed = try XCTUnwrap(store.docs["lammahs/l"] as? Lammah)
+        XCTAssertTrue(closed.isClosedAlone)
+        XCTAssertTrue(closed.isOver)
+        XCTAssertFalse(closed.shouldCloseAlone(for: "h"), "only once")
+    }
+
+    func testRemovingTheLastMemberClosesTheLammah() async throws {
+        store.docs["lammahs/l"] = lammah()
+        try await LammahService(store: store, me: person("h")).removeMember("a", from: "l")
+        XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.isClosedAlone, true)
+    }
+
+    /// Someone who hasn't answered the invitation may still join.
+    func testALammahStaysOpenWhileSomeoneIsInvited() async throws {
+        var l = lammah()
+        l.participantIds.append("late")
+        l.invitedIds = ["late"]
+        store.docs["lammahs/l"] = l
+        try await LammahService(store: store, me: person("a")).declineInvitation("l")
+        await LammahAutoClose.close("l", me: "h", store: store)
+        XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.stage, l.stage)
+    }
+
+    func testDeletingALammahShowsABannerToItsMembers() async throws {
+        store.docs["lammahs/l"] = lammah()
+        try await LammahService(store: store, me: person("h")).delete("l")
+        let told = try XCTUnwrap(store.docs.filter { $0.key.hasPrefix("users/a/notifications/") }
+            .compactMap { $0.value as? AppNotification }.first)
+        XCTAssertEqual(DeviceNotificationContent.make(for: told)?.title, "Lammah cancelled")
+        XCTAssertNil(store.docs["lammahs/l"])
+    }
+
     func testClosedAfterItHappenedIsCompletedNotCancelled() {
         var l = lammah()
         l.stage = .completed

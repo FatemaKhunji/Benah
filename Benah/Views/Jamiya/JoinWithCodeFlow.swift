@@ -213,7 +213,7 @@ struct JoinWithCodeFlow: View {
             if alreadyIn {
                 NoticeCard(icon: .info, title: "You're already in \(lammah.title)", tone: .info)
             } else if lammah.stage == .completed {
-                NoticeCard(icon: .alert, title: "This Lammah has already happened", tone: .warning)
+                NoticeCard(icon: .alert, title: lammah.isClosedAlone ? "This Lammah has closed" : "This Lammah has already happened", tone: .warning)
             }
             LammahNamesCard(title: "People in", ids: lammah.memberIds)
             if let sendError {

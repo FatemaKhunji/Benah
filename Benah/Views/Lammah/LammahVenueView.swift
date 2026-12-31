@@ -83,6 +83,7 @@ struct LammahVenueView: View {
                     .benahFont(.title1)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
+                LammahJoinCode(lammah: lammah)
                 LammahAgreedDateBanner(lammah: lammah)
                 if !tied.isEmpty { closedVote }
                 else if lammah.isVenueVoteOpen && waitingForRevote { revoteWaiting }

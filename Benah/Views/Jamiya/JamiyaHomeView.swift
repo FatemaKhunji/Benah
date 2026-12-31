@@ -44,7 +44,7 @@ struct JamiyaHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s12) {
-                VStack(alignment: .leading, spacing: Space.s16) { banners }
+                banners
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteBanners($0) }
 
                 if let loadError {
@@ -64,16 +64,16 @@ struct JamiyaHomeView: View {
                 cards
             }
             .padding(.horizontal, Space.s20)
-            .padding(.top, Space.s12) // with the 8 on the filter's row: the same place as in Qattah
+            .padding(.top, joined.isEmpty ? Space.s12 : 0) // the filter's row above has its own space
             .padding(.bottom, 110) // room for the floating tab bar
         }
         .scrollsToTopOnReselect()
         // Past the top: the cards spread with the finger.
         .onScrollGeometryChange(for: CGFloat.self) { max(0, -($0.contentOffset.y + $0.contentInsets.top)) }
             action: { _, distance in pull.distance = distance }
-        // Stays in place, so the cards slide under it.
+        // Stays in place with the filter, so only the cards move, under it.
         .fixedTabHeader {
-            header.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteHeader($0) }
+            fixedHeader.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteHeader($0) }
         }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
@@ -113,6 +113,33 @@ struct JamiyaHomeView: View {
 
     // MARK: - Header
 
+    /// The title and the filter. The filter's icon is exactly where Qattah has it.
+    private var fixedHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            if !joined.isEmpty {
+                filterRow
+                    .padding(.top, Space.s24)
+                    // The header's soft edge ends where the first card starts.
+                    .padding(.bottom, -Space.s4)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true) // large text: every line shows
+    }
+
+    private var filterRow: some View {
+        HStack {
+            if filter != .all && shown.isEmpty {
+                Text(filter.emptyText)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            Spacer()
+            filterMenu
+        }
+        .frame(minHeight: 36)
+    }
+
     /// Small coloured caption, big title, round purple buttons (Lammah has the same header).
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
@@ -148,22 +175,14 @@ struct JamiyaHomeView: View {
         }
     }
 
-    @ViewBuilder private var banners: some View {
-        RestrictedBanner()
-        PausedBanner(module: .jamiya)
-        // Exactly where Qattah has it. Part of the banners, so it moves with them when a card opens.
-        if !joined.isEmpty {
-            HStack {
-                if filter != .all && shown.isEmpty {
-                    Text(filter.emptyText)
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                Spacer()
-                filterMenu
+    /// Usually empty. They scroll with the cards, a little below the filter.
+    private var banners: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            Group {
+                RestrictedBanner()
+                PausedBanner(module: .jamiya)
             }
-            .frame(minHeight: 36)
-            .padding(.top, Space.s8)
+            .padding(.top, joined.isEmpty ? 0 : Space.s12)
         }
     }
 
@@ -232,7 +251,7 @@ struct JamiyaHomeView: View {
         guard let wallet else { return openJamiyaId = jamiya.id }
         let finished = finished
         wallet.open(jamiya, in: items, myId: myId ?? "", swaps: swaps, pull: pull, reduceMotion: reduceMotion,
-                    header: AnyView(header), banners: AnyView(VStack(alignment: .leading, spacing: Space.s16) { banners }),
+                    header: AnyView(fixedHeader), banners: AnyView(banners),
                     footer: finished.isEmpty ? nil : AnyView(completedRow)) {
             openJamiyaId = jamiya.id
         }

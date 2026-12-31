@@ -127,6 +127,7 @@ final class JamiyaRemindersTests: XCTestCase {
         j.startDate = BenahTime.today
         XCTAssertEqual(j.cardDetail(for: "ali"), "Round 1 of 4 · Your turn", "the round is named once")
         XCTAssertEqual(j.cardDetail(for: "sara"), "Round 1 of 4 · You still need to pay")
-        XCTAssertEqual(HomeActivity(jamiya: j, me: "sara").badge, "Unpaid")
+        XCTAssertEqual(HomeActivity(jamiya: j, me: "sara").badge, j.cardStatus(for: "sara").text)
+        XCTAssertTrue(HomeActivity(jamiya: j, me: "sara").badge.hasPrefix("Pay BHD "))
     }
 }

@@ -14,6 +14,7 @@ struct PersonActionsMenu: View {
     /// nil = not possible for this person, so it isn't shown.
     var onRemind: (() -> Void)?
     var onMarkPaid: (() -> Void)?
+    var onReportPaid: (() -> Void)?
     var onRemove: (() -> Void)?
 
     /// The circle you see, and the area you can tap.
@@ -34,6 +35,10 @@ struct PersonActionsMenu: View {
             }
             if let onMarkPaid {
                 Button(action: onMarkPaid) { label("Mark as paid", symbol: "banknote", color: Color.benah.success) }
+                    .needsConnection()
+            }
+            if let onReportPaid {
+                Button(action: onReportPaid) { label("Paid by mistake?", symbol: "flag", color: Color.benah.warning) }
                     .needsConnection()
             }
             if let onRemove {
@@ -86,6 +91,7 @@ struct PersonActionsRow<Content: View>: View {
     let isReminded: Bool
     var onRemind: (() -> Void)?
     var onMarkPaid: (() -> Void)?
+    var onReportPaid: (() -> Void)?
     var onRemove: (() -> Void)?
     @ViewBuilder let content: Content
 
@@ -102,7 +108,8 @@ struct PersonActionsRow<Content: View>: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             PersonActionsMenu(name: name, isReminded: isReminded,
-                              onRemind: closing(onRemind), onMarkPaid: closing(onMarkPaid), onRemove: closing(onRemove))
+                              onRemind: closing(onRemind), onMarkPaid: closing(onMarkPaid),
+                              onReportPaid: closing(onReportPaid), onRemove: closing(onRemove))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     button = frame.insetBy(dx: 0, dy: -6) // the whole tap area, see the padding above
                     if isOpen { openButton = button }
@@ -119,6 +126,7 @@ struct PersonActionsRow<Content: View>: View {
                 .accessibilityActions {
                     if let onRemind, !isReminded { Button("Remind \(name)", action: onRemind) }
                     if let onMarkPaid { Button("Mark \(name) as paid", action: onMarkPaid) }
+                    if let onReportPaid { Button("Report that \(name) was marked as paid by mistake", action: onReportPaid) }
                     if let onRemove { Button("Remove \(name)", action: onRemove) }
                 }
         }

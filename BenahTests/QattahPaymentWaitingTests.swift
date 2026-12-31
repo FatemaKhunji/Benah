@@ -138,8 +138,82 @@ final class QattahAdminDecisionTests: XCTestCase {
 
     func testTheHostOrPayerCannotDecideAsAdmin() {
         let q = split(with: payment)
-        XCTAssertFalse(AdminService.canDecide(payment, in: q, admin: "host"))
-        XCTAssertFalse(AdminService.canDecide(payment, in: q, admin: "bob"))
-        XCTAssertTrue(AdminService.canDecide(payment, in: q, admin: "admin"))
+        for (who, can) in [("host", false), ("bob", false), ("admin", true)] {
+            XCTAssertEqual(q.canMark(payment, received: true, admin: who, reporter: "bob"), can, who)
+            XCTAssertEqual(q.canMark(payment, received: false, admin: who, reporter: "bob"), can, who)
+        }
+    }
+
+    // MARK: Changing a wrong answer (31 Dec)
+
+    private func answered(_ status: QattahPayment.Status, by who: String = "host") -> QattahPayment {
+        var p = payment
+        p.status = status; p.answeredBy = who; p.answeredAt = .now
+        return p
+    }
+    private func fullyPaid(by who: String = "host") -> Qattah {
+        var q = split(with: answered(.confirmed, by: who))
+        q.paid["bob"] = Money(dinars: 10)
+        q.status = .closed
+        return q
+    }
+
+    func testNotReceivedCanBecomeReceivedOnce() throws {
+        var q = split(with: answered(.rejected))
+        XCTAssertFalse(q.canMark(answered(.rejected), received: false, admin: "admin", reporter: "bob"))
+        try AdminService.decidingQattah("p1", received: true, by: "admin", reporter: "bob", at: .now, in: &q)
+        XCTAssertEqual(q.paid["bob"], Money(dinars: 10))
+        // The admin's answer is final, also for the host's report.
+        XCTAssertThrowsError(try AdminService.decidingQattah("p1", received: false, by: "admin2", reporter: "host", at: .now, in: &q))
+    }
+
+    func testNotReceivedStaysWhenItWouldCountTwice() {
+        var q = split(with: answered(.rejected))
+        q.payments?["p2"] = QattahPayment(id: "p2", payerId: "bob", amount: Money(dinars: 10), method: .cash,
+                                          sentAt: payment.sentAt.addingTimeInterval(60))
+        XCTAssertFalse(q.canMark(answered(.rejected), received: true, admin: "admin", reporter: "bob"))
+        q.payments?["p2"] = nil
+        XCTAssertTrue(q.canMark(answered(.rejected), received: true, admin: "admin", reporter: "bob"))
+        q.paid["bob"] = Money(dinars: 10) // the host marked them as paid since
+        XCTAssertFalse(q.canMark(answered(.rejected), received: true, admin: "admin", reporter: "bob"))
+    }
+
+    func testConfirmedByMistakeOpensItAgain() throws {
+        var q = fullyPaid()
+        q.hiddenFor = ["bob", "sara"]
+        XCTAssertFalse(q.canMark(answered(.confirmed), received: false, admin: "admin", reporter: "bob"))
+        try AdminService.decidingQattah("p1", received: false, by: "admin", reporter: "host", at: .now, in: &q)
+        XCTAssertNil(q.paid["bob"])
+        XCTAssertEqual(q.status, .open)
+        XCTAssertEqual(q.hiddenFor, ["sara"])
+        XCTAssertEqual(q.stillToRecord("bob"), Money(dinars: 10))
+    }
+
+    func testAClosedCollectionStaysClosed() throws {
+        var q = fullyPaid()
+        q.kind = .flexible
+        q.shares = [:]
+        try AdminService.decidingQattah("p1", received: false, by: "admin", reporter: "host", at: .now, in: &q)
+        XCTAssertEqual(q.status, .closed)
+    }
+
+    func testMarkedAsPaidByMistake() throws {
+        var q = fullyPaid()
+        q.payments = nil
+        var receipt = PaymentRecord(id: "r1", payerId: "bob", amount: Money(dinars: 10), method: .cash, module: .qattah,
+                                    groupId: "q", status: .succeeded, recordedBy: "host")
+        XCTAssertFalse(q.canMarkNotPaid(receipt, admin: "admin", reporter: "bob"))
+        XCTAssertFalse(q.canMarkNotPaid(receipt, admin: "host", reporter: "host"))
+        try AdminService.markingNotPaid(&receipt, by: "admin", reporter: "host", in: &q)
+        XCTAssertEqual(receipt.status, .failed)
+        XCTAssertNil(q.paid["bob"])
+        XCTAssertEqual(q.status, .open)
+        XCTAssertThrowsError(try AdminService.markingNotPaid(&receipt, by: "admin", reporter: "host", in: &q))
+    }
+
+    func testReasonsFitThePayment() {
+        XCTAssertEqual(ReportReason.forQattahPayment(.sent, byHost: false).first, ReportReason.paidNotConfirmed)
+        XCTAssertEqual(ReportReason.forQattahPayment(.rejected, byHost: false).first, ReportReason.saidNotReceived)
+        XCTAssertEqual(ReportReason.forQattahPayment(.confirmed, byHost: true).first, ReportReason.markedByMistake)
     }
 }

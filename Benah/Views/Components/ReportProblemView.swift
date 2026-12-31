@@ -18,9 +18,13 @@ struct ReportProblemView: View {
     let payment: JamiyaPayment?
     /// Or opened from a Qattah payment (30 Dec, Sarah): the same, for the payer or the host.
     let qattahPayment: QattahPayment?
-    private var paymentId: String? { payment?.id ?? qattahPayment?.id }
+    /// Or, as the Qattah's host, from a payment that already counts as paid: its receipt (31 Dec).
+    let qattahReceipt: PaymentRecord?
+    /// The host of that Qattah: they receive its payments.
+    let qattahHostId: String?
+    private var paymentId: String? { payment?.id ?? qattahPayment?.id ?? qattahReceipt?.id }
     private var fromPayment: Bool { paymentId != nil }
-    private var paymentHasProof: Bool { payment?.hasProof ?? qattahPayment?.hasProof ?? false }
+    private var paymentHasProof: Bool { payment?.hasProof ?? qattahPayment?.hasProof ?? (qattahReceipt?.screenshotBase64 != nil) }
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -59,6 +63,7 @@ struct ReportProblemView: View {
     /// `reason` and `details` ("Tell us more") are only what the form starts with. Both can be changed.
     init(groupId: String, groupName: String, module: Module? = nil, memberIds: [String] = [],
          payment: JamiyaPayment? = nil, qattahPayment: QattahPayment? = nil,
+         qattahReceipt: PaymentRecord? = nil, qattahHostId: String? = nil,
          reason: String = "", details: String = "") {
         self.groupId = groupId
         self.groupName = groupName
@@ -66,6 +71,8 @@ struct ReportProblemView: View {
         self.memberIds = memberIds
         self.payment = payment
         self.qattahPayment = qattahPayment
+        self.qattahReceipt = qattahReceipt
+        self.qattahHostId = qattahHostId
         _reason = State(initialValue: reason)
         _details = State(initialValue: details)
     }
@@ -89,6 +96,9 @@ struct ReportProblemView: View {
     /// From a payment's details (Fatima's screen) the reasons are the payment ones, as before.
     private var reasons: [String] {
         if let payment { return ReportReason.forPayment(payment, by: session.currentUser?.id) }
+        if let status = qattahPayment?.status ?? (qattahReceipt == nil ? nil : QattahPayment.Status.confirmed) {
+            return ReportReason.forQattahPayment(status, byHost: qattahHostId == session.currentUser?.id)
+        }
         if fromPayment { return ReportReason.choices(for: module) }
         switch target {
         case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
@@ -303,9 +313,9 @@ struct ReportProblemView: View {
             if reason != item { reason = item; details = "" }
             if fromPayment, !ReportReason.isAboutPerson(item) { aboutId = nil }
             // The payment already says who: chosen for them, and they can still change it.
-            if let payment, aboutId == nil, let person = ReportReason.person(in: payment, for: item), others.contains(person) {
-                aboutId = person
-            }
+            let person = payment.flatMap { ReportReason.person(in: $0, for: item) }
+                ?? qattahPayment.flatMap { ReportReason.person(inQattahPaymentBy: $0.payerId, host: qattahHostId, for: item) }
+            if aboutId == nil, let person, others.contains(person) { aboutId = person }
         }
     }
 

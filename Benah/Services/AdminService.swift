@@ -442,42 +442,57 @@ final class AdminService {
 
     // MARK: - A reported Qattah payment (31 Dec, Sarah)
 
-    /// Like a Jam'iya payment: the host didn't answer (or members disagree), so the admin who
-    /// took the report decides from the proof. "Received" counts it as paid and saves its receipt.
+    /// Like a Jam'iya payment: the admin who took the report decides from the proof, also after the
+    /// host answered wrongly (see Qattah.canMark). "Received" counts it as paid and saves its receipt.
+    /// "Not received" on one the host confirmed, or marked as paid, takes that back.
     func decideQattah(_ report: Report, received: Bool, now: Date = .now) async throws -> Qattah {
         guard report.module == .qattah, let qattahId = report.groupId, let paymentId = report.paymentId else {
             throw AdminError.blocked("This report isn't about a payment.")
         }
         try await checkIsMine(report)
-        let myId = admin.id
+        let myId = admin.id, reporter = report.reporterId
         let path = "\(FirestorePath.qattahs)/\(qattahId)"
-        guard let current = try await store.get(Qattah.self, at: path),
-              let payment = current.payments?[paymentId] else {
-            throw AdminError.blocked("This payment isn't there any more.")
+        let receiptPath = "\(FirestorePath.payments)/\(paymentId)"
+        guard let current = try await store.get(Qattah.self, at: path) else {
+            throw AdminError.blocked("This Qattah isn't there any more.")
         }
-        guard Self.canDecide(payment, in: current, admin: myId) else {
-            throw AdminError.blocked(payment.status == .sent
-                ? "You're part of this payment or host this Qattah, so another admin has to decide."
-                : "This payment was answered meanwhile. Nothing was changed.")
+        guard let payment = current.payments?[paymentId] else {
+            return try await takeBackMarkedPaid(report, receiptPath: receiptPath, path: path, received: received)
         }
+        let before = payment.status
         let edit: @Sendable (inout Qattah) throws -> Void = { qattah in
-            try Self.decidingQattah(paymentId, received: received, by: myId, at: now, in: &qattah)
+            // Answered while the admin was deciding: what is saved with it would be wrong.
+            guard qattah.payments?[paymentId]?.status == before else {
+                throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+            }
+            try Self.decidingQattah(paymentId, received: received, by: myId, reporter: reporter, at: now, in: &qattah)
         }
         let saved: Qattah
         if received {
-            // The receipt keeps the reference and screenshot, as when the host confirms.
+            // The receipt keeps the reference and screenshot, as when the host confirms. It names the
+            // host, who got the money, so it's under Received in their Payment history.
             let proof = payment.hasProof
                 ? try? await store.get(QattahPaymentProof.self, at: FirestorePath.qattahPaymentProof(qattahId, paymentId))
                 : nil
             let receipt = PaymentRecord(id: paymentId, payerId: payment.payerId, amount: payment.amount,
                                         method: payment.method, module: .qattah, groupId: qattahId,
-                                        status: .succeeded, recordedBy: myId,
+                                        status: .succeeded, recordedBy: current.hostId,
                                         reference: proof?.reference, screenshotBase64: proof?.imageBase64)
             saved = try await store.update(Qattah.self, at: path,
-                                           alsoCreating: BatchWrite(path: "\(FirestorePath.payments)/\(paymentId)", value: receipt),
+                                           alsoCreating: BatchWrite(path: receiptPath, value: receipt),
                                            edit)
+        } else if before == .confirmed {
+            // Its receipt stays in Payment history, as Failed.
+            saved = try await store.updateTogether(Qattah.self, at: path, PaymentRecord.self, at: receiptPath) { qattah, receipt in
+                try edit(&qattah)
+                receipt.status = .failed
+            }
         } else {
             saved = try await store.update(Qattah.self, at: path, edit)
+        }
+        if before == .confirmed {
+            await tellTakenBack(payerId: payment.payerId, amount: payment.amount, in: saved, paymentId: paymentId)
+            return saved
         }
         let payer = await name(of: payment.payerId), host = await name(of: saved.hostId)
         let link = QattahPaymentService.paymentReference(paymentId)
@@ -489,34 +504,73 @@ final class AdminService {
                                       title: "Benah's team decided you \(received ? "received" : "didn't receive") \(Self.first(payer))'s payment",
                                       body: saved.title, groupId: saved.id, referenceId: link, from: myId)
         await log(.decidePayment, target: .qattah, id: saved.id, name: saved.title, personId: payment.payerId, personName: payer,
-                  note: "\(received ? "Received" : "Not received") by \(host), \(payment.amount.formatted())")
+                  note: "\(received ? "Received" : "Not received") by \(host)\(before == .rejected ? " (they had said it didn't arrive)" : ""), \(payment.amount.formatted())")
         return saved
     }
 
-    /// Only a payment nobody answered yet, never by the host or the payer.
-    nonisolated static func canDecide(_ payment: QattahPayment, in qattah: Qattah, admin: String) -> Bool {
-        payment.status == .sent && ![qattah.hostId, payment.payerId].contains(admin)
+    /// The host tapped "Mark as paid" by mistake: only a cash receipt was saved, with no payment to answer.
+    private func takeBackMarkedPaid(_ report: Report, receiptPath: String, path: String, received: Bool) async throws -> Qattah {
+        guard !received else { throw AdminError.blocked("This payment already counts as paid.") }
+        guard let receipt = try await store.get(PaymentRecord.self, at: receiptPath) else {
+            throw AdminError.blocked("This payment isn't there any more.")
+        }
+        let myId = admin.id, reporter = report.reporterId
+        let saved = try await store.updateTogether(Qattah.self, at: path, PaymentRecord.self, at: receiptPath) { qattah, receipt in
+            try Self.markingNotPaid(&receipt, by: myId, reporter: reporter, in: &qattah)
+        }
+        await tellTakenBack(payerId: receipt.payerId, amount: receipt.amount, in: saved, paymentId: receipt.id)
+        return saved
     }
 
-    nonisolated static func decidingQattah(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
-                                           in qattah: inout Qattah) throws {
+    /// A payment that counted as paid doesn't any more: both are told, and it's in the action log.
+    private func tellTakenBack(payerId: String, amount: Money, in qattah: Qattah, paymentId: String) async {
+        let payer = await name(of: payerId), host = Self.first(await name(of: qattah.hostId))
+        let link = QattahPaymentService.paymentReference(paymentId)
+        let next = qattah.status == .open ? "Record it once you've paid" : "It's closed, so settle it with \(host)"
+        try? await notifications.send(to: [payerId], kind: .paymentDue, module: .qattah,
+                                      title: "Your payment was changed to not paid",
+                                      body: "\(host) said it was marked by mistake. \(next) · \(qattah.title)",
+                                      groupId: qattah.id, referenceId: link, from: admin.id)
+        try? await notifications.send(to: [qattah.hostId], kind: .paymentReceived, module: .qattah,
+                                      title: "\(Self.first(payer))'s payment was changed to not paid",
+                                      body: qattah.title, groupId: qattah.id, referenceId: link, from: admin.id)
+        await log(.decidePayment, target: .qattah, id: qattah.id, name: qattah.title, personId: payerId, personName: payer,
+                  note: "Changed from paid to not paid, \(amount.formatted())")
+    }
+
+    nonisolated static func decidingQattah(_ paymentId: String, received: Bool, by adminId: String, reporter: String? = nil,
+                                           at date: Date, in qattah: inout Qattah) throws {
         guard var p = qattah.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
-        guard canDecide(p, in: qattah, admin: adminId) else {
-            throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+        guard qattah.canMark(p, received: received, admin: adminId, reporter: reporter) else {
+            throw AdminError.blocked([qattah.hostId, p.payerId].contains(adminId)
+                ? "You're part of this payment or host this Qattah, so another admin has to decide."
+                : "This payment was answered or recorded again meanwhile. Nothing was changed.")
         }
+        if received, !qattah.fits(p) { throw AdminError.blocked("This is more than they owe. Nothing was changed.") }
+        let wasPaid = p.status == .confirmed
         p.status = received ? .confirmed : .rejected
         p.answeredAt = date
         p.answeredBy = adminId
         qattah.payments?[paymentId] = p
         qattah.paymentEdited = paymentId
         if received {
-            let have = qattah.paid[p.payerId] ?? .zero
-            if let share = qattah.shares[p.payerId], have + p.amount > share {
-                throw AdminError.blocked("This is more than they owe. Nothing was changed.")
-            }
-            qattah.paid[p.payerId] = have + p.amount
+            qattah.paid[p.payerId] = (qattah.paid[p.payerId] ?? .zero) + p.amount
             qattah.lastPaymentId = paymentId
+        } else if wasPaid {
+            qattah.takeBackPaid(p.amount, from: p.payerId)
         }
+    }
+
+    nonisolated static func markingNotPaid(_ receipt: inout PaymentRecord, by adminId: String, reporter: String?,
+                                           in qattah: inout Qattah) throws {
+        guard qattah.canMarkNotPaid(receipt, admin: adminId, reporter: reporter) else {
+            throw AdminError.blocked([qattah.hostId, receipt.payerId].contains(adminId)
+                ? "You're part of this payment or host this Qattah, so another admin has to decide."
+                : "This can't be changed to not paid any more. Nothing was changed.")
+        }
+        receipt.status = .failed
+        qattah.paymentEdited = receipt.id
+        qattah.takeBackPaid(receipt.amount, from: receipt.payerId)
     }
 
     nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, reporter: String? = nil,

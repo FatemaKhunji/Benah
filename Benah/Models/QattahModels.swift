@@ -423,7 +423,7 @@ struct QattahPayment: Codable, Identifiable, Hashable, Sendable {
     var status: Status = .sent
     var sentAt: Date
     var answeredAt: Date? = nil
-    /// The host.
+    /// The host, or the admin who decided it from a report.
     var answeredBy: String? = nil
     /// A reference or screenshot was saved with it.
     var hasProof: Bool = false
@@ -463,5 +463,68 @@ extension Qattah {
         guard let share = shares[userId] else { return .zero }
         let left = share - (paid[userId] ?? .zero) - (waitingPayment(of: userId)?.amount ?? .zero)
         return left > .zero ? left : .zero
+    }
+}
+
+// MARK: - Changing a wrong answer (31 Dec: the admin who took a report about the payment)
+
+extension Qattah {
+    /// Answered by an admin, through a report. That answer is final.
+    func decidedByBenah(_ payment: QattahPayment) -> Bool {
+        payment.status != .sent && payment.answeredBy.map { $0 != hostId } ?? false
+    }
+
+    /// Something this person recorded after it that waits or counts. Then the older one can't become
+    /// "received" any more: the same money would count twice.
+    func newerPayment(than payment: QattahPayment) -> QattahPayment? {
+        (payments ?? [:]).values.first {
+            $0.id != payment.id && $0.payerId == payment.payerId && $0.status != .rejected && $0.sentAt > payment.sentAt
+        }
+    }
+
+    /// Whether this amount still fits in what they owe. A collection has no share, so it always does.
+    func fits(_ payment: QattahPayment) -> Bool {
+        shares[payment.payerId].map { (paid[payment.payerId] ?? .zero) + payment.amount <= $0 } ?? true
+    }
+
+    /// What the admin who took a report by `reporter` can make of the payment: any answer while it
+    /// has none, "received" after the host said it didn't arrive, and "not received" after the host
+    /// confirmed it, only when the host reported it themselves.
+    func canMark(_ payment: QattahPayment, received: Bool, admin: String, reporter: String?) -> Bool {
+        guard ![hostId, payment.payerId].contains(admin) else { return false }
+        switch payment.status {
+        case .sent: return true
+        case .rejected:
+            return received && !decidedByBenah(payment) && newerPayment(than: payment) == nil
+                && participantIds.contains(payment.payerId) && fits(payment)
+        case .confirmed:
+            return !received && reporter == hostId && !decidedByBenah(payment)
+                && (paid[payment.payerId] ?? .zero) >= payment.amount
+        }
+    }
+
+    /// "Mark as paid" has no payment to check, only the cash receipt the host saved with it.
+    func isMarkedByHost(_ receipt: PaymentRecord) -> Bool {
+        receipt.module == .qattah && receipt.groupId == id && receipt.recordedBy == hostId
+            && receipt.payerId != hostId && payments?[receipt.id] == nil
+    }
+
+    /// The host marked someone as paid by mistake and reported it: the admin can take it back.
+    func canMarkNotPaid(_ receipt: PaymentRecord, admin: String, reporter: String?) -> Bool {
+        isMarkedByHost(receipt) && receipt.status == .succeeded && reporter == hostId
+            && ![hostId, receipt.payerId].contains(admin)
+            && (paid[receipt.payerId] ?? .zero) >= receipt.amount
+    }
+
+    /// This money didn't arrive after all. A Qattah that had closed because everything was paid opens
+    /// again, so they can record it. Answers about closing were given on wrong numbers, so they go too.
+    mutating func takeBackPaid(_ amount: Money, from userId: String) {
+        let wasSettled = isSettled
+        let left = (paid[userId] ?? .zero) - amount
+        paid[userId] = left > .zero ? left : nil
+        closeRequestedAt = nil
+        closeApprovals = []
+        hiddenFor.removeAll { $0 == userId || $0 == hostId } // back on their list
+        if status == .closed, wasSettled, !isSettled { status = .open }
     }
 }

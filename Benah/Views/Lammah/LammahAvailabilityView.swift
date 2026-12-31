@@ -607,23 +607,13 @@ struct LammahAvailabilityView: View {
     }
 
     private func notFreeList(_ day: Date) -> some View {
-        let people = notFree(on: day)
+        // The same people as the count next to "See who".
+        let people = notFreeThen(day)
         return NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(people, id: \.self) { id in
-                        HStack(spacing: Space.s12) {
-                            AvatarView(initials: names.name(id).initials)
-                            Text(names.display(id, me: myId))
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, Space.s8)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .padding(.horizontal, Space.s20)
+                LammahPeopleCard(people: people, myId: myId)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.vertical, Space.s16)
             }
             .benahScreenBackground()
             .navigationTitle("\(people.count) not free · \(day.lammahShortDay)")

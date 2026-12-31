@@ -13,7 +13,6 @@
 // the join code and Delete.
 
 import SwiftUI
-import UIKit
 
 struct LammahDetailView: View {
     let lammahId: String
@@ -98,9 +97,6 @@ struct LammahDetailView: View {
             if lammah.isHost(myId) && lammah.stage != .completed {
                 ShareLink(item: lammah.joinShareText) {
                     Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
-                }
-                Button { UIPasteboard.general.string = lammah.joinCode } label: {
-                    Label("Copy join code", systemImage: "doc.on.doc")
                 }
                 Divider()
             }

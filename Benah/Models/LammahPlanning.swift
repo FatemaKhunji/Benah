@@ -872,6 +872,12 @@ extension Lammah {
         return stage == .completed
     }
 
+    /// The date and place are both set and this person has joined: it belongs on their week.
+    func isConfirmed(for userId: String?) -> Bool {
+        guard let userId, memberIds.contains(userId), confirmedDate != nil else { return false }
+        return stage == .confirmed || stage == .completed
+    }
+
     /// Everyone in the Lammah is counted as coming: someone who can't make it leaves.
     var attendingIds: [String] { memberIds }
 

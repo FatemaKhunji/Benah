@@ -43,6 +43,8 @@ struct LammahHomeView: View {
     @State private var tappedLammahId: String?
     @State private var showJoinWithCode = false
     @State private var filter = LammahHomeFilter.all
+    /// The day tapped in "this week". nil = today.
+    @State private var weekDay: Date?
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -69,6 +71,12 @@ struct LammahHomeView: View {
                     emptyState
                 } else if !hasLoaded {
                     LammahListSkeleton()
+                }
+
+                if hasLoaded && loadError == nil && !(planning.isEmpty && upcoming.isEmpty && completed.isEmpty) {
+                    LammahWeekCard(lammahs: lammahs.filter { $0.isConfirmed(for: myId) },
+                                   selection: $weekDay) { openLammahId = $0 }
+                        .padding(.top, Space.s8)
                 }
 
                 // Invitations: the envelope in the header.

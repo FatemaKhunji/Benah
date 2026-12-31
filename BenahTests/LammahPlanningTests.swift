@@ -842,6 +842,34 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(LammahReminderTopic(old), .venueVote)
     }
 
+    // MARK: - This week on the Lammah tab
+
+    func testAWeekRunsFromSundayAcrossTheNewYear() {
+        func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            BenahTime.calendar.date(from: DateComponents(year: year, month: month, day: day))!
+        }
+        // 31 Dec 2026 is a Thursday.
+        let week = BenahTime.week(containing: date(2026, 12, 31).addingTimeInterval(15 * 3600))
+        XCTAssertEqual(week.count, 7)
+        XCTAssertEqual(week.first, date(2026, 12, 27))
+        XCTAssertEqual(week.last, date(2027, 1, 2))
+        XCTAssertEqual(BenahTime.week(containing: date(2027, 1, 3)).first, date(2027, 1, 3))
+    }
+
+    func testOnlyALammahWithDateAndPlaceSetIsOnMyWeek() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        l.invitedIds = ["b"]
+        XCTAssertFalse(l.isConfirmed(for: "a"))
+        l.confirmedDate = day(1)
+        l.stage = .venueVote
+        XCTAssertFalse(l.isConfirmed(for: "a")) // the place is still open
+        l.stage = .confirmed
+        XCTAssertTrue(l.isConfirmed(for: "a"))
+        XCTAssertFalse(l.isConfirmed(for: "b")) // hasn't accepted yet
+        XCTAssertFalse(l.isConfirmed(for: nil))
+    }
+
     // MARK: - Invite limits
 
     func testThereIsAnInviteMaximumButNoMinimum() {

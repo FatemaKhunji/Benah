@@ -1283,6 +1283,42 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
   await t('Join: Hala tells Alice she joined', 'allow', () => setDoc(doc(H, 'users/alice/notifications/joined1'), { title: 'Hala joined', isRead: false, kind: 'general', module: 'qattah', groupId: 'j2', fromUserId: 'hala', createdAt: serverTimestamp() }));
 }
 
+// Lammah: while it's reported, only the admin who took the report changes it (31 Dec, Sarah)
+{
+  const Z = db('zain'); // a second admin; Dave is the super admin
+  const seed = (id, handlerId, extra = {}) => env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(doc(f, 'admins/zain'), {});
+    await setDoc(doc(f, `lammahs/${id}`), { ...lam, participantIds: ['alice', 'bob'], invitedIds: [], ...extra });
+    if (handlerId === undefined) return;
+    await setDoc(doc(f, `reports/rep${id}`), { reporterId: 'bob', reporterName: 'Bob', module: 'lammah', groupId: id, reason: 'x', status: 'open', ...(handlerId ? { handlerId } : {}) });
+    await setDoc(doc(f, `groupHolds/${id}`), { id, reportId: `rep${id}` });
+  });
+  const L = (u, id) => doc(u, `lammahs/${id}`);
+  await seed('la1');
+  await t('Lammah: an admin removes Bob, nothing reported', 'allow', () => updateDoc(L(Z, 'la1'), { participantIds: ['alice'] }));
+  await t('Lammah: an admin renames it', 'deny', () => updateDoc(L(Z, 'la1'), { title: 'Hacked' }));
+  await t('Lammah: an admin changes the host', 'deny', () => updateDoc(L(Z, 'la1'), { hostId: 'bob' }));
+  await t('Lammah: an admin deletes it, nothing reported', 'allow', () => del(Z, 'lammahs/la1'));
+  await seed('la2', null);
+  await t('Lammah: reported, nobody took it: an admin cancels it', 'deny', () => updateDoc(L(Z, 'la2'), { stage: 'completed', adminReportId: 'repla2' }));
+  await seed('la3', 'zain');
+  await t('Lammah: Zain took the report, Dave removes Bob', 'deny', () => updateDoc(L(D, 'la3'), { participantIds: ['alice'], adminReportId: 'repla3' }));
+  await t('Lammah: Zain took the report, Dave deletes it', 'deny', () => del(D, 'lammahs/la3'));
+  await t('Lammah: Zain removes Bob without naming the report', 'deny', () => updateDoc(L(Z, 'la3'), { participantIds: ['alice'] }));
+  await t('Lammah: Zain names another Lammah\'s report', 'deny', () => updateDoc(L(Z, 'la3'), { participantIds: ['alice'], adminReportId: 'repla2' }));
+  await t('Lammah: Zain, who took it, renames it', 'deny', () => updateDoc(L(Z, 'la3'), { title: 'Hacked', adminReportId: 'repla3' }));
+  await t('Lammah: Zain, who took it, removes Bob', 'allow', () => updateDoc(L(Z, 'la3'), { participantIds: ['alice'], adminReportId: 'repla3' }));
+  await t('Lammah: Alice (host) still edits it while it is reported', 'allow', () => updateDoc(L(A, 'la3'), { title: 'Beach day' }));
+  await t('Lammah: Dave deletes it after Zain changed it', 'deny', () => del(D, 'lammahs/la3'));
+  await t('Lammah: Zain, who took it, cancels it', 'allow', () => updateDoc(L(Z, 'la3'), { stage: 'completed', adminReportId: 'repla3' }));
+  await t('Lammah: Zain, who took it, deletes it', 'allow', () => del(Z, 'lammahs/la3'));
+  await seed('la4', 'zain', { adminReportId: 'repla4' });
+  await t('Lammah: Zain gives the report back', 'allow', () => updateDoc(doc(Z, 'reports/repla4'), { handlerId: deleteField() }));
+  await t('Lammah: after giving it back, Zain cancels it', 'deny', () => updateDoc(L(Z, 'la4'), { stage: 'completed' }));
+  await t('Lammah: after giving it back, Zain deletes it', 'deny', () => del(Z, 'lammahs/la4'));
+}
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

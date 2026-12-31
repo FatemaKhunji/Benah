@@ -244,6 +244,7 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// Why nobody can be removed right now (nil: someone can).
     var removeBlockedReason: String? {
         if isFinished { return "Already finished." }
+        if case .lammah(let l) = source, l.isOver { return "This Lammah has already happened." }
         if case .jamiya(let j) = source, j.status != .waiting {
             return "Not after a Jam'iya has started: everyone's turn depends on the full circle."
         }
@@ -751,6 +752,8 @@ enum AdminNoteTemplates {
             ["Not paying on time", "Not paying their share", "Stopped paying after receiving the payout"]
         case (ReportReason.saidNotReceived, _):
             ["Saying a payment didn't arrive when it did"]
+        case (ReportReason.stranger, _):
+            ["Joined with a fake name", "Not part of this group"]
         case (ReportReason.fakeProof, _):
             ["Recording payments that weren't made", "Fake screenshot or reference"]
         case (ReportReason.wrongAmount, .qattah):
@@ -774,7 +777,7 @@ enum AdminNoteTemplates {
 
     /// Every ready reason, to know when a note is one of them.
     private static var all: [String] {
-        let reasons = ReportReason.payment + [ReportReason.saidNotReceived, ReportReason.fakeGroup, ReportReason.wrongInfo]
+        let reasons = ReportReason.payment + [ReportReason.saidNotReceived, ReportReason.stranger, ReportReason.fakeGroup, ReportReason.wrongInfo]
         let modules: [Module?] = [.jamiya, .lammah, .qattah]
         return behaviour + removeMember + forHost.values.flatMap { $0 }
             + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }

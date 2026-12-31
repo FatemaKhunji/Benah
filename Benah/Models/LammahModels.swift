@@ -102,6 +102,9 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     /// When the host confirmed everything (everyone had answered). From then on attendance is
     /// fixed and each person sees their share. nil = not fully confirmed yet.
     var finalisedAt: Date?
+    /// The report an admin last changed this Lammah from. The security rules check that the
+    /// admin took it.
+    var adminReportId: String?
 
     var confirmedVenue: Venue? { venues.first { $0.id == confirmedVenueId } }
 }

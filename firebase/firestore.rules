@@ -654,8 +654,25 @@ service cloud.firestore {
               && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
-                                      || isAdmin() || joinsLammahWithCode());
-      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId)) || isAdmin());
+                                      || adminChangesLammah() || joinsLammahWithCode());
+      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId))
+                                      || (isAdmin() && adminMayAct(resource.data)));
+      // An admin removes someone or cancels it, but never rewrites what it is or who hosts it.
+      function adminChangesLammah() {
+        return isAdmin() && adminMayAct(request.resource.data)
+          && !changed().hasAny(['title', 'description', 'hostId', 'joinCode', 'approach', 'linkedQattahId']);
+      }
+      // While a report about it is open (groupHolds), only the admin who took a report about
+      // this Lammah acts; the Lammah names that report (31 Dec, Sarah).
+      function adminMayAct(lammah) {
+        return notHeld(lammahId) || tookLammahReport(lammah.get('adminReportId', null));
+      }
+      function tookLammahReport(reportId) {
+        let report = get(/databases/$(database)/documents/reports/$(reportId));
+        return report != null && report.data.status == 'open'
+          && report.data.get('module', '') == 'lammah' && report.data.get('groupId', null) == lammahId
+          && report.data.get('handlerId', null) == uid();
+      }
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
       // account can't (declining removes me from participantIds too, so it still works).
       function acceptsLammahInvite() {

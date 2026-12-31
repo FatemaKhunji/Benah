@@ -266,7 +266,7 @@ struct AdminReportDetailView: View {
             Section {
                 Label(AdminService.mattersWithoutGroup(report)
                         ? "This group was deleted, but \(report.aboutName ?? "the person it's about") is still on Benah. You can still warn or restrict them."
-                        : "This group was deleted, so this report was closed by itself.",
+                        : "This group was deleted, so there's nothing left to fix. Close the report with No action needed.",
                       systemImage: "trash")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
@@ -275,6 +275,7 @@ struct AdminReportDetailView: View {
         if report.handlerId != nil, report.handlerId == myId {
             ReportedPaymentSection(report: report, group: $group)
             ReportedQattahPaymentSection(report: report, group: $group)
+            ReportedLammahSection(report: report, group: $group, groupGone: $groupGone, members: members)
             if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
         } else if report.handlerId == nil, report.paymentId != nil {
             Text("Take this report to see the payment.").foregroundStyle(Color.benah.textSecondary)

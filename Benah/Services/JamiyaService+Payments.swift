@@ -224,6 +224,13 @@ extension JamiyaService {
                          title: "\(jamiya.name): round \(round) has started",
                          body: "Pay \(jamiya.monthlyContribution.formatted()) by \(jamiya.dueDate(ofRound: round).benahDay).",
                          jamiya: jamiya, includingMe: true, event: .roundStarted)
+            // Whoever receives this round doesn't pay it, so they get their own text (like round 1).
+            if let receiver = jamiya.recipient(ofRound: round) {
+                await notify([receiver], kind: .general,
+                             title: "\(jamiya.name): it's your turn to receive",
+                             body: "You receive round \(round), so you don't pay this month. Confirm each payment when it arrives.",
+                             jamiya: jamiya, includingMe: true, event: .roundStarted)
+            }
         }
         // Debts that this round cancelled out: tell both people.
         for share in jamiya.ledger().shares where share.round > before.value.currentRound {

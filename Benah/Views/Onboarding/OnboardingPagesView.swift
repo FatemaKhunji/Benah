@@ -7,7 +7,7 @@
 //
 // Layout (iPhone 393 × 852 in Figma):
 //   top bar      ............ Skip
-//   illustration 260 × 260 tinted square, white circle, module icon
+//   illustration 260 × 260 card-coloured square, soft circle, module icon
 //   copy         Title/1 headline + Body/L message
 //   page dots    active dot is a 24 × 8 pill
 //   button       Next → Next → Get started
@@ -158,9 +158,9 @@ private struct TextMotion {
     var opacity: Double = 1
 }
 
-/// Figma "Illustration · jamiya / lammah / qattah": a 260 pt tinted rounded square,
-/// a 150 pt white circle and the 72 pt module icon, in the Benah logo's colours
-/// (Jam'iya amber, Lammah coral, Qattah teal; see `Module.logoShade`).
+/// Figma "Illustration · jamiya / lammah / qattah": a 260 pt rounded square, a 150 pt
+/// circle (white in light mode) and the 72 pt module icon. The colours follow the Jam'iya
+/// cards, with Qattah and Lammah in matching soft tones (see `Module.logoShade`).
 ///
 /// Animation (plays each time the page comes on screen):
 ///   • the square and circle pop in, then the icon
@@ -182,7 +182,7 @@ private struct OnboardingIllustration: View {
             .frame(width: 260, height: 260)
             .overlay {
                 Circle()
-                    .fill(Color.benah.bgSurface)
+                    .fill(module.logoCircle)
                     .frame(width: 150, height: 150)
                     .keyframeAnimator(initialValue: 1.0, trigger: playCount) { content, scale in
                         content.scaleEffect(scale)
@@ -278,26 +278,35 @@ private struct PageDots: View {
         .environment(ToastCenter())
 }
 
-// MARK: - Logo colours per feature
+// MARK: - Card colours per feature
 
-/// The onboarding pages and the welcome logo use the three colours of the Benah mark,
-/// so the features feel like pieces of the logo: Jam'iya purple (its app colour), Lammah coral, Qattah teal.
+/// The onboarding pages and the welcome logo follow the Jam'iya cards (`JamiyaCardColor`):
+/// Jam'iya uses the card's own purple, Qattah a soft teal and Lammah a soft coral to match.
 extension Module {
-    /// Icon colour: the logo colour, a little deeper so it reads well on the white circle.
+    /// Icon colour: deep in light mode, pale in dark mode, like the host icon on the cards.
     var logoShade: Color {
         switch self {
-        case .jamiya: Color(lightHex: 0x7A3DAE, darkHex: 0xBF5AF2)
-        case .lammah: Color(lightHex: 0xE05A45, darkHex: 0xEE6F5B)
-        case .qattah: Color(lightHex: 0x1F9488, darkHex: 0x2BA59A)
+        case .jamiya: JamiyaCardColor.host
+        case .lammah: Color(lightHex: 0x8A2C1A, darkHex: 0xF2B3A6)
+        case .qattah: Color(lightHex: 0x0A524D, darkHex: 0x9AD6D2)
         }
     }
 
-    /// Tile colour: a light wash of the same logo colour.
+    /// Tile colour: solid, like the front Jam'iya card.
     var logoTint: Color {
         switch self {
-        case .jamiya: Color(lightHex: 0x9B5BD1, darkHex: 0xBF5AF2, lightAlpha: 0.16, darkAlpha: 0.28)
-        case .lammah: Color(lightHex: 0xEE6F5B, darkHex: 0xEE6F5B, lightAlpha: 0.16, darkAlpha: 0.28)
-        case .qattah: Color(lightHex: 0x2BA59A, darkHex: 0x2BA59A, lightAlpha: 0.16, darkAlpha: 0.28)
+        case .jamiya: JamiyaCardColor.front
+        case .lammah: Color(lightHex: 0xD6A196, darkHex: 0x5A3936)
+        case .qattah: Color(lightHex: 0x8FB5B1, darkHex: 0x2B4A4C)
+        }
+    }
+
+    /// The circle behind the icon: white in light mode, a darker shade of the tile in dark mode.
+    var logoCircle: Color {
+        switch self {
+        case .jamiya: Color(lightHex: 0xFFFFFF, darkHex: 0x2A2230)
+        case .lammah: Color(lightHex: 0xFFFFFF, darkHex: 0x38241F)
+        case .qattah: Color(lightHex: 0xFFFFFF, darkHex: 0x1C2F31)
         }
     }
 }

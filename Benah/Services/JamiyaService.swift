@@ -620,7 +620,7 @@ struct JamiyaService {
     /// Automatic notices, sent once per round by whichever member's app opens the Jam'iya first:
     ///  • the day before the due day → "due tomorrow" to everyone who hasn't paid
     ///    (on the day itself, "round 2 has started" already asks them to pay)
-    ///  • once the whole due day has passed → "X missed a contribution" to the rest
+    ///  • once the whole due day has passed → "X's payment is late" to the rest
     /// Then the late and debt notices (see sendPaymentNotices).
     /// (A real app would do this on a server at a fixed time; this keeps it simple.)
     func sendAutomaticNotices(_ jamiyaId: String) async {
@@ -656,7 +656,7 @@ struct JamiyaService {
                 let others = jamiya.joinedIds.filter { $0 != missed }
                 let missedName = await name(of: missed)
                 await notifyAll(others, kind: .general,
-                                title: "\(missedName) missed a contribution",
+                                title: "\(missedName)'s payment is late",
                                 body: "\(jamiya.name) · round \(round)", jamiya: jamiya)
             }
         } else {

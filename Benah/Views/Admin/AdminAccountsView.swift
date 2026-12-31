@@ -38,7 +38,7 @@ struct AdminAccountsView: View {
                     .adminListHeaderRow()
             }
             Section {
-                AdminSearchRow(text: $search, prompt: "Name, number or email", y: $searchY)
+                AdminSearchRow(text: $search, prompt: "Name, number or email", suggestsNumbers: true, y: $searchY)
             }
             Section {
                 Picker("Show", selection: $filter) {
@@ -161,7 +161,7 @@ struct AdminAccountsView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
-        .adminStickySearch(text: $search, prompt: "Name, number or email", rowY: searchY)
+        .adminStickySearch(text: $search, prompt: "Name, number or email", suggestsNumbers: true, rowY: searchY)
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
         .navigationTitle("Accounts")

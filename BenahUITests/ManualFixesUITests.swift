@@ -69,13 +69,27 @@ final class ManualFixesUITests: XCTestCase {
         return app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ", " + text)).firstMatch
     }
 
-    /// The number on the Jam'iya tile ("3 active"); 0 for "Start new".
-    private func inProgressCount() -> Int {
-        let tile = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Jam'iya", " active")).firstMatch
-        guard tile.waitForExistence(timeout: 5) else { return 0 }
-        let words = tile.label.components(separatedBy: CharacterSet.decimalDigits.inverted)
-        return words.compactMap { Int($0) }.first ?? 0
+    /// The Jam'iyas I'm in running under Activity → "See all" (label of each row), then back to
+    /// Home. An unanswered invitation is there too, under "Needs you" with its "Invitation" tag: not counted.
+    private func inProgressJamiyas() -> [String] {
+        // Each part of Home has its own "See all": the one beside "Activity".
+        let heading = app.staticTexts["Activity"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        let seeAll = app.buttons.matching(NSPredicate(format: "label == %@", "See all")).allElementsBoundByIndex
+            .first { abs($0.frame.midY - heading.frame.midY) < 20 }
+        XCTAssertNotNil(seeAll)
+        seeAll?.tap()
+        XCTAssertTrue(app.staticTexts["In progress"].waitForExistence(timeout: 10), "See all lists what's running")
+        // Only a Jam'iya's row says its amount "a month".
+        let rows = app.buttons.matching(NSPredicate(format: "value CONTAINS %@ AND NOT label CONTAINS %@", " a month", "Invitation"))
+        // Finished groups are below, under "Completed".
+        let completed = app.staticTexts["Completed"]
+        let end = completed.exists ? completed.frame.minY : .infinity
+        let names = rows.allElementsBoundByIndex.filter { $0.frame.minY < end }.map(\.label)
+        shot("See all")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Hello, Fatima"].waitForExistence(timeout: 10))
+        return names
     }
 
     private func openJamiyaTab() {
@@ -267,7 +281,8 @@ final class ManualFixesUITests: XCTestCase {
         guard envelope.label.contains("waiting") else {
             throw XCTSkip("No pending invitation (already accepted in an earlier run).")
         }
-        let before = inProgressCount()
+        let before = inProgressJamiyas()
+        XCTAssertFalse(before.contains { $0.contains("Family Jam'iya") }, "an invitation isn't in progress yet")
         shot("Home with invitation")
 
         envelope.tap()
@@ -290,8 +305,10 @@ final class ManualFixesUITests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == true"),
                     evaluatedWith: app.buttons.matching(noneWaiting).firstMatch)
         waitForExpectations(timeout: 10)
-        XCTAssertEqual(inProgressCount(), before + 1, "accepted: now counted in progress")
         XCTAssertTrue(label(containing: "Family Jam'iya").exists, "listed on Home")
+        let after = inProgressJamiyas()
+        XCTAssertEqual(after.count, before.count + 1, "accepted: now counted in progress")
+        XCTAssertTrue(after.contains { $0.contains("Family Jam'iya") }, "accepted: listed with the running ones")
         shot("Home after accepting")
     }
 }

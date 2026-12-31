@@ -212,7 +212,8 @@ struct NotificationsView: View {
                                    : "\(module!.displayName) updates will appear here.")
             } else {
                 ForEach(Array(viewModel.sections.enumerated()), id: \.element.id) { index, section in
-                    VStack(alignment: .leading, spacing: Space.s8) {
+                    // Lazy: there can be hundreds of rows.
+                    LazyVStack(alignment: .leading, spacing: Space.s8) {
                         sectionHeader(section.title,
                                       showsMarkAll: index == 0 && !isSelecting && viewModel.unreadCount > 0,
                                       showsSelectAll: index == 0 && isSelecting,
@@ -225,10 +226,9 @@ struct NotificationsView: View {
                                     notification: notification,
                                     detail: viewModel.detailLine(for: notification),
                                     onOpen: {
-                                        Task {
-                                            await viewModel.open(notification)
-                                            open(notification)
-                                        }
+                                        // Opens at once. Marking it as read waits for the server.
+                                        open(notification)
+                                        Task { await viewModel.open(notification) }
                                     })
                             }
                         }

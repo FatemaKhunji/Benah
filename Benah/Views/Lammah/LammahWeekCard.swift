@@ -43,7 +43,7 @@ struct LammahWeekCard: View {
             HStack(spacing: 0) {
                 ForEach(week, id: \.self) { day in dayButton(day) }
             }
-            // The columns start a little outside the text, so "Sun" lines up with the title.
+            // Slightly wider than the text, so the outer days sit nearer the edges.
             .padding(.horizontal, -Space.s4)
             Divider()
                 .padding(.bottom, -Space.s4) // the row below has its own height

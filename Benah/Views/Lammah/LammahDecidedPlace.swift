@@ -5,6 +5,94 @@
 
 import SwiftUI
 
+/// The top of the invitation, also used by the join code page so both look the same:
+/// the icon, the title, who it's from, and what is known so far.
+struct LammahInvitationInfo: View {
+    let lammah: Lammah
+    let overline: String
+    /// Hidden for someone who can't join (already in, or it has happened).
+    var showsNextStep = true
+
+    var body: some View {
+        LammahIconTile(size: 56)
+        VStack(alignment: .leading, spacing: Space.s4) {
+            Text(overline)
+                .benahFont(.overline)
+                .foregroundStyle(Color.benah.lammah)
+            Text(lammah.title)
+                .benahFont(.title1)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("From \(MemberNames.shared.name(lammah.hostId))")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+
+        VStack(alignment: .leading, spacing: Space.s12) {
+            // The host's details sit with the rest of the information.
+            if !lammah.description.isEmpty {
+                infoRow(.info, lammah.description)
+            }
+            // What has been decided so far, so someone joining late sees it.
+            if let when = lammah.confirmedWhenText {
+                infoRow(.calendar, "Date decided: \(when)")
+            } else if let range = lammah.dateRangeText {
+                infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
+            }
+            if let venue = lammah.confirmedVenue {
+                infoRow(.pin, "Place decided: \(venue.name)")
+                LammahDecidedPlace(lammah: lammah, venue: venue)
+                    .padding(.leading, 24 + Space.s12) // under the text of the rows above
+            } else {
+                infoRow(.pin, "Place not decided yet")
+            }
+            if showsNextStep {
+                infoRow(.vote, lammah.nextStepAfterJoining)
+            }
+        }
+        .benahCard()
+    }
+
+    private func infoRow(_ icon: BenahIcon, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: Space.s12) {
+            BenahIconView(icon, size: 18)
+                .foregroundStyle(Color.benah.lammah)
+                .frame(width: 24)
+            Text(text)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textPrimary)
+        }
+    }
+}
+
+/// A white card with a title and one person per row.
+struct LammahNamesCard: View {
+    let title: String
+    let ids: [String]
+
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            Text(title)
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(ids, id: \.self) { id in
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: MemberNames.shared.name(id).initials)
+                    Text(MemberNames.shared.display(id, me: session.currentUser?.id))
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .benahCard()
+    }
+}
+
 extension Lammah {
     /// What I'll be asked to do once I join.
     var nextStepAfterJoining: String {

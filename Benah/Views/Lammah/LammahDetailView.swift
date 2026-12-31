@@ -182,47 +182,10 @@ private struct LammahInvitationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var busy = false
 
-    private var names: MemberNames { MemberNames.shared }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                LammahIconTile(size: 56)
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    Text("You're invited")
-                        .benahFont(.overline)
-                        .foregroundStyle(Color.benah.lammah)
-                    Text(lammah.title)
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("From \(names.name(lammah.hostId))")
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    // The host's details sit with the rest of the information.
-                    if !lammah.description.isEmpty {
-                        infoRow(.info, lammah.description)
-                    }
-                    // What has been decided so far, so someone joining late sees it.
-                    if let when = lammah.confirmedWhenText {
-                        infoRow(.calendar, "Date decided: \(when)")
-                    } else if let range = lammah.dateRangeText {
-                        infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
-                    }
-                    if let venue = lammah.confirmedVenue {
-                        infoRow(.pin, "Place decided: \(venue.name)")
-                        LammahDecidedPlace(lammah: lammah, venue: venue)
-                            .padding(.leading, 24 + Space.s12) // under the text of the rows above
-                    } else {
-                        infoRow(.pin, "Place not decided yet")
-                    }
-                    infoRow(.vote, lammah.nextStepAfterJoining)
-                }
-                .benahCard()
-
+                LammahInvitationInfo(lammah: lammah, overline: "You're invited")
                 invitedList
             }
             .padding(.horizontal, Space.s20)
@@ -243,35 +206,7 @@ private struct LammahInvitationView: View {
 
     /// Everyone the host invited, whether or not they've joined yet.
     private var invitedList: some View {
-        let invited = lammah.participantIds.filter { $0 != lammah.hostId }
-        return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("Invited")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(invited, id: \.self) { id in
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: names.name(id).initials)
-                    Text(names.display(id, me: session.currentUser?.id))
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .benahCard()
-    }
-
-    private func infoRow(_ icon: BenahIcon, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: Space.s12) {
-            BenahIconView(icon, size: 18)
-                .foregroundStyle(Color.benah.lammah)
-                .frame(width: 24)
-            Text(text)
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textPrimary)
-        }
+        LammahNamesCard(title: "Invited", ids: lammah.participantIds.filter { $0 != lammah.hostId })
     }
 
     private func accept() async {

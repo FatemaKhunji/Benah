@@ -203,49 +203,16 @@ struct JoinWithCodeFlow: View {
 
     // MARK: - Lammah preview
 
+    /// The same layout as the invitation (LammahInvitationView in LammahDetailView.swift).
     private func preview(_ lammah: Lammah) -> some View {
-        let hostName = names.name(lammah.hostId)
-        let myId = session.currentUser?.id
-        let alreadyIn = myId.map { lammah.participantIds.contains($0) && !lammah.invitedIds.contains($0) } ?? false
-
-        return VStack(alignment: .leading, spacing: Space.s16) {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: hostName.initials)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                        Text("Code \(lammah.joinCode)").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                    }
-                }
-                Text(lammah.title).benahFont(.title1).foregroundStyle(Color.benah.lammah)
-                if !lammah.description.isEmpty {
-                    Text(lammah.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                }
-            }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.benah.lammahTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-
-            VStack(spacing: Space.s12) {
-                InfoRow(label: "People in", value: "\(lammah.memberIds.count)")
-                InfoRow(label: "Date", value: lammah.confirmedWhenText ?? "Not picked yet")
-                InfoRow(label: "Place", value: lammah.confirmedVenue?.name ?? "Not picked yet")
-                // Decided without this person, so they see all of it before they join.
-                if let venue = lammah.confirmedVenue {
-                    Divider()
-                    LammahDecidedPlace(lammah: lammah, venue: venue)
-                }
-            }
-            .benahCard()
-
+        VStack(alignment: .leading, spacing: Space.s16) {
+            LammahInvitationInfo(lammah: lammah, overline: "Code \(lammah.joinCode)", showsNextStep: canJoin)
             if alreadyIn {
                 NoticeCard(icon: .info, title: "You're already in \(lammah.title)", tone: .info)
             } else if lammah.stage == .completed {
                 NoticeCard(icon: .alert, title: "This Lammah has already happened", tone: .warning)
-            } else {
-                NoticeCard(icon: .info, title: "You'll join straight away",
-                           message: lammah.nextStepAfterJoining, tone: .info)
             }
+            LammahNamesCard(title: "People in", ids: lammah.memberIds)
             if let sendError {
                 Text(sendError).benahFont(.caption).foregroundStyle(Color.benah.danger)
             }
@@ -401,6 +368,8 @@ struct JoinWithCodeFlow: View {
             } else if let lammah = try await lammahService.find(code: code) {
                 await names.load([lammah.hostId], from: session.store)
                 show(.lammah(lammah))
+                // The other names fill in on the page.
+                Task { await names.load(lammah.memberIds, from: session.store) }
             } else if let qattah = try await qattahService.find(code: code) {
                 await names.load([qattah.hostId], from: session.store)
                 show(.qattah(qattah))

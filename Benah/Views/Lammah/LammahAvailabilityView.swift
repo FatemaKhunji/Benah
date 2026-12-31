@@ -54,7 +54,8 @@ struct LammahAvailabilityView: View {
 
     init(lammah: Lammah) {
         self.lammah = lammah
-        _month = State(initialValue: lammah.candidateDates.min() ?? BenahTime.today)
+        _month = State(initialValue: lammah.candidateDates.filter { $0 >= BenahTime.today }.min()
+                       ?? lammah.candidateDates.max() ?? BenahTime.today)
     }
 
     struct EditingDay: Identifiable {
@@ -141,6 +142,7 @@ struct LammahAvailabilityView: View {
         .task {
             // Asked to look at my days again (the host added days): start from what I picked.
             if !hasShared && days.isEmpty { prefill() }
+            showMonthWithOpenDays()
         }
     }
 
@@ -150,6 +152,14 @@ struct LammahAvailabilityView: View {
         noneWork = false
         notSure = false
         if let first = lammah.addedDays?.filter({ offered.contains($0) }).min() { month = first }
+        showMonthWithOpenDays()
+    }
+
+    /// Moves on when no day in the shown month can be picked any more, for example on the last
+    /// day of the month.
+    private func showMonthWithOpenDays() {
+        let isOpen = openDays.contains { BenahTime.calendar.isDate($0, equalTo: month, toGranularity: .month) }
+        if !isOpen, let first = openDays.min() { month = first }
     }
 
     // MARK: - Editing my days
@@ -245,6 +255,7 @@ struct LammahAvailabilityView: View {
     private func startEditing() {
         days = Dictionary(uniqueKeysWithValues: myAvailability.map { ($0.day, $0.parts) })
         if let first = days.keys.min() { month = first }
+        showMonthWithOpenDays()
         noneWork = iAmUnavailable
         notSure = iSkipped
         isEditing = true
@@ -459,7 +470,7 @@ struct LammahAvailabilityView: View {
         Button("Choose") {
             showDecision = false
             drawPick = nil
-            if let first = tied.first { month = first }
+            if let first = tied.first(where: canPick) ?? tied.first { month = first }
             isChoosing = true
         }
         .buttonStyle(.benah(lammah.canVoteOnDraw ? .secondary : .primary))

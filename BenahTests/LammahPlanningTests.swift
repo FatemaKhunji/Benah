@@ -168,6 +168,18 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.venueVotes, ["a": "v1"])
     }
 
+    func testOnlyTheMemberWhoSuggestedARemovedPlaceIsTold() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1]), "c": times([1])])
+        let farm = Venue(id: "v1", name: "Farm", suggestedBy: "a")
+        let chalet = Venue(id: "v2", name: "Chalet", suggestedBy: "b")
+        let beach = Venue(id: "v3", name: "Beach", suggestedBy: "b")
+        XCTAssertEqual(l.membersWhoSuggested([farm, chalet, beach], except: "a"), ["b"])
+        XCTAssertEqual(l.membersWhoSuggested([farm], except: "a"), [])
+        // Someone who has left isn't told.
+        l.participantIds.removeAll { $0 == "b" }
+        XCTAssertEqual(l.membersWhoSuggested([chalet], except: "a"), [])
+    }
+
     // MARK: - Choosing again after a tie
 
     func testAnOutsiderVotingAgainBreaksTheTie() {
@@ -398,6 +410,25 @@ final class LammahPlanningTests: XCTestCase {
         l.childrenCount = ["b": 2]
         XCTAssertEqual(l.attendingIds, ["a", "b"])
         XCTAssertEqual(l.childrenComing, 2)
+    }
+
+    func testTheHostSetsTheChildAgeWithAWeightedSplitOnly() throws {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        XCTAssertEqual(l.childAgeLimit, 12)
+        var cost = VenueCost(price: Money(fils: 1000), split: .weighted, childAgeLimit: 5)
+        l.venues = [Venue(id: "v1", name: "Farm", suggestedBy: "a", cost: cost)]
+        l.confirmedVenueId = "v1"
+        XCTAssertEqual(l.childAgeLimit, 5)
+        XCTAssertEqual(cost.splitText, "Children under 5 pay half")
+        cost.split = .equal
+        l.venues[0].cost = cost
+        XCTAssertEqual(l.childAgeLimit, 12)
+        // A place saved before the host could choose the age still opens, with 12.
+        cost.split = .weighted
+        cost.childAgeLimit = nil
+        let old = try JSONDecoder().decode(VenueCost.self, from: JSONEncoder().encode(cost))
+        XCTAssertNil(old.childAgeLimit)
+        XCTAssertEqual(old.splitText, "Children under 12 pay half")
     }
 
     // MARK: - The last vote
@@ -766,9 +797,12 @@ final class LammahPlanningTests: XCTestCase {
         BenahTime.calendar.date(from: DateComponents(year: number, month: 1, day: 1)) ?? BenahTime.today
     }
 
-    func testConfirmedLammahIsUpcomingOnlyOnceEverythingIsConfirmed() {
+    func testALammahIsUpcomingOnceTheDateAndPlaceAreDecided() {
         var future = confirmed(on: year(2099))
+        future.stage = .venueVote // the date is set, the place isn't
         XCTAssertEqual(future.listGroup(for: "a"), .planning)
+        future.stage = .confirmed
+        XCTAssertEqual(future.listGroup(for: "a"), .upcoming)
         XCTAssertEqual(future.stageText, "Confirming")
         future.finalisedAt = .now
         XCTAssertEqual(future.listGroup(for: "a"), .upcoming)
@@ -909,9 +943,35 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.homeStatus(for: "a"), (l.confirmedWhenText ?? "") + " · Family house")
     }
 
+    // MARK: - Joining after something was decided
+
+    func testSomeoneJoiningLateIsToldWhatIsLeftToDo() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        XCTAssertEqual(l.nextStepAfterJoining, "You'll pick the days you're free.")
+        l.stage = .venueVote
+        l.venueVoteOpen = true
+        XCTAssertEqual(l.nextStepAfterJoining, "You'll vote on the place.")
+        l.stage = .confirmed
+        XCTAssertEqual(l.nextStepAfterJoining, "The date and place are set. You'll only say if you're bringing children.")
+    }
+
+    // MARK: - Which month the calendar opens on
+
+    func testOnTheLastDayOfAMonthTheCalendarOpensOnTheNext() {
+        func month(after date: Date) -> Int { BenahTime.calendar.component(.month, from: BenahTime.dayAfter(date)) }
+        XCTAssertEqual(month(after: day(30)), 1)
+        XCTAssertEqual(month(after: day(31)), 2)
+        // The last evening of the year goes on to January.
+        let lastEvening = BenahTime.calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23)) ?? .now
+        XCTAssertEqual(BenahTime.dayAfter(lastEvening), day(1))
+    }
+
     // MARK: - Invite limits
 
-    func testThereIsAnInviteMaximumButNoMinimum() {
-        XCTAssertEqual(LammahRules.maxInvites, 50)
+    func testALammahIsForThreeToFiftyPeopleWithTheHost() {
+        XCTAssertEqual(LammahRules.minPeople, 3)
+        XCTAssertEqual(LammahRules.maxPeople, 50)
+        XCTAssertEqual(LammahRules.minInvites, 2)
+        XCTAssertEqual(LammahRules.maxInvites, 49)
     }
 }

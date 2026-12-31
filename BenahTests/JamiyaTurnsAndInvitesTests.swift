@@ -292,6 +292,21 @@ final class JamiyaTurnsAndInvitesTests: XCTestCase {
         XCTAssertFalse(closed.shouldCloseAlone(for: "h"), "only once")
     }
 
+    func testTheHostRemindsEachPersonOnceAnHour() async throws {
+        let id = UUID().uuidString // the times stay on this device between runs
+        store.docs["lammahs/\(id)"] = Lammah(id: id, title: "Beach day", hostId: "h", participantIds: ["h", "a", "b"],
+                                             approach: .dateFirst, joinCode: "L-TEST2")
+        let service = LammahService(store: store, me: person("h"))
+        let one = try await service.remind(["a"], in: id)
+        XCTAssertEqual(one.reminded, ["a"])
+        let all = try await service.remind(["a", "b"], in: id)
+        XCTAssertEqual(all.reminded, ["b"], "a was just reminded")
+        let sent = store.docs.values.compactMap { $0 as? AppNotification }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertTrue(sent.allSatisfy { LammahReminderTopic($0) == .availability })
+        do { _ = try await LammahService(store: store, me: person("a")).remind(["b"], in: id); XCTFail("not the host") } catch is LammahError {}
+    }
+
     func testRemovingTheLastMemberClosesTheLammah() async throws {
         store.docs["lammahs/l"] = lammah()
         try await LammahService(store: store, me: person("h")).removeMember("a", from: "l")

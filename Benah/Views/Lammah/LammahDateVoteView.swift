@@ -8,7 +8,7 @@
 //   Time vote: when one day suits everyone at different times, the same page asks for the time.
 //   Everyone: pick one day; the number of votes sits next to each day. You stay on the page
 //             after submitting and can change your vote until voting is over.
-//   Host:     also sees who has voted, and can remind people who haven't.
+//   Host:     also sees who has voted, and slides a row left to remind someone who hasn't.
 //   When everyone has voted the day with the most votes is confirmed by the app. On a tie a
 //   pop-up asks the host to go with one of the tied days or change the dates. That is the
 //   host's decision alone, even when the day doesn't suit everyone.
@@ -32,7 +32,8 @@ struct LammahDateVoteView: View {
     @State private var showPopup = false
     @State private var isWorking = false
     @State private var showEditDates = false
-    @State private var showReminder = false
+    /// The one row that is slid open.
+    @State private var openRow: String?
     /// My choice would cause a tie (last voter).
     @State private var showWouldTie = false
     /// A day or time I'm about to choose although I didn't say I'm free then.
@@ -74,7 +75,9 @@ struct LammahDateVoteView: View {
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         .benahScreenBackground()
         .navigationTitle(lammah.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -107,11 +110,6 @@ struct LammahDateVoteView: View {
                 .buttonStyle(.benah(.primary))
         }
         .lammahUnsuitableAlert($unsuitable)
-        .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: lammah.waitingForDateVote.filter { $0 != myId }, action: "voted") {
-                await sendReminder()
-            }
-        }
         .task { await names.load(lammah.participantIds, from: session.store) }
     }
 
@@ -184,7 +182,7 @@ struct LammahDateVoteView: View {
             .foregroundStyle(Color.benah.textSecondary)
     }
 
-    /// Host only: who has voted, and a reminder for the ones who haven't.
+    /// Host only: who has voted. Slide a row left to remind someone who hasn't.
     private var progressCard: some View {
         let voters = lammah.dateVoterIds
         let done = voters.filter { lammah.hasVotedOnDate($0) && !lammah.needsRevote($0) }.count
@@ -209,13 +207,9 @@ struct LammahDateVoteView: View {
             VStack(spacing: 0) {
                 let listed = lammah.memberIds.filter(lammah.votesOnDate)
                 ForEach(Array(listed.enumerated()), id: \.element) { index, id in
-                    voterRow(id)
+                    LammahMemberActionsRow(lammah: lammah, userId: id, openId: $openRow) { voterRow(id) }
                         .overlay(alignment: .bottom) { if index < listed.count - 1 { Divider() } }
                 }
-            }
-            if !waitingOthers.isEmpty {
-                Button("Send a reminder") { showReminder = true }
-                    .buttonStyle(.benah(.secondary))
             }
         }
         .benahCard()
@@ -608,19 +602,6 @@ struct LammahDateVoteView: View {
             try await service.stopWaitingForRevote(lammah.id)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-        }
-    }
-
-    private func sendReminder() async -> Bool {
-        guard let service = makeService() else { return false }
-        do {
-            let count = try await service.remindToVote(lammah.id)
-            toasts.show("Reminder sent to \(count) \(count == 1 ? "person" : "people").",
-                        tone: .success, reduceMotion: reduceMotion)
-            return true
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-            return false
         }
     }
 

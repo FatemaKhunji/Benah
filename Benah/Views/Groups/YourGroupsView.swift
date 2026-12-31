@@ -84,6 +84,19 @@ struct YourGroupsView: View {
     private func list(_ model: YourGroupsViewModel) -> some View {
         let liveGroups = LammahLiveGroup.unsaved(live, saved: model.groups)
         return List {
+            if !model.groups.isEmpty {
+                Section {
+                    ForEach(model.groups) { group in
+                        SwipeButtonsRow(id: group.id, actions: [
+                            SwipeButton(.delete, spoken: "Delete \(group.name)") { Task { try? await model.delete(group.id) } },
+                        ], openId: $openRow) {
+                            Button { openGroupId = group.id } label: { GroupRow(group: group) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            // They don't stay for long, so they come after my own lists.
             if !liveGroups.isEmpty {
                 Section("Live groups") {
                     ForEach(liveGroups) { group in
@@ -95,14 +108,6 @@ struct YourGroupsView: View {
                 }
             }
             Section {
-                ForEach(model.groups) { group in
-                    SwipeButtonsRow(id: group.id, actions: [
-                        SwipeButton(.delete, spoken: "Delete \(group.name)") { Task { try? await model.delete(group.id) } },
-                    ], openId: $openRow) {
-                        Button { openGroupId = group.id } label: { GroupRow(group: group) }
-                            .buttonStyle(.plain)
-                    }
-                }
             } footer: {
                 Text("Pick a list when you start a Jam'iya, a Lammah or a Qattah and everyone on it is ticked for you.")
             }

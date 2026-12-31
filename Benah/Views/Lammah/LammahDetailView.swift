@@ -10,7 +10,7 @@
 //   confirmed / completed       → LammahPlanView
 // It listens live, so when the host moves the Lammah on, everyone's screen switches by itself.
 // The ⋯ menu has Participants, Mute, Report a problem and Leave for every stage. The host also gets
-// Delete. The join code is on the page itself (LammahJoinCode).
+// Remind everyone waiting and Delete. The join code is on the page itself (LammahJoinCode).
 
 import SwiftUI
 
@@ -104,6 +104,17 @@ struct LammahDetailView: View {
             } else {
                 Button { openedParticipants = lammah } label: {
                     Label("Participants", systemImage: "person.2")
+                }
+                // Dimmed when nobody is left to remind now, like in a Jam'iya.
+                if lammah.isHost(myId), lammah.reminderTopic != nil {
+                    let ready = LammahReminders.ready(in: lammah, by: myId)
+                    Button {
+                        Task {
+                            await LammahReminders.send(to: ready, in: lammah, session: session,
+                                                       toasts: toasts, reduceMotion: reduceMotion)
+                        }
+                    } label: { Label("Remind everyone waiting", systemImage: "bell.badge") }
+                        .disabled(ready.isEmpty || !Connectivity.shared.isOnline)
                 }
                 Divider()
                 rulesItem

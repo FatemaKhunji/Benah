@@ -232,20 +232,20 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     AddFace { showNewGroup = true }
-                    // Live groups from my Lammahs come first: they don't stay for long.
-                    ForEach(live) { group in
-                        Button { openLiveGroup = group } label: {
-                            LiveGroupFace(group: group)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens the live group")
-                    }
                     ForEach(viewModel.savedGroups) { group in
                         Button { openGroupId = group.id } label: {
                             SavedGroupFace(group: group)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens the list")
+                    }
+                    // Live groups from my Lammahs come after my own lists: they don't stay for long.
+                    ForEach(live) { group in
+                        Button { openLiveGroup = group } label: {
+                            LiveGroupFace(group: group)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the live group")
                     }
                 }
             }

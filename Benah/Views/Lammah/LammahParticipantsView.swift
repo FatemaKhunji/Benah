@@ -3,7 +3,7 @@
 // Task: L24 · Who's in
 //
 // Everyone in the Lammah: the host first, then members, then people who haven't accepted yet.
-// The host adds people at the top and removes someone by swiping left on their row.
+// The host adds people at the top and reminds or removes someone by swiping left on their row.
 // Leaving is in the ⋯ menu of the Lammah (LammahDetailView).
 
 import SwiftUI
@@ -52,7 +52,7 @@ struct LammahParticipantsView: View {
 
                 VStack(spacing: 0) {
                     ForEach(Array(ordered.enumerated()), id: \.element) { index, id in
-                        SwipeButtonsRow(id: id, actions: removeActions(for: id), openId: $openRow) { row(id) }
+                        LammahMemberActionsRow(lammah: lammah, userId: id, openId: $openRow, more: removeActions(for: id)) { row(id) }
                             .padding(.horizontal, Space.s16)
                             .padding(.vertical, Space.s12)
                             .overlay(alignment: .bottom) { if index < ordered.count - 1 { Divider() } }

@@ -657,6 +657,23 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(Set(tied.venueTie.map(\.id)), ["v1", "v2"])
     }
 
+    func testOnlyMembersWhoHaventAnsweredCanBeReminded() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.participantIds += ["c", "invited"]
+        l.invitedIds = ["invited"]
+        XCTAssertEqual(l.reminderTopic, .availability)
+        XCTAssertEqual(l.remindableIds, ["c"], "not the host, who answered, or who hasn't joined")
+        let first = l.reminderKey
+        l.stage = .confirmed
+        l.attendance = ["c": true]
+        XCTAssertEqual(l.reminderTopic, .attendance)
+        XCTAssertEqual(l.remindableIds, ["b"])
+        XCTAssertNotEqual(l.reminderKey, first, "the next step can be reminded at once")
+        l.finalisedAt = .now
+        XCTAssertNil(l.reminderTopic)
+        XCTAssertTrue(l.remindableIds.isEmpty)
+    }
+
     func testTheNewHostGetsABanner() {
         let note = AppNotification(id: "n", kind: .general, module: .lammah, title: "You're now the host of Farm",
                                    body: "", groupId: "l1", referenceId: DeviceNotificationContent.newLammahHost,

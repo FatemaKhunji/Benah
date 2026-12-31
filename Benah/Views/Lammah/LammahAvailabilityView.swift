@@ -8,7 +8,7 @@
 //           parts of a day with the pencil, then "Save" (or "Select all days", or tick
 //           "None of these days work for me" or "Not sure yet"). After saving I stay on the page,
 //           which shows my days and "Change my picks".
-//   Host:   the same, and the host also sees who has shared, "Send a reminder", "Edit free days"
+//   Host:   the same, and the host also sees who has shared (slide a row left to remind), "Edit free days"
 //           (adds more days), "My free days". When the days don't settle it by themselves the
 //           host is asked: vote, choose on the calendar, move on or add days (Lammah.datePlan).
 
@@ -28,8 +28,6 @@ struct LammahAvailabilityView: View {
     @State private var isEditing = false
     @State private var editingDay: EditingDay?
     @State private var isSaving = false
-    /// The reminder pop-up (host): who will get it, then Send or Cancel.
-    @State private var showReminder = false
     /// The host's "add free days" page.
     @State private var showAddDates = false
     /// The person the host swiped to remove, while the confirmation is showing.
@@ -102,11 +100,6 @@ struct LammahAvailabilityView: View {
                           initial: days[editing.day] ?? [],
                           allowed: lammah.offeredParts(on: editing.day),
                           onSave: { parts in setParts(parts, for: editing.day) })
-        }
-        .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited.filter { !lammah.invitedIds.contains($0) }) {
-                await sendReminder()
-            }
         }
         .fullScreenCover(isPresented: $showAddDates) {
             LammahAddDatesView(lammah: lammah)
@@ -717,20 +710,9 @@ struct LammahAvailabilityView: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 ForEach(Array(lammah.participantIds.enumerated()), id: \.element) { index, id in
-                    SwipeButtonsRow(id: id, actions: removeActions(for: id), openId: $openRow) { memberRow(id) }
+                    LammahMemberActionsRow(lammah: lammah, userId: id, openId: $openRow, more: removeActions(for: id)) { memberRow(id) }
                         .overlay(alignment: .bottom) { if index < lammah.participantIds.count - 1 { Divider() } }
                 }
-            }
-            // Only people who joined can be reminded.
-            if waitingPeople.contains(where: { !lammah.invitedIds.contains($0) }) {
-                Button { showReminder = true } label: {
-                    HStack(spacing: Space.s8) {
-                        BenahIconView(.bell, size: 16)
-                        Text("Send a reminder")
-                    }
-                }
-                .buttonStyle(.benah(.secondary))
-                .disabled(isSaving)
             }
         }
         .benahCard()
@@ -875,88 +857,11 @@ struct LammahAvailabilityView: View {
         }
     }
 
-    /// Sends the reminder after the host taps Send in the pop-up. Returns true when it went out.
-    private func sendReminder() async -> Bool {
-        guard let me = session.currentUser else { return false }
-        do {
-            let count = try await LammahService(store: session.store, me: me).remindAvailability(lammah.id)
-            toasts.show("Reminder sent to \(count) \(count == 1 ? "person" : "people").",
-                        tone: .success, reduceMotion: reduceMotion)
-            return true
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-            return false
-        }
-    }
-
     private func heading(_ text: String, isSection: Bool = false) -> some View {
         Text(text)
             .benahFont(isSection ? .title3 : .title1)
             .foregroundStyle(Color.benah.textPrimary)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-// MARK: - Reminder pop-up
-
-/// "Send a reminder?": lists who will get it, with Send and Cancel.
-struct LammahReminderSheet: View {
-    let people: [String]
-    /// What they haven't done yet, e.g. "shared their days" or "voted".
-    var action: String = "shared their days"
-    /// Sends the reminder. Returns true when it went out (then the sheet closes).
-    let onSend: () async -> Bool
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var isSending = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            Text("Send a reminder?")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("\(people.count == 1 ? "This person hasn't" : "These \(people.count) people haven't") \(action) yet. They'll get a notification.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(people.enumerated()), id: \.element) { index, id in
-                        HStack(spacing: Space.s12) {
-                            AvatarView(initials: MemberNames.shared.name(id).initials)
-                            Text(MemberNames.shared.name(id))
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.vertical, Space.s8)
-                        .overlay(alignment: .bottom) { if index < people.count - 1 { Divider() } }
-                    }
-                }
-                .padding(.horizontal, Space.s16)
-                .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            }
-            HStack(spacing: Space.s12) {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.benah(.secondary))
-                    .disabled(isSending)
-                Button {
-                    Task {
-                        isSending = true
-                        let sent = await onSend()
-                        isSending = false
-                        if sent { dismiss() }
-                    }
-                } label: {
-                    if isSending { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Send") }
-                }
-                .buttonStyle(.benah(.primary))
-                .disabled(isSending || people.isEmpty)
-            }
-        }
-        .padding(Space.s20)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 }
 

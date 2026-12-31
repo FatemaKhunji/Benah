@@ -10,7 +10,7 @@
 //   Vote open:             members vote and can suggest more locations.
 //   Vote open:             everyone picks one place, with the votes shown next to each. You stay
 //                          on the page after submitting and can change your vote.
-//                          The host also sees who has voted and can remind the rest.
+//                          The host also sees who has voted and slides a row left to remind the rest.
 //   When everyone has voted the place with the most votes is confirmed by the app. On a tie the
 //   vote closes and a pop-up asks the host to go with one of the tied places or change the
 //   places, which starts the vote again. Same as a tie on dates.
@@ -33,7 +33,8 @@ struct LammahVenueView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showAdd = false
-    @State private var showReminder = false
+    /// The one row that is slid open.
+    @State private var openRow: String?
     /// The place picked in the vote list (starts as my own vote).
     @State private var selectedId: String?
     @State private var isWorking = false
@@ -93,7 +94,9 @@ struct LammahVenueView: View {
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         .benahScreenBackground()
         .navigationTitle(lammah.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -104,11 +107,6 @@ struct LammahVenueView: View {
                 try await LammahService(store: session.store, me: me).addVenue(lammah.id, venue)
                 toasts.show("\(venue.name) added.", tone: .success, reduceMotion: reduceMotion)
                 await refresh()
-            }
-        }
-        .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: lammah.waitingForVenueVote.filter { $0 != myId }, action: "voted") {
-                await sendReminder()
             }
         }
         .fullScreenCover(isPresented: $showEditPlaces, onDismiss: { Task { await refresh() } }) {
@@ -283,7 +281,7 @@ struct LammahVenueView: View {
         }
     }
 
-    /// Host: who has voted, and a reminder for the ones who haven't.
+    /// Host: who has voted. Slide a row left to remind someone who hasn't.
     private var progressCard: some View {
         let voterCount = lammah.askedToVoteIds.count
         let done = voterCount - lammah.waitingForVenueVote.count
@@ -313,16 +311,14 @@ struct LammahVenueView: View {
                 ForEach(Array(lammah.memberIds.enumerated()), id: \.element) { index, id in
                     let voted = !lammah.waitingForVenueVote.contains(id)
                     let skipped = lammah.venueSkipped.contains(id) || lammah.skipped.contains(id)
-                    LammahPlanMemberRow(userId: id, myId: myId,
-                                        badge: skipped ? "Not voting" : (voted ? "Voted" : "Waiting"),
-                                        tone: skipped ? .neutral : (voted ? .success : .warning))
-                        .padding(.vertical, Space.s8)
+                    LammahMemberActionsRow(lammah: lammah, userId: id, openId: $openRow) {
+                        LammahPlanMemberRow(userId: id, myId: myId,
+                                            badge: skipped ? "Not voting" : (voted ? "Voted" : "Waiting"),
+                                            tone: skipped ? .neutral : (voted ? .success : .warning))
+                            .padding(.vertical, Space.s8)
+                    }
                         .overlay(alignment: .bottom) { if index < lammah.memberIds.count - 1 { Divider() } }
                 }
-            }
-            if !waitingOthers.isEmpty {
-                Button("Send a reminder") { showReminder = true }
-                    .buttonStyle(.benah(.secondary))
             }
         }
         .benahCard()
@@ -693,18 +689,5 @@ struct LammahVenueView: View {
             lammahId: lammah.id,
             heading: "Place confirmed",
             message: "\(title) is at \(venue.name). All \(count) members have been notified. Everything is set. See the plan.")
-    }
-
-    private func sendReminder() async -> Bool {
-        guard let me = session.currentUser else { return false }
-        do {
-            let count = try await LammahService(store: session.store, me: me).remindToVote(lammah.id)
-            toasts.show("Reminder sent to \(count) \(count == 1 ? "person" : "people").",
-                        tone: .success, reduceMotion: reduceMotion)
-            return true
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-            return false
-        }
     }
 }

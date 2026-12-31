@@ -344,55 +344,47 @@ extension LammahService {
                      body: "Everyone \(suitsAll ? "" : "who shared days ")is free that day, so it's selected.\(next)", lammah: lammah)
     }
 
-    // MARK: - Remind people who haven't shared their days
+    // MARK: - Reminders
 
-    /// Host: nudges the members who haven't shared their days yet. Returns how many people were reminded.
-    @discardableResult
-    func remindAvailability(_ lammahId: String) async throws -> Int {
+    /// Host: reminds these people of what this step still needs from them (their days, a vote, the
+    /// children question). Whoever has answered meanwhile is left out, and each person gets one an
+    /// hour at most for the same step.
+    func remind(_ userIds: [String], in lammahId: String) async throws -> JamiyaService.RemindResult {
+        var result = JamiyaService.RemindResult()
+        guard Connectivity.shared.isOnline else { return result }
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
-        guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
-        let waiting = lammah.waitingForAvailabilityIncludingInvited.filter { !lammah.invitedIds.contains($0) }
-        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone who joined has shared their days") }
-        await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your days",
-                     body: "Pick the days you're free for \(lammah.title).", lammah: lammah, reminder: .availability)
-        return waiting.count
-    }
+        guard let topic = lammah.reminderTopic, let key = lammah.reminderKey else { throw LammahError.wrongStage }
+        let waiting = lammah.remindableIds.filter(userIds.contains)
+        guard !waiting.isEmpty else { throw LammahError.invalid("They've already answered") }
 
-    /// Host: nudges the members who haven't answered about children. Returns how many.
-    @discardableResult
-    func remindAttendance(_ lammahId: String) async throws -> Int {
-        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
-        guard lammah.hostId == me.id else { throw LammahError.notHost }
-        guard lammah.stage == .confirmed, !lammah.isFinalised, !lammah.isOver else { throw LammahError.wrongStage }
-        let waiting = lammah.waitingForAttendance.filter { $0 != me.id }
-        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone has already answered") }
-        await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your answer",
-                     body: "Are any children coming with you to \(lammah.title)?", lammah: lammah, reminder: .attendance)
-        return waiting.count
-    }
-
-    /// Host: nudges the members who haven't voted yet (date or place vote). Returns how many.
-    @discardableResult
-    func remindToVote(_ lammahId: String) async throws -> Int {
-        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
-        guard lammah.hostId == me.id else { throw LammahError.notHost }
-        let waiting: [String]
-        let what: String
-        let topic: LammahReminderTopic
-        switch lammah.stage {
-        case .dateVote: waiting = lammah.waitingForDateVote; what = "a date"; topic = .dateVote
-        case .venueVote where lammah.isVenueVoteOpen:
-            waiting = lammah.waitingForVenueVote; what = "a place"; topic = .venueVote
-        default: throw LammahError.wrongStage
+        let title: String, body: String
+        switch topic {
+        case .availability:
+            title = "\(me.firstName) is waiting for your days"
+            body = "Pick the days you're free for \(lammah.title)."
+        case .dateVote, .venueVote, .revote:
+            title = "\(me.firstName) is waiting for your vote"
+            body = "Vote on \(lammah.stage == .dateVote ? "a date" : "a place") for \(lammah.title)."
+        case .attendance:
+            title = "\(me.firstName) is waiting for your answer"
+            body = "Are any children coming with you to \(lammah.title)?"
         }
-        // Those asked to choose again get a reminder that says so.
-        let asked = lammah.pendingRevoteIds.isEmpty ? topic : .revote
-        let others = waiting.filter { $0 != me.id }
-        guard !others.isEmpty else { throw LammahError.invalid("Everyone has already voted") }
-        await notify(others, kind: .reminder, title: "\(me.firstName) is waiting for your vote",
-                     body: "Vote on \(what) for \(lammah.title).", lammah: lammah, reminder: asked)
-        return others.count
+        // Marked first, so a second fast tap finds nobody left.
+        let limit = JamiyaRemindLimit.shared
+        let allowed = limit.claim(waiting, in: key, by: me.id)
+        result.tooSoon = allowed.count < waiting.count
+        for id in allowed {
+            do {
+                try await NotificationService(store: store)
+                    .send(to: [id], kind: .reminder, module: .lammah, title: title, body: body,
+                          groupId: lammah.id, referenceId: topic.rawValue, from: me.id)
+                result.reminded.append(id)
+            } catch {
+                limit.release(id, in: key, by: me.id)
+            }
+        }
+        return result
     }
 
     /// Host: goes on without the people the dates don't work for. The one day left is confirmed,

@@ -30,6 +30,8 @@ struct LammahPlanView: View {
     /// Host: I tapped "Change my answer".
     @State private var isChanging = false
     @State private var confirmAll = false
+    /// The one row that is slid open.
+    @State private var openRow: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -71,13 +73,15 @@ struct LammahPlanView: View {
                                          childAgeLimit: lammah.childAgeLimit)
                 }
                 if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
-                    LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
+                    LammahAttendanceCard(lammah: lammah, openRow: $openRow, onChangeMine: { isChanging = true })
                 }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         // Question page and host page each open from the top.
         .id(showsForm)
         .benahScreenBackground()

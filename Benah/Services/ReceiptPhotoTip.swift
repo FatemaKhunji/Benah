@@ -1,12 +1,13 @@
 // ReceiptPhotoTip.swift
-// One short tip when a receipt photo can't be read well: what got in the way, and what to try.
+// Why a receipt photo can't be read well, and what to try. The camera uses it while pointing
+// (see ReceiptGuide); for a chosen photo it is the message when nothing could be read.
 //
 // 📘 Learning note: finding a shadow
 // The photo is shrunk to a small grid of grey squares. Paper is bright, so when many squares
 // are much darker than the brightest ones, a shadow lies on the receipt. Print hardly
 // matters: in a square it is mixed with the paper around it.
 //
-// The tip is only for scans that went wrong. A receipt that adds up is never commented on,
+// For a chosen photo it is only used when the scan went wrong. A receipt that adds up is never commented on,
 // however dark the photo.
 
 import Foundation
@@ -24,15 +25,10 @@ enum ReceiptPhotoTip: Equatable {
 
     var advice: String {
         switch self {
-        case .shadow: return "Turn a little so the light falls on the receipt, then scan again."
-        case .dark: return "Move somewhere brighter or use the flash, then scan again."
-        case .unclear: return "Lay it flat with the whole receipt in the photo, then scan again."
+        case .shadow: return "Turn a little so the light falls on the receipt, and take a new photo."
+        case .dark: return "Move somewhere brighter or use the flash, and take a new photo."
+        case .unclear: return "Lay it flat with the whole receipt in the photo."
         }
-    }
-
-    /// The second time, nobody wants the same advice again.
-    static func wayOut(hasItems: Bool) -> String {
-        hasItems ? "No luck? Just fix the lines below and carry on." : "No luck? Just type the total above and carry on."
     }
 
     /// The size of the grid.

@@ -5,49 +5,6 @@
 import SwiftUI
 import PhotosUI
 
-/// Shown above the button after a scan that didn't go well. Small and easy to ignore: whatever
-/// was read is already filled in below, and nothing has to be tapped.
-struct ReceiptPhotoTipCard: View {
-    let tip: ReceiptPhotoTip
-    /// They tried again already: offer typing instead of the same advice.
-    let isSecondTry: Bool
-    /// Some lines were read: they can be corrected, and the total follows them.
-    let hasItems: Bool
-    let onClose: () -> Void
-
-    private var advice: String { isSecondTry ? ReceiptPhotoTip.wayOut(hasItems: hasItems) : tip.advice }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Space.s12) {
-            BenahIconView(tip == .unclear ? .image : .sun, size: 20)
-                .foregroundStyle(Color.benah.qattah)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tip.title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                Text(advice)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            Button(action: onClose) {
-                BenahIconView(.close, size: 12)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(-Space.s12)
-            .accessibilityLabel("Hide this tip")
-        }
-        .padding(Space.s12)
-        .background(Color.benah.qattahTint.opacity(0.5), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .onAppear { UIAccessibility.post(notification: .announcement, argument: tip.title + ". " + advice) }
-    }
-}
-
 struct ReceiptScanButton: View {
     let viewModel: QattahSetupViewModel
 
@@ -74,7 +31,7 @@ struct ReceiptScanButton: View {
         .buttonStyle(.plain)
         .disabled(isReading)
         .confirmationDialog("Scan the receipt", isPresented: $choosingSource) {
-            if ReceiptCamera.isAvailable {
+            if ReceiptLiveCamera.isAvailable {
                 Button("Use the camera") { showCamera = true }
             }
             Button("Choose a photo") { showPhotos = true }
@@ -93,11 +50,11 @@ struct ReceiptScanButton: View {
             }
         }
         .fullScreenCover(isPresented: $showCamera) {
-            ReceiptCamera { pages in
+            // Guides the person, and reads the receipt before it closes.
+            ReceiptLiveCamera(onFinish: { rows in
                 showCamera = false
-                read(pages, cropToPaper: false) // the camera already crops
-            }
-            .ignoresSafeArea()
+                _ = viewModel.applyScan(rows: rows)
+            }, onCancel: { showCamera = false })
         }
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -124,7 +81,10 @@ struct ReceiptScanButton: View {
             defer { isReading = false }
             do {
                 let scan = try await ReceiptScanner.scan(pages, cropToPaper: cropToPaper)
-                withAnimation { viewModel.applyScan(rows: scan.rows, light: scan.light) }
+                if !viewModel.applyScan(rows: scan.rows) {
+                    let tip = scan.light ?? .unclear
+                    viewModel.errorMessage = "\(tip.title). \(tip.advice)"
+                }
             } catch {
                 viewModel.errorMessage = error.localizedDescription
             }

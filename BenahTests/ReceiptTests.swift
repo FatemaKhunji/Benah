@@ -676,6 +676,78 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(ReceiptPhotoTip.tip(for: nothing, light: .dark), .dark)
     }
 
+    // MARK: Directions while pointing the camera
+
+    private func paper(_ left: Double = 0.3, _ top: Double = 0.1, _ right: Double = 0.7, _ bottom: Double = 0.9) -> [CGPoint] {
+        [CGPoint(x: left, y: top), CGPoint(x: right, y: top), CGPoint(x: right, y: bottom), CGPoint(x: left, y: bottom)]
+    }
+
+    /// Shows the guide the same picture for some time. True if it would take the photo.
+    private func point(_ guide: inout ReceiptGuide, _ look: ReceiptGuide.Look, from start: Double = 100, seconds: Double) -> Bool {
+        var takes = false
+        for step in 0...Int(seconds / 0.125) { takes = guide.look(look, at: start + Double(step) * 0.125) || takes }
+        return takes
+    }
+
+    func testThePhotoIsTakenWhenEverythingIsRight() {
+        var guide = ReceiptGuide()
+        XCTAssertFalse(point(&guide, .init(corners: paper()), seconds: 0.5), "not at once")
+        XCTAssertEqual(guide.direction, .ready)
+        XCTAssertTrue(point(&guide, .init(corners: paper()), from: 100.6, seconds: 1))
+    }
+
+    func testThePhotoIsNeverTakenUntilThen() {
+        let looks: [(ReceiptGuide.Look, ReceiptGuide.Direction)] = [
+            (.init(corners: nil), .findReceipt),
+            (.init(corners: paper(0.3, 0, 0.7, 0.9)), .moveBack),
+            (.init(corners: paper(0.4, 0.4, 0.6, 0.7)), .moveCloser),
+            (.init(corners: paper(), light: .dark), .dark),
+            (.init(corners: paper(), light: .shadow), .shadow),
+            (.init(corners: paper(), isFocused: false), .holdStill),
+        ]
+        for (look, direction) in looks {
+            var guide = ReceiptGuide()
+            XCTAssertFalse(point(&guide, look, seconds: 60), direction.text)
+            XCTAssertEqual(guide.direction, direction)
+        }
+        var guide = ReceiptGuide()
+        for step in 0..<200 { // a shaking hand
+            let shake = step % 2 == 0 ? 0.0 : 0.03
+            XCTAssertFalse(guide.look(.init(corners: paper(0.3 + shake, 0.1, 0.7 + shake, 0.9)), at: 100 + Double(step) * 0.125))
+        }
+        XCTAssertEqual(guide.direction, .holdStill)
+    }
+
+    func testDirectionsDoNotFlicker() {
+        var guide = ReceiptGuide()
+        _ = point(&guide, .init(corners: paper(), light: .shadow), seconds: 1)
+        _ = guide.look(.init(corners: nil), at: 101.1) // the paper is lost for one picture
+        XCTAssertEqual(guide.direction, .shadow)
+    }
+
+    func testTheReasonStaysAfterAPhotoThatCouldNotBeRead() {
+        var guide = ReceiptGuide()
+        guide.startAgain(.unclear, at: 100)
+        XCTAssertFalse(point(&guide, .init(corners: paper()), seconds: 2.25))
+        XCTAssertEqual(guide.direction, .layFlat)
+        XCTAssertTrue(point(&guide, .init(corners: paper()), from: 102.5, seconds: 1.5))
+    }
+
+    func testTheNextPartOfALongReceiptMayRunOffThePicture() {
+        var guide = ReceiptGuide()
+        guide.allowsCutOff = true
+        XCTAssertTrue(point(&guide, .init(corners: paper(0.2, 0, 0.8, 1)), seconds: 2))
+    }
+
+    /// Only the paper counts: the dark table around it isn't a shadow.
+    func testLightIsMeasuredOnThePaper() {
+        let table = ReceiptGuide.squares(corners: paper()) { x, y in (0.3...0.7).contains(x) && (0.1...0.9).contains(y) ? 0.8 : 0.05 }
+        XCTAssertEqual(table.count, ReceiptPhotoTip.columns * ReceiptPhotoTip.rows)
+        XCTAssertNil(ReceiptPhotoTip.light(table))
+        let shadow = ReceiptGuide.squares(corners: paper()) { x, _ in x > 0.5 ? 0.1 : 0.8 }
+        XCTAssertEqual(ReceiptPhotoTip.light(shadow), .shadow)
+    }
+
     // MARK: Choosing and paying
 
     private let one = ReceiptItem.partsPerPiece

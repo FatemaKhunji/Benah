@@ -115,12 +115,6 @@ struct QattahSetupForm: View {
                 QattahFieldError(text: "Couldn't find the receipt's total. Check this amount.")
             }
             if viewModel.isSplit {
-                if let tip = viewModel.photoTip {
-                    ReceiptPhotoTipCard(tip: tip, isSecondTry: viewModel.photoTipCount > 1, hasItems: viewModel.byItems) {
-                        withAnimation { viewModel.dismissPhotoTip() }
-                    }
-                    .id(viewModel.photoTipCount)
-                }
                 HStack {
                     ReceiptScanButton(viewModel: viewModel)
                     Spacer()

@@ -186,6 +186,7 @@ struct LammahPlanView: View {
                         Text("Costs").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
                         Spacer()
                         if lammah.linkedQattahId != nil { StatusBadge("Linked Qattah", tone: .qattah) }
+                        splitTag
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -195,12 +196,6 @@ struct LammahPlanView: View {
                         Text("in total")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
-                        StatusBadge(isWeighted ? "Weighted split" : "Equal split", tone: .lammah)
-                            .padding(.top, Space.s4)
-                        Text(splitSentence)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
 
@@ -241,9 +236,16 @@ struct LammahPlanView: View {
         }
     }
 
-    private var splitSentence: String {
-        isWeighted ? "Split by who comes. Children under 12 pay half."
-            : "Everyone coming pays the same."
+    /// Equal or weighted, at the top right of the Costs box.
+    private var splitTag: some View {
+        Text(isWeighted ? "Weighted split" : "Equal split")
+            .benahFont(.captionStrong)
+            .foregroundStyle(BadgeTone.lammah.foreground)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, Space.s8)
+            .background(BadgeTone.lammah.background,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .fixedSize()
     }
 
     private func costRow(_ title: String, _ value: String, strong: Bool = false) -> some View {

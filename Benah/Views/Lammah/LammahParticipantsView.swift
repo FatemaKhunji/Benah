@@ -150,7 +150,9 @@ struct LammahLeaveSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// nil = pick at random.
+    /// The host picks the new host themselves; otherwise it's random.
+    @State private var isChoosing = false
+    /// The member picked in "Choose a member".
     @State private var newHost: String?
     @State private var isLeaving = false
 
@@ -166,15 +168,23 @@ struct LammahLeaveSheet: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text(cannotHandOver ? "Nobody else has joined yet, so there's no one to host. Delete the Lammah instead."
-                 : isHost ? "Choose who becomes the host. They'll get a notification."
+                 : isHost ? "Transfer hosting to another member before you leave. The new host will be notified."
                  : "Your days and votes will be removed.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             if isHost && !others.isEmpty {
                 ScrollView {
-                    VStack(spacing: 0) {
-                        choice(nil, "Pick someone at random")
-                        ForEach(others, id: \.self) { id in choice(id, names.name(id)) }
+                    VStack(spacing: Space.s8) {
+                        optionCard(symbol: "shuffle", title: "Assign randomly",
+                                   detail: "Let Benah select the new host.", isOn: !isChoosing) {
+                            isChoosing = false
+                            newHost = nil
+                        }
+                        optionCard(symbol: "person.crop.circle.badge.checkmark", title: "Choose a member",
+                                   detail: "Select the new host yourself.", isOn: isChoosing) {
+                            isChoosing = true
+                        }
+                        if isChoosing { memberList }
                     }
                 }
             } else {
@@ -184,13 +194,23 @@ struct LammahLeaveSheet: View {
                 Button("Cancel") { dismiss() }
                     .buttonStyle(.benah(.secondary))
                     .disabled(isLeaving)
-                Button {
-                    Task { await leave() }
-                } label: {
-                    if isLeaving { ProgressView() } else { Text("Leave") }
+                if isHost {
+                    Button {
+                        Task { await leave() }
+                    } label: {
+                        if isLeaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Leave Lammah") }
+                    }
+                    .buttonStyle(LammahLeaveButtonStyle())
+                    .disabled(isLeaving || cannotHandOver || needsMember)
+                } else {
+                    Button {
+                        Task { await leave() }
+                    } label: {
+                        if isLeaving { ProgressView() } else { Text("Leave") }
+                    }
+                    .buttonStyle(.benah(.destructive))
+                    .disabled(isLeaving)
                 }
-                .buttonStyle(.benah(.destructive))
-                .disabled(isLeaving || cannotHandOver)
             }
         }
         .padding(Space.s20)
@@ -199,20 +219,72 @@ struct LammahLeaveSheet: View {
         .task { await names.load(lammah.participantIds, from: session.store) }
     }
 
-    private func choice(_ id: String?, _ title: String) -> some View {
-        Button { newHost = id } label: {
+    /// "Choose a member" with nobody picked yet.
+    private var needsMember: Bool { isHost && isChoosing && newHost == nil }
+
+    private func optionCard(symbol: String, title: String, detail: String, isOn: Bool,
+                            action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
             HStack(spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                Image(systemName: symbol)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 40, height: 40)
+                    .background(Color.benah.brandNavyTint,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 Spacer(minLength: Space.s8)
-                RadioView(isSelected: newHost == id)
+                selectionMark(isOn)
             }
-            .padding(.vertical, Space.s12)
-            .contentShape(Rectangle())
+            .padding(Space.s12)
+            .background(isOn ? Color.benah.brandNavyTint : Color.benah.bgSurface, in: shape)
+            .overlay(shape.strokeBorder(isOn ? Color.benah.brandNavy : Color.benah.borderDefault, lineWidth: 1))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(newHost == id ? .isSelected : [])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private var memberList: some View {
+        VStack(spacing: 0) {
+            ForEach(others, id: \.self) { id in
+                Button { newHost = id } label: {
+                    HStack(spacing: Space.s12) {
+                        AvatarView(initials: names.name(id).initials)
+                        Text(names.name(id))
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Spacer(minLength: Space.s8)
+                        selectionMark(newHost == id)
+                    }
+                    .padding(.vertical, Space.s12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(newHost == id ? .isSelected : [])
+                if id != others.last { Divider() }
+            }
+        }
+        .padding(.horizontal, Space.s12)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+    }
+
+    /// A tick in a circle when picked, a plain grey dot when not.
+    private func selectionMark(_ isOn: Bool) -> some View {
+        Image(systemName: isOn ? "checkmark.circle" : "circle.fill")
+            .font(.system(size: 20))
+            .foregroundStyle(isOn ? Color.benah.brandNavy : Color.benah.borderDefault)
+            .accessibilityHidden(true)
     }
 
     private func leave() async {
@@ -222,7 +294,7 @@ struct LammahLeaveSheet: View {
         do {
             let service = LammahService(store: session.store, me: me)
             if isHost {
-                try await service.leaveAsHost(lammah.id, newHostId: newHost)
+                try await service.leaveAsHost(lammah.id, newHostId: isChoosing ? newHost : nil)
             } else {
                 try await service.declineInvitation(lammah.id)
             }
@@ -232,5 +304,20 @@ struct LammahLeaveSheet: View {
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
+    }
+}
+
+/// Solid red for "Leave Lammah"; grey while it can't be tapped.
+private struct LammahLeaveButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .benahFont(.bodyMStrong)
+            .foregroundStyle(isEnabled ? Color.benah.textOnBrand : Color.benah.textTertiary)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(isEnabled ? Color.benah.danger : Color.benah.bgSunken,
+                        in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }

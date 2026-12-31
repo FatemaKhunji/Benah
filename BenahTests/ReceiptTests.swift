@@ -935,4 +935,46 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(parsed.total, Money(fils: 4000))
         XCTAssertTrue(parsed.addsUp)
     }
+
+    // MARK: Someone removed after choosing
+
+    func testItemsOfSomeoneRemovedAreFreeAgain() throws {
+        var qattah = receipt()
+        _ = try qattah.choose(["pizza": one], by: "a") // confirmed, never paid
+        XCTAssertThrowsError(try qattah.choose(["pizza": one], by: "b"))
+        XCTAssertFalse(qattah.canUndoRemoving(["a"]), "someone else may take them")
+        XCTAssertTrue(qattah.canUndoRemoving(["b"]), "chose nothing")
+
+        try qattah.setPeople(["b"])
+        XCTAssertEqual(qattah.picks, [:])
+        XCTAssertEqual(qattah.shares, [:])
+        XCTAssertTrue(qattah.isPicking)
+        try pay(["pizza": one, "chips": 4 * one], by: "b", in: &qattah)
+        XCTAssertEqual(qattah.paid["b"], qattah.total)
+        XCTAssertTrue(qattah.isSettled)
+    }
+
+    func testRemovingSomeoneKeepsWhatTheOthersChose() throws {
+        var qattah = receipt()
+        _ = try qattah.choose(["chips": one], by: "a")
+        _ = try qattah.choose(["pizza": one], by: "b")
+        try qattah.setPeople(["b"])
+        XCTAssertEqual(qattah.picks, ["b": ["pizza": one]])
+        XCTAssertEqual(qattah.shares, ["b": Money(fils: 3200)])
+    }
+
+    // MARK: A number in front, with a quantity column
+
+    /// Short names used to end the app: the place of "2 x" was looked up in the name after it was cut.
+    func testShortNamesAfterANumberInAQuantityColumn() {
+        let parsed = ReceiptParser.parse(["Item   Qty   Amount", "2 x Tea   0.600", "12 x Tea   3.600", "3 x شاي   0.900", "Total   5.100"])
+        XCTAssertEqual(parsed.items.map(\.name), ["Tea", "Tea", "شاي"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [2, 12, 3])
+    }
+
+    func testABareNumberInFrontIsTheLineNumberInAQuantityColumn() {
+        let parsed = ReceiptParser.parse(["Item   Qty   Amount", "1 Mixed grill   4.500", "2 Lemon mint   1.200", "Total   5.700"])
+        XCTAssertEqual(parsed.items.map(\.name), ["Mixed grill", "Lemon mint"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [1, 1])
+    }
 }

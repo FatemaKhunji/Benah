@@ -933,6 +933,7 @@ enum ReceiptParser {
         } else if quantity != nil, name.range(of: "^\\d{1,3}[xX×*]\\d", options: .regularExpression) != nil {
             // "2X40W lamp" with its own quantity: a size.
         } else if let front = name.range(of: "^\\d{1,3}\\s*[xX×*]\\s*(?=\\S)|^\\d{1,2}\\s+(?=\\D|7 ?(?:UP|Up|up)\\b)", options: .regularExpression) {
+            // Read before `name` changes: `front` is a place in the old text only.
             let number = Int(name[front].filter(\.isNumber))
             let hasTimesSign = name[front].contains(where: { "xX×*".contains($0) })
             name = String(name[front.upperBound...])

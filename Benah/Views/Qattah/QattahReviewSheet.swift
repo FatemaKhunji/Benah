@@ -7,7 +7,9 @@ struct QattahReviewSheet: View {
     @Bindable var viewModel: QattahSetupViewModel
     var onSend: () -> Void
 
+    @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @State private var showAgreement = false
 
     private var shares: [String: Money] {
         switch viewModel.savedKind {
@@ -62,12 +64,18 @@ struct QattahReviewSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button(viewModel.isSaving ? "Sending…" : "Send payment requests", action: onSend)
+                Button(viewModel.isSaving ? "Sending…" : "Send payment requests") {
+                    // The rules are accepted once per account.
+                    if session.hasAcceptedTerms(for: .qattah) { onSend() } else { showAgreement = true }
+                }
                     .buttonStyle(.benah(.primary))
                     .disabled(!viewModel.canCreate)
                     .padding(.horizontal, Space.s20)
                     .padding(.vertical, Space.s12)
                     .background(Color.benah.bgCanvas)
+            }
+            .sheet(isPresented: $showAgreement) {
+                GroupTermsSheet(module: .qattah, purpose: .create, onAgree: onSend)
             }
             .alert("Couldn't save", isPresented: Binding(get: { viewModel.errorMessage != nil },
                                                          set: { if !$0 { viewModel.errorMessage = nil } })) {

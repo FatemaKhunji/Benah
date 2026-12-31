@@ -575,7 +575,7 @@ private struct ZoomableImage: View {
 }
 
 extension Jamiya {
-    /// Under a payment that waits for its answer. After 3 days the payer sees why they can report it.
+    /// Under a payment that waits for its answer. After 3 days the payer sees how long it has been.
     func waitingText(for payment: JamiyaPayment, me: String?, receiver: String, now: Date = .now) -> String {
         payment.payerId == me && isUnanswered(payment, now: now)
             ? "\(receiver) hasn't answered for \(daysWaited(payment, now: now)) days" : "\(receiver) hasn't confirmed it yet"

@@ -9,9 +9,9 @@
 //
 // The rules
 // • Each round, every member except the receiver owes the receiver one full contribution.
-// • It counts as paid only once the receiver confirms it. They are reminded for 3 days; after
-//   that the payer can report it, and Benah's team decides. Until then it's never late or a debt,
-//   also once the Jam'iya is completed.
+// • It counts as paid only once the receiver confirms it. They are reminded for 3 days.
+//   The payer can report it as soon as it's sent, and Benah's team decides. Until it's answered
+//   it's never late or a debt, also once the Jam'iya is completed.
 // • After the due day there are 3 more days. Then it's a debt to the receiver.
 // • Anyone may cover a late payment: the late member then owes them instead.
 // • Two opposite debts between the same two people cancel out.
@@ -195,7 +195,7 @@ struct JamiyaLedger: Sendable {
 extension Jamiya {
     /// Days to pay after the due day, before it becomes a debt.
     static let graceDays = 3
-    /// The receiver is reminded on each of these days. After them the payer can report the payment.
+    /// The receiver is reminded on each of these days. After them the payer sees how long it has waited.
     static let answerDays = 3
 
     /// The end (23:59:59 Bahrain) of the last extra day.
@@ -365,11 +365,13 @@ extension Jamiya {
     }
 
     /// What a report about a payment starts with:
-    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received." (or "not answered for 5 days.")
+    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received." (or "not confirmed yet.", and after 3 days "not answered for 5 days.")
     func reportLine(for payment: JamiyaPayment, now: Date = .now, name: (String) -> String) -> String {
         let what = payment.kind == .repayment ? "repayment" : "payment"
         let forWhom = payment.kind == .cover ? " for \(name(payment.memberId))" : ""
-        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): \(payment.status == .sent ? "not answered for \(daysWaited(payment, now: now)) days" : "not received")."
+        let status = payment.status != .sent ? "not received"
+            : isUnanswered(payment, now: now) ? "not answered for \(daysWaited(payment, now: now)) days" : "not confirmed yet"
+        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): \(status)."
     }
 
     /// The last payment of this share, when the receiver said it didn't arrive: for whoever sent it,
@@ -430,9 +432,10 @@ extension Jamiya {
     /// This payment as it is now: a page that stays open keeps the copy it was opened with.
     func latest(_ payment: JamiyaPayment) -> JamiyaPayment { payments?[payment.id] ?? payment }
 
-    /// "Report a problem" on a payment: one that wasn't received, or mine once it's unanswered.
-    func canReport(_ payment: JamiyaPayment, by userId: String?, now: Date = .now) -> Bool {
-        payment.status == .rejected || payment.payerId == userId && isUnanswered(payment, now: now)
+    /// "Report a problem" on a payment: one that wasn't received, or mine as soon as it's
+    /// sent and until it's confirmed (31 Dec), like a Qattah payment. No need to wait 3 days.
+    func canReport(_ payment: JamiyaPayment, by userId: String?) -> Bool {
+        payment.status == .rejected || payment.status == .sent && payment.payerId == userId
     }
 
     /// Answered by an admin, through a report. (Forgiving a debt isn't an answer.)

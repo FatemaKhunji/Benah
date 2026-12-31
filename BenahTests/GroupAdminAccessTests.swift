@@ -34,6 +34,18 @@ final class GroupAdminAccessTests: XCTestCase {
         XCTAssertNil(try GroupAdminAccess.reportId(for: qattah, in: [], admin: "me"))
     }
 
+    func testOneAdminAtATimeForAGroup() {
+        let new = report("new")
+        XCTAssertEqual(GroupAdminAccess.heldByAnother(new, in: [new, report("r", handler: "x")], admin: "me")?.id, "r")
+        XCTAssertNil(GroupAdminAccess.heldByAnother(new, in: [new, report("r", handler: "me")], admin: "me"), "I can take both")
+        XCTAssertNil(GroupAdminAccess.heldByAnother(new, in: [new, report("r"), report("d", handler: "x", status: .resolved)], admin: "me"))
+        // Both already have one: neither uses the group controls until one gives theirs back.
+        let both = [report("a", handler: "me"), report("b", handler: "x")]
+        let group = AdminGroup(source: .lammah(lammah()))
+        XCTAssertThrowsError(try GroupAdminAccess.reportId(for: group, in: both, admin: "me"))
+        XCTAssertThrowsError(try GroupAdminAccess.reportId(for: group, in: both, admin: "x"))
+    }
+
     func testRemovingTheLastOneToAnswerSettlesTheDate() {
         let day = BenahTime.today.addingTimeInterval(10 * 86400)
         let free = [DayTimes(day: BenahTime.startOfDay(day), parts: [.maghrib])]

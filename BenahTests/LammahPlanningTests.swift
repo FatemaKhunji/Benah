@@ -936,6 +936,17 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.nextStepAfterJoining, "The date and place are set. You'll only say if you're bringing children.")
     }
 
+    // MARK: - Which month the calendar opens on
+
+    func testOnTheLastDayOfAMonthTheCalendarOpensOnTheNext() {
+        func month(after date: Date) -> Int { BenahTime.calendar.component(.month, from: BenahTime.dayAfter(date)) }
+        XCTAssertEqual(month(after: day(30)), 1)
+        XCTAssertEqual(month(after: day(31)), 2)
+        // The last evening of the year goes on to January.
+        let lastEvening = BenahTime.calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23)) ?? .now
+        XCTAssertEqual(BenahTime.dayAfter(lastEvening), day(1))
+    }
+
     // MARK: - Invite limits
 
     func testThereIsAnInviteMaximumButNoMinimum() {

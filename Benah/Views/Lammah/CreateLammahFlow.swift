@@ -64,7 +64,7 @@ struct CreateLammahFlow: View {
     @State private var groupPicks = GroupPicks()
 
     // Calendar
-    @State private var month: Date = BenahTime.today
+    @State private var month: Date = BenahTime.tomorrow // today can't be picked
     @State private var editingDay: EditingDay?
 
     /// The day whose times are being changed in the sheet.

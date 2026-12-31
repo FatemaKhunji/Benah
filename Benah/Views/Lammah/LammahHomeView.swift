@@ -265,25 +265,13 @@ struct LammahHomeView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: Space.s12) {
-            LammahIconTile(size: 72)
-            Text("No Lammahs yet")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text("Plan a get-together, find a date that suits everyone and share the costs fairly.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-            // Grey when it can't be used, so it doesn't look pressable (30 Dec, Sarah).
-            let cantPlan = session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .create)
-            Button("Plan a Lammah") { showCreate = true }
-                .benahFont(.labelM)
-                .foregroundStyle(cantPlan ? Color.benah.textTertiary : Color.benah.brandNavy)
-                .disabled(cantPlan)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.s32)
-        .padding(.horizontal, Space.s16)
+        ModuleStartView(module: .lammah,
+                        title: "Plan your first Lammah",
+                        message: "Plan a get-together, find a date that suits everyone and share the costs fairly.",
+                        createTitle: "Plan a Lammah",
+                        onCreate: { showCreate = true },
+                        onJoin: { showJoinWithCode = true })
+            .padding(.top, Space.s24) // the same height as in the Jam'iya tab
     }
 
     // MARK: - Data

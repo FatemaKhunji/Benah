@@ -213,8 +213,8 @@ struct AdminGroupReviewView: View {
             }
             Section {
                 Label {
-                    Text(review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())). Nobody new can join; members see a banner; payments carry on." }
-                         ?? "While it's under review, nobody new can join. Members see a banner, and payments carry on.")
+                    Text(review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())). \(group.reviewEffect)" }
+                         ?? group.reviewEffect)
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textPrimary)
                 } icon: {

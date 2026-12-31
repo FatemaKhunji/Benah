@@ -843,7 +843,9 @@ final class AdminService {
                             at: FirestorePath.groupReview(group.id))
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is under review",
-                                      body: "A Benah administrator is looking at this group. Nobody new can join for now. Your payments and turns work as usual.",
+                                      body: "A Benah administrator is looking at this group."
+                                        + (group.takesNewPeople ? " Nobody new can join for now." : "")
+                                        + " Your payments and turns work as usual.",
                                       groupId: group.id, referenceId: Self.adminMessageReference, from: admin.id)
         await log(.startReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
     }
@@ -869,7 +871,7 @@ final class AdminService {
         try await notifications.send(to: [host], kind: .general, module: report.module,
                                      title: report.reason == ReportReason.wrongAmount ? "Please check the amounts" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
-                                     groupId: report.groupId, from: admin.id)
+                                     groupId: report.groupId, referenceId: Self.hostCheckReference, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
             saved.hostRemindedAt = now
         }
@@ -877,14 +879,18 @@ final class AdminService {
                   personId: host, personName: nil, note: groupName)
     }
 
-    /// What the host reads. It doesn't say who reported it.
+    /// Marks "please check" notifications, so they pop up on the host's phone (31 Dec, Sarah).
+    nonisolated static let hostCheckReference = "hostCheck"
+
+    /// What the host reads: short, said once (the title already says "Please check…").
+    /// It doesn't say who reported it.
     nonisolated static func hostReminderText(report: Report, groupName: String) -> String {
         guard ReportReason.isPayment(report.reason) else {
-            return "A member of \(groupName) told us: \"\(report.reason)\". Please check the group's details"
-                + " (name, dates, place or amounts) and fix anything that's wrong."
+            return "A member of \(groupName) says some details look wrong (name, dates, place or amounts)."
+                + " Open the group and fix them if needed."
         }
-        return "A member of \(groupName) told us: \"\(report.reason)\". Please check the amounts and each"
-            + " person's share, and fix anything that's wrong."
+        return "A member of \(groupName) says an amount or someone's share looks wrong."
+            + " Open the group and fix it if needed."
     }
 
     /// Reports where asking the host to check first makes sense: a wrong amount or share, and

@@ -37,7 +37,7 @@ struct JamiyaDetailView: View {
             }
         }
         // An administrator is looking at this group (task X2).
-        .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: jamiyaId) }
+        .safeAreaInset(edge: .top, spacing: 0) { GroupReviewBanner(groupId: jamiyaId, takesNewPeople: jamiya.map { $0.status == .waiting } ?? true) }
         // Says so when what's shown may be out of date (no connection, or the live link broke).
         .safeAreaInset(edge: .top, spacing: 0) {
             if jamiya != nil && (isStale || !Connectivity.shared.isOnline) {

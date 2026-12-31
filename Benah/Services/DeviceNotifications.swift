@@ -79,6 +79,11 @@ enum DeviceNotificationContent {
         if isFromBenahTeam(notification) {
             return ("Benah", "You have a message from the Benah team. Open Benah to read it.")
         }
+        // The Benah team asks the host to check their group: it pops up (31 Dec, Sarah).
+        // Only the title, which names no amount.
+        if notification.referenceId == AdminService.hostCheckReference {
+            return ("Benah", safe(notification.title))
+        }
         if notification.module == .qattah {
             guard let headline = qattahHeadline(notification.kind) else { return nil }
             // Moderation (warnings, answers to reports) is private: only in the in-app list.

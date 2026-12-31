@@ -91,7 +91,7 @@ struct ReportProblemView: View {
         if fromPayment { return ReportReason.choices(for: module) }
         switch target {
         case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
-        case .person: return ReportReason.personReasons(hasMoney: hasMoney)
+        case .person: return ReportReason.personReasons(hasMoney: hasMoney, byHost: iAmHost)
         case nil: return []
         }
     }
@@ -277,6 +277,9 @@ struct ReportProblemView: View {
                     Text("A Benah administrator will look at it. Its progress shows under Report a problem.")
                     if fromPayment {
                         Text("Benah's team will see this payment\(paymentHasProof ? " and its screenshot" : "").")
+                    } else if ReportReason.isPayment(item) {
+                        // Two ways in (31 Dec, Sarah): from the payment is better for one payment.
+                        Text("About one payment? Report it from the payment itself (tap it in the group, then Report). The Benah team then sees that payment and can decide if it arrived.")
                     }
                 }
             }

@@ -56,8 +56,11 @@ enum ReportReason {
     }
     /// Only what an admin can check in Benah (30 Dec, Sarah): the payments, or the member
     /// explains in "Something else".
-    static func personReasons(hasMoney: Bool) -> [String] {
-        hasMoney ? [fakeProof, notPaying, other] : [other]
+    /// A member can also say "I paid but it isn't confirmed" about the person they paid
+    /// (31 Dec, Sarah); the host is the one who receives, so they don't get it.
+    static func personReasons(hasMoney: Bool, byHost: Bool = false) -> [String] {
+        guard hasMoney else { return [other] }
+        return byHost ? [fakeProof, notPaying, other] : [paidNotConfirmed, fakeProof, notPaying, other]
     }
 
     static func isPayment(_ reason: String) -> Bool {

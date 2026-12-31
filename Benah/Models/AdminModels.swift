@@ -279,6 +279,20 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// Can new people still join? A running or finished Jam'iya can't, so "under review"
+    /// there is only about the members' banner, not about stopping joins (31 Dec, Sarah).
+    var takesNewPeople: Bool {
+        if isFinished { return false }
+        if case .jamiya(let j) = source { return j.status == .waiting }
+        return true
+    }
+
+    /// What putting it under review does, in one line.
+    var reviewEffect: String {
+        takesNewPeople ? "Nobody new can join while you look at it. Members see a banner; payments carry on."
+            : "Members see a banner while you look at it. Payments and turns carry on."
+    }
+
     /// One plain sentence above the actions: where the group is and what that allows.
     /// Everything follows two questions: is it finished? has money moved or is money owed?
     var manageSummary: String {

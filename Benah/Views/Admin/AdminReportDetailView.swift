@@ -121,12 +121,10 @@ struct AdminReportDetailView: View {
                 // person who sent it, so it doesn't).
                 if !report.isAsk, !report.isAppeal {
                     HStack(spacing: Space.s8) {
+                        // Only a person gets a picture: the module badge and the group row
+                        // below already show the group, so no second icon (31 Dec, Sarah).
                         if let name = report.aboutName {
                             AvatarView(initials: name.initials, size: .small)
-                        } else {
-                            Image(systemName: report.paymentId != nil ? "banknote" : "person.3")
-                                .frame(width: 32, height: 32)
-                                .background(Color.benah.bgSunken, in: Circle())
                         }
                         Text(report.aboutName.map { "About \($0)" }
                              ?? (report.paymentId != nil ? "About a payment" : "About the group"))
@@ -453,6 +451,10 @@ struct AdminReportDetailView: View {
                                     .benahFont(.bodyMStrong)
                                     .foregroundStyle(Color.benah.textPrimary)
                                 Spacer()
+                                // Shows who the host is without opening the group (31 Dec, Sarah).
+                                if member.id == group?.hostId {
+                                    StatusBadge("Host", tone: .neutral, showsDot: false)
+                                }
                             }
                             .contentShape(Rectangle())
                         }

@@ -419,6 +419,9 @@ final class AdminGroupCheckTests: XCTestCase {
         XCTAssertFalse(ReportReason.personReasons(hasMoney: true).contains(ReportReason.behaviour),
                        "No chat in Benah: behaviour can't be checked, so it isn't offered")
         XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.notPaying))
+        // 31 Dec: a member can say "I paid but it isn't confirmed"; the host can't.
+        XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.paidNotConfirmed))
+        XCTAssertFalse(ReportReason.personReasons(hasMoney: true, byHost: true).contains(ReportReason.paidNotConfirmed))
         XCTAssertTrue(ReportReason.groupReasons(hasMoney: true).contains(ReportReason.wrongAmount))
     }
 

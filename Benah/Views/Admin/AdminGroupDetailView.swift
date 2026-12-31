@@ -157,7 +157,7 @@ struct AdminGroupDetailView: View {
             if j.status == .active {
                 tiles.append(DetailTile(icon: .refresh, label: "Round", value: "\(j.currentRound) of \(j.memberCount)"))
                 let paid = j.roundProgress
-                tiles.append(DetailTile(icon: .check, label: "Paid this round", value: "\(paid.done) of \(paid.total)",
+                tiles.append(DetailTile(icon: .check, label: "Paid this round (not the receiver)", value: "\(paid.done) of \(paid.total)",
                                         color: paid.done == paid.total ? Color.benah.success : Color.benah.warning,
                                         tint: paid.done == paid.total ? Color.benah.successTint : Color.benah.warningTint))
             }
@@ -222,8 +222,8 @@ struct AdminGroupDetailView: View {
                 // Works on running groups too: it doesn't touch members, turns or payments.
                 Button { Task { await toggleReview() } } label: {
                     AdminControlCard(title: review == nil ? "Put under review" : "End the review",
-                                     detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). People can join again after." }
-                                        ?? "Nobody new can join while you look at it. Members see a banner; payments carry on.",
+                                     detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))).\(current.takesNewPeople ? " People can join again after." : "")" }
+                                        ?? current.reviewEffect,
                                      icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
                                      isWorking: isWorking)
                 }

@@ -493,7 +493,8 @@ struct ReportProgressRow: View {
 
     private var isTaken: Bool { report.handlerId != nil || report.status == .resolved }
     private var isDone: Bool { report.status == .resolved }
-    private var personName: String? { report.aboutName.flatMap { $0.isEmpty ? nil : $0 } }
+    // Whoever reported their own mistake and got a warning doesn't see "About" with their own name.
+    private var personName: String? { report.paymentId != nil && report.aboutUserId == report.reporterId ? nil : report.aboutName.flatMap { $0.isEmpty ? nil : $0 } }
     private var aboutText: String {
         if let personName {
             return "About \(personName)" + (report.paymentId != nil ? ", from a payment" : "")

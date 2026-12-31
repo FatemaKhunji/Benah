@@ -1,7 +1,7 @@
 // PaymentDecision.swift
 // The admin's answer about a reported payment, the same in Jam'iya and Qattah (31 Dec, Sarah):
 // a question with two clear buttons, "Received" and "Didn't receive". The answer closes the report,
-// unless the admin also wants to warn someone.
+// unless the admin also chooses to warn or restrict the person who made the mistake.
 // (ReportedPaymentSection and ReportedQattahPaymentSection decide when it's shown.)
 
 import SwiftUI
@@ -20,8 +20,12 @@ struct PaymentDecisionButtons: View {
     let isWorking: Bool
     /// Why the last try wasn't saved.
     let problem: String?
-    /// Received or not, and whether a warning comes next (then the report stays open for it).
-    let decide: (_ received: Bool, _ warns: Bool) -> Void
+    /// Who a warning or restriction would be for, by answer: "Layla Ali", "who marked it as paid".
+    /// Nil when nobody can be warned (an admin, or a deleted account).
+    let person: (_ received: Bool) -> (name: String, why: String)?
+    /// Received or not, and what comes next: nothing (the report closes), or a warning or a
+    /// restriction (it stays open for it).
+    let decide: (_ received: Bool, _ next: Report.Outcome) -> Void
 
     @State private var asksReceived = false
     @State private var asksRefused = false
@@ -65,24 +69,36 @@ struct PaymentDecisionButtons: View {
         }
         .padding(.vertical, Space.s8)
         .alert("Mark it as received?", isPresented: $asksReceived) {
-            Button("Received") { decide(true, false) }
-            Button("Received, and send a warning") { decide(true, true) }
+            Button("Received") { decide(true, .noAction) }
+            extraChoices("Received", received: true)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The payment will count as paid. Both of them are told, and this report closes unless you send a warning too. You can't undo this.")
+            Text("The payment will count as paid. Both of them are told, and the report closes.\(extraMessage(received: true)) You can't undo this.")
         }
         .background {
             // On its own view: one view shows only one alert.
             Color.clear.alert(undoesPaid ? "Change to not paid?" : "Mark it as not received?", isPresented: $asksRefused) {
-                Button(undoesPaid ? "Not paid" : "Didn't receive", role: .destructive) { decide(false, false) }
-                if !undoesPaid {
-                    Button("Didn't receive, and send a warning", role: .destructive) { decide(false, true) }
-                }
+                Button(undoesPaid ? "Not paid" : "Didn't receive", role: .destructive) { decide(false, .noAction) }
+                extraChoices(undoesPaid ? "Not paid" : "Didn't receive", received: false)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(refuseMessage) Both of them are told, and this report closes\(undoesPaid ? "" : " unless you send a warning too"). You can't undo this.")
+                Text("\(refuseMessage) Both of them are told, and the report closes.\(extraMessage(received: false)) You can't undo this.")
             }
         }
+    }
+
+    /// Only if the admin wants to: warn or restrict the person who made the mistake, by name.
+    @ViewBuilder private func extraChoices(_ answer: String, received: Bool) -> some View {
+        if let who = person(received) {
+            let first = who.name.split(separator: " ").first.map(String.init) ?? who.name
+            Button("\(answer), and warn \(first)") { decide(received, .warning) }
+            Button("\(answer), and restrict \(first)", role: .destructive) { decide(received, .restrict) }
+        }
+    }
+
+    private func extraMessage(received: Bool) -> String {
+        guard let who = person(received) else { return "" }
+        return " A warning or restriction is optional. It's for \(who.name), \(who.why), and the report closes once you finish it on the next step."
     }
 
     /// Says what went wrong, so a refused save never looks like nothing happened.

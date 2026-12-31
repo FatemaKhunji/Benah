@@ -786,7 +786,7 @@ enum AdminNoteTemplates {
     private static var all: [String] {
         let reasons = ReportReason.payment + [ReportReason.saidNotReceived, ReportReason.stranger, ReportReason.fakeGroup, ReportReason.wrongInfo]
         let modules: [Module?] = [.jamiya, .lammah, .qattah]
-        return behaviour + removeMember + forHost.values.flatMap { $0 }
+        return behaviour + removeMember + PaymentDecision.notes + forHost.values.flatMap { $0 }
             + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }
     }
 

@@ -39,6 +39,8 @@ struct AdminReportDetailView: View {
     @State private var error: String?
     @State private var done: String?
     @State private var replyText = ""
+    /// The payment was decided on this page, and a warning or restriction comes next.
+    @State private var decided: PaymentDecision?
 
     private var isOpen: Bool { report.status == .open }
     private var person: AppUser? { members.first { $0.id == aboutId } }
@@ -74,11 +76,19 @@ struct AdminReportDetailView: View {
         .task { await loadGroup() }
         // The member chose a ready reason: it's already in the note for a warning or restriction.
         .onChange(of: chosen) {
-            if chosen != nil, chosen != .noAction, note.isEmpty,
+            if let decided {
+                if chosen != .noAction, note.isEmpty, aboutId == decided.personId { note = decided.note }
+            } else if chosen != nil, chosen != .noAction, note.isEmpty,
                (AdminNoteTemplates.forMember(reason: report.reason, module: report.module, byHost: true)
                 + AdminNoteTemplates.behaviour).contains(report.details) {
                 note = report.details
             }
+        }
+        // After a payment decision the note says what one of the two did: it doesn't fit the other.
+        .onChange(of: aboutId) {
+            guard let decided else { return }
+            if aboutId == decided.personId, note.isEmpty { note = decided.note }
+            if aboutId != decided.personId, note == decided.note { note = "" }
         }
         .alert(confirmTitle, isPresented: $confirm) {
             Button(outcome == .noAction ? "Resolve" : outcome == .warning ? "Send warning" : "Restrict",
@@ -276,8 +286,8 @@ struct AdminReportDetailView: View {
             }
         }
         if report.handlerId != nil, report.handlerId == myId {
-            ReportedPaymentSection(report: report, group: $group, onDecided: decidedPayment)
-            ReportedQattahPaymentSection(report: report, group: $group, onDecided: decidedPayment)
+            ReportedPaymentSection(report: report, group: $group, members: members, onDecided: decidedPayment)
+            ReportedQattahPaymentSection(report: report, group: $group, members: members, onDecided: decidedPayment)
             ReportedLammahSection(report: report, group: $group, groupGone: $groupGone, members: members)
             if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
         } else if report.handlerId == nil, report.paymentId != nil {
@@ -391,7 +401,7 @@ struct AdminReportDetailView: View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
                 let isOn = option == chosen
-                let blocked = aboutGone && option.needsPerson
+                let blocked = nobodyToWarn && option.needsPerson
                 Button { chosen = option } label: {
                     HStack(alignment: .top, spacing: Space.s12) {
                         RadioMark(isOn: isOn)
@@ -430,7 +440,7 @@ struct AdminReportDetailView: View {
         } header: {
             Text("What should happen?")
         } footer: {
-            if aboutGone {
+            if nobodyToWarn {
                 Text("\(report.aboutName ?? "This person") deleted their account, so there's nobody to warn or restrict. Close it with No action needed.")
             }
         }
@@ -443,10 +453,7 @@ struct AdminReportDetailView: View {
                          : "Loading the members…")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
-                    let named = report.aboutUserId.flatMap { id in members.first { $0.id == id } }
-                    let shown = (named != nil && !showsEveryone) ? [named!]
-                        : members.filter { $0.id != report.reporterId && $0.role != .admin }
-                    ForEach(shown) { member in
+                    ForEach(choices) { member in
                         Button { aboutId = member.id } label: {
                             HStack(spacing: Space.s12) {
                                 RadioMark(isOn: member.id == aboutId)
@@ -459,6 +466,9 @@ struct AdminReportDetailView: View {
                                 if member.id == group?.hostId {
                                     StatusBadge("Host", tone: .neutral, showsDot: false)
                                 }
+                                if member.id == report.reporterId {
+                                    StatusBadge("Reported it", tone: .neutral, showsDot: false)
+                                }
                             }
                             .contentShape(Rectangle())
                         }
@@ -469,11 +479,9 @@ struct AdminReportDetailView: View {
                     // (30 Dec, Sarah). A group report lists the members to choose from.
                 }
             } header: {
-                Text("Who is it about?")
+                Text(chosen == .restrict ? "Who gets the restriction?" : "Who gets the warning?")
             } footer: {
-                Text(report.aboutUserId != nil && !showsEveryone
-                     ? "The person the report is about."
-                     : "Members of the group, without the person who reported it.")
+                Text(peopleFooter)
             }
         }
 
@@ -497,14 +505,16 @@ struct AdminReportDetailView: View {
                 // A report by the host also shows the host's lines (30 Dec, Sarah).
                 let forReason = AdminNoteTemplates.forMember(reason: report.reason, module: report.module,
                                                              byHost: group?.hostId == report.reporterId)
-                AdminReasonMenu(note: $note, reasons: forReason.isEmpty ? AdminNoteTemplates.behaviour : forReason)
+                let ready = decided.map { $0.personId == aboutId ? [$0.note] : [] }
+                    ?? (report.reason == ReportReason.markedByMistake ? [PaymentDecision.markedUnpaid] : forReason)
+                AdminReasonMenu(note: $note, reasons: ready.isEmpty ? AdminNoteTemplates.behaviour : ready)
             }
         } header: {
             Text("Note (optional)")
         } footer: {
             Text(outcome == .noAction
                  ? "Only admins see the note. The reporter sees it was dealt with in Report a problem."
-                 : "Write what they did. The message already asks them to follow the group's rules. The reporter only sees it was dealt with.")
+                 : "Write what they did. The message already asks them to follow the group's rules.\(person?.id == report.reporterId ? "" : " The reporter only sees it was dealt with.")")
         }
 
         Section {
@@ -681,9 +691,56 @@ struct AdminReportDetailView: View {
     private var confirmMessage: String {
         switch outcome {
         case .noAction: "\(report.reporterName) sees it was dealt with in Report a problem."
-        case .warning: "\(person?.fullName ?? "They") gets a warning notification. \(report.reporterName) sees it was dealt with."
-        case .restrict: "\(person?.fullName ?? "They") can't create, join or accept new groups and gets a notification. \(report.reporterName) sees it was dealt with."
+        case .warning: "\(person?.fullName ?? "They") gets a warning notification. \(reporterSees)"
+        case .restrict: "\(person?.fullName ?? "They") can't create, join or accept new groups and gets a notification. \(reporterSees)"
         }
+    }
+    private var reporterSees: String {
+        person?.id == report.reporterId ? "They reported this themselves, and also see that it was dealt with."
+            : "\(report.reporterName) sees it was dealt with."
+    }
+
+    // MARK: Who gets the warning or restriction
+
+    /// The payer and the receiver, once Benah's team decided the payment: either of them may have
+    /// made the mistake, also the one who reported it (31 Dec, Sarah).
+    private var paymentPeople: [String]? {
+        if let decided { return decided.people }
+        guard let id = report.paymentId else { return nil }
+        switch group?.source {
+        case .jamiya(let jamiya):
+            guard let payment = jamiya.payments?[id], jamiya.decidedByBenah(payment) else { return nil }
+            return [payment.payerId, payment.receiverId]
+        case .qattah(let qattah):
+            guard let payment = qattah.payments?[id], qattah.decidedByBenah(payment) else { return nil }
+            return [payment.payerId, qattah.hostId]
+        default: return nil
+        }
+    }
+
+    private var choices: [AppUser] {
+        if let paymentPeople {
+            return paymentPeople.compactMap { id in members.first { $0.id == id && $0.role != .admin } }
+        }
+        if !showsEveryone, let named = members.first(where: { $0.id == report.aboutUserId }) { return [named] }
+        // "I marked it as paid by mistake": the mistake is the reporter's own, so they're listed too.
+        return members.filter {
+            ($0.id != report.reporterId || report.reason == ReportReason.markedByMistake) && $0.role != .admin
+        }
+    }
+
+    /// The person it's about deleted their account, and there's no one else to choose.
+    private var nobodyToWarn: Bool { aboutGone && (paymentPeople == nil || choices.isEmpty) }
+
+    private var peopleFooter: String {
+        if let decided, let person = members.first(where: { $0.id == decided.personId }) {
+            return "\(person.fullName) is chosen: they're the one \(decided.why)\(person.id == report.reporterId ? ", and they reported it themselves" : "")."
+        }
+        if paymentPeople != nil { return "The two people in this payment." }
+        if report.aboutUserId != nil, !showsEveryone { return "The person the report is about." }
+        return report.reason == ReportReason.markedByMistake
+            ? "Members of the group. \(report.reporterName) marked the payment as paid and reported the mistake."
+            : "Members of the group, without the person who reported it."
     }
 
     private func loadGroup() async {
@@ -748,20 +805,26 @@ struct AdminReportDetailView: View {
     }
 
     /// The payment is decided (31 Dec, Sarah): that closes the report, with nothing else to choose.
-    /// With a warning it stays open, and the warning is chosen below.
-    private func decidedPayment(_ received: Bool, warns: Bool) async {
+    /// With a warning or restriction it stays open: that is chosen below, with the person who made
+    /// the mistake and what they did, and Resolve sends it.
+    private func decidedPayment(_ decision: PaymentDecision, next: Report.Outcome) async {
         guard let service = session.adminService else { return }
         error = nil
-        if warns, !aboutGone {
-            chosen = .warning
-            done = "Your decision is saved. Now choose who to warn below."
+        if next.needsPerson, let person = members.first(where: { $0.id == decision.personId }) {
+            decided = decision
+            aboutId = person.id
+            if note.isEmpty || note == report.details { note = decision.note }
+            chosen = next
+            done = next == .restrict
+                ? "Your decision is saved. Choose how long to restrict \(person.fullName) below, then tap Resolve report."
+                : "Your decision is saved. Check the warning to \(person.fullName) below, then tap Resolve report."
             return
         }
         isWorking = true
         defer { isWorking = false }
         do {
             let now = Date.now
-            let decision = ReportReason.decision(received: received)
+            let decision = ReportReason.decision(received: decision.received)
             try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
             AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
                                    by: myId, name: session.currentUser?.fullName)
@@ -838,6 +901,10 @@ struct AdminReportDetailView: View {
         defer { isWorking = false }
         do {
             let now = Date.now
+            // Changed their mind about the warning: the report says what was decided, as usual.
+            if let decided, outcome == .noAction, note.isEmpty || note == decided.note {
+                note = ReportReason.decision(received: decided.received)
+            }
             try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
             AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now,
                                    by: myId, name: session.currentUser?.fullName)

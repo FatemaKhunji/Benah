@@ -387,14 +387,14 @@ final class AdminService {
             // No module: it's from the Benah team, so it doesn't show the group's icon.
             try? await notifications.send(to: [person.id], kind: .general, module: nil,
                                           title: "A warning from Benah",
-                                          body: Self.warningText(report: report, note: cleanNote),
+                                          body: Self.warningText(report: report, note: cleanNote, to: person.id),
                                           groupId: report.groupId, referenceId: Self.adminMessageReference,
                                           from: admin.id)
             await log(.warn, target: .user, id: person.id, name: person.fullName,
                       note: [report.reason, cleanNote].compactMap { $0 }.joined(separator: " · "))
         case .restrict:
             guard let person else { break }
-            try await restrict(person, for: length, note: cleanNote ?? report.reason, now: now)
+            try await restrict(person, for: length, note: cleanNote ?? (person.id == report.reporterId ? "" : report.reason), now: now)
         }
 
         let me = (id: admin.id, name: admin.fullName)
@@ -802,13 +802,16 @@ final class AdminService {
         }
     }
 
-    nonisolated static func warningText(report: Report, note: String?) -> String {
+    nonisolated static func warningText(report: Report, note: String?, to personId: String? = nil) -> String {
         let place = report.groupName.map { " in \($0)" } ?? ""
         // The admin's note may already end with "." or "!": don't add a second one.
-        var why = (note ?? report.reason).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Whoever reported their own mistake isn't told that someone reported them (31 Dec, Sarah).
+        let isReporter = personId == report.reporterId
+        var why = (note ?? (isReporter ? "" : report.reason)).trimmingCharacters(in: .whitespacesAndNewlines)
         while let last = why.last, ".!?".contains(last) { why.removeLast() }
         why = AdminNoteTemplates.afterColon(why)
-        return "We received a report about you\(place): \(why). Please follow the group's rules. If it happens again, your account may be restricted."
+        let opening = isReporter ? "We looked at the report you sent\(place)" : "We received a report about you\(place)"
+        return "\(opening)\(why.isEmpty ? "" : ": \(why)"). Please follow the group's rules. If it happens again, your account may be restricted."
     }
 
     /// The group a report is about, read fresh (nil if it was deleted).

@@ -114,6 +114,30 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(r.outcomeTitle, Report.Outcome.warning.title)
     }
 
+    /// 31 Dec, Sarah: a warning or restriction after a decision is for whoever made the mistake.
+    func testAPaymentDecisionNamesWhoMadeTheMistake() {
+        let undone = PaymentDecision(received: false, undoesPaid: true, payerId: "ali", receiverId: "layla")
+        XCTAssertEqual(undone.personId, "layla", "she marked it as paid, not Ali")
+        XCTAssertEqual(undone.people, ["layla", "ali"])
+        XCTAssertEqual(undone.note, PaymentDecision.markedUnpaid)
+        let refused = PaymentDecision(received: false, payerId: "ali", receiverId: "layla")
+        XCTAssertEqual(refused.personId, "ali")
+        XCTAssertEqual(refused.note, PaymentDecision.recordedUnpaid)
+        let arrived = PaymentDecision(received: true, wasRefused: true, payerId: "ali", receiverId: "layla")
+        XCTAssertEqual(arrived.personId, "layla")
+        XCTAssertEqual(arrived.note, PaymentDecision.refusedPaid)
+        XCTAssertEqual(PaymentDecision(received: true, payerId: "ali", receiverId: "layla").note, PaymentDecision.leftUnanswered)
+    }
+
+    func testAWarningToTheReporterDoesNotSayTheyWereReported() {
+        let r = Report(id: "p1_layla", reporterId: "layla", reporterName: "Layla", module: .jamiya, groupId: "j", groupName: "Family circle",
+                       paymentId: "p1", reason: ReportReason.markedByMistake)
+        let own = AdminService.warningText(report: r, note: PaymentDecision.markedUnpaid, to: "layla")
+        XCTAssertTrue(own.hasPrefix("We looked at the report you sent in Family circle: marking a payment as paid when it wasn't. Please"), own)
+        XCTAssertTrue(AdminService.warningText(report: r, note: nil, to: "layla").hasPrefix("We looked at the report you sent in Family circle. Please"))
+        XCTAssertTrue(AdminService.warningText(report: r, note: "Late", to: "ali").hasPrefix("We received a report about you in Family circle: Late."))
+    }
+
     /// Only whoever got the money, on a payment that counts as paid.
     func testMarkedByMistakeIsOnlyForAPaidPaymentsReceiver() {
         let mistake = ReportReason.markedByMistake

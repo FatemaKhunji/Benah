@@ -124,6 +124,41 @@ extension Report {
     var outcomeTitle: String? { paymentDecision ?? outcome?.title }
 }
 
+/// The admin's answer about a reported payment, and who made the mistake (31 Dec, Sarah): that's
+/// who a warning or restriction is for, also when they reported it themselves.
+struct PaymentDecision: Equatable, Sendable {
+    let received: Bool
+    /// It counted as paid, and the one who marked it so reported the mistake.
+    var undoesPaid = false
+    /// The receiver had said it didn't arrive (not only left it unanswered).
+    var wasRefused = false
+    let payerId: String
+    let receiverId: String
+
+    var personId: String { received || undoesPaid ? receiverId : payerId }
+    /// The two people in the payment, the one who made the mistake first.
+    var people: [String] { personId == payerId ? [payerId, receiverId] : [receiverId, payerId] }
+
+    /// What they did, for the warning or the restriction. The admin can change it.
+    var note: String {
+        if undoesPaid { return Self.markedUnpaid }
+        if !received { return Self.recordedUnpaid }
+        return wasRefused ? Self.refusedPaid : Self.leftUnanswered
+    }
+    /// "…is for Layla, who marked it as paid".
+    var why: String {
+        if undoesPaid { return "who marked it as paid" }
+        if !received { return "who recorded the payment" }
+        return wasRefused ? "who said it didn't arrive" : "who didn't answer"
+    }
+
+    static let markedUnpaid = "Marking a payment as paid when it wasn't"
+    static let recordedUnpaid = "Recording a payment that didn't arrive"
+    static let refusedPaid = "Saying a payment didn't arrive when it did"
+    static let leftUnanswered = "Not confirming a payment that arrived"
+    static let notes = [markedUnpaid, recordedUnpaid, refusedPaid, leftUnanswered]
+}
+
 /// My own reports about one group: what can still be sent (31 Dec, Sarah).
 extension Array where Element == Report {
     /// Still open and sent from the group's menu. A payment's reports have their own limit.

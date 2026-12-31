@@ -90,11 +90,14 @@ struct LammahHomeCard: View {
 
 // MARK: - Timeline
 
-/// The line down the side and the dots on it. Both sit in the screen's margin, so the cards
-/// keep the full width and line up with the week strip above.
+/// The line down the side and the dots on it. The dots start where everything else on the page
+/// starts (the title and the week strip), and the headings and cards sit to their right.
 enum LammahTimeline {
+    static let dotSize: CGFloat = 8
+    /// How far the headings and cards move in to make room for the dots.
+    static let inset: CGFloat = dotSize + Space.s12
     /// The middle of the line, measured from the cards' left edge.
-    static let x: CGFloat = -10
+    static let x: CGFloat = dotSize / 2 - inset
     static let headerHeight: CGFloat = 24
 }
 
@@ -123,14 +126,15 @@ struct LammahTimelineHeader: View {
         .overlay(alignment: .leading) {
             Circle()
                 .fill(Color.benah.lammah)
-                .frame(width: 8, height: 8)
-                .offset(x: LammahTimeline.x - 4)
+                .frame(width: LammahTimeline.dotSize, height: LammahTimeline.dotSize)
+                .offset(x: LammahTimeline.x - LammahTimeline.dotSize / 2)
         }
     }
 }
 
 extension View {
-    /// Draws the line behind a stack of sections, starting at the first dot.
+    /// Draws the line beside a stack of sections, starting at the first dot, and moves the
+    /// sections in to make room for it.
     func lammahTimelineLine(isShown: Bool) -> some View {
         background(alignment: .leading) {
             Rectangle()
@@ -141,5 +145,6 @@ extension View {
                 .opacity(isShown ? 1 : 0)
                 .accessibilityHidden(true)
         }
+        .padding(.leading, isShown ? LammahTimeline.inset : 0)
     }
 }

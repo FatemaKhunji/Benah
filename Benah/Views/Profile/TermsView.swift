@@ -73,7 +73,7 @@ struct TermsView: View {
         ]),
         Section(title: "Your information", paragraphs: [
             "Benah keeps the information needed to run your groups: your name, phone number, email if you add one, your groups, and the payments you record.",
-            "Your Benah PIN is stored on your phone only. You can change your details in Profile → Personal details, and you can choose which notifications you get in Preferences."
+            "Your Benah PIN is stored on your phone only. You can change your details in Profile → Personal details, and you can choose which notifications you get in Profile → Notifications."
         ]),
         Section(title: "Changes and questions", paragraphs: [
             "We may update these terms as Benah grows. If something important changes, we will tell you in the app.",

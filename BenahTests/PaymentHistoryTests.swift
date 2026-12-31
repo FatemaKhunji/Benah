@@ -106,4 +106,48 @@ final class PaymentHistoryTests: XCTestCase {
                        [.received])
         XCTAssertTrue(history.entries(inMonthOf: month, module: nil, status: .failed, direction: .received).isEmpty)
     }
+
+    // MARK: - Cash marked as paid by mistake
+
+    func testQattahCashTakenBackLeavesTheHistoryAndTheChart() {
+        var cash = payment(.qattah, dinars: 5)
+        cash.method = .cash
+        let kept = payment(.qattah, dinars: 3)
+        var transfer = payment(.qattah, dinars: 4, status: .failed)
+        transfer.method = .bankTransfer
+        let month = date(2026, 12, 14)
+        XCTAssertEqual(PaymentHistory(records: [cash, kept]).total(inMonthOf: month), Money(dinars: 8))
+
+        cash.status = .failed // an admin accepted the report
+        let after = PaymentHistory(records: [cash, kept, transfer], received: [cash])
+        XCTAssertEqual(Set(after.records.map(\.id)), [kept.id, transfer.id])
+        XCTAssertTrue(after.received.isEmpty)
+        XCTAssertEqual(after.total(inMonthOf: month), Money(dinars: 3))
+        XCTAssertEqual(after.shares(inMonthOf: month).map(\.total), [Money.zero, Money(dinars: 3)])
+    }
+
+    func testJamiyaCashTakenBackByAnAdminLeavesBothHistories() {
+        func history(_ status: JamiyaPayment.Status, by who: String, method: JamiyaPayment.Method = .cash)
+            -> (sent: [PaymentRecord], received: [PaymentRecord]) {
+            let when = date(2026, 12, 5)
+            let cash = JamiyaPayment(id: "p1", kind: .share, round: 1, memberId: "ali", payerId: "ali", receiverId: "sara",
+                                     method: method, status: status, sentAt: when, answeredAt: when, answeredBy: who)
+            var jamiya = Jamiya(id: "j", name: "Familia", hostId: "huda", memberIds: ["ali", "sara", "huda"], memberCount: 3,
+                                monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1", startDate: when)
+            jamiya.payments = [cash.id: cash]
+            return (PaymentHistoryViewModel.records(from: jamiya, payer: "ali"),
+                    PaymentHistoryViewModel.receivedRecords(from: jamiya, receiver: "sara"))
+        }
+        let marked = history(.confirmed, by: "sara")
+        XCTAssertEqual(marked.sent.map(\.status), [.succeeded])
+        XCTAssertEqual(marked.received.count, 1)
+
+        let takenBack = history(.rejected, by: "admin")
+        XCTAssertTrue(takenBack.sent.isEmpty)
+        XCTAssertTrue(takenBack.received.isEmpty)
+
+        // Sara herself said it didn't arrive, or it was a transfer: Ali still sees it, as Failed.
+        XCTAssertEqual(history(.rejected, by: "sara").sent.map(\.status), [.failed])
+        XCTAssertEqual(history(.rejected, by: "admin", method: .bankTransfer).sent.map(\.status), [.failed])
+    }
 }

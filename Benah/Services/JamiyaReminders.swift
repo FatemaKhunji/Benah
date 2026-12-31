@@ -60,7 +60,7 @@ enum JamiyaReminderPlan {
     static let debtWeeks = 8
 
     static func reminders(for jamiyas: [Jamiya], user: AppUser, now: Date = .now) -> [JamiyaReminder] {
-        guard user.wantsNotifications(about: .paymentReminders) else { return [] }
+        guard user.wantsNotifications(about: .jamiyaReminders), user.wantsNotifications(about: .jamiyaUpdates) else { return [] }
         let all = jamiyas
             .filter { $0.joinedIds.contains(user.id) && !user.hasMuted($0.id) }
             .flatMap { payments($0, me: user.id, now: now) + debts($0, me: user.id, now: now) }
@@ -117,7 +117,7 @@ enum JamiyaReminders {
     private static var store: DataStore?
     private static var task: Task<Void, Never>?
 
-    /// My profile loaded or changed (muted a Jam'iya, turned payment reminders off).
+    /// My profile loaded or changed (muted a Jam'iya, turned Jam'iya or payment reminders off).
     static func userChanged(_ newUser: AppUser?) {
         // Nil also while the profile is loading: only signing out clears the reminders.
         guard let newUser else { return }

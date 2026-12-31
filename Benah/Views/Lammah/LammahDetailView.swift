@@ -79,6 +79,8 @@ struct LammahDetailView: View {
                             }
                             Divider()
                         }
+                        MuteMenuItem(groupId: lammah.id, groupName: lammah.title, session: session, toasts: toasts)
+                        Divider()
                         ReportProblemMenuItem(isPresented: $showReport)
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label("Delete Lammah", systemImage: "trash")
@@ -89,6 +91,8 @@ struct LammahDetailView: View {
                     .accessibilityLabel("More options")
                 } else if let lammah, !lammah.invitedIds.contains(myId ?? "") {
                     Menu {
+                        MuteMenuItem(groupId: lammah.id, groupName: lammah.title, session: session, toasts: toasts)
+                        Divider()
                         ReportProblemMenuItem(isPresented: $showReport)
                     } label: {
                         BenahIconView(.more, size: 18)

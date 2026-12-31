@@ -213,8 +213,8 @@ struct LammahHomeView: View {
         return HStack(alignment: .top, spacing: Space.s12) {
             LammahIconTile(icon: lammah.isOver ? .check : .calendar)
             VStack(alignment: .leading, spacing: Space.s4) {
-                Text(lammah.title)
-                    .benahFont(.title3)
+                NameWithMuteMark(name: lammah.title, groupId: lammah.id,
+                                 style: .title3, color: Module.lammah.muteMarkColor)
                     .foregroundStyle(Color.benah.textPrimary)
                 Text(subtitle(lammah, isHost: isHost))
                     .benahFont(.caption)

@@ -40,7 +40,7 @@ struct PrivacySecurityView: View {
         .onAppear { hasPIN = BenahPIN.hasPIN(for: uid) }
         .navigationDestination(isPresented: $showSetPIN) { SetPINView(turnsOnLock: true) }
         .navigationDestination(isPresented: $askPINToTurnOn) {
-            ConfirmPINSheet(title: "Enter your PIN to turn on App lock", note: nil) {
+            ConfirmPINSheet(title: "Enter your PIN to turn on App lock", note: nil, forgotChoosesNewPIN: true) {
                 Task { await session.setAppLock(true) }
             }
         }

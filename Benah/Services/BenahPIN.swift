@@ -69,6 +69,12 @@ enum BenahPIN {
     
     static func triesLeft(for uid: String) -> Int { max(0, maxTries - fails(uid)) }
 
+    /// Forgets the wrong tries and ends a pause (the person proved who they are another way).
+    static func clearTries(for uid: String) {
+        UserDefaults.standard.removeObject(forKey: failsKey(uid))
+        UserDefaults.standard.removeObject(forKey: pauseKey(uid))
+    }
+
     static func remove(for uid: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -76,8 +82,7 @@ enum BenahPIN {
             kSecAttrAccount as String: uid,
         ]
         SecItemDelete(query as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: failsKey(uid))
-        UserDefaults.standard.removeObject(forKey: pauseKey(uid))
+        clearTries(for: uid)
         UserDefaults.standard.removeObject(forKey: lengthKey(uid))
     }
 

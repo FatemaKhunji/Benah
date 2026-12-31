@@ -30,7 +30,7 @@ final class OnboardingPagesViewModel {
                        message: "Join a trusted circle, pay in each month and choose when you'd like your payout."),
         OnboardingPage(module: .qattah,
                        title: "Split bills without the awkwardness",
-                       message: "Scan a receipt, pick what you had and collect money in a few taps."),
+                       message: "Scan a receipt, pick what you had and see who has paid."),
         OnboardingPage(module: .lammah,
                        title: "Plan Lammahs with ease",
                        message: "Find a date that works for everyone, vote on the place and share the costs fairly."),

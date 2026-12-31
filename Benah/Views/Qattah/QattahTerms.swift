@@ -23,7 +23,7 @@ enum QattahTerms {
         rules: [
             (.card, "Paying", [
                 "Pay the host outside Benah, then record it in the Qattah.",
-                "BenefitPay and bank transfers need a reference and a screenshot. For cash, both are optional.",
+                "BenefitPay and bank transfers need a reference and a screenshot or PDF. For cash, both are optional.",
                 "The host checks that the money arrived. Your payment counts once they confirm it.",
                 "If the host didn't receive it, you're told. Check it, then record it again.",
                 "You can have one payment waiting at a time.",
@@ -56,7 +56,7 @@ enum QattahTerms {
         ],
         sections: [
             ("What Benah does", "Benah helps a group split a bill or collect money: who is in it, how much, and who has paid. Benah is not a bank and is not part of the agreement between the people in it."),
-            ("Your details", "The people in a Qattah see your name. Your payment reference and screenshot are for you and the host. Benah's team can also look at them, to help with a problem."),
+            ("Your details", "The people in a Qattah see your name. Your payment reference and proof are for you and the host. Benah's team can also look at them, to help with a problem."),
             ("Using Benah fairly", "No false payments, no fake accounts, no business use, no harassment. Benah can restrict an account that breaks these rules."),
             ("Changes", "We may update these rules; we'll show the new version in the app."),
             ("Questions or problems", "Use \"Report a problem\" in the ⋯ menu of any Qattah."),

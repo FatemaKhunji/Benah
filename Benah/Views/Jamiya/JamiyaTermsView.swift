@@ -31,7 +31,7 @@ enum JamiyaTerms {
         (.card, "Paying", [
             "Benah doesn't move any money. You pay outside the app, then record it here.",
             "Each round, everyone else pays the receiver the full amount once, in one payment. No part payments.",
-            "Record it with a reference and screenshot. For cash, both are optional.",
+            "Record it with a reference and a screenshot or PDF. For cash, both are optional.",
             "Receivers: check your bank or BenefitPay, then confirm. You'll get reminders.",
             "Paid, but it isn't confirmed or they say it didn't arrive? Report it from the payment. Benah's team checks and decides.",
         ]),
@@ -54,7 +54,7 @@ enum JamiyaTerms {
     static let sections: [GroupTerms.Section] = [
         ("What Benah does", "Benah helps a group organise a Jam'iya: who pays, how much, when, and who receives each month. Benah is not a bank and is not part of the agreement between members."),
         ("Ending a Jam'iya", "The host can delete it before it starts. Once started, it runs until every member has received their payout."),
-        ("The host", "The host sets the name, the monthly amount, the number of members (one turn each, one month per turn) and the start date, and can change them until the Jam'iya starts."),
+        ("The host", "The host sets the name, the monthly amount, the number of members (one turn each, one month per turn) and the start date. They can change them until someone else is invited or joins. After that, only the start date can change, and only if that day passed and the Jam'iya didn't start."),
         ("Members", "Each member chooses one free turn and may swap turns with another member if both agree. A member can leave before the start; after the start they stay until the last payout."),
         ("Your details", "The other members see your name and your turn. If you invite someone, you confirm they're happy for their details to be shared."),
         ("Using Benah fairly", "No fake accounts, no business use, no harassment. Benah can restrict an account that breaks these rules."),

@@ -976,7 +976,7 @@ struct AdminActionLogView: View {
                 } icon: {
                     iconTile("list.bullet", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
                 }
-                ForEach(LogCategory.allCases) { c in
+                ForEach(LogCategory.types(superAdmin: isSuperAdmin)) { c in
                     sheetRow(isOn: category == c, title: c.title) {
                         category = c; choosingType = false
                     } icon: {
@@ -1029,7 +1029,8 @@ struct AdminActionLogView: View {
     private func menuLabel(icon: String, text: String, color: Color, tint: Color, isOn: Bool) -> some View {
         HStack(spacing: Space.s4) {
             Image(systemName: icon)
-            Text(text).lineLimit(1)
+            // A little smaller when both buttons don't fit, instead of cutting a long type.
+            Text(text).lineLimit(1).minimumScaleFactor(0.75)
             Image(systemName: "chevron.down").font(.caption.weight(.semibold))
         }
         .benahFont(.labelM)
@@ -1098,6 +1099,12 @@ enum LogCategory: String, CaseIterable, Identifiable {
     case people, reports, groups, app, admins
     var id: String { rawValue }
 
+    /// The types this admin can have. "Admins" is deactivating and reactivating another admin,
+    /// which only the super admin can do, so for anyone else it would always be empty.
+    static func types(superAdmin: Bool) -> [LogCategory] {
+        allCases.filter { superAdmin || $0 != .admins }
+    }
+
     init(_ kind: AdminAction.Kind) {
         switch kind {
         case .restrict, .unrestrict, .warn: self = .people
@@ -1113,7 +1120,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .people: "People"
         case .reports: "Reports & questions"
         case .groups: "Groups"
-        case .app: "Benah-wide"
+        case .app: "Announcements & pauses"
         case .admins: "Admins"
         }
     }

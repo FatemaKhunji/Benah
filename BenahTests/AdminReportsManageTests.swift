@@ -76,6 +76,13 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(AdminActionLogView.line(for: entry), "By Benah Admin · Noor Ahmed · Family circle · Fake name")
     }
 
+    func testOnlyTheSuperAdminHasTheAdminsType() {
+        XCTAssertEqual(LogCategory.types(superAdmin: true), LogCategory.allCases)
+        XCTAssertEqual(LogCategory.types(superAdmin: false), [.people, .reports, .groups, .app])
+        XCTAssertEqual(LogCategory(.deactivateAdmin), .admins)
+        XCTAssertEqual(LogCategory(.reactivateAdmin), .admins)
+    }
+
     // MARK: Take this report · New · Mine · All · topics
 
     func testTakeMovesAReportFromNewToMine() throws {

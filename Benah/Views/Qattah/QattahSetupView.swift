@@ -222,7 +222,7 @@ struct QattahCustomAmounts: View {
             } else {
                 Text(viewModel.remaining == .zero ? "Balanced" : "Remaining \(viewModel.remaining.formatted())")
                     .benahFont(.captionStrong)
-                    .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.textSecondary)
+                    .foregroundStyle(viewModel.remaining == .zero ? Color.benah.success : Color.benah.danger)
             }
         }
         .benahCard()

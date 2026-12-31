@@ -4,7 +4,8 @@
 //        (all _FatimaAlrafaei_202406461)
 // Task: J5 · Join with code & request
 //
-// Jam'iya: enter code → preview → agree to the rules (the first time) → the Jam'iya opens.
+// The first time for each module, its rules are agreed to after the preview.
+// Jam'iya: enter code → preview → the Jam'iya opens.
 // Lammah: enter code → preview → you're in → "Open".
 // Qattah: enter code → preview → the Qattah opens (collections and pick-your-items receipts;
 //         see QattahJoining.swift).
@@ -27,7 +28,17 @@ struct JoinWithCodeFlow: View {
     @State private var code = ""
     @State private var codeError: String?
     /// What the code belongs to.
-    enum Found { case jamiya(Jamiya), lammah(Lammah), qattah(Qattah) }
+    enum Found {
+        case jamiya(Jamiya), lammah(Lammah), qattah(Qattah)
+
+        var module: Module {
+            switch self {
+            case .jamiya: .jamiya
+            case .lammah: .lammah
+            case .qattah: .qattah
+            }
+        }
+    }
     @State private var found: Found?
     @State private var isWorking = false
     @State private var sendError: String?
@@ -51,7 +62,9 @@ struct JoinWithCodeFlow: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         .sheet(isPresented: $showAgreement) {
-            JamiyaTermsSheet(purpose: .join) { Task { await sendRequest() } }
+            if let found {
+                GroupTermsSheet(module: found.module, purpose: .join) { Task { await sendRequest() } }
+            }
         }
     }
 
@@ -326,8 +339,10 @@ struct JoinWithCodeFlow: View {
                         .buttonStyle(.benah(.primary))
                 } else {
                     Button {
-                        // The rules are accepted once per account. Lammah has none.
-                        if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
+                        // Paused for me? Say so now, not after the rule pages.
+                        if let found, let paused = FeatureFlags.shared.pausedMessage(found.module, .join) { sendError = paused }
+                        // The rules are accepted once per account.
+                        else if let found, !session.hasAcceptedTerms(for: found.module) { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }

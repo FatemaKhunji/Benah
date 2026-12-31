@@ -29,6 +29,7 @@ struct CreateLammahFlow: View {
     @State private var step: Step = .basics
     @State private var showErrors = false
     @State private var isSaving = false
+    @State private var showAgreement = false
 
     // Basics
     @State private var name = ""
@@ -130,6 +131,9 @@ struct CreateLammahFlow: View {
             }
             .sheet(item: $editingDay) { editing in
                 timesSheet(for: editing.day)
+            }
+            .sheet(isPresented: $showAgreement) {
+                GroupTermsSheet(module: .lammah, purpose: .create) { Task { await save() } }
             }
             // The invite step lists phone contacts: ask once, as the Jam'iya flow does.
             .task { await PhoneContacts.requestAccessIfNeeded() }
@@ -533,7 +537,8 @@ struct CreateLammahFlow: View {
     private func next() async {
         guard validate(step) else { return }
         if isLastStep {
-            await save()
+            // The rules are accepted once per account.
+            if session.hasAcceptedTerms(for: .lammah) { await save() } else { showAgreement = true }
         } else {
             go(by: 1)
         }

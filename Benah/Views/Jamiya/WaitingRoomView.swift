@@ -96,7 +96,7 @@ struct WaitingRoomView: View {
                 }
             }
         }
-        .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
+        .sheet(isPresented: $showRules) { GroupRulesSheet(module: .jamiya) }
         .sheet(isPresented: $showInvite) {
             InvitePeopleView(jamiya: jamiya)
         }
@@ -133,7 +133,7 @@ struct WaitingRoomView: View {
             Text("Their place and turn become free again. They'll be notified.")
         }
         .sheet(isPresented: $showAgreement) {
-            JamiyaTermsSheet(purpose: .join) { Task { await acceptInvitation() } }
+            GroupTermsSheet(module: .jamiya, purpose: .join) { Task { await acceptInvitation() } }
         }
         .alert("Decline the invitation?", isPresented: $confirmDecline) {
             Button("Decline", role: .destructive) { Task { await declineInvitation() } }
@@ -379,7 +379,7 @@ struct WaitingRoomView: View {
             if FeatureFlags.shared.blocks(.jamiya, .join) {
                 toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya), module: .jamiya, action: .join),
                             tone: .danger, reduceMotion: reduceMotion)
-            } else if session.hasAcceptedTerms {
+            } else if session.hasAcceptedTerms(for: .jamiya) {
                 Task { await acceptInvitation() }
             } else {
                 showAgreement = true // the rules are accepted once per account

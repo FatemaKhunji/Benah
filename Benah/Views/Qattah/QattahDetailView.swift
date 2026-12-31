@@ -23,6 +23,7 @@ struct QattahDetailView: View {
     @State private var showReport = false
     @State private var showEditPeople = false
     @State private var confirmLeave = false
+    @State private var showRules = false
 
     var body: some View {
         Group {
@@ -57,6 +58,7 @@ struct QattahDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if let viewModel { menuItems(viewModel) }
+                        Button { showRules = true } label: { Label("Qattah rules", systemImage: "list.bullet.clipboard") }
                         ReportProblemMenuItem(isPresented: $showReport)
                         if let viewModel, viewModel.canLeave {
                             Button(role: .destructive) {
@@ -79,6 +81,7 @@ struct QattahDetailView: View {
                                   memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId })
             }
         }
+        .sheet(isPresented: $showRules) { GroupRulesSheet(module: .qattah) }
         .sheet(isPresented: $showEditPeople) {
             if let viewModel, let qattah = viewModel.qattah {
                 QattahEditPeopleSheet(detail: viewModel, qattah: qattah)

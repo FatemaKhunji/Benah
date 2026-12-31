@@ -1039,6 +1039,63 @@ service cloud.firestore {
         && getAfter(receipt).data.amount == was.amount;
     }
 
+    // An admin closes it, or removes someone, without touching any payment. (That the person
+    // removed had paid nothing is checked in the app.)
+    function adminManagesQattah() {
+      let gone = resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet());
+      return !changed().hasAny(['payments', 'paymentEdited', 'lastPaymentId']) && paidEntriesChanged().hasOnly(gone);
+    }
+    function paidEntriesChanged() {
+      return request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys();
+    }
+    // Payments: only from a report about that payment, and only the admin who took it (31 Dec,
+    // Sarah). Never the host or the payer. An admin's own answer stays.
+    function adminDecidesQattah(qattahId) {
+      let id = request.resource.data.get('paymentEdited', '');
+      let was = resource.data.get('payments', {}).get(id, null);
+      return uid() != resource.data.hostId && id is string && id.size() > 0
+        && (was == null ? takesBackMark(id, qattahId) : adminAnswersQattah(was, id, qattahId));
+    }
+    // One with no answer, or that the host said didn't arrive: received (with its receipt) or not.
+    // One the host confirmed: not received, when the host reported it themselves. (That nothing
+    // newer was recorded is checked in the app: Qattah.canMark.)
+    function adminAnswersQattah(was, id, qattahId) {
+      let p = request.resource.data.get('payments', {}).get(id, null);
+      let host = resource.data.hostId;
+      return p != null && was.payerId != uid()
+        && request.resource.data.payments.diff(resource.data.payments).affectedKeys() == [id].toSet()
+        && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+        && p.answeredBy == uid()
+        && (was.status == 'sent' || was.get('answeredBy', '') == host)
+        && (was.status == 'confirmed'
+            ? p.status == 'rejected' && lowersPaid(was.payerId, was.amount, id) && tookReportBy(host, qattahId, id)
+            : (p.status == 'confirmed'
+                 ? changed().hasOnly(['payments', 'paymentEdited', 'paid', 'lastPaymentId']) && confirmRaisesPaid(was, id, qattahId)
+                 : was.status == 'sent' && p.status == 'rejected' && changed().hasOnly(['payments', 'paymentEdited']))
+              && (tookReportBy(was.payerId, qattahId, id) || tookReportBy(host, qattahId, id)));
+    }
+    // "Mark as paid" by mistake, reported by the host: there is only the cash receipt.
+    function takesBackMark(id, qattahId) {
+      let receipt = get(/databases/$(database)/documents/payments/$(id)).data;
+      return unchanged('payments') && receipt.module == 'qattah' && receipt.groupId == qattahId
+        && receipt.get('recordedBy', '') == resource.data.hostId && receipt.payerId != uid()
+        && lowersPaid(receipt.payerId, receipt.amount, id) && tookReportBy(resource.data.hostId, qattahId, id);
+    }
+    // `paid` goes down by exactly that payment, and its receipt becomes failed in the same write.
+    // If it had closed it can open again, and answers about closing are asked again.
+    function lowersPaid(payer, amount, id) {
+      let receipt = /databases/$(database)/documents/payments/$(id);
+      return changed().hasOnly(['payments', 'paymentEdited', 'paid', 'status', 'closeRequestedAt', 'closeApprovals', 'hiddenFor'])
+        && paidEntriesChanged() == [payer].toSet()
+        && paidBefore(payer) >= amount && paidAfter(payer) == paidBefore(payer) - amount
+        && (unchanged('status') || (resource.data.status == 'closed' && request.resource.data.status == 'open'))
+        && request.resource.data.get('closeApprovals', []).size() == 0
+        && request.resource.data.get('closeRequestedAt', null) == null
+        && resource.data.get('hiddenFor', []).hasAll(request.resource.data.get('hiddenFor', []))
+        && get(receipt).data.status == 'succeeded' && getAfter(receipt).data.status == 'failed'
+        && get(receipt).data.amount == amount;
+    }
+
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
@@ -1050,7 +1107,8 @@ service cloud.firestore {
                                             || memberLeaves() || memberHidesAmount()
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
                                             || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))
-                                      || joinsQattahWithCode() || isAdmin());
+                                      || joinsQattahWithCode()
+                                      || (isAdmin() && (adminManagesQattah() || adminDecidesQattah(qattahId))));
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
@@ -1124,15 +1182,28 @@ service cloud.firestore {
         && ((request.resource.data.payerId == uid()
              && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
             || isCashReceipt() || isConfirmedReceipt(paymentId) || isAdminDecidedReceipt(paymentId));
-      allow update, delete: if false;
+      // Never changed, except by the admin who takes back a Qattah payment marked by mistake.
+      allow update: if signedIn() && isAdmin() && isTakenBack(paymentId);
+      allow delete: if false;
+    }
+    // Only its status, together with the Qattah's `paid` going down by this amount (lowersPaid).
+    function isTakenBack(paymentId) {
+      let p = resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return changed().hasOnly(['status']) && p.status == 'succeeded' && request.resource.data.status == 'failed'
+        && p.get('module', '') == 'qattah' && p.payerId != uid() && get(q).data.hostId != uid()
+        && getAfter(q).data.get('paymentEdited', '') == paymentId
+        && getAfter(q).data.get('paid', {}).get(p.payerId, 0) == get(q).data.get('paid', {}).get(p.payerId, 0) - p.amount
+        && tookReportBy(get(q).data.hostId, p.groupId, paymentId);
     }
     // The admin who took a report about a Qattah payment decided it was received (31 Dec,
     // Sarah): its receipt, saved with that answer. Never the admin's own or their Qattah.
+    // It names the host, who got the money, so they see it under Received.
     function isAdminDecidedReceipt(paymentId) {
       let p = request.resource.data;
       let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
-      return isAdmin() && p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
-        && exists(q) && get(q).data.hostId != uid()
+      return isAdmin() && p.get('module', '') == 'qattah' && p.payerId != uid()
+        && exists(q) && get(q).data.hostId != uid() && p.get('recordedBy', '') == get(q).data.hostId
         && getAfter(q).data.get('lastPaymentId', '') == paymentId
         && getAfter(q).data.payments[paymentId].status == 'confirmed'
         && getAfter(q).data.payments[paymentId].answeredBy == uid()

@@ -158,6 +158,9 @@ private struct QattahDetailContent: View {
     @State private var showMyPayment = false
     /// Report a problem about one payment (from the payer's or the host's payment sheet).
     @State private var reportingPayment: QattahPayment?
+    /// Host: someone was marked as paid by mistake. Several payments: which one, then the report.
+    @State private var paidToChoose: [PaymentRecord] = []
+    @State private var reportingReceipt: PaymentRecord?
     /// A receipt: the step that shows my items before I pay (or, for the host, confirm them).
     @State private var confirmingItems = false
     /// The person whose row is slid open, and where its ••• is on the screen.
@@ -326,8 +329,8 @@ private struct QattahDetailContent: View {
         .sheet(item: $reportingPayment) { payment in
             ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
                               memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
-                              qattahPayment: payment,
-                              reason: viewModel.isHost ? "" : ReportReason.paidNotConfirmed,
+                              qattahPayment: payment, qattahHostId: qattah.hostId,
+                              reason: ReportReason.forQattahPayment(payment.status, byHost: viewModel.isHost).first ?? "",
                               details: "\(payment.amount.formatted()) · \(payment.method.title) · sent \(payment.sentAt.formatted(.dateTime.day().month(.abbreviated)))")
         }
         .alert("Something went wrong", isPresented: errorBinding) {
@@ -487,6 +490,26 @@ private struct QattahDetailContent: View {
         Task {
             try? await Task.sleep(for: .milliseconds(450))
             reportingPayment = payment
+        }
+    }
+
+    /// "BHD 5.000 · Cash · 30 Dec"
+    private func receiptLine(_ receipt: PaymentRecord) -> String {
+        "\(receipt.amount.formatted()) · \(receipt.method.title) · \(receipt.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
+    }
+
+    /// Opens the report once the alert has closed.
+    private func reportSoon(_ receipt: PaymentRecord) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            reportingReceipt = receipt
+        }
+    }
+
+    private func reportPaid(_ id: String) {
+        Task {
+            guard let receipts = await viewModel.paidReceipts(of: id) else { return }
+            if receipts.count == 1 { reportingReceipt = receipts.first } else { paidToChoose = receipts }
         }
     }
 
@@ -662,6 +685,22 @@ private struct QattahDetailContent: View {
             }
         }
         .benahCard()
+        .alert("Which payment?", isPresented: Binding(get: { !paidToChoose.isEmpty }, set: { if !$0 { paidToChoose = [] } }),
+               presenting: paidToChoose) { receipts in
+            ForEach(receipts.prefix(6)) { receipt in
+                Button(receiptLine(receipt)) { reportSoon(receipt) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Choose the one that was marked as paid by mistake.")
+        }
+        .sheet(item: $reportingReceipt) { receipt in
+            ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
+                              memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
+                              qattahReceipt: receipt, qattahHostId: qattah.hostId,
+                              reason: ReportReason.markedByMistake,
+                              details: "\(viewModel.name(for: receipt.payerId)) · \(receiptLine(receipt))")
+        }
     }
 
     // MARK: One person's actions (host)
@@ -669,7 +708,7 @@ private struct QattahDetailContent: View {
     private func canRemind(_ id: String) -> Bool {
         viewModel.isHost && viewModel.isOpen && viewModel.unpaidIds.contains(id)
     }
-    private func hasMenu(_ id: String) -> Bool { canRemind(id) || viewModel.canRemove(id) }
+    private func hasMenu(_ id: String) -> Bool { canRemind(id) || viewModel.canReportPaid(id) || viewModel.canRemove(id) }
 
     /// Slides left to show ••• when the host can do something for this person.
     @ViewBuilder
@@ -680,6 +719,7 @@ private struct QattahDetailContent: View {
                              onRemind: canRemind(id) ? { remind(id) } : nil,
                              // On a receipt people pay for their own items.
                              onMarkPaid: canRemind(id) && !isPicking ? { markPaid(id) } : nil,
+                             onReportPaid: viewModel.canReportPaid(id) ? { reportPaid(id) } : nil,
                              onRemove: viewModel.canRemove(id) ? { removing = id } : nil) {
                 personRow(id)
             }

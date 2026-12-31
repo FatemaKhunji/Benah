@@ -80,6 +80,21 @@ enum ReportReason {
         case .confirmed: [markedByMistake, other]
         }
     }
+    /// The same from a Qattah payment, where the host is the one who receives (31 Dec).
+    static func forQattahPayment(_ status: QattahPayment.Status, byHost: Bool) -> [String] {
+        switch status {
+        case .sent: byHost ? [fakeProof, other] : [paidNotConfirmed, other]
+        case .rejected: byHost ? [fakeProof, other] : [saidNotReceived, other]
+        case .confirmed: byHost ? [markedByMistake, other] : [other]
+        }
+    }
+    static func person(inQattahPaymentBy payerId: String, host: String?, for reason: String) -> String? {
+        switch reason {
+        case paidNotConfirmed, saidNotReceived: host
+        case fakeProof: payerId
+        default: nil
+        }
+    }
     /// Who such a report is about: the receiver, or the payer when the proof looks fake.
     static func person(in payment: JamiyaPayment, for reason: String) -> String? {
         switch reason {

@@ -505,6 +505,19 @@ extension Lammah {
         }
     }
 
+    /// What the host is told when nobody matches. Says so when everyone did agree on a date.
+    var noMatchText: (title: String, message: String) {
+        let agreed = candidateDates.filter { day in
+            membersWithDays.allSatisfy { availableMembers(on: day).contains($0) }
+        }.sorted()
+        guard !agreed.isEmpty else {
+            return ("No date or time matches", "No two people are free at the same date and time.")
+        }
+        let days = agreed.map(\.lammahShortDay).joined(separator: " and ")
+        return ("The times don't match",
+                "Everyone is free on \(days), but no two people are free at the same time.")
+    }
+
     /// A big clash in the times: more than half are free on a day, but no single time suits
     /// more than half. Nothing can be chosen or voted on: the host has to edit the free days.
     /// Not when everyone is free on one day at different times: those times can be voted on.

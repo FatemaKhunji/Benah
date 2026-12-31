@@ -28,8 +28,6 @@ struct LammahEditDatesView: View {
     @State private var editing: Editing?
     /// A day from the vote the host wants to remove, waiting for "Remove" or "Keep".
     @State private var dayToRemove: Date?
-    /// Set by the times sheet's "Remove day": asked about once the sheet has closed.
-    @State private var removeAfterSheet: Date?
     @State private var isSaving = false
     @State private var didLoad = false
     /// Days offered before that weren't part of the tie: picking one again is confirmed first.
@@ -97,14 +95,10 @@ struct LammahEditDatesView: View {
                     .disabled(picked == original || !(minimumDays...10).contains(picked.count) || isSaving)
                 }
             }
-            .sheet(item: $editing, onDismiss: {
-                if let day = removeAfterSheet { remove(day) }
-                removeAfterSheet = nil
-            }) { item in
+            .sheet(item: $editing) { item in
                 DayTimesSheet(day: item.day,
                               initial: picked[item.day] ?? [],
-                              onSave: { picked[item.day] = $0 },
-                              onRemove: { removeAfterSheet = item.day })
+                              onSave: { picked[item.day] = $0 })
             }
             .alert("Remove \(dayToRemove?.lammahShortDay ?? "this day") from the vote?",
                    isPresented: Binding(get: { dayToRemove != nil }, set: { if !$0 { dayToRemove = nil } })) {

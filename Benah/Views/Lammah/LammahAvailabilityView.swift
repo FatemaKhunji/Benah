@@ -98,11 +98,12 @@ struct LammahAvailabilityView: View {
             DayTimesSheet(day: editing.day,
                           initial: days[editing.day] ?? [],
                           allowed: lammah.offeredParts(on: editing.day),
-                          onSave: { parts in setParts(parts, for: editing.day) },
-                          onRemove: { days[editing.day] = nil })
+                          onSave: { parts in setParts(parts, for: editing.day) })
         }
         .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited) { await sendReminder() }
+            LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited.filter { !lammah.invitedIds.contains($0) }) {
+                await sendReminder()
+            }
         }
         .fullScreenCover(isPresented: $showAddDates) {
             LammahAddDatesView(lammah: lammah)
@@ -437,9 +438,9 @@ struct LammahAvailabilityView: View {
     @ViewBuilder
     private var noTimePopup: some View {
         LammahPopupHeader(
-            title: lammah.nobodyMatches ? "No date or time matches" : "There's no good time",
+            title: lammah.nobodyMatches ? lammah.noMatchText.title : "There's no good time",
             message: lammah.nobodyMatches
-                ? "No two people are free at the same date and time. Edit the free days."
+                ? "\(lammah.noMatchText.message) Edit the free days."
                 : "No time suits more than half of the group. The best one suits "
                     + "\(lammah.bestTimeCount) of \(lammah.membersWithDays.count). Edit the free days.")
         editDaysButton(isMain: true)
@@ -725,7 +726,8 @@ struct LammahAvailabilityView: View {
                         .overlay(alignment: .bottom) { if index < lammah.participantIds.count - 1 { Divider() } }
                 }
             }
-            if !waitingPeople.isEmpty {
+            // Only people who joined can be reminded.
+            if waitingPeople.contains(where: { !lammah.invitedIds.contains($0) }) {
                 Button { showReminder = true } label: {
                     HStack(spacing: Space.s8) {
                         BenahIconView(.bell, size: 16)

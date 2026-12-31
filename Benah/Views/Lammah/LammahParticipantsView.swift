@@ -150,7 +150,9 @@ struct LammahLeaveSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// nil = pick at random.
+    /// The host picks the new host themselves; otherwise it's random.
+    @State private var isChoosing = false
+    /// The member picked in "Choose a member".
     @State private var newHost: String?
     @State private var isLeaving = false
 
@@ -166,15 +168,23 @@ struct LammahLeaveSheet: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text(cannotHandOver ? "Nobody else has joined yet, so there's no one to host. Delete the Lammah instead."
-                 : isHost ? "Choose who becomes the host. They'll get a notification."
+                 : isHost ? "Transfer hosting to another member before you leave. The new host will be notified."
                  : "Your days and votes will be removed.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             if isHost && !others.isEmpty {
                 ScrollView {
-                    VStack(spacing: 0) {
-                        choice(nil, "Pick someone at random")
-                        ForEach(others, id: \.self) { id in choice(id, names.name(id)) }
+                    VStack(spacing: Space.s8) {
+                        optionCard(symbol: "shuffle", title: "Assign randomly",
+                                   detail: "Let Benah select the new host.", isOn: !isChoosing) {
+                            isChoosing = false
+                            newHost = nil
+                        }
+                        optionCard(symbol: "person.crop.circle.badge.checkmark", title: "Choose a member",
+                                   detail: "Select the new host yourself.", isOn: isChoosing) {
+                            isChoosing = true
+                        }
+                        if isChoosing { memberList }
                     }
                 }
             } else {
@@ -187,32 +197,72 @@ struct LammahLeaveSheet: View {
                 Button {
                     Task { await leave() }
                 } label: {
-                    if isLeaving { ProgressView() } else { Text("Leave") }
+                    if isLeaving { ProgressView() } else { Text(isHost ? "Leave Lammah" : "Leave") }
                 }
                 .buttonStyle(.benah(.destructive))
-                .disabled(isLeaving || cannotHandOver)
+                .disabled(isLeaving || cannotHandOver || needsMember)
             }
         }
         .padding(Space.s20)
+        .benahScreenBackground()
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .task { await names.load(lammah.participantIds, from: session.store) }
     }
 
-    private func choice(_ id: String?, _ title: String) -> some View {
-        Button { newHost = id } label: {
+    /// "Choose a member" with nobody picked yet.
+    private var needsMember: Bool { isHost && isChoosing && newHost == nil }
+
+    private func optionCard(symbol: String, title: String, detail: String, isOn: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
             HStack(spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                Image(systemName: symbol)
+                    .foregroundStyle(Color.benah.lammah)
+                    .frame(width: 40, height: 40)
+                    .background(Color.benah.lammahTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 Spacer(minLength: Space.s8)
-                RadioView(isSelected: newHost == id)
+                RadioView(isSelected: isOn)
             }
-            .padding(.vertical, Space.s12)
+            .benahCard(padding: Space.s12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(newHost == id ? .isSelected : [])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private var memberList: some View {
+        VStack(spacing: 0) {
+            ForEach(others, id: \.self) { id in
+                Button { newHost = id } label: {
+                    HStack(spacing: Space.s12) {
+                        AvatarView(initials: names.name(id).initials)
+                        Text(names.name(id))
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Spacer(minLength: Space.s8)
+                        RadioView(isSelected: newHost == id)
+                    }
+                    .padding(.vertical, Space.s12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(newHost == id ? .isSelected : [])
+                if id != others.last { Divider() }
+            }
+        }
+        .benahCard(padding: Space.s12)
     }
 
     private func leave() async {
@@ -222,7 +272,7 @@ struct LammahLeaveSheet: View {
         do {
             let service = LammahService(store: session.store, me: me)
             if isHost {
-                try await service.leaveAsHost(lammah.id, newHostId: newHost)
+                try await service.leaveAsHost(lammah.id, newHostId: isChoosing ? newHost : nil)
             } else {
                 try await service.declineInvitation(lammah.id)
             }

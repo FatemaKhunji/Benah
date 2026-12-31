@@ -142,6 +142,13 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(shared.nobodyMatches)
     }
 
+    func testNoMatchSaysWhenEveryoneAgreedOnTheDate() {
+        let sameDay = lammah(candidates: [1], answers: ["a": times([1], [.asr]), "b": times([1], [.isha])])
+        XCTAssertEqual(sameDay.noMatchText.title, "The times don't match")
+        let apart = lammah(candidates: [1, 2], answers: ["a": times([1]), "b": times([2])])
+        XCTAssertEqual(apart.noMatchText.title, "No date or time matches")
+    }
+
     func testNoVoteWithMoreTiedDaysThanVoters() {
         let two = lammah(candidates: [1, 2, 3], answers: ["a": times([1, 2, 3]), "b": times([1, 2, 3])])
         XCTAssertFalse(two.canVoteOnDraw)

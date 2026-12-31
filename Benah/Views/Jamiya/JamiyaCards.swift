@@ -93,6 +93,30 @@ extension Jamiya {
 }
 
 extension Jamiya {
+    /// "31 Dec to 31 Jul": the first round to the last one. With the years when it runs for more than twelve months.
+    func runsText(now: Date = .now) -> String {
+        guard startDate != nil else { return "No start date yet" }
+        guard daysUntilStart(now: now) >= 0 else { return "Waiting to start" }
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        let style = (memberCount > 12 ? day.year() : day).inBahrain
+        return "\(firstPayoutDate.formatted(style)) to \(lastPayoutDate.formatted(style))"
+    }
+
+    /// The same in full, for VoiceOver.
+    func runsSpoken(now: Date = .now) -> String {
+        let length = "\(memberCount) months in total"
+        guard startDate != nil, daysUntilStart(now: now) >= 0 else { return "\(runsText(now: now)), \(length)" }
+        return "Starts \(firstPayoutDate.benahDay), last payment \(lastPayoutDate.benahDay), "
+            + "payment day \(paymentDayOfMonth) of each month, \(length)"
+    }
+
+    /// "Jul": the month of a turn before it starts. With the year when a month comes twice.
+    func turnMonth(_ turn: Int) -> String {
+        guard startDate != nil else { return "Round \(turn)" }
+        return memberCount > 12 ? shortMonth(ofRound: turn)
+            : date(ofRound: turn).formatted(Date.FormatStyle.dateTime.month(.abbreviated).inBahrain)
+    }
+
     /// "Nov 2026": the month of the last round.
     var endMonth: String { shortMonth(ofRound: memberCount) }
 
@@ -139,17 +163,20 @@ extension Jamiya.MyAction {
 struct CardPillView: View {
     let text: String
     var icon: BenahIcon? = nil
-    var isUrgent = false
+    /// For VoiceOver, when the text alone says too little.
+    var spoken: String? = nil
 
     var body: some View {
         HStack(spacing: 6) {
             if let icon { BenahIconView(icon, size: 15) }
             Text(text).benahFont(.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(isUrgent ? JamiyaCardColor.urgentText : JamiyaCardColor.text)
+        .foregroundStyle(JamiyaCardColor.text)
         .padding(.horizontal, Space.s12)
         .frame(minHeight: 32)
-        .background(isUrgent ? JamiyaCardColor.urgentFill : JamiyaCardColor.soft, in: Capsule())
+        .background(JamiyaCardColor.soft, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken ?? text)
     }
 }
 
@@ -313,6 +340,7 @@ struct JamiyaTurnsButton: View {
         }
         .accessibilityLabel("Turns")
         .accessibilityHint(hasSwap ? "A swap request waits for you" : hint)
+        .needsConnection()
     }
 }
 
@@ -373,14 +401,14 @@ struct JamiyaStackCard: View {
 
     var body: some View {
         let real = jamiya.cardStatus(for: myId, swaps: swaps)
-        // In front, "2 of 5 joined" is under the bar already.
+        // In front, "2 of 5 joined" is under the bar already: only what I have to do is up here.
         let status = isPutAway ? Jamiya.CardStatus(text: jamiya.endMonth)
-            : isFront && jamiya.status == .waiting && real.tone == .plain ? Jamiya.CardStatus(text: "Waiting") : real
+            : isFront && jamiya.status == .waiting && real.tone == .plain ? nil : real
         JamiyaCardFace(amount: jamiya.payout, caption: caption, progress: progress) {
             HStack(spacing: Space.s8) {
                 JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), isOneLine: isTight)
                 Spacer(minLength: 0)
-                CardStatusView(status: status).layoutPriority(1)
+                if let status { CardStatusView(status: status).layoutPriority(1) }
                 BenahIconView(.chevron, size: 13).foregroundStyle(JamiyaCardColor.muted)
             }
         }
@@ -395,7 +423,7 @@ struct JamiyaStackCard: View {
         switch jamiya.status {
         case .waiting:
             return CardProgress(done: jamiya.joinedIds.count, total: jamiya.memberCount,
-                                left: "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined", right: right, isAction: isAction)
+                                left: jamiya.cardStage(), right: "\(jamiya.monthlyContribution.short) a month")
         case .active:
             let (done, total) = jamiya.roundProgress
             return CardProgress(done: done, total: total,
@@ -410,9 +438,8 @@ struct JamiyaStackCard: View {
         let monthly = "\(jamiya.monthlyContribution.short) a month"
         switch jamiya.status {
         case .waiting:
-            // "Starts 1 Jan", or what everyone pays while there is no date yet.
-            guard let start = jamiya.startDate, jamiya.daysUntilStart() >= 0 else { return "per turn · \(monthly)" }
-            return "per turn · Starts \(start.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))"
+            guard jamiya.startDate != nil, jamiya.daysUntilStart() >= 0 else { return "on your turn" }
+            return "on your turn · starts \(jamiya.firstPayoutDate.benahDayMonth)"
         case .active:
             guard let receiver = jamiya.recipient(ofRound: jamiya.currentRound) else { return monthly }
             return "to \(receiver == myId ? "you" : MemberNames.shared.name(receiver))"
@@ -427,17 +454,51 @@ struct JamiyaStackCard: View {
 struct JamiyaPageCard: View {
     let jamiya: Jamiya
     let myId: String?
+    /// "Round 2 of 6" opens the rounds that are over. Nil on the moving copy, which only looks the same.
+    var openRounds: (() -> Void)? = nil
+
+    private var opensRounds: Bool { openRounds != nil && !jamiya.roundsOver.isEmpty }
 
     var body: some View {
-        switch jamiya.status {
-        case .waiting: waiting
-        case .active: active
-        case .completed: completed
+        Group {
+            switch jamiya.status {
+            case .waiting: waiting
+            case .active: active
+            case .completed: completed
+            }
+        }
+        // One text for VoiceOver, with the button next to it.
+        .accessibilityElement(children: .combine)
+        .overlay(alignment: .topLeading) {
+            if opensRounds, let openRounds, jamiya.status == .active {
+                Button(action: openRounds) {
+                    roundLabel
+                        .padding(.vertical, 6) // at least 44 high
+                        .padding(.trailing, Space.s12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // Exactly over the text's place in the row at the top.
+                .padding(.leading, Space.s20)
+                .padding(.top, Space.s20 - 6)
+                .accessibilityLabel("Earlier rounds")
+                .accessibilityHint("Opens the rounds that are over")
+            }
         }
     }
 
+    /// Plain text. The arrow comes with the second round: before that no round is over.
+    private var roundLabel: some View {
+        HStack(spacing: 6) {
+            Text("Round \(jamiya.currentRound) of \(jamiya.memberCount)").benahFont(.captionStrong).lineLimit(1)
+            if !jamiya.roundsOver.isEmpty { BenahIconView(.chevron, size: 11) }
+        }
+        .foregroundStyle(JamiyaCardColor.text)
+        .frame(minHeight: 32)
+    }
+
     private func face(_ amount: Money, _ caption: String, _ progress: CardProgress,
-                      _ left: CardPillView, _ right: CardPillView? = nil) -> some View {
+                      _ left: some View, _ right: CardPillView? = nil) -> some View {
         JamiyaCardFace(amount: amount, caption: caption, progress: progress) {
             HStack(spacing: Space.s8) {
                 left
@@ -448,15 +509,10 @@ struct JamiyaPageCard: View {
     }
 
     private var waiting: some View {
-        let joined = jamiya.joinedIds.count
-        let start = jamiya.startDate != nil && jamiya.daysUntilStart() >= 0
-            ? "Starts \(jamiya.firstPayoutDate.formatted(Date.FormatStyle.dateTime.day().month(.abbreviated).inBahrain))" : "Waiting to start"
-        return face(jamiya.payout, "Payout per turn",
-                    CardProgress(done: joined, total: jamiya.memberCount,
-                                 left: jamiya.placesText,
-                                 right: "\(jamiya.monthlyContribution.short) a month"),
-                    CardPillView(text: start, icon: .calendar),
-                    CardPillView(text: "\(joined) of \(jamiya.memberCount) joined"))
+        face(jamiya.payout, "on your turn",
+             CardProgress(done: jamiya.joinedIds.count, total: jamiya.memberCount,
+                          left: jamiya.cardStage(), right: "\(jamiya.monthlyContribution.short) a month"),
+             EmptyView(), CardPillView(text: jamiya.runsText(), icon: .calendar, spoken: jamiya.runsSpoken()))
     }
 
     /// Which round, when, whose payout, and how much is collected.
@@ -467,34 +523,29 @@ struct JamiyaPageCard: View {
         return face(jamiya.payout, "to \(receiver)",
                     CardProgress(done: done, total: total, left: "\(done) of \(total) \(jamiya.roundWord())",
                                  right: "\(jamiya.monthlyContribution.short) each"),
-                    CardPillView(text: "Round \(round) of \(jamiya.memberCount)"),
+                    // The button above draws it instead.
+                    roundLabel.opacity(opensRounds ? 0 : 1),
                     CardPillView(text: jamiya.date(ofRound: round).benahShortDay, icon: .calendar))
     }
 
-    @ViewBuilder private var completed: some View {
+    /// The same whatever is still open: how it ended is in the rows below. VoiceOver says it here too.
+    private var completed: some View {
         let state = jamiya.finishedState(for: myId ?? "")
-        let ledger = jamiya.ledger()
-        let settled = CardProgress(done: ledger.shares.filter(\.isClosed).count, total: ledger.shares.count,
-                                   left: "\(ledger.shares.filter(\.isClosed).count) of \(ledger.shares.count) payments settled")
+        let shares = jamiya.ledger().shares, settled = shares.filter(\.isClosed).count
+        let runs = "\(jamiya.shortMonth(ofRound: 1)) – \(jamiya.shortMonth(ofRound: jamiya.memberCount))"
+        let progress: CardProgress, open: String
         switch state {
         case .everyonePaid, .allSettled:
-            face(jamiya.totalPaidOut(), "Total paid out",
-                 CardProgress(done: 1, total: 1, left: state == .everyonePaid ? "Everyone is paid" : "All settled",
-                              right: "\(jamiya.memberCount) rounds"),
-                 CardPillView(text: "Completed"),
-                 CardPillView(text: "\(jamiya.shortMonth(ofRound: 1)) – \(jamiya.shortMonth(ofRound: jamiya.memberCount))"))
-        case .unanswered:
-            face(jamiya.monthlyContribution * ledger.unanswered.count, "Waiting to be confirmed", settled,
-                 CardPillView(text: "Payment not confirmed yet"))
-        case .myMoneyOwed:
-            let owed = [jamiya].moneyOwed(for: myId ?? "")
-            let iOwe = !owed.iOwe.isEmpty
-            face(iOwe ? owed.totalIOwe : owed.totalOwedToMe, iOwe ? "You owe" : "You're owed", settled,
-                 CardPillView(text: "Money still owed", isUrgent: iOwe))
-        case .owedBetweenOthers:
-            face(jamiya.monthlyContribution * ledger.debtsToReceivers.count, "Owed between other members", settled,
-                 CardPillView(text: "Money still owed"))
+            progress = CardProgress(done: 1, total: 1, left: state == .everyonePaid ? "Everyone is paid" : "All settled",
+                                    right: "\(jamiya.memberCount) rounds")
+            open = ""
+        case .myMoneyOwed, .owedBetweenOthers, .unanswered:
+            progress = CardProgress(done: settled, total: shares.count, left: "\(settled) of \(shares.count) payments settled")
+            open = state == .unanswered ? ", a payment is not confirmed yet"
+                : state == .myMoneyOwed ? ", money still owed" : ", money still owed between other members"
         }
+        return face(jamiya.totalPaidOut(), "Total paid out", progress,
+                    EmptyView(), CardPillView(text: runs, spoken: "Completed, \(runs)\(open)"))
     }
 }
 
@@ -503,7 +554,6 @@ extension View {
     func jamiyaPageCard(_ id: String) -> some View {
         fixedSize(horizontal: false, vertical: true)
             .background { JamiyaCardBack(opened: 1) }
-            .accessibilityElement(children: .combine)
             .walletPageCard(id)
     }
 }
@@ -737,21 +787,59 @@ struct MarkRow: View {
     private var row: some View {
         HStack(spacing: Space.s12) {
             AvatarView(initials: avatarName.initials)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                if let detail { Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                        detailText
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let note { Text(note).benahFont(.captionStrong).foregroundStyle(noteColor).lineLimit(1) }
+                }
+                // Too long for one line: the name gets the whole width, and the note goes under it.
+                VStack(alignment: .leading, spacing: 2) {
+                    WholeWords(text: name, style: .bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                    detailText
+                    if let note { WholeWords(text: note, style: .captionStrong).foregroundStyle(noteColor) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let note {
-                Text(note).benahFont(.captionStrong).foregroundStyle(noteColor).lineLimit(1).fixedSize()
-            }
             mark
             if open != nil || keepsArrowSpace { RowArrow().opacity(open == nil ? 0 : 1) }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(spoken)")
+    }
+
+    @ViewBuilder private var detailText: some View {
+        if let detail { Text(detail).benahFont(.caption).foregroundStyle(Color.benah.textSecondary) }
+    }
+}
+
+/// Text that goes to the next line only between words. A word that is too wide for a line gets smaller.
+struct WholeWords: View {
+    let text: String
+    let style: BenahTextStyle
+
+    var body: some View {
+        let words = text.split(separator: " ").map(String.init)
+        ViewThatFits(in: .horizontal) {
+            ZStack(alignment: .topLeading) {
+                // Not seen: they make this as wide as the widest word, so that is what has to fit.
+                ForEach(Array(words.enumerated()), id: \.offset) { _, word in Text(word).lineLimit(1).hidden() }
+                Text(text).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(words.enumerated()), id: \.offset) { _, word in
+                    Text(word).lineLimit(1).minimumScaleFactor(0.4)
+                }
+            }
+        }
+        .benahFont(style)
     }
 }
 

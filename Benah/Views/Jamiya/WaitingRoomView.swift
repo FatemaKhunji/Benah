@@ -5,7 +5,7 @@
 //
 // Before a Jam'iya starts. The host shares the join code, invites people, answers
 // starts it once every turn is taken. Members choose a turn or leave.
-// Someone who was invited sees Accept / Decline first.
+// Someone who was invited sees the same page, only to read, with Decline and Accept at the bottom.
 
 import SwiftUI
 import UIKit
@@ -28,11 +28,16 @@ struct WaitingRoomView: View {
     @State private var showDateEdit = false
     @State private var memberToRemove: String?
     @State private var showAgreement = false
+    @State private var confirmDecline = false
     @State private var confirmDelete = false
     /// The host can report a problem too, like in every other group (29 Dec, Sarah).
     @State private var showReport = false
     /// Members a reminder is being sent to right now (no double taps).
     @State private var reminding: Set<String> = []
+    /// When each invited person was last reminded: "Reminded" until it can be sent again.
+    @State private var remindedAt: [String: Date] = [:]
+    /// The member whose buttons show.
+    @State private var openRow: String?
     /// Swap requests (shown before the start too: asked from Choose your turn).
     @State private var swaps: [SwapRequest] = []
 
@@ -47,16 +52,13 @@ struct WaitingRoomView: View {
     }
 
     var body: some View {
-        Group {
-            if isInvited { invitation } else { room }
-        }
-        .safeAreaInset(edge: .bottom) {
+        room.safeAreaInset(edge: .bottom) {
+            if isInvited { invitationBar }
             // Anyone without a turn yet: one clear button to pick it.
             if !isInvited && myTurn == nil { chooseTurnBar.walletPageDetails(jamiya.id) }
         }
         .toolbar {
-            // The invitation page has its own title.
-            if !isInvited { JamiyaBarTitle(jamiya: jamiya, myId: myId) }
+            JamiyaBarTitle(jamiya: jamiya, myId: myId)
             if !isInvited {
                 ToolbarItem(placement: .topBarTrailing) {
                     JamiyaTurnsButton(hasSwap: swaps.needsMe(myId, in: jamiya),
@@ -69,7 +71,11 @@ struct WaitingRoomView: View {
                 if isHost {
                     Menu {
                         // Turns is next to this menu, Share is with the join code, and Invite is under the members.
-                        Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
+                        // Until someone else is invited or in.
+                        if jamiya.canEditDetails {
+                            Button { showEdit = true } label: { Label("Edit details", systemImage: "pencil") }
+                                .needsConnection()
+                        }
                         // The dates can still change until it starts.
                         CalendarMenuItem(choices: [], adder: calendarAdder, toasts: toasts)
                         Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
@@ -113,7 +119,7 @@ struct WaitingRoomView: View {
         .fullScreenCover(isPresented: $showDateEdit) {
             CreateJamiyaFlow(editing: jamiya, startStep: 3)
         }
-        // Host: a phone notification on the start day if places are still open.
+        // Host: a phone notification the day after the start date if it couldn't start.
         .task(id: "\(jamiya.startDate?.timeIntervalSince1970 ?? 0)-\(jamiya.joinedIds.count)-\(jamiya.memberCount)") {
             if isHost { await JamiyaReminders.scheduleStartCheck(for: jamiya) }
         }
@@ -129,6 +135,12 @@ struct WaitingRoomView: View {
         .sheet(isPresented: $showAgreement) {
             JamiyaTermsSheet(purpose: .join) { Task { await acceptInvitation() } }
         }
+        .alert("Decline the invitation?", isPresented: $confirmDecline) {
+            Button("Decline", role: .destructive) { Task { await declineInvitation() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(hostName) will be notified.")
+        }
         .alert("Delete \(jamiya.name)?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { Task { await deleteJamiya() } }
             Button("Keep it", role: .cancel) {}
@@ -136,6 +148,7 @@ struct WaitingRoomView: View {
             Text("Every member will be told it was cancelled. This can't be undone.")
         }
         .task(id: jamiya.id) { await listenSwaps() }
+        .task(id: "\(jamiya.invited.sorted())\(remindedAt.count)") { await followReminders() }
     }
 
     private var room: some View {
@@ -144,8 +157,10 @@ struct WaitingRoomView: View {
                 JamiyaPageCard(jamiya: jamiya, myId: myId).jamiyaPageCard(jamiya.id)
                 VStack(alignment: .leading, spacing: Space.s16) {
                     startNotice
-                    detailTiles
-                    JoinCodeRow(code: jamiya.joinCode, color: Color.benah.jamiya, shareText: shareText)
+                    if !jamiya.description.isEmpty {
+                        Text(jamiya.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+                    }
+                    if !isInvited { JoinCodeRow(code: jamiya.joinCode, color: Color.benah.jamiya, shareText: shareText) }
                     membersCard
                 }
                 .walletPageDetails(jamiya.id)
@@ -153,94 +168,28 @@ struct WaitingRoomView: View {
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
     }
-
-    // MARK: - Invited
-
-    private var invitation: some View {
-        InvitationDetailLayout(module: .jamiya, title: jamiya.name, hostName: hostName,
-                               description: jamiya.description,
-                               rows: [.init(icon: .banknote, text: "\(jamiya.monthlyContribution.formatted()) a month"),
-                                      .init(icon: .users, text: "\(jamiya.memberCount) contributing members"),
-                                      .init(icon: .calendar, text: "\(jamiya.payout.formatted()) when it's your turn"),
-                                      .init(icon: .flag, text: jamiya.startDate == nil ? "No start date yet" : "Starts \(startDay)"),
-                                      .init(icon: .user, text: "\(jamiya.openPlaces) of \(jamiya.memberCount) places left"),
-                                      .init(icon: .clock, text: "\(jamiya.memberCount) months in total")],
-                               busy: busy,
-                               onDecline: { Task { await declineInvitation() } },
-                               // The rules are accepted once per account.
-                               onAccept: {
-                                   if session.hasAcceptedTerms { Task { await acceptInvitation() } } else { showAgreement = true }
-                               })
-    }
-
-    // MARK: - Details
-
-    /// The amounts and how many joined are on the card above.
-    private var detailTiles: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            if !jamiya.description.isEmpty {
-                Text(jamiya.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            }
-            let tiles = Group {
-                tile("flag", startDay, startNote, spoken: "Start date: \(startDateText)")
-                tile("calendar", "Day \(jamiya.paymentDayOfMonth)", "every month", spoken: "Payment day: day \(jamiya.paymentDayOfMonth) of each month")
-                tile("hourglass", "\(jamiya.memberCount) months", "in total", spoken: "Runs for \(jamiya.memberCount) months")
-            }
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: Space.s8) { tiles }
-            } else {
-                HStack(spacing: Space.s8) { tiles }.fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func tile(_ icon: String, _ value: String, _ note: String, spoken: String) -> some View {
-        VStack(spacing: 2) {
-            Image(systemName: icon).font(.system(size: 17, weight: .medium)).foregroundStyle(Color.benah.jamiya)
-                .frame(height: 24)
-            Text(value).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-            Text(note).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .padding(.horizontal, Space.s8)
-        .padding(.vertical, Space.s12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-    }
-
-    private var startDay: String { jamiya.startDate == nil ? "No date" : jamiya.firstPayoutDate.benahShortDay }
-
-    private var startNote: String {
-        guard jamiya.startDate != nil else { return "not set yet" }
-        let days = jamiya.daysUntilStart()
-        if days < 0 { return "passed" } // the notice above says what now
-        return days == 0 ? "starts today" : days == 1 ? "starts tomorrow" : "in \(days) days"
-    }
-
-    private var startDateText: String { jamiya.startDate == nil ? "Not set yet" : "\(startDay), \(startNote)" }
 
     // MARK: - Members
 
     private var membersCard: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             ForEach(jamiya.memberIds, id: \.self) { uid in
-                SwipeActionsRow(actions: swipeActions(for: uid)) {
+                SwipeButtonsRow(id: uid, actions: swipeActions(for: uid), openId: $openRow) {
                     let state = memberMark(uid)
                     MarkRow(name: names.name(uid), avatarName: names.name(uid), detail: memberDetail(uid), note: state.note,
                             mark: state.mark, spoken: [memberDetail(uid), state.spoken].compactMap(\.self).joined(separator: ", "),
                             // My own row: tap to change my turn (until the Jam'iya starts).
                             keepsArrowSpace: myTurn != nil, hint: "Change your turn",
-                            open: uid == myId && myTurn != nil ? { showChooseTurn = true } : nil)
+                            open: uid == myId && myTurn != nil && Connectivity.shared.isOnline ? { showChooseTurn = true } : nil)
                         .padding(.vertical, 2)
                 }
             }
             // Everyone who has joined can add people. Removing and reminding stay with the host.
-            if jamiya.openPlaces > 0 {
+            if jamiya.openPlaces > 0 && !isInvited {
                 Button { showInvite = true } label: { addPeopleRow }
                     .buttonStyle(.plain)
             }
@@ -254,28 +203,26 @@ struct WaitingRoomView: View {
                 .foregroundStyle(Color.benah.textSecondary)
                 .frame(width: 40, height: 40)
                 .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Add people")
-                    .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                Text(jamiya.placesText)
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-            }
+            Text("Add people")
+                .benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
             Spacer()
         }
         .accessibilityElement(children: .combine)
     }
 
     /// Host only: anyone but the host can be removed.
-    private func swipeActions(for uid: String) -> [SwipeAction] {
+    private func swipeActions(for uid: String) -> [SwipeButton] {
         guard isHost, uid != myId else { return [] }
-        // Like Messages: the bell sits where Messages puts Mute, the red trash next to it.
-        var actions: [SwipeAction] = []
+        var actions: [SwipeButton] = []
         if canRemind(uid) {
-            actions.append(SwipeAction(title: "Remind \(names.name(uid))", icon: .bell, tint: Color.benah.jamiya) {
+            let isReady = ReminderCooldown.remaining(lastSentAt: remindedAt[uid]) == nil
+            actions.append(SwipeButton(.remind, title: isReady ? nil : "Reminded", symbol: isReady ? nil : "checkmark",
+                                       spoken: isReady ? "Remind \(names.name(uid))" : "\(names.name(uid)) was reminded less than half an hour ago",
+                                       isOn: isReady && !reminding.contains(uid)) {
                 Task { await remindInvitee(uid) }
             })
         }
-        actions.append(SwipeAction(title: "Remove \(names.name(uid))", icon: .trash, tint: Color.benah.danger) {
+        actions.append(SwipeButton(.remove, spoken: "Remove \(names.name(uid))") {
             memberToRemove = uid
         })
         return actions
@@ -295,8 +242,10 @@ struct WaitingRoomView: View {
         do {
             switch try await service.remindInvitation(uid, in: jamiya.id) {
             case .sent:
+                remindedAt[uid] = .now
                 toasts.show("Reminder sent to \(name)", tone: .success, reduceMotion: reduceMotion)
             case .tooSoon(let lastSentAt):
+                remindedAt[uid] = lastSentAt
                 toasts.show(ReminderCooldown.message(name: name, lastSentAt: lastSentAt),
                             tone: .info, reduceMotion: reduceMotion)
             }
@@ -305,21 +254,34 @@ struct WaitingRoomView: View {
         }
     }
 
+    /// Reminders sent before this page opened, and turns Remind on again when the time is over.
+    private func followReminders() async {
+        guard isHost else { return }
+        for uid in jamiya.invited where remindedAt[uid] == nil {
+            remindedAt[uid] = try? await session.store.get(InviteReminder.self, at: FirestorePath.inviteReminder(jamiya.id, uid))?.lastSentAt
+        }
+        while !Task.isCancelled, let next = remindedAt.values.compactMap({ ReminderCooldown.remaining(lastSentAt: $0) }).min() {
+            try? await Task.sleep(for: .seconds(next + 1))
+            guard !Task.isCancelled else { return }
+            remindedAt = remindedAt.filter { ReminderCooldown.remaining(lastSentAt: $0.value) != nil }
+        }
+    }
+
     private func memberDetail(_ uid: String) -> String? {
         if uid == myId { return isHost ? "You · Host" : "You" }
         return uid == jamiya.hostId ? "Host" : nil
     }
 
-    /// Green: joined with a turn. Yellow: joined, no turn yet. Grey clock: invited.
+    /// Green: joined, with the month of their turn. Yellow: joined, no turn yet. Grey clock: invited.
     private func memberMark(_ uid: String) -> (mark: RoundMark, note: String?, spoken: String) {
         if jamiya.invited.contains(uid) {
-            return (RoundMark(icon: .clock, fill: Color.benah.bgSunken, sign: Color.benah.textSecondary), nil, "Invited")
+            return (RoundMark(icon: .clock, fill: Color.benah.bgSunken, sign: Color.benah.textSecondary), "Invited", "Invited")
         }
         if let turn = jamiya.turns[uid] {
-            return (RoundMark(icon: .check, fill: Color.benah.success, sign: Color.benah.bgSurface), "Round \(turn)", "Joined, round \(turn)")
+            return (RoundMark(icon: .check, fill: Color.benah.success, sign: Color.benah.bgSurface), jamiya.turnMonth(turn), "Joined, round \(turn), \(jamiya.turnMonth(turn))")
         }
         let yellow = MemberPaymentMark.check
-        return (RoundMark(fill: yellow.fill, sign: yellow.sign), nil, "Joined, no turn yet")
+        return (RoundMark(fill: yellow.fill, sign: yellow.sign), "No turn yet", "Joined, no turn yet")
     }
 
     private func listenSwaps() async {
@@ -351,15 +313,12 @@ struct WaitingRoomView: View {
                        message: jamiya.freeTurns.isEmpty ? nil
                            : "Anyone without a turn by then gets a free one at random.",
                        tone: .success)
-        } else if let start = jamiya.startDate, BenahTime.startOfDay(start) <= BenahTime.startOfDay(.now) {
-            let isToday = BenahTime.startOfDay(start) == BenahTime.startOfDay(.now)
+        } else if let start = jamiya.startDate, BenahTime.startOfDay(start) < BenahTime.startOfDay(.now) {
+            // Not on the day itself: everyone can still join until it's over.
             VStack(alignment: .leading, spacing: Space.s8) {
                 NoticeCard(icon: .alert,
-                           title: isToday ? "Waiting for \(missing) more member\(missing == 1 ? "" : "s")" : "The start date has passed",
-                           message: isToday
-                               ? (isHost ? "It starts today if everyone joins. If not, pick a later date."
-                                         : "It starts today if everyone joins. If not, \(hostName) will pick a later date.")
-                               : "\(notStarted) \(isHost ? "Pick a new start date." : "\(hostName) will pick a new date.")",
+                           title: "The start date has passed",
+                           message: "\(notStarted) \(isHost ? "Pick a new start date." : "\(hostName) will pick a new date.")",
                            tone: .warning)
                 if isHost { newDateButton }
             }
@@ -369,6 +328,7 @@ struct WaitingRoomView: View {
     private var newDateButton: some View {
         Button("Pick a new start date") { showDateEdit = true }
             .buttonStyle(.benah(.secondary))
+            .needsConnection()
     }
 
     // MARK: - Bottom bar (only to choose a turn; changing it is under Turns)
@@ -377,7 +337,57 @@ struct WaitingRoomView: View {
         BottomActionBar {
             NavigationLink("Choose your turn") { ChooseTurnView(jamiyaId: jamiya.id) }
                 .buttonStyle(.benah(.primary))
+                .needsConnection()
         }
+    }
+
+    // MARK: - Invited: the same page, with this at the bottom
+
+    private var invitationBar: some View {
+        BottomActionBar {
+            if session.isLimited {
+                Text("Your account is restricted, so you can't accept invitations for now.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.danger)
+            } else {
+                Text("After you accept, you choose your month.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            if typeSize.isAccessibilitySize {
+                acceptButton
+                declineButton
+            } else {
+                HStack(spacing: Space.s8) {
+                    declineButton.frame(width: 120)
+                    acceptButton
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    private var declineButton: some View {
+        Button("Decline") { confirmDecline = true }
+            .buttonStyle(.benah(.destructive))
+            .disabled(busy)
+    }
+
+    private var acceptButton: some View {
+        Button("Accept") {
+            // Paused for me? Say so now, not after the rule pages.
+            if FeatureFlags.shared.blocks(.jamiya, .join) {
+                toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya), module: .jamiya, action: .join),
+                            tone: .danger, reduceMotion: reduceMotion)
+            } else if session.hasAcceptedTerms {
+                Task { await acceptInvitation() }
+            } else {
+                showAgreement = true // the rules are accepted once per account
+            }
+        }
+        .buttonStyle(.benah(.primary))
+        .needsConnection()
+        .disabled(busy || session.isLimited)
     }
 
     private var shareText: String {

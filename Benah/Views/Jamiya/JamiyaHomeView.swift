@@ -43,7 +43,7 @@ struct JamiyaHomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.s16) {
+            VStack(alignment: .leading, spacing: Space.s12) {
                 VStack(alignment: .leading, spacing: Space.s16) { banners }
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteBanners($0) }
 
@@ -53,7 +53,7 @@ struct JamiyaHomeView: View {
                         hasLoaded = false
                         reloadToken += 1
                     }
-                    .padding(.top, Space.s32)
+                    .padding(.top, Space.s24)
                 } else if hasLoaded && waiting.isEmpty && active.isEmpty && completed.isEmpty {
                     emptyState
                 } else if !hasLoaded {
@@ -64,6 +64,7 @@ struct JamiyaHomeView: View {
                 cards
             }
             .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s12) // with the 8 on the filter's row: the same place as in Qattah
             .padding(.bottom, 110) // room for the floating tab bar
         }
         .scrollsToTopOnReselect()
@@ -124,7 +125,6 @@ struct JamiyaHomeView: View {
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if !joined.isEmpty { filterMenu }
                 // Invitations (SF Symbol envelope), with a count badge when there are any.
                 InvitationsButton(count: invitations.count, tint: Color.benah.jamiya, fill: Color.benah.jamiyaTint) { showInvitations = true }
                 Menu {
@@ -151,6 +151,20 @@ struct JamiyaHomeView: View {
     @ViewBuilder private var banners: some View {
         RestrictedBanner()
         PausedBanner(module: .jamiya)
+        // Exactly where Qattah has it. Part of the banners, so it moves with them when a card opens.
+        if !joined.isEmpty {
+            HStack {
+                if filter != .all && shown.isEmpty {
+                    Text(filter.emptyText)
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer()
+                filterMenu
+            }
+            .frame(minHeight: 36)
+            .padding(.top, Space.s8)
+        }
     }
 
     // MARK: - Cards
@@ -200,17 +214,11 @@ struct JamiyaHomeView: View {
             JamiyaCardStack(jamiyas: items, myId: myId ?? "", swaps: swaps, pull: pull,
                             onFrame: { wallet?.note($0.id, $1) }) { open($0, from: items) }
                 .animation(reduceMotion ? nil : Self.reorder, value: items.map(\.id))
-                .padding(.top, Space.s8)
-        } else if filter != .all && !joined.isEmpty {
-            Text(filter.emptyText)
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .padding(.top, Space.s8)
         }
         if !finished.isEmpty {
             completedRow
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteFooter($0) }
-                .padding(.top, items.isEmpty ? Space.s8 : 0)
+                .padding(.top, items.isEmpty ? 0 : Space.s4)
         }
     }
 
@@ -239,8 +247,8 @@ struct JamiyaHomeView: View {
             BenahIconView(.sliders, size: 18)
                 .foregroundStyle(Color.benah.jamiya)
                 .frame(width: 36, height: 36)
-                .background(Color.benah.jamiyaTint, in: Circle())
-                // A dot while some Jam'iyas are filtered out.
+                // Tinted, with a dot, only while some Jam'iyas are filtered out.
+                .background(filter == .all ? Color.clear : Color.benah.jamiyaTint, in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if filter != .all {
                         Circle().fill(Color.benah.jamiya)
@@ -250,7 +258,7 @@ struct JamiyaHomeView: View {
                             .offset(x: 2, y: -2)
                     }
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: 44, height: 36)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Filter")
@@ -264,7 +272,6 @@ struct JamiyaHomeView: View {
                 SkeletonBlock(height: 110, cornerRadius: Radius.lg)
             }
         }
-        .padding(.top, Space.s8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
     }

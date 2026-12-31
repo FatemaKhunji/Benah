@@ -360,7 +360,7 @@ private struct LammahInvitationCard: View {
 
 // MARK: - Opened invitation
 
-/// One invitation on its own screen, the same for Jam'iya and Lammah: who it is from,
+/// One invitation on its own screen (a Jam'iya's opens its own page instead): who it is from,
 /// what it is about, then Accept and Decline at the bottom.
 struct InvitationDetailLayout: View {
     struct Row { let icon: BenahIcon; let text: String }

@@ -21,6 +21,10 @@ enum JamiyaPaymentSheet: Identifiable {
         case .payment(let payment): "payment-\(payment.id)"
         }
     }
+
+    var isDetails: Bool {
+        if case .payment = self { true } else { false }
+    }
 }
 
 extension View {
@@ -34,7 +38,8 @@ extension View {
                 case .payment(let payment): PaymentDetailsView(jamiya: jamiya, payment: jamiya.latest(payment)) { sheet.wrappedValue = nil }
                 }
             }
-            .presentationDragIndicator(.visible)
+            // Recording one has a form and the keyboard: full height.
+            .fittedSheet(isOn: item.isDetails)
         }
     }
 }
@@ -447,6 +452,7 @@ struct PaymentDetailsView: View {
             }
             .padding(Space.s20)
         }
+        .setsSheetHeight(isOn: !isPushed)
         .safeAreaInset(edge: .bottom) {
             if canAnswer {
                 BottomActionBar {
@@ -594,7 +600,7 @@ private struct RefusedPaymentRow: View {
 /// Every open debt, both ways: in all my Jam'iyas, or in one. A row opens that one debt.
 struct MoneyOwedView: View {
     /// Starts with the list from the page before it, then listens itself: that page stops listening while this one covers it.
-    @State private var jamiyas: [Jamiya]
+    @State private var live: [Jamiya]
     let myId: String
     /// Only this Jam'iya's debts. Nil: all of them.
     let onlyJamiyaId: String?
@@ -603,21 +609,23 @@ struct MoneyOwedView: View {
     @State private var openDebt: JamiyaDebt?
 
     private var names: MemberNames { MemberNames.shared }
+    /// With the cash I just marked: that debt is gone, and Undo brings it back.
+    private var jamiyas: [Jamiya] { live.map(\.withMarkedCash) }
 
     init(jamiyas: [Jamiya], myId: String) {
-        _jamiyas = State(initialValue: jamiyas)
+        _live = State(initialValue: jamiyas)
         self.myId = myId
         onlyJamiyaId = nil
     }
 
     init(jamiya: Jamiya, myId: String) {
-        _jamiyas = State(initialValue: [jamiya])
+        _live = State(initialValue: [jamiya])
         self.myId = myId
         onlyJamiyaId = jamiya.id
     }
 
     var body: some View {
-        let summary = jamiyas.moneyOwed(for: myId)
+        let jamiyas = jamiyas, summary = jamiyas.moneyOwed(for: myId)
         let people = Set((summary.owedToMe + summary.iOwe).flatMap { [$0.share.memberId, $0.share.creditorId, $0.share.receiverId] }).sorted()
         let bothWays = !summary.owedToMe.isEmpty && !summary.iOwe.isEmpty
         ScrollView {
@@ -649,7 +657,7 @@ struct MoneyOwedView: View {
             do {
                 for try await items in session.store.listen(Jamiya.self, in: FirestorePath.jamiyas,
                                                            whereArray: "memberIds", contains: myId) {
-                    jamiyas = items.filter { onlyJamiyaId == nil || $0.id == onlyJamiyaId }
+                    live = items.filter { onlyJamiyaId == nil || $0.id == onlyJamiyaId }
                 }
                 return
             } catch {
@@ -699,8 +707,6 @@ struct MoneyOwedView: View {
 struct DebtRow: View {
     let debt: JamiyaDebt
     let myId: String
-    /// Not on the Jam'iya's own page.
-    var showsJamiya = true
     let open: () -> Void
 
     var body: some View {
@@ -721,7 +727,7 @@ struct DebtRow: View {
                     }
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
-                    Text("\(showsJamiya ? "\(debt.jamiyaName) · round" : "Round") \(share.round)\(waiting)")
+                    Text("\(debt.jamiyaName) · round \(share.round)\(waiting)")
                         .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                         .multilineTextAlignment(.leading)
                 }
@@ -739,43 +745,88 @@ struct DebtRow: View {
 // MARK: - One debt
 
 extension View {
-    /// One debt in a small sheet, or a payment between two others that I can cover. `jamiyas` is the live list, so the sheet follows what happens to the debt.
-    func debtSheet(_ debt: Binding<JamiyaDebt?>, in jamiyas: [Jamiya], myId: String? = nil) -> some View {
+    /// One debt in a small sheet. `jamiyas` is the live list, so the sheet follows what happens to the debt.
+    func debtSheet(_ debt: Binding<JamiyaDebt?>, in jamiyas: [Jamiya]) -> some View {
         sheet(item: debt) { item in
             if let jamiya = jamiyas.first(where: { $0.id == item.jamiyaId }) {
-                if item.share.canBeCovered(by: myId) {
-                    CoverSheet(jamiya: jamiya, debt: item)
-                } else if !item.share.isDebt {
-                    ReceiveSheet(jamiya: jamiya, debt: item)
-                } else {
-                    DebtSheet(jamiya: jamiya, debt: item)
-                }
+                DebtSheet(jamiya: jamiya, debt: item)
             }
         }
     }
 }
 
-/// The top of the small sheets: who, how much, and from which round.
+/// The top of the small sheet: the person on the left, and next to them who owes, how much, and from which round.
 private struct DebtHeader: View {
     let person: String
     let title: String
     let debt: JamiyaDebt
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        VStack(spacing: Space.s4) {
-            AvatarView(initials: person.initials, size: .large)
-                .padding(.bottom, Space.s4)
-            Text(title)
-                .benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-            Text(debt.amount.formatted())
-                .benahFont(.amountXL).foregroundStyle(Color.benah.textPrimary)
-                .lineLimit(1).minimumScaleFactor(0.6)
-            Text("\(debt.jamiyaName) · round \(debt.share.round)")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Space.s16))
+        layout {
+            AvatarView(initials: person.initials, size: .extraLarge)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("BHD").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textSecondary)
+                    Text(debt.amount.shortNumber).benahFont(.displayLarge).foregroundStyle(Color.benah.textPrimary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(debt.amount.formatted())
+                Text("\(debt.jamiyaName) · round \(debt.share.round)")
+                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A round button with its name and what it does, with the same symbols and colours as behind a row (RowAction). One of three next to each other, or a row when the text is very large.
+private struct DebtButton: View {
+    let kind: RowAction
+    let line: String
+    /// The whole action, for VoiceOver.
+    let spoken: String
+    var isOn = true
+    let run: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let isLarge = typeSize.isAccessibilitySize
+        let works = isOn && Connectivity.shared.isOnline
+        let layout = isLarge ? AnyLayout(HStackLayout(spacing: Space.s16)) : AnyLayout(VStackLayout(spacing: Space.s8))
+        Button(action: run) {
+            layout {
+                Image(systemName: kind.symbol).font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(works ? kind.sign : Color.benah.textSecondary)
+                    .frame(width: 56, height: 56)
+                    .background(works ? kind.tint : Color.benah.bgSunken, in: Circle())
+                    .opacity(works ? 1 : 0.5)
+                VStack(alignment: isLarge ? .leading : .center, spacing: 0) {
+                    Text(kind.title).benahFont(.captionStrong)
+                        .foregroundStyle(works ? Color.benah.textPrimary : Color.benah.textSecondary)
+                    Text(line).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                .multilineTextAlignment(isLarge ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: isLarge ? .leading : .top)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isOn)
+        .needsConnection()
+        .accessibilityLabel(spoken)
     }
 }
 
@@ -799,161 +850,6 @@ private struct SmallSheet<Content: View>: View {
     }
 }
 
-/// A late payment or debt between two other people, that I can cover. The host can also remind.
-private struct CoverSheet: View {
-    let jamiya: Jamiya
-    let debt: JamiyaDebt
-
-    @Environment(AppSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
-    /// The cover form opens on top of this sheet.
-    @State private var form: JamiyaPaymentSheet?
-    @State private var problem: String?
-    @State private var busy = false
-
-    private var myId: String? { session.currentUser?.id }
-    /// The share as it is now. Nil once it can't be covered any more.
-    private var current: JamiyaShare? {
-        jamiya.ledger().share(round: debt.share.round, member: debt.share.memberId)
-            .flatMap { $0.canBeCovered(by: myId) ? $0 : nil }
-    }
-
-    var body: some View {
-        let share = current ?? debt.share
-        let (member, receiver) = MemberNames.shared.pair(share.memberId, share.receiverId)
-        SmallSheet {
-            DebtHeader(person: MemberNames.shared.name(share.memberId),
-                       title: share.isDebt ? "\(member) owes \(receiver)" : "\(member) hasn't paid \(receiver) yet",
-                       debt: debt)
-            if let refused = jamiya.refusedPayment(of: share, for: myId) {
-                RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
-            }
-            Text("You pay \(receiver) on top of your own payment. Once \(receiver) confirms it, \(member) owes you.")
-                .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: Space.s8) {
-                SheetProblem(text: problem)
-                Button("Cover \(member)'s payment") { form = .cover(share) }
-                    .buttonStyle(.benah(.primary))
-                if jamiya.isHost(myId) {
-                    let next = JamiyaRemindLimit.shared.next(share.memberId, in: jamiya.id, by: myId)
-                    Button("Remind \(member)") { Task { await remind(share) } }
-                        .buttonStyle(.benah(.tertiary))
-                        .disabled(next != nil)
-                        .needsConnection()
-                    if let next { RemindedNote(next: next) }
-                }
-            }
-            .disabled(busy)
-        }
-        .followsReminders(of: jamiya.id, isOn: jamiya.isHost(myId))
-        .jamiyaPaymentSheets(jamiya, sheet: $form)
-        // Covered or paid meanwhile: close, but never under an open form.
-        .onChange(of: current == nil && form == nil, initial: true) { _, done in if done { dismiss() } }
-    }
-
-    private func remind(_ share: JamiyaShare) async {
-        guard let me = session.currentUser, !busy else { return }
-        busy = true
-        defer { busy = false }
-        // The usual reminder is about this round; a debt names its own round and who is owed.
-        problem = JamiyaRemindLimit.problem(await JamiyaService(store: session.store, me: me).remindToPay([share], in: jamiya))
-        if problem == nil { AccessibilityNotification.Announcement("Reminder sent").post() }
-    }
-}
-
-/// Under a Remind button that was just used: when it can be used again.
-private struct RemindedNote: View {
-    let next: Date
-
-    var body: some View {
-        Text(JamiyaRemindLimit.note(next))
-            .benahFont(.caption)
-            .foregroundStyle(Color.benah.textSecondary)
-            .multilineTextAlignment(.center)
-    }
-}
-
-/// "I received cash", with its question and its error. For whoever is owed.
-private struct ReceivedCashButton: View {
-    let jamiya: Jamiya
-    let share: JamiyaShare
-    var isPrimary = false
-    @Binding var busy: Bool
-
-    @Environment(AppSession.self) private var session
-    @Environment(ToastCenter.self) private var toasts
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var confirm = false
-    @State private var problem: String?
-
-    private var first: String { MemberNames.shared.firstName(share.memberId) }
-
-    var body: some View {
-        SheetProblem(text: problem)
-        Button("I received cash") { confirm = true }
-            .buttonStyle(.benah(isPrimary ? .primary : .secondary))
-            .needsConnection()
-            .alert("Did you get the cash?", isPresented: $confirm) {
-                Button("Yes, I received it") { Task { await save() } }
-                Button("Not yet", role: .cancel) {}
-            } message: {
-                Text("\(first)'s \(jamiya.monthlyContribution.formatted()) for round \(share.round) will be marked as paid. You can't undo this.")
-            }
-    }
-
-    private func save() async {
-        guard !busy, let me = session.currentUser else { return }
-        problem = nil
-        busy = true
-        defer { busy = false }
-        do {
-            try await JamiyaService(store: session.store, me: me).receiveCash(share, in: jamiya.id)
-            toasts.show("\(first)'s payment is marked as paid", tone: .success, reduceMotion: reduceMotion)
-        } catch {
-            problem = JamiyaPaymentProblem.text(for: error, couldNot: "save this")
-        }
-    }
-}
-
-/// A payment to me this round that hasn't come yet: I can say I got it in cash.
-/// Closes once it's sent, paid or covered.
-private struct ReceiveSheet: View {
-    let jamiya: Jamiya
-    let debt: JamiyaDebt
-
-    @Environment(AppSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
-    @State private var form: JamiyaPaymentSheet?
-    @State private var busy = false
-
-    private var myId: String? { session.currentUser?.id }
-    /// The share as it is now. Nil once there is nothing left to receive.
-    private var current: JamiyaShare? {
-        jamiya.ledger().share(round: debt.share.round, member: debt.share.memberId)
-            .flatMap { jamiya.canReceiveCash($0, by: myId) ? $0 : nil }
-    }
-
-    var body: some View {
-        let share = current ?? debt.share
-        let name = MemberNames.shared.name(share.memberId)
-        let first = MemberNames.shared.firstName(share.memberId)
-        SmallSheet {
-            DebtHeader(person: name, title: share.isDebt ? "\(first) owes you" : "\(first) hasn't paid you yet", debt: debt)
-            if let refused = jamiya.refusedPayment(of: share, for: myId) {
-                RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
-            }
-            VStack(spacing: Space.s8) {
-                ReceivedCashButton(jamiya: jamiya, share: share, isPrimary: true, busy: $busy)
-            }
-            .disabled(busy)
-        }
-        .jamiyaPaymentSheets(jamiya, sheet: $form)
-        .onChange(of: current == nil && form == nil, initial: true) { _, done in if done { dismiss() } }
-    }
-}
-
 /// One debt between me and one person: remind, forgive, check or repay. Closes once it's settled.
 private struct DebtSheet: View {
     let jamiya: Jamiya
@@ -963,6 +859,7 @@ private struct DebtSheet: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The forms open on top of this sheet, which stays open under them.
     @State private var form: JamiyaPaymentSheet?
@@ -987,7 +884,7 @@ private struct DebtSheet: View {
         let person = iOwe ? share.creditorId : share.memberId
         let first = names.firstName(person)
         SmallSheet {
-            DebtHeader(person: names.name(person), title: iOwe ? "You owe \(first)" : "\(first) owes you", debt: debt)
+            DebtHeader(person: names.name(person), title: iOwe ? "You owe \(names.name(person))" : "\(names.name(person)) owes you", debt: debt)
             if let refused = jamiya.refusedPayment(of: share, for: myId) {
                 RefusedPaymentRow(payment: refused, myId: myId) { form = .payment(refused) }
             }
@@ -1014,15 +911,21 @@ private struct DebtSheet: View {
                 .buttonStyle(.benah(.primary))
         } else {
             let next = JamiyaRemindLimit.shared.next(share.memberId, in: jamiya.id, by: myId)
-            Button("Remind \(first)") { Task { await remind(share) } }
-                .buttonStyle(.benah(.primary))
-                .disabled(next != nil)
-                .needsConnection()
-            if let next { RemindedNote(next: next) }
-            ReceivedCashButton(jamiya: jamiya, share: share, busy: $busy)
-            Button("Forgive this debt") { confirmForgive = true }
-                .buttonStyle(.benah(.tertiary))
-                .needsConnection()
+            let again = next.map { "Again at \($0.formatted(date: .omitted, time: .shortened))" }
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s16))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s8))
+            layout {
+                DebtButton(kind: .remind, line: again ?? "Sends a reminder",
+                           spoken: again.map { "\(first) was reminded. \($0)" } ?? "Send \(first) a reminder", isOn: next == nil) {
+                    Task { await remind(share) }
+                }
+                DebtButton(kind: .paidCash, line: "Marks it paid", spoken: "Mark \(first) as paid in cash") {
+                    JamiyaCash.shared.markPaid(share, in: jamiya, session: session, toasts: toasts, reduceMotion: reduceMotion)
+                    dismiss() // Undo is in the banner on the page
+                }
+                DebtButton(kind: .forgive, line: "Clears the debt", spoken: "Forgive \(first)'s debt") { confirmForgive = true }
+            }
+            .padding(.vertical, Space.s8)
         }
     }
 

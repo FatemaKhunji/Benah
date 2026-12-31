@@ -151,6 +151,7 @@ struct SwapBanners: View {
             HStack(spacing: Space.s8) {
                 Button("Decline") { Task { await answer(request, accept: false) } }
                     .buttonStyle(.benah(.destructive))
+                    .needsConnection()
                 Button(request.asksForTurn ? "Agree" : "Accept") { if request.asksForTurn { giving = request } else { confirming = request.id } }
                     .buttonStyle(.benah(.primary))
                     .needsConnection()
@@ -218,6 +219,8 @@ struct SwapMyTurnSheet: View {
     private var pending: SwapRequest? {
         swaps.first { $0.fromUserId == myId && $0.status == .pending && $0.isStillValid(in: jamiya) }
     }
+    private var alreadyAsked: Bool { pending != nil && !isSending && !didSend }
+    private var canSwap: Bool { myTurn.map { jamiya.canSwap(round: $0) } ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
@@ -229,11 +232,11 @@ struct SwapMyTurnSheet: View {
                 }
             }
 
-            if pending != nil && !isSending && !didSend {
+            if alreadyAsked {
                 NoticeCard(icon: .info, title: "You already asked for a swap",
                            message: "Cancel it under ⋯ → Turns & swaps to ask again.", tone: .info)
                 Spacer(minLength: 0)
-            } else if myTurn == nil || !(myTurn.map { jamiya.canSwap(round: $0) } ?? false) {
+            } else if !canSwap {
                 NoticeCard(icon: .info, title: "Your turn can't be swapped",
                            message: "It has already been paid out.", tone: .info)
                 Spacer(minLength: 0)
@@ -267,7 +270,8 @@ struct SwapMyTurnSheet: View {
         }
         .padding(Space.s20)
         .benahScreenBackground()
-        .presentationDetents([.large])
+        // Only a message: half height is enough.
+        .presentationDetents(alreadyAsked || !canSwap ? [.medium, .large] : [.large])
         .presentationDragIndicator(.visible)
     }
 
@@ -358,6 +362,7 @@ struct CancelSwapLink: View {
                     .frame(minHeight: 36)
                     .largeTapArea()
             }
+            .needsConnection()
         }
         .frame(maxWidth: .infinity)
         .alert("Cancel your swap request?", isPresented: $confirm) {

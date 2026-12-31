@@ -80,9 +80,9 @@ struct JamiyaPaymentProof: Codable, Identifiable, Hashable, Sendable {
 
 /// One member's contribution in one round.
 struct JamiyaShare: Identifiable, Hashable, Sendable {
-    /// What tapping it opens: a payment (to check, or to look at), a debt of mine, covering it,
-    /// or one I'm still waiting for this round (to say I got it in cash).
-    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt, cover, receive }
+    /// What tapping it opens: a payment (to check, or to look at), or a debt of mine.
+    /// (Remind, Paid cash and Cover are behind the row: see MemberActionsRow.)
+    enum Action: Equatable, Sendable { case payment(JamiyaPayment), debt }
 
     enum State: Hashable, Sendable {
         case unpaid
@@ -331,7 +331,10 @@ extension Jamiya {
     /// False for rounds from before payments were recorded: there is nothing to show.
     func hasRecord(ofRound round: Int, now: Date = .now) -> Bool { !ledger(now: now).shares(inRound: round).isEmpty }
     /// Debts from a round that its receiver is still waiting for, unconfirmed repayments included.
-    func unpaidCount(inRound round: Int, now: Date = .now) -> Int { ledger(now: now).debtsToReceivers.filter { $0.round == round }.count }
+    /// `person`: without the ones they owe or are owed (the finished page lists those).
+    func unpaidCount(inRound round: Int, notCounting person: String? = nil, now: Date = .now) -> Int {
+        ledger(now: now).debtsToReceivers.filter { $0.round == round && $0.memberId != person && $0.creditorId != person }.count
+    }
     /// Payments of a round that only wait for its receiver to confirm them.
     func unansweredCount(inRound round: Int, now: Date = .now) -> Int { ledger(now: now).unanswered.filter { $0.round == round }.count }
 
@@ -347,13 +350,14 @@ extension Jamiya {
         }
         if let payment = share.waitingPayment, seesProof(payment) { return .payment(payment) }
         if share.isOpenDebt, share.memberId == userId || share.creditorId == userId { return .debt }
-        if canReceiveCash(share, by: userId) { return .receive }
-        // No covering after the last round.
-        if status == .active, share.canBeCovered(by: userId) { return .cover }
         if opensPaid, let payment = share.paidBy, seesProof(payment) { return .payment(payment) }
         // Nothing else to open: the payment that wasn't received.
         return refusedPayment(of: share, for: userId).map { .payment($0) }
     }
+
+    /// No covering after the last round. While I still have to record my own payment for this round
+    /// (`needsToPay`), Cover is shown but dimmed.
+    func canCover(_ share: JamiyaShare, by userId: String?) -> Bool { status == .active && share.canBeCovered(by: userId) }
 
     /// Only whoever is owed can say they got it in cash, while nothing else was sent for it.
     func canReceiveCash(_ share: JamiyaShare, by userId: String?) -> Bool {

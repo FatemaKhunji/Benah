@@ -80,6 +80,7 @@ struct QattahPaymentCheckView: View {
                 }
                 .padding(Space.s20)
             }
+            .setsSheetHeight()
             .safeAreaInset(edge: .bottom) {
                 BottomActionBar {
                     Button("I received it") { confirmReceipt = true }
@@ -126,6 +127,7 @@ struct QattahPaymentCheckView: View {
             }
             .task { await loadProof() }
         }
+        .fittedSheet()
     }
 
     private func row<Value: View>(_ label: String, _ value: Value) -> some View {

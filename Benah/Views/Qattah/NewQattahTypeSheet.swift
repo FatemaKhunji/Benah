@@ -29,6 +29,7 @@ struct NewQattahTypeSheet: View {
                 .frame(maxWidth: 600)
                 .frame(maxWidth: .infinity)
             }
+            .setsSheetHeight()
             .benahScreenBackground()
             .navigationTitle("New Qattah")
             .navigationBarTitleDisplayMode(.inline)
@@ -39,8 +40,7 @@ struct NewQattahTypeSheet: View {
                 }
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .fittedSheet()
     }
 
     private func group(_ title: LocalizedStringKey, kinds: [Qattah.Kind]) -> some View {

@@ -21,18 +21,21 @@ struct ConfirmPINSheet: View {
     private var uid: String { session.userId ?? "" }
 
     var body: some View {
-        VStack(spacing: Space.s24) {
-            PINPadView(length: BenahPIN.length(for: uid), title: title,
-                       message: problem ?? note, isError: problem != nil) { check($0) }
-            Button("Cancel") { dismiss() }
-                .benahFont(.bodyMStrong)
-                .foregroundStyle(Color.benah.textSecondary)
-            Spacer()
+        ScrollView {
+            VStack(spacing: Space.s24) {
+                PINPadView(length: BenahPIN.length(for: uid), title: title,
+                           message: problem ?? note, isError: problem != nil) { check($0) }
+                Button("Cancel") { dismiss() }
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(Color.benah.textSecondary)
+            }
+            .padding(Space.s20)
+            .padding(.top, Space.s24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(Space.s20)
-        .padding(.top, Space.s24)
-        .frame(maxWidth: .infinity)
+        .setsSheetHeight()
         .benahScreenBackground()
+        .fittedSheet()
     }
 
     private func check(_ pin: String) {

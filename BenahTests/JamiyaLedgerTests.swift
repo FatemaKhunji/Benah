@@ -576,7 +576,11 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertEqual(kinds(with(.sent), "ali", now: .now)["omar"], .toCheck(with(.sent).payments!.values.first!))
         XCTAssertEqual(line(with(.sent), "sara", now: .now), .sent)
         // Ali didn't receive it: as before, and it can be covered again.
-        XCTAssertEqual(try to("huda", with(.rejected)), "ali")
+        XCTAssertThrowsError(try to("huda", with(.rejected)), "her own payment first") { XCTAssertEqual($0 as? JamiyaError, .payOwnFirst) }
+        var paidHerOwn = with(.rejected)
+        let own = payment(.share, "huda", to: "sara", round: 2, .sent, sent: .now)
+        paidHerOwn.payments?[own.id] = own
+        XCTAssertEqual(try to("huda", paidHerOwn), "ali", "recorded is enough, even before Sara confirms it")
         XCTAssertEqual(try to("omar", with(.rejected)), "ali")
         // Confirmed: Omar owes Sara, which cancels with nothing of hers here except this round's.
         let share = with(.confirmed).ledger().share(round: 1, member: "omar")
@@ -643,6 +647,46 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertEqual(share.owedTheSame(me: "huda") { same[$0]! }, "Fatima Alrafaei owed Fatima Ahmed the same")
     }
 
+    // MARK: Before it starts, and cash with Undo
+
+    func testTheDetailsLockOnceSomeoneElseIsInOrInvited() {
+        var j = jamiya()
+        j.status = .waiting
+        XCTAssertFalse(j.canEditDetails)
+        XCTAssertFalse(j.canMoveStartDate(now: bh(1, 1).addingTimeInterval(-86_400 * 2)))
+        XCTAssertFalse(j.canMoveStartDate(now: bh(1, 1)), "everyone can still join today")
+        XCTAssertTrue(j.canMoveStartDate(now: bh(1, 2)), "the day is over and it didn't start")
+        j.memberIds = ["huda", "sara"]
+        j.invitedIds = ["sara"]
+        XCTAssertFalse(j.canEditDetails, "only invited")
+        j.memberIds = ["huda"]
+        j.invitedIds = []
+        XCTAssertTrue(j.canEditDetails)
+        j.status = .active
+        XCTAssertFalse(j.canEditDetails)
+    }
+
+    @MainActor func testMarkedCashShowsAsPaidBeforeItIsSaved() {
+        var j = jamiya()
+        j.startDate = BenahTime.today
+        let share = j.ledger().share(round: 1, member: "sara")!
+        let item = JamiyaCash.Item(id: "x", jamiyaId: "j", share: share, receiverId: "ali")
+        XCTAssertEqual(j.showing([item]).ledger().share(round: 1, member: "sara")?.state, .paid)
+        XCTAssertNil(j.payments?["x"], "nothing is saved")
+        // Sara recorded it herself meanwhile: hers is shown.
+        let own = payment(.share, "sara", to: "ali", .sent, sent: .now)
+        j.payments = [own.id: own]
+        XCTAssertEqual(j.showing([item]).ledger().share(round: 1, member: "sara")?.state, .waiting(own))
+    }
+
+    @MainActor func testUndoNeverSavesTheCash() {
+        let share = jamiya().ledger(now: bh(1, 1)).share(round: 1, member: "sara")!
+        let id = JamiyaCash.shared.mark(share, in: "j", by: "ali") { XCTFail("saved"); return true }
+        XCTAssertTrue(JamiyaCash.shared.undo(id))
+        XCTAssertFalse(JamiyaCash.shared.undo(id), "only once")
+        XCTAssertTrue(JamiyaCash.shared.items.isEmpty)
+    }
+
     // MARK: A round that is over
 
     private func action(_ j: Jamiya, _ member: String, by user: String, round: Int = 1, now: Date? = nil) -> JamiyaShare.Action? {
@@ -681,11 +725,14 @@ final class JamiyaLedgerTests: XCTestCase {
         let j = jamiya(round: 2)
         XCTAssertEqual(action(j, "omar", by: "omar"), .debt)
         XCTAssertEqual(action(j, "omar", by: "ali"), .debt, "Remind and Forgive")
-        XCTAssertEqual(action(j, "omar", by: "sara"), .cover)
+        XCTAssertNil(action(j, "omar", by: "sara"), "Cover is behind the row")
+        let owed = j.ledger(now: bh(2, 9)).share(round: 1, member: "omar")!
+        XCTAssertTrue(j.canCover(owed, by: "sara"))
+        for person in ["ali", "omar"] { XCTAssertFalse(j.canCover(owed, by: person), person) }
         XCTAssertNil(action(j, "sara", by: "ali"), "cancelled out: nothing to do")
         var done = j
         done.status = .completed
-        XCTAssertNil(action(done, "omar", by: "sara"), "no covering after the end")
+        XCTAssertFalse(done.canCover(owed, by: "sara"), "no covering after the end")
         XCTAssertEqual(action(done, "omar", by: "omar"), .debt)
 
         // A paid one: only for those who may see the proof.
@@ -703,6 +750,10 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertTrue(j.isOver(round: 1))
         XCTAssertFalse(j.isOver(round: 2))
         XCTAssertEqual(j.unpaidCount(inRound: 1, now: bh(2, 1)), 2, "Huda, and Omar until Ali confirms")
+        // The finished page lists my own debts above the rounds.
+        XCTAssertEqual(j.unpaidCount(inRound: 1, notCounting: "huda", now: bh(2, 1)), 1, "Omar's")
+        XCTAssertEqual(j.unpaidCount(inRound: 1, notCounting: "ali", now: bh(2, 1)), 0, "both are owed to Ali")
+        XCTAssertEqual(j.unpaidCount(inRound: 1, notCounting: "sara", now: bh(2, 1)), 2)
         let settled = jamiya(round: 2, payments: [payment(.repayment, "omar", to: "ali"), payment(.forgiven, "huda", to: "ali")])
         XCTAssertEqual(settled.unpaidCount(inRound: 1, now: bh(2, 1)), 0)
         let covered = jamiya(round: 2, payments: [payment(.repayment, "omar", to: "ali"), payment(.cover, "huda", by: "omar", to: "ali")])
@@ -825,22 +876,19 @@ final class JamiyaLedgerTests: XCTestCase {
             j.refusedPayment(of: j.ledger(now: now).share(round: 1, member: "sara")!, for: user)
         }
         // Before it's late: the row opens the payment itself.
-        for person in ["huda", "sara"] { XCTAssertEqual(open(j, person, bh(1, 1)), .payment(refused), person) }
-        XCTAssertEqual(open(j, "ali", bh(1, 1)), .receive, "Ali can say it came in cash; the payment is in that sheet")
+        for person in ["huda", "sara", "ali"] { XCTAssertEqual(open(j, person, bh(1, 1)), .payment(refused), person) }
         XCTAssertEqual(proof(j, "ali", bh(1, 1)), refused)
         XCTAssertNil(open(j, "omar", bh(1, 1)))
         XCTAssertNil(proof(j, "omar", bh(1, 1)))
-        // Late, then a debt: the same sheets as before, with the payment in them for the host, Sara and Ali.
-        XCTAssertEqual(open(j, "huda", bh(1, 3)), .cover)
-        XCTAssertEqual(open(j, "sara", bh(1, 3)), .payment(refused))
-        XCTAssertEqual(open(j, "ali", bh(1, 3)), .receive)
-        XCTAssertEqual(open(j, "huda", bh(1, 9)), .cover)
+        // Late: still the payment. A debt: its sheet for Sara and Ali, with the payment in it.
+        for person in ["huda", "sara", "ali"] { XCTAssertEqual(open(j, person, bh(1, 3)), .payment(refused), person) }
+        XCTAssertEqual(open(j, "huda", bh(1, 9)), .payment(refused))
         XCTAssertEqual(open(j, "sara", bh(1, 9)), .debt)
         XCTAssertEqual(open(j, "ali", bh(1, 9)), .debt)
         for person in ["huda", "sara", "ali"] { XCTAssertEqual(proof(j, person, bh(1, 9)), refused, person) }
         // Only to look at: the host can't answer it.
         XCTAssertFalse(j.canAnswer(refused, by: "huda"))
-        // After the last round there is no cover sheet: it opens by itself.
+        // The same after the last round.
         var done = j
         done.status = .completed
         XCTAssertEqual(open(done, "huda", bh(1, 9)), .payment(refused))

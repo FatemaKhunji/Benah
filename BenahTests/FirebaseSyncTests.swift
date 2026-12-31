@@ -452,6 +452,8 @@ final class FirebaseSyncTests: XCTestCase {
         let alice = try await person("Alice"), bob = try await person("Bob"), carol = try await person("Carol")
         let j = try await runningGroup([alice, bob, carol])
         try await moveDatesEarlier(alice, j.id, by: .day, 4)
+        do { try await carol.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id); XCTFail("covered before her own") } catch JamiyaError.payOwnFirst {}
+        try await carol.service.recordPayment(Self.cash, for: carol.id, round: 1, in: j.id)
         try await carol.service.recordPayment(Self.cash, for: bob.id, round: 1, in: j.id)
         let sent = try await alice.service.latest(j.id)
         let payment = try XCTUnwrap(sent.payments?.values.first { $0.kind == .cover })
@@ -623,8 +625,12 @@ final class FirebaseSyncTests: XCTestCase {
             }
         }
         try await Task.sleep(for: .milliseconds(500))
-        try await alice.service.updateDetails(j.id, name: "Renamed live", description: "", memberCount: 3,
-                                              monthly: Money(dinars: 50), startDate: j.startDate!)
+        do {
+            try await alice.service.updateDetails(j.id, name: "Renamed", description: "", memberCount: 3,
+                                                  monthly: Money(dinars: 50), startDate: j.startDate!)
+            XCTFail("Bob is in: the details are locked")
+        } catch JamiyaError.detailsLocked {}
+        try await alice.service.change(j.id) { $0.name = "Renamed live" }
         await fulfillment(of: [seen], timeout: 10)
         watcher.cancel()
         _ = carol

@@ -42,11 +42,9 @@ extension Jamiya {
     var joinedIds: [String] { memberIds.filter { !invited.contains($0) } }
     var openPlaces: Int { max(0, memberCount - memberIds.count) }
     /// "2 open places": the ones with nobody in them, not even someone invited.
-    var placesText: String {
-        if openPlaces > 0 { return "\(openPlaces) open place\(openPlaces == 1 ? "" : "s")" }
-        return joinedIds.count < memberCount ? "All places filled" : "Everyone's in"
-    }
     var allRounds: [Int] { Array(1...max(memberCount, 1)) }
+    /// Newest first.
+    var roundsOver: [Int] { allRounds.filter { isOver(round: $0) }.reversed() }
     /// Smallest size the host can change it to before the start: everyone already in it, and never under 3.
     /// Turns above the new size are cleared, so those members pick again.
     var minimumMemberCount: Int { max(JamiyaRules.minMembers, memberIds.count) }

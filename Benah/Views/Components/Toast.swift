@@ -37,15 +37,15 @@ struct ToastMessage: Identifiable, Equatable {
 final class ToastCenter {
     private(set) var current: ToastMessage?
     private var hideTask: Task<Void, Never>?
+    /// How long Undo is offered; longer with VoiceOver, which has to find the button first.
+    static var undoSeconds: Double { UIAccessibility.isVoiceOverRunning ? 20 : 8 }
 
     func show(_ text: String, tone: ToastMessage.Tone = .success, reduceMotion: Bool = false,
               undo: (@MainActor () async -> Void)? = nil) {
         let message = ToastMessage(text: text, tone: tone, undo: undo)
         current = message
         UIAccessibility.post(notification: .announcement, argument: undo == nil ? text : "\(text). Undo is available.")
-        // Time to decide; more with VoiceOver, which has to find the button first.
-        let undoTime = UIAccessibility.isVoiceOverRunning ? 20.0 : 8.0
-        let seconds = undo != nil ? undoTime : reduceMotion ? 4 : 1.6
+        let seconds = undo != nil ? Self.undoSeconds : reduceMotion ? 4 : 1.6
 
         hideTask?.cancel()
         hideTask = Task { [weak self] in

@@ -45,6 +45,7 @@ enum LammahTerms {
             (.logout, "Leaving", [
                 "You can leave until it's over. Your days and votes are removed.",
                 "A host who leaves hands the Lammah to another member first.",
+                "If only one person is left, the Lammah closes by itself.",
                 "Leaving a Lammah doesn't change what you owe in a Qattah.",
             ]),
         ],

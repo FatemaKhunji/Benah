@@ -1481,6 +1481,26 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
   await t('Lammah: Zain gives the report back', 'allow', () => updateDoc(doc(Z, 'reports/repla4'), { handlerId: deleteField() }));
 }
 
+// Lammah: it closes once only one person is left (the host's app does it)
+{
+  const seed = (id, extra = {}) => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), `lammahs/${id}`), { ...lam, participantIds: ['alice', 'bob'], invitedIds: [], availability: {}, ...extra }));
+  await seed('alone1');
+  await t('Lammah: Bob leaves and closes it himself', 'deny', () => updateDoc(doc(B, 'lammahs/alone1'), { participantIds: ['alice'], stage: 'completed' }));
+  await t('Lammah: Bob leaves, only Alice (host) is left', 'allow', () => updateDoc(doc(B, 'lammahs/alone1'), { participantIds: ['alice'] }));
+  await t('Lammah: Alice, the only one left, closes it', 'allow', () => updateDoc(doc(A, 'lammahs/alone1'), { stage: 'completed' }));
+  await seed('alone2');
+  await t('Lammah: Alice removes Bob, the last member, and it closes', 'allow', () => updateDoc(doc(A, 'lammahs/alone2'), { participantIds: ['alice'], stage: 'completed' }));
+  await seed('alone3');
+  await t('Lammah: Alice hands it to Bob before leaving', 'allow', () => updateDoc(doc(A, 'lammahs/alone3'), { hostId: 'bob' }));
+  await t('Lammah: Alice tells Bob it closed', 'allow', () => setDoc(doc(A, 'users/bob/notifications/alone3'), { title: 'Farm was closed', isRead: false, kind: 'general', module: 'lammah', groupId: 'alone3', referenceId: 'lammahClosed', fromUserId: 'alice', createdAt: Timestamp.now() }));
+  await t('Lammah: Alice leaves', 'allow', () => updateDoc(doc(A, 'lammahs/alone3'), { participantIds: ['bob'] }));
+  await t('Lammah: Bob, the host and only one left, closes it', 'allow', () => updateDoc(doc(B, 'lammahs/alone3'), { stage: 'completed' }));
+  await seed('gone1');
+  await t('Lammah: Alice tells Bob she cancelled it', 'allow', () => setDoc(doc(A, 'users/bob/notifications/gone1'), { title: 'Alice cancelled Farm', isRead: false, kind: 'general', module: 'lammah', groupId: 'gone1', referenceId: 'lammahCancelled', fromUserId: 'alice', createdAt: Timestamp.now() }));
+  await t('Lammah: Alice deletes it', 'allow', () => deleteDoc(doc(A, 'lammahs/gone1')));
+}
+
 // Under review: nobody new gets in, everything else carries on
 {
   const R = db('rana');

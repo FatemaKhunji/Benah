@@ -46,11 +46,11 @@ final class TermsOnceTests: XCTestCase {
 
     func testAgreeingCountsAtOnceAndForOneModule() async {
         let session = await open()
-        XCTAssertFalse(session.hasAcceptedTerms(for: .qattah))
+        XCTAssertTrue(session.needsTerms(for: .qattah))
         await session.recordTermsAccepted(for: .qattah)
-        XCTAssertTrue(session.hasAcceptedTerms(for: .qattah))
-        XCTAssertFalse(session.hasAcceptedTerms(for: .lammah))
-        XCTAssertFalse(session.hasAcceptedTerms(for: .jamiya))
+        XCTAssertFalse(session.needsTerms(for: .qattah))
+        XCTAssertTrue(session.needsTerms(for: .lammah))
+        XCTAssertTrue(session.needsTerms(for: .jamiya))
         XCTAssertNotNil(saved().qattahTermsAcceptedAt)
         XCTAssertNil(saved().lammahTermsAcceptedAt)
     }
@@ -59,12 +59,12 @@ final class TermsOnceTests: XCTestCase {
         let session = await open()
         store.refusesUpdating = true
         await session.recordTermsAccepted(for: .lammah)
-        XCTAssertTrue(session.hasAcceptedTerms(for: .lammah))
+        XCTAssertFalse(session.needsTerms(for: .lammah))
         XCTAssertNil(saved().lammahTermsAcceptedAt)
 
         store.refusesUpdating = false
         let again = await open()
-        XCTAssertTrue(again.hasAcceptedTerms(for: .lammah))
+        XCTAssertFalse(again.needsTerms(for: .lammah))
         XCTAssertNotNil(saved().lammahTermsAcceptedAt)
     }
 
@@ -78,13 +78,13 @@ final class TermsOnceTests: XCTestCase {
         store.docs[FirestorePath.user("sara")] = erased
 
         let session = await open()
-        XCTAssertTrue(session.hasAcceptedTerms(for: .qattah))
+        XCTAssertFalse(session.needsTerms(for: .qattah))
         XCTAssertEqual(saved().qattahTermsAcceptedAt, date)
         XCTAssertEqual(saved().firstName, "New name", "only the date is saved")
 
         store.docs[FirestorePath.user("sara")] = erased
         await session.refreshProfile()
-        XCTAssertTrue(session.hasAcceptedTerms(for: .qattah))
+        XCTAssertFalse(session.needsTerms(for: .qattah))
     }
 
     func testAnOldCopyDoesNotEraseAnAgreement() async throws {
@@ -96,7 +96,7 @@ final class TermsOnceTests: XCTestCase {
         try await second.saveProfile(old)
         XCTAssertNotNil(saved().lammahTermsAcceptedAt)
         XCTAssertNil(saved().monthlyLimit, "clearing something else still works")
-        XCTAssertTrue(second.hasAcceptedTerms(for: .lammah))
+        XCTAssertFalse(second.needsTerms(for: .lammah))
     }
 
     func testANewProfileIsCreated() async throws {
@@ -104,7 +104,7 @@ final class TermsOnceTests: XCTestCase {
         XCTAssertNil(session.currentUser)
         try await session.saveProfile(AppUser(id: "noor", firstName: "Noor", surname: "Test", phone: "39000001"))
         XCTAssertEqual(saved("noor").firstName, "Noor")
-        XCTAssertFalse(session.hasAcceptedTerms(for: .jamiya))
+        XCTAssertTrue(session.needsTerms(for: .jamiya))
     }
 
     func testAFailedProfileSaveIsStillAnError() async throws {
@@ -119,7 +119,7 @@ final class TermsOnceTests: XCTestCase {
     func testAnotherAccountOnThisPhoneIsAskedItself() async {
         await open().recordTermsAccepted(for: .jamiya)
         let session = await open("huda")
-        XCTAssertFalse(session.hasAcceptedTerms(for: .jamiya))
+        XCTAssertTrue(session.needsTerms(for: .jamiya))
         XCTAssertNil(saved("huda").termsAcceptedAt)
     }
 }

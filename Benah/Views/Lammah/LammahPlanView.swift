@@ -30,6 +30,8 @@ struct LammahPlanView: View {
     /// Host: I tapped "Change my answer".
     @State private var isChanging = false
     @State private var confirmAll = false
+    /// The one row that is slid open.
+    @State private var openRow: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -53,7 +55,8 @@ struct LammahPlanView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
                 if lammah.isCancelled {
-                    Text("Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
+                    Text(lammah.isClosedAlone ? "Everyone else left, so this Lammah closed."
+                         : "Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -61,6 +64,7 @@ struct LammahPlanView: View {
                     LammahAgreedDateBanner(lammah: lammah)
                 }
                 if !lammah.isCancelled || lammah.confirmedDate != nil || lammah.confirmedVenue != nil || lammah.hasCosts { whenAndWhere }
+                LammahJoinCode(lammah: lammah)
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.
                 if lammah.isFinalised && !lammah.isCancelled { whoIsComing }
@@ -69,13 +73,15 @@ struct LammahPlanView: View {
                                          childAgeLimit: lammah.childAgeLimit)
                 }
                 if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
-                    LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
+                    LammahAttendanceCard(lammah: lammah, openRow: $openRow, onChangeMine: { isChanging = true })
                 }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         // Question page and host page each open from the top.
         .id(showsForm)
         .benahScreenBackground()

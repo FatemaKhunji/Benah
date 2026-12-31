@@ -24,6 +24,38 @@ enum LammahReminderTopic: String, Sendable {
     }
 }
 
+extension Lammah {
+    /// What the host can remind people of at this step. Nil when it waits for nobody's answer.
+    var reminderTopic: LammahReminderTopic? {
+        guard !isOver else { return nil }
+        switch stage {
+        case .collectingAvailability: return .availability
+        case .dateVote: return pendingRevoteIds.isEmpty ? .dateVote : .revote
+        case .venueVote:
+            guard isVenueVoteOpen else { return nil }
+            return pendingRevoteIds.isEmpty ? .venueVote : .revote
+        case .confirmed: return isFinalised ? nil : .attendance
+        case .completed: return nil
+        }
+    }
+
+    /// Who hasn't answered yet: only people who joined, and never the host.
+    var remindableIds: [String] {
+        guard reminderTopic != nil else { return [] }
+        let waiting = switch stage {
+        case .collectingAvailability: waitingForAvailability
+        case .dateVote: waitingForDateVote
+        case .venueVote: waitingForVenueVote
+        case .confirmed: waitingForAttendance
+        case .completed: [String]()
+        }
+        return waiting.filter { $0 != hostId }
+    }
+
+    /// The hour between two reminders is counted for each step: a new vote can be reminded at once.
+    var reminderKey: String? { reminderTopic.map { "\(id)-\(stage.rawValue)-\($0.rawValue)" } }
+}
+
 enum LammahNotificationResult: Equatable, Sendable {
     /// Open the Lammah: it shows the page for its current step.
     case open

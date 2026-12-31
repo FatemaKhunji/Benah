@@ -84,6 +84,9 @@ enum DeviceNotificationContent {
 
     /// The `referenceId` of "You're now the host", so it is told apart from other Lammah updates.
     static let newLammahHost = "newLammahHost"
+    /// The `referenceId` when the host deleted the Lammah, and when it closed because everyone else left.
+    static let lammahCancelled = "lammahCancelled"
+    static let lammahClosed = "lammahClosed"
 
     /// Is this one shown on the device, or only in the in-app list?
     static func isShown(_ notification: AppNotification) -> Bool {
@@ -146,6 +149,13 @@ enum DeviceNotificationContent {
         // The old host left and this person took over: they have things to do now.
         if notification.module == .lammah, notification.referenceId == newLammahHost {
             return ("New Lammah host", safe(notification.title))
+        }
+        // It isn't happening any more: everyone in it should know, also outside the app.
+        if notification.module == .lammah, notification.referenceId == lammahCancelled {
+            return ("Lammah cancelled", safe(notification.title))
+        }
+        if notification.module == .lammah, notification.referenceId == lammahClosed {
+            return ("Lammah closed", safe(notification.title))
         }
         guard kinds.contains(notification.kind) else { return nil }
         // A Lammah invitation also says what it is about (the description opens its body).
@@ -391,8 +401,6 @@ final class NotificationRouter {
     var pendingQattahId: String?
     /// A swap notification: once that Jam'iya is open, go straight to Turns & swaps.
     var pendingTurnsJamiyaId: String?
-    /// A "Benah Team replied" notification: open Profile → Your questions.
-    var pendingQuestions = false
     /// A tapped administrator banner: AdminRootView opens what it's about.
     var pendingAdmin: AdminLink?
     /// A debt notification: once that Jam'iya is open, go straight to Money owed.

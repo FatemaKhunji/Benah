@@ -45,7 +45,6 @@ Xcode downloads it automatically, along with the Google packages it depends on.
 | Service | Used for |
 |---|---|
 | [Firebase](https://firebase.google.com) | Accounts, database and analytics |
-| [Cloudinary](https://cloudinary.com) | Photo uploads, called through its web API (no package) |
 
 ### Fonts
 
@@ -99,17 +98,6 @@ These instructions use the `dev` branch, which contains the coursework version o
 **No additional Firebase setup is needed to connect to the existing coursework backend.** `Benah/GoogleService-Info.plist` is included and connects the app to the team's Firebase project (`benah-34f97`). An internet connection and an authorised test account are needed to test backend-dependent features. Do not commit private service credentials or access tokens.
 
 <details>
-<summary><b>Optional: turn on photo uploads (Cloudinary)</b></summary>
-
-The Cloudinary settings are not in the repository. Photo uploads require these settings; other features can be tested without Cloudinary.
-
-1. In Cloudinary, create an upload preset with **Signing mode: Unsigned**.
-2. Copy `docs/Cloudinary.example.plist` to `Benah/Cloudinary.plist`.
-3. Fill in your cloud name and preset name.
-
-</details>
-
-<details>
 <summary><b>Optional: run on a real iPhone</b></summary>
 
 1. Copy the signing template:
@@ -151,14 +139,19 @@ The Cloudinary settings are not in the repository. Photo uploads require these s
 
 ## Simulators used for testing
 
-The project team reported testing on the following iPhone simulators:
+The project team reported testing on the following iPhone and iPad simulators:
 
 - iPhone 14 Pro Max
 - iPhone 15 Pro Max
 - iPhone 17e
 - iPhone 17
+- iPhone 17 Pro
+- iPhone 17 Pro Max
+- iPhone Air
+- iPhone 18
 - iPhone 18 Pro
 - iPhone 18 Pro Max
+- iPad Air 11-inch
 
 To try Face ID in a simulator, choose **Features → Face ID → Enrolled**. Simulators have no camera, so pick a saved photo to scan a receipt.
 

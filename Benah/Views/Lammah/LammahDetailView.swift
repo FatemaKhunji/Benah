@@ -10,7 +10,7 @@
 //   confirmed / completed       → LammahPlanView
 // It listens live, so when the host moves the Lammah on, everyone's screen switches by itself.
 // The ⋯ menu has Participants, Mute, Report a problem and Leave for every stage. The host also gets
-// the join code and Delete.
+// Remind everyone waiting and Delete. The join code is on the page itself (LammahJoinCode).
 
 import SwiftUI
 
@@ -77,7 +77,7 @@ struct LammahDetailView: View {
             Button("Delete", role: .destructive) { Task { await deleteLammah() } }
             Button("Keep it", role: .cancel) {}
         } message: {
-            Text("Everyone invited will be told it was cancelled. This can't be undone.")
+            Text("Everyone who joined will be told it was cancelled. This can't be undone.")
         }
         .lammahDateConfirmedDialog(lammahId)
         // "This date doesn't suit you": only inside the Lammah it is about.
@@ -99,18 +99,22 @@ struct LammahDetailView: View {
     /// The ⋯ menu. Someone only invited just sees the rules.
     private func optionsMenu(_ lammah: Lammah) -> some View {
         Menu {
-            // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
-            if lammah.isHost(myId) && lammah.stage != .completed {
-                ShareLink(item: lammah.joinShareText) {
-                    Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
-                }
-                Divider()
-            }
             if lammah.invitedIds.contains(myId ?? "") {
                 rulesItem
             } else {
                 Button { openedParticipants = lammah } label: {
                     Label("Participants", systemImage: "person.2")
+                }
+                // Dimmed when nobody is left to remind now, like in a Jam'iya.
+                if lammah.isHost(myId), lammah.reminderTopic != nil {
+                    let ready = LammahReminders.ready(in: lammah, by: myId)
+                    Button {
+                        Task {
+                            await LammahReminders.send(to: ready, in: lammah, session: session,
+                                                       toasts: toasts, reduceMotion: reduceMotion)
+                        }
+                    } label: { Label("Remind everyone waiting", systemImage: "bell.badge") }
+                        .disabled(ready.isEmpty || !Connectivity.shared.isOnline)
                 }
                 Divider()
                 rulesItem
@@ -159,6 +163,7 @@ struct LammahDetailView: View {
                 lammah = latest.flatMap { $0.participantIds.contains(me.id) ? $0 : nil }
                 isGone = lammah == nil
                 if let latest {
+                    LammahAutoClose.check([latest], me: me.id, store: session.store)
                     await MemberNames.shared.load(latest.participantIds, from: session.store)
                 }
             }
@@ -173,11 +178,26 @@ struct LammahDetailView: View {
         defer { busy = false }
         do {
             try await LammahService(store: session.store, me: me).delete(lammahId)
-            toasts.show("\(title) was deleted. Everyone invited has been told.",
+            toasts.show("\(title) was deleted. Everyone who joined has been told.",
                         tone: .info, reduceMotion: reduceMotion)
             dismiss()
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
+        }
+    }
+}
+
+// MARK: - Join code
+
+/// The host's join code on the page, the same card as in Jam'iya and Qattah. Nobody new can join
+/// once it is over or closed, so it goes away then.
+struct LammahJoinCode: View {
+    let lammah: Lammah
+    @Environment(AppSession.self) private var session
+
+    var body: some View {
+        if lammah.isHost(session.currentUser?.id), lammah.stage != .completed, !lammah.isOver {
+            JoinCodeRow(code: lammah.joinCode, color: Color.benah.lammah, shareText: lammah.joinShareText)
         }
     }
 }

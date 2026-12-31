@@ -21,7 +21,9 @@ extension LammahService {
         try await GroupReview.ensureOpen(lammahId, store: store)
         try await PauseCheck.ensureAllowed(.lammah, .join, me: me, store: store)
         let lammah = try await change(lammahId) { lammah in
-            guard lammah.stage != .completed else { throw LammahError.invalid("This Lammah has already happened") }
+            guard lammah.stage != .completed else { throw LammahError.closed }
+            // Everyone else left: it's closing (see LammahAutoClose).
+            guard lammah.participantIds.count > 1 else { throw LammahError.closed }
             if lammah.invitedIds.contains(myId) {
                 lammah.invitedIds.removeAll { $0 == myId }
                 return

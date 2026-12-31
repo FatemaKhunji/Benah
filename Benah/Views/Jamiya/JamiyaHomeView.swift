@@ -85,6 +85,7 @@ struct JamiyaHomeView: View {
                 if let place = jamiyas.firstIndex(where: { $0.id == latest.id }) { jamiyas[place] = latest }
                 wallet?.update(latest)
             }
+                .id(id) // another one opened from a notification starts fresh
                 .walletBackButton(id) { openJamiyaId = nil }
         }
         .navigationDestination(isPresented: $showCompleted) { CompletedJamiyasView(jamiyas: finished, myId: myId ?? "") }

@@ -28,8 +28,8 @@ struct HomeView: View {
     @State private var reloadToken = 0
     @State private var viewModel: HomeViewModel?
     @State private var showNotifications = false
-    /// An invitation tapped on Home: opens that Jam'iya to accept or decline.
-    @State private var openJamiyaId: String?
+    /// The Jam'iya, Lammah or Qattah opened on top of Home, so Back comes back here.
+    @State private var openLink: GroupLink?
     /// Your Groups (task H5): "Add" opens the new-group sheet, a group circle opens that group.
     @State private var showNewGroup = false
     @State private var openGroupId: String?
@@ -38,7 +38,6 @@ struct HomeView: View {
     @State private var showInvitations = false
     /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
     @State private var tappedLammahId: String?
-    @State private var openLammahId: String?
     /// "See all" beside Activity: every group on its own screen.
     @State private var showAllActivities = false
     /// How far ahead Coming up looks. Remembered on this phone.
@@ -96,16 +95,15 @@ struct HomeView: View {
                 if let module { selectedTab = AppTab(module) }
             }
         }
-        .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
+        .opensGroup($openLink, known: viewModel?.jamiyas ?? [])
         .navigationDestination(item: $openGroupId) { id in GroupDetailView(groupId: id) }
         .navigationDestination(item: $openLiveGroup) { group in LiveGroupView(group: group) }
-        .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
         .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
         .navigationDestination(isPresented: $showAllActivities) {
             if let viewModel {
-                AllActivitiesView(needsYou: viewModel.needsYou, inProgress: viewModel.activities, completed: viewModel.completed) { activity in
+                AllActivitiesView(viewModel: viewModel) {
                     showAllActivities = false
-                    open(activity)
+                    showInvitations = true
                 }
             }
         }
@@ -136,7 +134,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
         .sheet(isPresented: $showInvitations, onDismiss: {
-            openLammahId = tappedLammahId
+            if let id = tappedLammahId { open(.lammah, id: id) }
             tappedLammahId = nil
         }) {
             if let viewModel {
@@ -230,20 +228,20 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     AddFace { showNewGroup = true }
-                    // Live groups from my Lammahs come first: they don't stay for long.
-                    ForEach(live) { group in
-                        Button { openLiveGroup = group } label: {
-                            LiveGroupFace(group: group)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens the live group")
-                    }
                     ForEach(viewModel.savedGroups) { group in
                         Button { openGroupId = group.id } label: {
                             SavedGroupFace(group: group)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens the list")
+                    }
+                    // Live groups from my Lammahs come after my own lists: they don't stay for long.
+                    ForEach(live) { group in
+                        Button { openLiveGroup = group } label: {
+                            LiveGroupFace(group: group)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the live group")
                     }
                 }
             }
@@ -341,10 +339,10 @@ struct HomeView: View {
         }
     }
 
-    /// Opens that exact group in its own tab (the same way a tapped notification does).
+    /// Opens that exact group on top of Home.
     private func open(_ activity: HomeActivity) {
         // An invitation opens the envelope sheet, where it's accepted or declined.
-        if activity.id.hasPrefix("invitation-") {
+        if activity.isInvitation {
             showInvitations = true
             return
         }
@@ -352,13 +350,7 @@ struct HomeView: View {
     }
 
     private func open(_ module: Module, id: String) {
-        let router = NotificationRouter.shared
-        switch module {
-        case .jamiya: router.pendingJamiyaId = id
-        case .lammah: router.pendingLammahId = id
-        case .qattah: router.pendingQattahId = id
-        }
-        selectedTab = AppTab(module)
+        openLink = GroupLink(module: module, id: id)
     }
 
     // MARK: - Loading

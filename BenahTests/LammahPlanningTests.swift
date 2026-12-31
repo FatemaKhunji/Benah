@@ -7,6 +7,15 @@ import XCTest
 @testable import Benah
 
 final class LammahPlanningTests: XCTestCase {
+    /// The times are written as they were picked, never as "Night" or "Afternoon".
+    func testPickedTimesAreWrittenByName() {
+        XCTAssertEqual([DayPart.isha, .maghrib].summary, "Maghrib + Isha")
+        XCTAssertEqual([DayPart.dhuhr, .asr].summary, "Dhuhr + Asr")
+        XCTAssertEqual([DayPart.dhuhr, .asr, .maghrib].summary, "Dhuhr + Asr + Maghrib")
+        XCTAssertEqual([DayPart.isha].summary, "Isha")
+        XCTAssertEqual(DayPart.allCases.summary, "No time set")
+    }
+
     /// Day 1, 2, 3… of a made-up month (midnight, Bahrain time).
     private func day(_ number: Int) -> Date {
         BenahTime.calendar.date(from: DateComponents(year: 2027, month: 1, day: number)) ?? BenahTime.today
@@ -646,6 +655,23 @@ final class LammahPlanningTests: XCTestCase {
         var tied = venueVote(votes: ["a": "v1", "b": "v2"])
         tied.moveOnWithoutWaiting()
         XCTAssertEqual(Set(tied.venueTie.map(\.id)), ["v1", "v2"])
+    }
+
+    func testOnlyMembersWhoHaventAnsweredCanBeReminded() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.participantIds += ["c", "invited"]
+        l.invitedIds = ["invited"]
+        XCTAssertEqual(l.reminderTopic, .availability)
+        XCTAssertEqual(l.remindableIds, ["c"], "not the host, who answered, or who hasn't joined")
+        let first = l.reminderKey
+        l.stage = .confirmed
+        l.attendance = ["c": true]
+        XCTAssertEqual(l.reminderTopic, .attendance)
+        XCTAssertEqual(l.remindableIds, ["b"])
+        XCTAssertNotEqual(l.reminderKey, first, "the next step can be reminded at once")
+        l.finalisedAt = .now
+        XCTAssertNil(l.reminderTopic)
+        XCTAssertTrue(l.remindableIds.isEmpty)
     }
 
     func testTheNewHostGetsABanner() {

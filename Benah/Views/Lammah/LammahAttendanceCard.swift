@@ -2,13 +2,15 @@
 // Task: L8 · Who is coming (host only)
 //
 // Part of the host's plan page (LammahPlanView): who is bringing children and who hasn't
-// answered, with "Change my answer" on the host's own row and a reminder for those still to answer.
+// answered, with "Change my answer" on the host's own row. Slide a row left to remind someone still to answer.
 // Members never see this card.
 
 import SwiftUI
 
 struct LammahAttendanceCard: View {
     let lammah: Lammah
+    /// The one open row of the page.
+    @Binding var openRow: String?
     /// Shows "Change my answer" on my row. nil = nothing to change right now.
     var onChangeMine: (() -> Void)? = nil
 
@@ -16,7 +18,6 @@ struct LammahAttendanceCard: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var showReminder = false
     @State private var isMovingOn = false
 
     private var names: MemberNames { MemberNames.shared }
@@ -50,32 +51,11 @@ struct LammahAttendanceCard: View {
                 stat("\(lammah.childrenComing)", "Children")
             }
             Divider()
-            ForEach(members, id: \.self) { id in personRow(id) }
-            if !waitingOthers.isEmpty {
-                Button("Send a reminder") { showReminder = true }
-                    .buttonStyle(.benah(.secondary))
+            ForEach(members, id: \.self) { id in
+                LammahMemberActionsRow(lammah: lammah, userId: id, openId: $openRow) { personRow(id) }
             }
         }
         .benahCard()
-        .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: waitingOthers, action: "answered about children") {
-                await sendReminder()
-            }
-        }
-    }
-
-    /// Sends the reminder after the host taps Send in the pop-up. Returns true when it went out.
-    private func sendReminder() async -> Bool {
-        guard let me = session.currentUser else { return false }
-        do {
-            let count = try await LammahService(store: session.store, me: me).remindAttendance(lammah.id)
-            toasts.show("Reminder sent to \(count) \(count == 1 ? "person" : "people").",
-                        tone: .success, reduceMotion: reduceMotion)
-            return true
-        } catch {
-            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
-            return false
-        }
     }
 
     /// Confirms everything with the answers that are in.

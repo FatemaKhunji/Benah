@@ -204,7 +204,7 @@ struct AdminReportsView: View {
         switch tab {
         case .new:
             switch kind {
-            case .all: return "Nothing new. Reports, appeals and questions from members show here."
+            case .all: return "No new reports, appeals or questions."
             case .reports: return "No new reports. When someone uses \"Report a problem\" in a group, it shows here."
             case .appeals: return "No new appeals. A restricted member can make one from their account page."
             case .questions: return "No new questions. Members ask from Profile → Q&A."

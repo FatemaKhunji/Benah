@@ -360,9 +360,9 @@ struct AdminPersonView: View {
             } footer: {
                 if isSuperAdmin {
                     Text(isMe ? "You're the super admin. New admin accounts are made in the Firebase console."
-                              : "A deactivated admin can't open the admin screens or see any member's details until you reactivate them. Saved in the action log.")
+                              : "They can't use the admin screens until you reactivate them.")
                 } else {
-                    Text("This is an administrator account. Ask the super admin to add, deactivate or remove admins.")
+                    Text("Only the super admin can manage admins.")
                 }
             }
             .alert(staff?.isActive == false ? "Reactivate \(user.fullName) as an admin?"

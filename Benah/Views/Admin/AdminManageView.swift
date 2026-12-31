@@ -1,8 +1,8 @@
 // AdminManageView.swift
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
-//   Groups         · every group: Under review, delete a fake group.
 //   Announcements  · (below)
+//   Groups         · every group: Under review, delete a fake group.
 //   Action log     · (below)
 //   Emergency controls (last, "Last resort") · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
 //                    reason (security → only accounts newer than 7 days; technical problem →
@@ -51,8 +51,8 @@ struct AdminManageView: View {
                 Label(done, systemImage: "info.circle")
                     .foregroundStyle(Color.benah.brandNavy)
             }
-            groupsSection
             announcementsSection
+            groupsSection
             // Other admins have their own actions in Profile.
             if isSuperAdmin {
                 Section {

@@ -230,23 +230,30 @@ final class QattahDetailViewModel {
     /// Their payments I confirmed or marked as paid, newest first. An admin's decision is final, so
     /// those aren't in it. nil (with an error message) when there's nothing to report.
     func paidReceipts(of userId: String) async -> [PaymentRecord]? {
-        guard let qattah else { return nil }
         do {
-            let mine = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
-                                                    whereField: "recordedBy", equals: uid)
-            let found = mine.filter { receipt in
-                receipt.groupId == qattah.id && receipt.payerId == userId && receipt.status == .succeeded
-                    && !(qattah.payments?[receipt.id].map(qattah.decidedByBenah) ?? false)
-            }
+            let found = try await receipts(of: userId).filter { canReport($0) }
             if found.isEmpty {
                 errorMessage = "There's no payment here you can report. You can still use Report a problem in the menu at the top."
                 return nil
             }
-            return found.sorted { $0.createdAt > $1.createdAt }
+            return found
         } catch {
             errorMessage = "Couldn't load their payments. Check your connection and try again."
             return nil
         }
+    }
+
+    /// Everything I got from them here, newest first.
+    func receipts(of userId: String) async throws -> [PaymentRecord] {
+        try await session.store.list(PaymentRecord.self, in: FirestorePath.payments, whereField: "recordedBy", equals: uid)
+            .filter { $0.groupId == qattahId && $0.payerId == userId && $0.status == .succeeded }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Not one Benah's team decided: that's final.
+    func canReport(_ receipt: PaymentRecord) -> Bool {
+        guard let qattah else { return false }
+        return !(qattah.payments?[receipt.id].map(qattah.decidedByBenah) ?? false)
     }
 
     // MARK: Reminders (splits only: a collection is voluntary)

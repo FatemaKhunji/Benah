@@ -374,10 +374,10 @@ struct ReportProblemView: View {
     }
 
     /// A member with their initials picture, like the payments list and the admin's page.
-    /// Someone with open reports from me (from the group's menu) shows how many. They can still
+    /// Someone with open reports from me (from the group's menu) says "Already reported". They can still
     /// be chosen, for a different problem (31 Dec, Sarah).
     private func memberRow(_ id: String) -> some View {
-        let openCount = fromPayment ? 0 : mine.openReports(about: id).count
+        let isReported = !fromPayment && !mine.openReports(about: id).isEmpty
         // Tap the chosen person again to undo the choice (30 Dec, Sarah).
         return Button { aboutId = aboutId == id ? nil : id } label: {
             HStack(spacing: Space.s12) {
@@ -387,8 +387,11 @@ struct ReportProblemView: View {
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
-                if openCount > 0 {
-                    StatusBadge(openCount == 1 ? "1 open report" : "\(openCount) open reports", tone: .warning, showsDot: false)
+                if isReported {
+                    // On one line: a long name wraps instead.
+                    StatusBadge("Already reported", tone: .warning, showsDot: false)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .contentShape(Rectangle())

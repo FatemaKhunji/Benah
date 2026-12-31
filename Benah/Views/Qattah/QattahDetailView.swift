@@ -161,6 +161,8 @@ private struct QattahDetailContent: View {
     /// Host: someone was marked as paid by mistake. Several payments: which one, then the report.
     @State private var paidToChoose: [PaymentRecord] = []
     @State private var reportingReceipt: PaymentRecord?
+    /// Host: the paid person whose payment is open.
+    @State private var openPaid: PaidPerson?
     /// A receipt: the step that shows my items before I pay (or, for the host, confirm them).
     @State private var confirmingItems = false
     /// The person whose row is slid open, and where its ••• is on the screen.
@@ -168,6 +170,8 @@ private struct QattahDetailContent: View {
     @State private var openButton = CGRect.zero
     /// About to be removed, while the confirmation is showing.
     @State private var removing: String?
+
+    private struct PaidPerson: Identifiable { let id: String }
 
     private enum PayKind: String, Identifiable {
         case share, contribution, choice
@@ -498,7 +502,7 @@ private struct QattahDetailContent: View {
         "\(receipt.amount.formatted()) · \(receipt.method.title) · \(receipt.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
     }
 
-    /// Opens the report once the alert has closed.
+    /// Opens the report once the alert, or the payment, has closed.
     private func reportSoon(_ receipt: PaymentRecord) {
         Task {
             try? await Task.sleep(for: .milliseconds(450))
@@ -694,6 +698,10 @@ private struct QattahDetailContent: View {
         } message: { _ in
             Text("Choose the one that was marked as paid by mistake.")
         }
+        .sheet(item: $openPaid) { person in
+            QattahPaidPersonView(viewModel: viewModel, personId: person.id, onDone: { openPaid = nil },
+                                 onReport: { openPaid = nil; reportSoon($0) })
+        }
         .sheet(item: $reportingReceipt) { receipt in
             ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
                               memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
@@ -721,7 +729,30 @@ private struct QattahDetailContent: View {
                              onMarkPaid: canRemind(id) && !isPicking ? { markPaid(id) } : nil,
                              onReportPaid: viewModel.canReportPaid(id) ? { reportPaid(id) } : nil,
                              onRemove: viewModel.canRemove(id) ? { removing = id } : nil) {
+                tappableRow(id)
+            }
+        } else {
+            tappableRow(id)
+        }
+    }
+
+    /// Host: a paid person opens their payment, with an arrow like in Jam'iya (31 Dec, Sarah).
+    @ViewBuilder
+    private func tappableRow(_ id: String) -> some View {
+        let opens = viewModel.canReportPaid(id)
+        // One arrow anywhere: every row keeps the space, so all the badges line up.
+        if opens || orderedPeople.contains(where: { viewModel.canReportPaid($0) }) {
+            let row = HStack(spacing: Space.s12) {
                 personRow(id)
+                RowArrow().opacity(opens ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+            if opens {
+                Button { openPaid = PaidPerson(id: id) } label: { row }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the payment")
+            } else {
+                row
             }
         } else {
             personRow(id)

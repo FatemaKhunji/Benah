@@ -127,7 +127,7 @@ struct BenahColors {
     // MARK: Logo
     let logoCoral = Color(lightHex: 0xEE6F5B, darkHex: 0xEE6F5B)
     let logoTeal  = Color(lightHex: 0x2BA59A, darkHex: 0x2BA59A)
-    let logoAmber = Color(lightHex: 0x7A3DAE, darkHex: 0x7A3DAE)   // purple now, Jam'iya's colour (31 Dec, Sarah)
+    let logoAmber = Color(lightHex: 0xF2A93B, darkHex: 0xF2A93B)
     /// The "B" stem is navy on light screens and cream on dark screens (Handoff notes).
     let logoStem  = Color(lightHex: 0x2C3E5F, darkHex: 0xF8F5F0)
 }

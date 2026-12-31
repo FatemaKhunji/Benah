@@ -62,6 +62,12 @@ final class QattahDetailViewModel {
     var myWaitingPayment: QattahPayment? { qattah?.waitingPayment(of: uid) }
     var myRefusedPayment: QattahPayment? { qattah?.refusedPayment(of: uid) }
 
+    /// A receipt: why I can't pay (again) yet. Nil when nothing is in the way.
+    var payAgainProblem: String? {
+        guard let waiting = myWaitingPayment else { return nil }
+        return "You've already paid \(waiting.amount.formatted()). You can pay again once \(hostName) has checked it."
+    }
+
     /// What the signed-in member still has to pay (equal / custom).
     var myAmountDue: Money {
         // Less what I already recorded and the host hasn't answered yet.

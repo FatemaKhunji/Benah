@@ -770,6 +770,71 @@ final class ReceiptTests: XCTestCase {
         XCTAssertTrue(parsed.addsUp)
     }
 
+    // MARK: Rules learnt from photos of Arabic and English receipts (the CORU set)
+
+    /// Lulu: how many and the price of one, the Arabic name, then the name with the amount.
+    func testQuantityRowAboveANameInTwoLanguages() {
+        let parsed = scanned([["Hypermarket"], ["Tel :- 12345678"], ["9501100015228", "1 x", "0.75", "V6"], ["بطاطس سلاطة"], ["Oman Salad Chips 15gm", "0.75"],
+                              ["6253015500063", "3x", "6.50", "VO"], ["مياه قلوية"], ["Alkalive Alkaline Water", "19.50"],
+                              ["Total", "20.25"], ["Items:", "4"], ["Riyals", "50.00"], ["Change", "29.75"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Oman Salad Chips 15gm", "Alkalive Alkaline Water"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [1, 3])
+        XCTAssertEqual(parsed.service, .zero)
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    func testStarsInFrontOfPrices() {
+        let parsed = scanned([["Date: 20.09.2021"], ["Time: 16.49"], ["8682864827263"], ["U1737AZ", "Knitted", "%14", "*249,00"], ["8682863324558"], ["U4571AZ", "Bermuda", "%14", "*50,00"],
+                              ["TOTAL", "x299,00"], ["TAX", "x36,72"], ["CREDIT CARD", "*299,00"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["U1737AZ Knitted", "U4571AZ Bermuda"])
+        XCTAssertEqual(parsed.total, Money(fils: 299_000))
+        XCTAssertTrue(parsed.vatIncluded && parsed.addsUp)
+    }
+
+    func testTheTotalIsFoundFromTheSums() {
+        // Its word is missing: given, less the change.
+        let given = scanned([["Tea", "30.00"], ["Cake", "40.00"], ["70.00"], ["Pound", "100.00"], ["Change", "30.00"]])
+        XCTAssertEqual(given.total, Money(fils: 70_000))
+        XCTAssertEqual(given.items.count, 2)
+        // Its dot is missing.
+        XCTAssertEqual(scanned([["Shirt", "99.00"], ["Trousers", "199.00"], ["TOTAL", "*29800"]]).total, Money(fils: 298_000))
+        XCTAssertEqual(scanned([["Tea", "1.255"], ["Cake", "2.000"], ["Total", "3255"]]).total, Money(fils: 3255))
+        // Paid exactly, and the total was misread.
+        XCTAssertEqual(scanned([["Coffee", "6.00"], ["Dates", "58.60"], ["Total:", "39.60"], ["Credit Card", "59.60"], ["Total Tendered:", "59.60"], ["Change Due:", "0.00"]]).total,
+                       Money(fils: 59_600))
+        // The words are one row off.
+        let shifted = scanned([["Jacket", "89.00"], ["Total Items", "78.07"], ["Total Without VAT", "10.93"], ["Sales VAT (14%)", "89.00"], ["Total Amount"]])
+        XCTAssertEqual(shifted.total, Money(fils: 89_000))
+        XCTAssertEqual(shifted.vat, Money(fils: 10_930))
+    }
+
+    func testOneLetterMisread() {
+        let parsed = scanned([["Water", "6.00"], ["Bread", "4.00"], ["Suntotal", "10.00"], ["Dalivery", "2.00"], ["Discourt", "1.00"], ["Totai", "11.00"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Water", "Bread"])
+        XCTAssertEqual(parsed.service, Money(fils: 2000))
+        XCTAssertEqual(parsed.discount, Money(fils: 1000))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    func testTwoThingsWithOnlyABarcodeAndTheSamePrice() {
+        let parsed = scanned([["165764503", "1 X", "690.00", "690.00"], ["165764500", "1 X", "690.00", "690.00"], ["Total :", "1,380.00"]])
+        XCTAssertEqual(parsed.items.count, 2)
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    func testTipsClocksAndPricesOnOtherSides() {
+        let tip = scanned([["2 SAUV BLANC", "18.00"], ["1 VEGGIE SANDWICH", "11.00"], ["Sub Total:", "29.00"], ["Tax", "1.80"], ["GRATUITY 18", "5.22"], ["06/02 2:44pTOTAL :", "36.02"]])
+        XCTAssertEqual(tip.service, Money(fils: 5220))
+        XCTAssertTrue(tip.addsUp)
+        let sizes = scanned([["QTY", "SIZE", "PRICE", "Disc", "PRICE"], ["Sweatshirt"], ["1", "3XL", "720.00", "360.00", "360.00"], ["Shoes"], ["1", "42", "1250.00", "750.00", "500.00"], ["Total:", "860.00"]])
+        XCTAssertEqual(sizes.items.map(\.name), ["Sweatshirt", "Shoes"])
+        XCTAssertEqual(sizes.items.map(\.quantity), [1, 1])
+        XCTAssertTrue(sizes.addsUp)
+        let around = scanned([["DOTS"], ["44.00", "2 pcs @ 22.00"], ["Gum", "6.00"], ["Total", "50. 00"]])
+        XCTAssertEqual(around.items.map(\.quantity), [2, 1])
+        XCTAssertTrue(around.addsUp)
+    }
+
     // MARK: Tips for a better photo
 
     /// A grid of paper with the given share of it in a deep shadow.

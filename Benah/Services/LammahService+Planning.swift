@@ -740,25 +740,46 @@ extension LammahService {
     func removeVenue(_ lammahId: String, venueId: String) async throws {
         let myId = me.id
         var affected: [String] = []
+        var removed: [Venue] = []
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote else { throw LammahError.wrongStage }
+            removed = lammah.venues.filter { $0.id == venueId }
             affected = lammah.removeVenueKeepingVotes(venueId)
         }
-        let others = affected.filter { $0 != myId }
+        let suggesters = await notifySuggestersOfRemoved(removed, lammah: lammah,
+                                                         voteAgainIds: lammah.isVenueVoteOpen ? affected : [])
+        let others = affected.filter { $0 != myId && !suggesters.contains($0) }
         if lammah.isVenueVoteOpen && !others.isEmpty {
             await notify(others, kind: .voteOpen, title: "A place was removed from \(lammah.title)",
                          body: "The place you picked is gone. Please vote again.", lammah: lammah)
         }
     }
 
+    /// Tells each member whose suggestion the host removed. One message per person, also when
+    /// they have to vote again, so they don't get two. Returns who was told.
+    private func notifySuggestersOfRemoved(_ removed: [Venue], lammah: Lammah, voteAgainIds: [String]) async -> [String] {
+        let suggesters = lammah.membersWhoSuggested(removed, except: me.id)
+        for id in suggesters {
+            let names = removed.filter { $0.suggestedBy == id }.map(\.name).formatted(.list(type: .and))
+            let votesAgain = voteAgainIds.contains(id)
+            await notify([id], kind: votesAgain ? .voteOpen : .general,
+                         title: "Your suggestion was removed from \(lammah.title)",
+                         body: "\(me.firstName) removed \(names)." + (votesAgain ? " Please vote again." : ""),
+                         lammah: lammah)
+        }
+        return suggesters
+    }
+
     /// Host: adds or removes places during the vote, and the vote starts again with them.
     func editVenues(_ lammahId: String, venues: [Venue]) async throws {
         let myId = me.id
         guard (1...8).contains(venues.count) else { throw LammahError.invalid("Pick 1 to 8 places") }
+        var removed: [Venue] = []
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .venueVote, lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
+            removed = lammah.venues.filter { old in !venues.contains { $0.id == old.id } }
             lammah.venues = venues
             lammah.clearRevote()
             lammah.venueVotes = [:]
@@ -769,12 +790,14 @@ extension LammahService {
                 lammah.stage = .confirmed
             }
         }
+        let suggesters = await notifySuggestersOfRemoved(removed, lammah: lammah,
+                                                         voteAgainIds: lammah.stage == .venueVote ? lammah.askedToVoteIds : [])
         if lammah.stage == .confirmed, let place = lammah.confirmedVenue {
             await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is confirmed",
                          body: "\(lammah.confirmedWhenText ?? "Date set") at \(place.name). Add any children you're bringing.", lammah: lammah)
             return
         }
-        await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "The places changed for \(lammah.title)",
+        await notify(lammah.askedToVoteIds.filter { !suggesters.contains($0) }, kind: .voteOpen, title: "The places changed for \(lammah.title)",
                      body: "Vote again: \(venues.count) places to choose from.", lammah: lammah)
     }
 

@@ -168,6 +168,18 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.venueVotes, ["a": "v1"])
     }
 
+    func testOnlyTheMemberWhoSuggestedARemovedPlaceIsTold() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1]), "c": times([1])])
+        let farm = Venue(id: "v1", name: "Farm", suggestedBy: "a")
+        let chalet = Venue(id: "v2", name: "Chalet", suggestedBy: "b")
+        let beach = Venue(id: "v3", name: "Beach", suggestedBy: "b")
+        XCTAssertEqual(l.membersWhoSuggested([farm, chalet, beach], except: "a"), ["b"])
+        XCTAssertEqual(l.membersWhoSuggested([farm], except: "a"), [])
+        // Someone who has left isn't told.
+        l.participantIds.removeAll { $0 == "b" }
+        XCTAssertEqual(l.membersWhoSuggested([chalet], except: "a"), [])
+    }
+
     // MARK: - Choosing again after a tie
 
     func testAnOutsiderVotingAgainBreaksTheTie() {

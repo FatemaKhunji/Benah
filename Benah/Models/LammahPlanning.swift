@@ -273,6 +273,11 @@ extension Lammah {
         }
     }
 
+    /// The members who suggested any of these places, each once. People who have left aren't told.
+    func membersWhoSuggested(_ places: [Venue], except userId: String) -> [String] {
+        memberIds.filter { id in id != userId && places.contains { $0.suggestedBy == id } }
+    }
+
     /// Takes a place off the vote. Other votes stay; whoever had picked it has to vote again.
     /// Returns those people.
     @discardableResult

@@ -401,11 +401,10 @@ struct HomeActivity: Identifiable, Hashable {
             needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnVenue(uid) || lammah.needsRevote(uid))
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
-            subtitle = "\(date) · \(total) going"
+            subtitle = lammah.isCancelled ? "Closed by Benah's team" : "\(date) · \(total) going"
             badge = lammah.isFinalised ? "Confirmed" : "Confirming"
             badgeTone = lammah.isFinalised ? .success : .lammah
             if lammah.isCancelled {
-                subtitle = "Closed by Benah's team"
                 badge = "Cancelled"
             }
         }

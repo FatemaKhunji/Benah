@@ -28,11 +28,16 @@ struct MutedGroupsView: View {
             if !hasLoaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if groups.isEmpty {
-                EmptyStateView(icon: .bell, title: "No muted groups",
-                               message: "Mute a group from its ⋯ menu and it shows up here.")
+                EmptyStateView(icon: .mute, title: "No muted groups", message: "")
             } else {
                 List(groups) { group in
                     HStack(spacing: Space.s12) {
+                        // The group's own icon, in its own colour: Jam'iya, Qattah or Lammah.
+                        BenahIconView(icon(of: group.module), size: 18)
+                            .foregroundStyle(group.module.color)
+                            .frame(width: 32, height: 32)
+                            .background(group.module.tint, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(group.name)
                                 .benahFont(.bodyMStrong)
@@ -52,11 +57,21 @@ struct MutedGroupsView: View {
                 .scrollContentBackground(.hidden)
             }
         }
+        // Fill the whole screen, also when there is only the empty message.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .benahScreenBackground()
         .navigationTitle("Muted groups")
         .navigationBarTitleDisplayMode(.inline)
         .trackScreen("Muted groups")
         .task { await load() }
+    }
+
+    private func icon(of module: Module) -> BenahIcon {
+        switch module {
+        case .jamiya: .jamiya
+        case .qattah: .qattah
+        case .lammah: .lammah
+        }
     }
 
     /// Looks each muted id up as a Jam'iya, a Qattah, then a Lammah, all at the same time.

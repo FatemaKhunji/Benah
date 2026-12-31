@@ -47,7 +47,7 @@ struct ProfileView: View {
                                subtitle: jamiyas.moneyOwed(for: session.userId ?? "").text)
                 }
                 NavigationLink { MutedGroupsView() } label: {
-                    ProfileRow(icon: .bell, title: "Muted groups", subtitle: mutedSubtitle)
+                    ProfileRow(icon: .mute, title: "Muted groups", subtitle: mutedSubtitle)
                 }
                 NavigationLink { PrivacySecurityView() } label: {
                     ProfileRow(icon: .shield, title: "Privacy & security")

@@ -156,6 +156,10 @@ private struct QattahDetailContent: View {
     /// A payment the host is checking (opens the "Confirm payment" screen).
     @State private var checking: QattahPayment?
     @State private var showMyPayment = false
+    /// Report a problem about one payment (from the payer's or the host's payment sheet).
+    @State private var reportingPayment: QattahPayment?
+    /// A receipt: the step that shows my items before I pay (or, for the host, confirm them).
+    @State private var confirmingItems = false
     /// The person whose row is slid open, and where its ••• is on the screen.
     @State private var swiped: String?
     @State private var openButton = CGRect.zero
@@ -185,6 +189,9 @@ private struct QattahDetailContent: View {
                 }
                 if qattah.mustAnswerClose(viewModel.uid) { closeRequestCard }
                 summaryCard
+                if let code = viewModel.joinCode {
+                    JoinCodeRow(code: code, color: Color.benah.qattah, shareText: shareText(code))
+                }
                 if !viewModel.paymentsToCheck.isEmpty { paymentsToCheckCard }
                 if viewModel.myWaitingPayment != nil || viewModel.myRefusedPayment != nil { myPaymentCard }
                 if qattah.kind == .itemised {
@@ -205,6 +212,7 @@ private struct QattahDetailContent: View {
         }
         .onScrollPhaseChange { _, phase in if phase == .interacting { closeSwiped() } }
         .task(id: viewModel.isHost) { await viewModel.followReminders() }
+        .task(id: viewModel.isHost) { await viewModel.addJoinCodeIfMissing() }
         .alert("Remove \(viewModel.name(for: removing ?? ""))?",
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { id in
             Button("Remove", role: .destructive) {
@@ -253,6 +261,31 @@ private struct QattahDetailContent: View {
         } message: {
             Text("\(viewModel.stillToAgreeNames) paid, so they need to agree. It closes by itself once they all do.")
         }
+        .sheet(isPresented: $confirmingItems) {
+            let cost = viewModel.myChoiceCost
+            if viewModel.isHost {
+                QattahConfirmItemsSheet(lines: qattah.pickedLines(from: viewModel.myChoice),
+                                        totalLabel: "Your items", total: cost.share, buttonTitle: "Confirm") {
+                    confirmingItems = false
+                    Task { if await viewModel.confirmChoice() { toasts.show("Your items are confirmed") } }
+                }
+            } else {
+                // Paying again lists only the new items, not the ones already paid for.
+                QattahConfirmItemsSheet(lines: qattah.pickedLines(adding: viewModel.myChoice, for: viewModel.uid),
+                                        totalLabel: "To pay", total: cost.due, buttonTitle: "Confirm and continue") {
+                    confirmingItems = false
+                    Task {
+                        // Keep my items first, so the host can't pick them while I pay.
+                        // From then on items can be added, not taken back.
+                        guard await viewModel.reserveChoice() else { return }
+                        viewModel.lockChoice()
+                        // The pay sheet opens once this one has closed.
+                        try? await Task.sleep(for: .milliseconds(450))
+                        paying = .choice
+                    }
+                }
+            }
+        }
         .sheet(item: $paying) { kind in
             if kind == .contribution && viewModel.isHost {
                 // The host holds the money: no method, no proof, nobody to confirm it.
@@ -287,13 +320,25 @@ private struct QattahDetailContent: View {
             }
         }
         .sheet(item: $checking) { payment in
-            QattahPaymentCheckView(viewModel: viewModel, payment: payment) { checking = nil }
+            QattahPaymentCheckView(viewModel: viewModel, payment: payment, onDone: { checking = nil },
+                                   onReport: { checking = nil; report(payment) })
+        }
+        .sheet(item: $reportingPayment) { payment in
+            ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
+                              memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
+                              qattahPayment: payment,
+                              reason: viewModel.isHost ? "" : ReportReason.paidNotConfirmed,
+                              details: "\(payment.amount.formatted()) · \(payment.method.title) · sent \(payment.sentAt.formatted(.dateTime.day().month(.abbreviated)))")
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+    }
+
+    private func shareText(_ code: String) -> String {
+        "Join my Qattah \"\(qattah.title)\" on Benah: download the app, open the Qattah tab, tap + then Join with a code, and enter \(code)"
     }
 
     // MARK: Close / end wording
@@ -419,16 +464,29 @@ private struct QattahDetailContent: View {
                 .benahCard()
                 .sheet(isPresented: $showMyPayment) {
                     QattahMyPaymentSheet(payment: payment, hostName: viewModel.hostName,
-                                         qattahTitle: qattah.title, refused: refused) {
-                        showMyPayment = false
-                        // The pay sheet opens once this one has closed.
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(450))
-                            paying = qattah.isPicking ? .choice : .share
-                        }
-                    }
+                                         qattahTitle: qattah.title, refused: refused,
+                                         items: qattah.pickedLines(of: viewModel.uid),
+                                         itemsTitle: qattah.hasSeveralPayments(of: viewModel.uid)
+                                             ? "Everything you've chosen" : "What you had",
+                                         recordAgain: {
+                                             showMyPayment = false
+                                             // The pay sheet opens once this one has closed.
+                                             Task {
+                                                 try? await Task.sleep(for: .milliseconds(450))
+                                                 paying = qattah.isPicking ? .choice : .share
+                                             }
+                                         },
+                                         onReport: { showMyPayment = false; report(payment) })
                 }
             }
+        }
+    }
+
+    /// Opens Report a problem for this payment once the payment sheet has closed.
+    private func report(_ payment: QattahPayment) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            reportingPayment = payment
         }
     }
 
@@ -478,7 +536,7 @@ private struct QattahDetailContent: View {
                 }
                 .buttonStyle(.benah(.primary))
             } else if !viewModel.isHost {
-                Button("Pay \(viewModel.myAmountDue.formatted())") { paying = .share }
+                Button("Record payment") { paying = .share }
                     .buttonStyle(.benah(.primary))
             }
             if viewModel.isHost { hostButtons }
@@ -494,15 +552,17 @@ private struct QattahDetailContent: View {
             QattahValueRow(label: "Your items", value: cost.share.formatted(), isMain: true)
         }
         if viewModel.isHost {
-            Button("Chosen") {
-                Task { if await viewModel.confirmChoice() { toasts.show("Your items are confirmed") } }
-            }
+            Button("Confirm your items") { confirmingItems = true }
             .buttonStyle(.benah(.primary))
             .disabled(!viewModel.hasNewChoice)
         } else {
-            Button(cost.due > .zero ? "Pay \(cost.due.formatted())" : "Pay") { paying = .choice }
-                .buttonStyle(.benah(.primary))
-                .disabled(!(cost.due > .zero) || viewModel.myWaitingPayment != nil)
+            // Items already confirmed (a payment the host didn't receive): straight to recording the payment.
+            let nothingNew = !viewModel.hasNewChoice && !(qattah.picks[viewModel.uid] ?? [:]).isEmpty
+            Button(nothingNew ? "Record payment" : "Confirm your items") {
+                if nothingNew { paying = .choice } else { confirmingItems = true }
+            }
+            .buttonStyle(.benah(.primary))
+            .disabled(!(cost.due > .zero) || viewModel.myWaitingPayment != nil)
         }
     }
 

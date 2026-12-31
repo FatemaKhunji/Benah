@@ -58,6 +58,8 @@ enum JamiyaEvent: String, CaseIterable, Sendable {
     case paymentReminder, debtReminder
     /// The automatic one, once a week (the phone also has its own).
     case weeklyDebtReminder
+    /// Before it starts. The member: removed, cancelled, a new start date. The host: joined, left, declined.
+    case removed, cancelled, startDateChanged, memberLeft, memberJoined, invitationDeclined
 
     /// Covered by the "Payment reminders" switch in Preferences.
     var isReminder: Bool {
@@ -80,6 +82,12 @@ enum JamiyaEvent: String, CaseIterable, Sendable {
         case .completed: "Jam'iya complete"
         case .turnsChanged: "Turns changed"
         case .debtReminder, .weeklyDebtReminder: "Debt reminder"
+        case .removed: "Removed from Jam'iya"
+        case .cancelled: "Jam'iya cancelled"
+        case .startDateChanged: "New start date"
+        case .memberLeft: "Member left"
+        case .memberJoined: "New member"
+        case .invitationDeclined: "Invitation declined"
         }
     }
 }

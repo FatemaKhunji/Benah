@@ -121,6 +121,15 @@ extension Jamiya {
     // Small helpers shared by the Jam'iya rules (pure data, no dates).
     var invited: [String] { invitedIds ?? [] }
     /// Every place is taken by someone who has joined (no pending invitations).
+    /// The host can change the details only while nobody else is in it or invited: the others agreed to
+    /// what they saw.
+    var canEditDetails: Bool { status == .waiting && memberIds.allSatisfy { $0 == hostId } }
+    /// Only the start date, once that day is over and it didn't start: otherwise it would be stuck.
+    func canMoveStartDate(now: Date = .now) -> Bool {
+        guard status == .waiting else { return false }
+        guard let startDate else { return true }
+        return BenahTime.startOfDay(startDate) < BenahTime.startOfDay(now)
+    }
     var everyoneJoined: Bool { memberIds.count >= memberCount && invited.isEmpty }
 }
 
@@ -165,8 +174,8 @@ enum JamiyaFilter: String, CaseIterable, Identifiable, Sendable {
         case .all: true
         // Also when someone still owes me: I may have to remind them.
         case .needsAction: jamiya.needsAction(from: uid, swaps: swaps, now: now) || jamiya.hasMoneyOwed(for: uid, now: now)
-        // Finished but not settled is still in progress: only Completed takes it away.
-        case .inProgress: jamiya.status != .waiting && !jamiya.hasNotStartedYet(now: now) && !jamiya.isPutAway(for: uid, now: now)
+        // Only while its rounds are running. Finished with money still owed is under All and Needs action.
+        case .inProgress: jamiya.status == .active && !jamiya.hasNotStartedYet(now: now)
         case .waiting: jamiya.status == .waiting || jamiya.hasNotStartedYet(now: now)
         }
     }

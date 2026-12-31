@@ -9,17 +9,23 @@ import SwiftUI
 
 struct JamiyaRoundView: View {
     /// Starts with the Jam'iya from the page before it, then listens itself: that page stops listening while this one covers it.
-    @State private var jamiya: Jamiya
+    @State private var live: Jamiya
     let round: Int
     let myId: String
 
     @State private var sheet: JamiyaPaymentSheet?
     @State private var openDebt: JamiyaDebt?
+    /// The member whose row is slid open.
+    @State private var swiped: String?
+    /// "Cover their payment?"
+    @State private var covering: JamiyaShare?
+
+    private var jamiya: Jamiya { live.withMarkedCash }
 
     private var names: MemberNames { MemberNames.shared }
 
     init(jamiya: Jamiya, round: Int, myId: String) {
-        _jamiya = State(initialValue: jamiya)
+        _live = State(initialValue: jamiya)
         self.round = round
         self.myId = myId
     }
@@ -34,14 +40,18 @@ struct JamiyaRoundView: View {
                 sections(shares, otherChecks)
             }
             .padding(Space.s20)
+            .closesOpenRow($swiped)
         }
+        .closesOpenRowOnScroll($swiped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .benahScreenBackground()
         .navigationTitle("Round \(round)")
         .navigationBarTitleDisplayMode(.inline)
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
-        .debtSheet($openDebt, in: [jamiya], myId: myId)
-        .keepsUpToDate($jamiya)
+        .debtSheet($openDebt, in: [jamiya])
+        .asksToCover($covering, in: jamiya) { sheet = .cover($0) }
+        .followsReminders(of: jamiya.id, isOn: jamiya.isHost(myId) || jamiya.recipient(ofRound: round) == myId)
+        .keepsUpToDate($live)
     }
 
     /// Like the card of a running Jam'iya.
@@ -88,10 +98,12 @@ struct JamiyaRoundView: View {
         let action = action(share)
         // The amount is the same for everyone and on the card.
         let detail = line.detail == jamiya.monthlyContribution.formatted() || line.detail == mark.note ? nil : line.detail
-        return MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId), mark: mark,
-                                spoken: "\(line.spoken ?? line.badge), \(line.detail)", detail: detail,
-                                keepsArrowSpace: opens, hint: action?.opensHint ?? "",
-                                open: action.map { action in { open(action, share) } })
+        return MemberActionsRow(jamiya: jamiya, share: share, myId: myId, openId: $swiped, cover: { covering = share }) {
+            MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId), mark: mark,
+                             spoken: "\(line.spoken ?? line.badge), \(line.detail)", detail: detail,
+                             keepsArrowSpace: opens, hint: action?.opensHint ?? "",
+                             open: action.map { action in { open(action, share) } })
+        }
     }
 
     private func action(_ share: JamiyaShare) -> JamiyaShare.Action? {
@@ -101,7 +113,7 @@ struct JamiyaRoundView: View {
     private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
         switch action {
         case .payment(let payment): sheet = .payment(payment)
-        case .debt, .cover, .receive: openDebt = JamiyaDebt(share, in: jamiya)
+        case .debt: openDebt = JamiyaDebt(share, in: jamiya)
         case nil: break
         }
     }
@@ -197,8 +209,6 @@ extension JamiyaShare.Action {
         switch self {
         case .payment: "Opens the payment"
         case .debt: "Opens this debt"
-        case .cover: "Opens covering this payment"
-        case .receive: "Opens this payment, to say you got it in cash"
         }
     }
 }
@@ -220,6 +230,15 @@ struct RoundRow: View {
     /// Another round in the list can be opened.
     var keepsArrowSpace = true
     let open: () -> Void
+
+    /// The words in the row: only what isn't in the rows above it. The mark, and VoiceOver, have the full status.
+    private var note: String? {
+        let badge = badge, unpaid = jamiya.unpaidCount(inRound: round)
+        if badge.tone == .success { return nil }
+        guard !showsMyDebts, badge.text == "\(unpaid) unpaid" else { return badge.text }
+        let others = jamiya.unpaidCount(inRound: round, notCounting: myId), unanswered = jamiya.unansweredCount(inRound: round)
+        return others > 0 ? "\(others) unpaid" : unanswered > 0 ? "\(unanswered) not confirmed" : nil
+    }
 
     private var badge: (text: String, tone: BadgeTone) {
         let unpaid = jamiya.unpaidCount(inRound: round)
@@ -248,9 +267,8 @@ struct RoundRow: View {
         let opens = jamiya.hasRecord(ofRound: round)
         let receiver = jamiya.recipient(ofRound: round)
         let badge = badge, name = receiver.map { MemberNames.shared.name($0) } ?? "–"
-        let isSettled = badge.tone == .success
         return MarkRow(name: receiver == myId ? "You" : name, avatarName: name, detail: jamiya.roundText(round),
-                    note: isSettled ? nil : badge.text, noteColor: badge.tone == .danger ? Color.benah.danger : Color.benah.textSecondary,
+                    note: note, noteColor: badge.tone == .danger ? Color.benah.danger : Color.benah.textSecondary,
                     mark: mark(badge.tone), spoken: "", keepsArrowSpace: keepsArrowSpace, open: opens ? open : nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(jamiya.roundText(round)), to \(receiver == myId ? "you" : name), \(badge.text)")

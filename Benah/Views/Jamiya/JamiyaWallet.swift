@@ -227,9 +227,9 @@ struct JamiyaWalletOverlay: View {
     private func opening(_ card: JamiyaWallet.Card, _ wallet: JamiyaWallet, _ scene: JamiyaWallet.Scene) -> some View {
         let from = start(card, wallet), progress = wallet.progress
         let end = wallet.pageCard?.minY ?? from.minY
-        // A running Jam'iya has the same amount on both, so they blend. On the others the first
-        // text goes before the next one comes.
-        let blends = card.jamiya.status == .active
+        // Until it's finished a Jam'iya has the same amount on both, so they blend. After that the
+        // first text goes before the next one comes.
+        let blends = card.jamiya.status != .completed
         return ZStack {
             JamiyaStackCard(jamiya: card.jamiya, isFront: card.depth == 0, myId: scene.myId,
                                 swaps: scene.swaps[card.id] ?? [],

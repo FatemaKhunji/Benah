@@ -117,6 +117,7 @@ extension JamiyaService {
         guard share.needsPayment else { throw JamiyaError.alreadyPaid }
         if memberId == payer { return share.creditorId }
         guard share.canBeCovered, payer != share.receiverId else { throw JamiyaError.alreadyPaid }
+        guard !jamiya.needsToPay(payer) else { throw JamiyaError.payOwnFirst }
         return share.receiverId
     }
 

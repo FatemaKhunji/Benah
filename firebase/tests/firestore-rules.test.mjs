@@ -469,6 +469,8 @@ await t('Alice records a payment of nothing', 'deny', () => setDoc(doc(A, 'payme
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/c1'), { ...qat, paid: { alice: 10000, bob: 10000 } }));
 const cash = (payer, by, qid, amount) => ({ payerId: payer, amount, method: 'cash', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: by });
 await t('Alice (host) saves Bob\'s cash receipt after marking him paid', 'allow', () => setDoc(doc(A, 'payments/k1'), cash('bob', 'alice', 'c1', 10000)));
+await t('Alice (host) reads the cash receipt she saved, for Received in Payment history', 'allow', () => getDoc(doc(A, 'payments/k1')));
+await t('Carol reads a cash receipt saved by Alice for Bob', 'deny', () => getDoc(doc(C, 'payments/k1')));
 await t('Alice saves a cash receipt for Carol, who isn\'t marked paid', 'deny', () => setDoc(doc(A, 'payments/k2'), cash('carol', 'alice', 'c1', 10000)));
 await t('Bob (not host) saves a cash receipt for himself', 'deny', () => setDoc(doc(B, 'payments/k3'), cash('bob', 'bob', 'c1', 10000)));
 await t('Carol saves a cash receipt signed as Alice', 'deny', () => setDoc(doc(C, 'payments/k4'), cash('bob', 'alice', 'c1', 10000)));
@@ -539,6 +541,24 @@ await t('Carol adds more later and pays the difference', 'allow', () => chooseQ(
 await t('Alice closes the receipt', 'allow', () => updateDoc(doc(A, 'qattahs/rc1'), { status: 'closed' }));
 await t('Alice changes her choice after closing', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 10 } }));
 await t('Bob adds more after closing', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr5', { i1: 60, i2: 10 }, 4000, 4000, 700));
+
+// A member keeps the items they chose before paying (so the host can't pick them meanwhile)
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  await setDoc(doc(f, 'qattahs/rv1'), { ...rec, shares: {}, picks: {}, paid: {} });
+  await setDoc(doc(f, 'qattahs/rv2'), { ...rec, shares: {}, picks: {}, paid: {}, status: 'closed' });
+});
+await t('Bob keeps the items he chose, before paying', 'allow', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300 }));
+await t('Bob keeps items for Carol', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.carol': { i2: 60 }, 'shares.carol': 3850 }));
+await t('Bob keeps items with no share', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 } }));
+await t('Bob keeps nothing', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': {}, 'shares.bob': 3300 }));
+await t('Bob keeps items and marks himself paid', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300, 'paid.bob': 3300 }));
+await t('Bob keeps items and changes the total', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300, total: 1 }));
+await t('Bob keeps items for more than the bill', 'deny', () => updateDoc(doc(B, 'qattahs/rv1'), { 'picks.bob': { i1: 60 }, 'shares.bob': 99999 }));
+await t('Bob keeps items in a closed receipt', 'deny', () => updateDoc(doc(B, 'qattahs/rv2'), { 'picks.bob': { i1: 60 }, 'shares.bob': 3300 }));
+await t('Alice (host) keeps items without paying', 'deny', () => updateDoc(doc(A, 'qattahs/rv1'), { 'picks.alice': { i2: 30 }, 'shares.alice': 1925 }));
+await t('Dave (not in it) keeps items', 'deny', () => updateDoc(doc(D, 'qattahs/rv1'), { 'picks.dave': { i2: 30 }, 'shares.dave': 1925 }));
+await t('Bob sends the payment for the items he kept', 'allow', () => qsend(B, 'rv1', qpay('rvp1', { amount: 3300 })));
 
 // A receipt the host finalised in an older app version: paid like a split
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'qattahs/ro1'), { ...rec, claims: { bob: ['i1'] }, shares: { alice: 0, bob: 4950, carol: 2200 }, paid: { alice: 0 } }));
@@ -1031,6 +1051,94 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
 
   await t('Undo of removing it: Bob puts back his own', 'allow', () => updateDoc(rq(B, 'c1'), { hiddenFor: ['alice'] }));
   await t('Undo of removing it: Bob puts back Alice\'s', 'deny', () => updateDoc(rq(B, 'c1'), { hiddenFor: [] }));
+}
+
+// Qattah: joining with a code (target, flexible, and a receipt where everyone picks)
+{
+  const q = (ctx, id) => doc(ctx, `qattahs/${id}`);
+  const base = { title: 'Gift', hostId: 'alice', participantIds: ['alice', 'bob'], status: 'open', total: 0, shares: {}, paid: {}, items: [] };
+  const target = { ...base, kind: 'target', target: 50000, joinCode: 'Q-AAAA2' };
+  const flexible = { ...base, kind: 'flexible', joinCode: 'Q-AAAA3' };
+  const items = { ...base, kind: 'itemised', total: 8000, items: [{ id: 'a', name: 'Pizza', unitPrice: 4000, quantity: 2 }], joinCode: 'Q-AAAA4' };
+  const split = { ...base, kind: 'equal', total: 2000, shares: { alice: 1000, bob: 1000 }, paid: { alice: 1000 } };
+  const both = (ctx, id, data, code, entry = {}) => {
+    const b = writeBatch(ctx);
+    if (data) b.set(q(ctx, id), data, { merge: true });
+    b.set(doc(ctx, `joinCodes/${code}`), { id: code, module: 'qattah', groupId: id, hostId: 'alice', ...entry });
+    return b.commit();
+  };
+  const [H, L] = [db('hala'), db('jlim')]; // Hala is in none of them; the other is restricted
+  const join = (ctx, id, people) => updateDoc(q(ctx, id), { participantIds: people });
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(doc(f, 'users/hala'), profile('hala'));
+    await setDoc(doc(f, 'users/jlim'), { ...profile('jlim'), status: 'limited' });
+    await setDoc(doc(f, 'appConfig/features'), { jamiyaPaused: false, lammahPaused: false, qattahPaused: false });
+    for (const [id, data] of Object.entries({
+      j1: { ...target, paid: { bob: 5000 } }, j2: flexible,
+      j3: { ...items, picks: { bob: { a: 2520 } }, shares: { bob: 4000 }, paid: { bob: 4000 } },
+      jold: { ...flexible, joinCode: null }, joldclosed: { ...flexible, joinCode: null, status: 'closed' }, jeq: split,
+      jbad: { ...split, joinCode: 'Q-AAAA5' }, jfinal: { ...items, shares: { bob: 8000 } },
+      jlinked: { ...flexible, linkedLammahId: 'l1' }, jclosed: { ...flexible, status: 'closed' },
+      jfull: { ...flexible, participantIds: ['alice', ...Array.from({ length: 49 }, (_, i) => `x${i}`)] },
+      jinv: { ...flexible, invitedIds: ['bob'] }, jleft: { ...flexible, leftIds: ['bob'] },
+    })) await setDoc(q(f, id), data);
+    await setDoc(doc(f, 'joinCodes/QAAAA2'), { id: 'QAAAA2', module: 'qattah', groupId: 'j1', hostId: 'alice' });
+  });
+
+  // Creating the code
+  await t('Join code: a new target collection', 'allow', () => both(A, 'k1', { ...target, joinCode: 'Q-BBBB2' }, 'QBBBB2'));
+  await t('Join code: a new flexible collection', 'allow', () => both(A, 'k2', { ...flexible, joinCode: 'Q-BBBB3' }, 'QBBBB3'));
+  await t('Join code: a new pick-your-items receipt', 'allow', () => both(A, 'k3', { ...items, joinCode: 'Q-BBBB4' }, 'QBBBB4'));
+  await t('Join code: a new equal split with one', 'deny', () => both(A, 'k4', { ...split, joinCode: 'Q-BBBB5' }, 'QBBBB5'));
+  await t('Join code: a new equal split without one', 'allow', () => setDoc(q(A, 'k5'), split));
+  await t('Join code: a new custom split with one', 'deny', () => setDoc(q(A, 'k6'), { ...split, kind: 'custom', joinCode: 'Q-BBBB6' }));
+  await t('Join code: an entry for an equal split', 'deny', () => both(A, 'jeq', null, 'QBBBB6'));
+  await t('Join code: an entry that isn\'t its code', 'deny', () => both(A, 'j2', null, 'QBBBB7'));
+  await t('Join code: Bob makes an entry for Alice\'s', 'deny', () => both(B, 'j2', null, 'QAAAA3', { hostId: 'bob' }));
+  await t('Join code: Alice makes the entry for hers', 'allow', () => both(A, 'j2', null, 'QAAAA3'));
+  await t('Join code: an odd one', 'deny', () => setDoc(q(A, 'k7'), { ...flexible, joinCode: 'hello' }));
+  await t('Join code: Bob adds one to an older Qattah', 'deny', () => updateDoc(q(B, 'jold'), { joinCode: 'Q-CCCC2' }));
+  await t('Join code: Alice adds one to an older Qattah', 'allow', () => both(A, 'jold', { joinCode: 'Q-CCCC2' }, 'QCCCC2'));
+  await t('Join code: Alice changes it', 'deny', () => updateDoc(q(A, 'jold'), { joinCode: 'Q-CCCC3' }));
+  await t('Join code: Alice removes it', 'deny', () => updateDoc(q(A, 'jold'), { joinCode: deleteField() }));
+  await t('Join code: added to a closed one', 'deny', () => updateDoc(q(A, 'joldclosed'), { joinCode: 'Q-CCCC4' }));
+  await t('Join code: added to an equal split', 'deny', () => updateDoc(q(A, 'jeq'), { joinCode: 'Q-CCCC5' }));
+
+  // The preview
+  await t('Join preview: Hala looks up the code', 'allow', () => getDoc(doc(H, 'joinCodes/QAAAA2')));
+  for (const id of ['j1', 'j2', 'j3']) await t(`Join preview: Hala opens ${id}`, 'allow', () => getDoc(q(H, id)));
+  for (const id of ['jeq', 'jbad', 'jfinal', 'jlinked', 'jclosed']) await t(`Join preview: Hala opens ${id}`, 'deny', () => getDoc(q(H, id)));
+  await t('Join preview: signed out', 'deny', () => getDoc(q(anon, 'j2')));
+  await t('Join preview: Hala lists everyone\'s', 'deny', () => getDocs(collection(H, 'qattahs')));
+  await t('Join preview: Hala lists the open ones', 'deny', () => getDocs(query(collection(H, 'qattahs'), where('kind', '==', 'flexible'))));
+  await t('Join preview: Hala lists her own', 'allow', () => getDocs(query(collection(H, 'qattahs'), where('participantIds', 'array-contains', 'hala'))));
+
+  // Joining
+  await t('Join: Hala adds Erin instead', 'deny', () => join(H, 'j2', ['alice', 'bob', 'erin']));
+  await t('Join: Hala brings Erin', 'deny', () => join(H, 'j2', ['alice', 'bob', 'hala', 'erin']));
+  await t('Join: Hala takes Bob\'s place', 'deny', () => join(H, 'j2', ['alice', 'hala']));
+  await t('Join: Hala adds herself twice', 'deny', () => join(H, 'j2', ['alice', 'bob', 'hala', 'hala']));
+  await t('Join: Hala marks herself as paid', 'deny', () => updateDoc(q(H, 'j2'), { participantIds: ['alice', 'bob', 'hala'], 'paid.hala': 1000 }));
+  await t('Join: Hala takes Bob\'s items', 'deny', () => updateDoc(q(H, 'j3'), { participantIds: ['alice', 'bob', 'hala'], picks: { hala: { a: 2520 } } }));
+  await t('Join: a restricted account', 'deny', () => join(L, 'j2', ['alice', 'bob', 'jlim']));
+  for (const id of ['jeq', 'jbad', 'jfinal', 'jlinked', 'jclosed']) await t(`Join: Hala joins ${id}`, 'deny', () => join(H, id, ['alice', 'bob', 'hala']));
+  await t('Join: Hala is number 51', 'deny', () => updateDoc(q(H, 'jfull'), { participantIds: arrayUnion('hala') }));
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'appConfig/features'), { qattahPaused: true }));
+  await t('Join: while Qattah is paused', 'deny', () => join(H, 'j2', ['alice', 'bob', 'hala']));
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'appConfig/features'), { qattahPaused: false }));
+  await t('Join: Hala, a target Bob already gave to', 'allow', () => join(H, 'j1', ['alice', 'bob', 'hala']));
+  await t('Join: Hala, a flexible collection', 'allow', () => join(H, 'j2', ['alice', 'bob', 'hala']));
+  await t('Join: Hala, a receipt Bob already paid for', 'allow', () => join(H, 'j3', ['alice', 'bob', 'hala']));
+  await t('Join: Hala again', 'deny', () => join(H, 'j2', ['alice', 'bob', 'hala', 'hala']));
+  await t('Join: Bob, invited, uses the code', 'allow', () => updateDoc(q(B, 'jinv'), { invitedIds: [] }));
+  await t('Join: Bob, who had left, uses the code', 'allow', () => updateDoc(q(B, 'jleft'), { leftIds: [] }));
+
+  // Then on the receipt
+  const paid = (id, extra = {}) => ({ [`payments.${id}`]: { id, payerId: 'hala', amount: 4000, method: 'cash', status: 'sent', sentAt: Timestamp.now(), hasProof: false }, paymentEdited: id, ...extra });
+  await t('Join: Hala changes Bob\'s items', 'deny', () => updateDoc(q(H, 'j3'), paid('w1', { 'picks.hala': { a: 2520 }, 'shares.hala': 4000, 'picks.bob': { a: 1 } })));
+  await t('Join: Hala picks what is left and records her payment', 'allow', () => updateDoc(q(H, 'j3'), paid('w2', { 'picks.hala': { a: 2520 }, 'shares.hala': 4000 })));
+  await t('Join: Hala tells Alice she joined', 'allow', () => setDoc(doc(H, 'users/alice/notifications/joined1'), { title: 'Hala joined', isRead: false, kind: 'general', module: 'qattah', groupId: 'j2', fromUserId: 'hala', createdAt: serverTimestamp() }));
 }
 
 const failed = results.filter(r => !r.pass);

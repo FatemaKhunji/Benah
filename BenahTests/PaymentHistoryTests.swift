@@ -41,17 +41,17 @@ final class PaymentHistoryTests: XCTestCase {
         let history = PaymentHistory(records: [])
         XCTAssertEqual(history.total(inMonthOf: date(2026, 12, 14)), Money.zero)
         XCTAssertEqual(history.shares(inMonthOf: date(2026, 12, 14)).map(\.total),
-                       [Money.zero, Money.zero, Money.zero])
+                       [Money.zero, Money.zero])
     }
 
-    func testSharesAlwaysHaveAllThreeModules() {
+    func testSharesHaveJamiyaAndQattahButNotLammah() {
         let history = PaymentHistory(records: [
             payment(.jamiya, dinars: 6),
             payment(.qattah, dinars: 4)
         ])
         let shares = history.shares(inMonthOf: date(2026, 12, 14))
-        XCTAssertEqual(shares.map(\.module), Module.allCases)
-        XCTAssertEqual(shares.map(\.total), [Money(dinars: 6), Money(dinars: 4), Money.zero])
+        XCTAssertEqual(shares.map(\.module), [.jamiya, .qattah])
+        XCTAssertEqual(shares.map(\.total), [Money(dinars: 6), Money(dinars: 4)])
     }
 
     func testMonthTotalsReturnsRequestedCountWithZeros() {
@@ -77,5 +77,33 @@ final class PaymentHistoryTests: XCTestCase {
                        [late.id, failed.id, early.id])
         XCTAssertEqual(history.payments(inMonthOf: month, module: nil, status: .failed).map(\.id),
                        [failed.id])
+    }
+
+    func testLammahPaymentsAreLeftOut() {
+        let history = PaymentHistory(records: [payment(.lammah, dinars: 9), payment(.qattah, dinars: 2)])
+        XCTAssertEqual(history.records.count, 1)
+        XCTAssertEqual(history.total(inMonthOf: date(2026, 12, 14)), Money(dinars: 2))
+    }
+
+    func testReceivedPaymentsShowInTheListButNeverInTheTotal() {
+        let sent = payment(.qattah, dinars: 5, day: 3)
+        let got = payment(.qattah, dinars: 8, day: 7)
+        let history = PaymentHistory(records: [sent], received: [got])
+        let month = date(2026, 12, 14)
+        XCTAssertEqual(history.total(inMonthOf: month), Money(dinars: 5))
+        XCTAssertEqual(history.entries(inMonthOf: month, module: nil, status: nil, direction: nil).map(\.record.id),
+                       [got.id, sent.id])
+    }
+
+    func testDirectionFilterSeparatesSentAndReceived() {
+        let sent = payment(.jamiya, dinars: 5, day: 3)
+        let got = payment(.jamiya, dinars: 8, day: 7)
+        let history = PaymentHistory(records: [sent], received: [got])
+        let month = date(2026, 12, 14)
+        XCTAssertEqual(history.entries(inMonthOf: month, module: nil, status: nil, direction: .sent).map(\.direction),
+                       [.sent])
+        XCTAssertEqual(history.entries(inMonthOf: month, module: nil, status: nil, direction: .received).map(\.direction),
+                       [.received])
+        XCTAssertTrue(history.entries(inMonthOf: month, module: nil, status: .failed, direction: .received).isEmpty)
     }
 }

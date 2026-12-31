@@ -155,9 +155,11 @@ struct LammahHomeView: View {
                 InvitationsButton(count: invitations.count,
                                   tint: Color.benah.lammah, fill: Color.benah.lammahTint) { showInvitations = true }
                 Menu {
+                    // Each one greyed out on its own when an admin paused it for me (30 Dec, Sarah).
                     Button { showCreate = true } label: { Label("Plan a Lammah", systemImage: "plus") }
-                        .disabled(session.currentUser?.isLimited == true)
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .create))
                     Button { showJoinWithCode = true } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                        .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .join))
                 } label: {
                     BenahIconView(.plus, size: 18)
                         .foregroundStyle(Color.benah.lammah)
@@ -272,10 +274,12 @@ struct LammahHomeView: View {
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
                 .multilineTextAlignment(.center)
+            // Grey when it can't be used, so it doesn't look pressable (30 Dec, Sarah).
+            let cantPlan = session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.lammah, .create)
             Button("Plan a Lammah") { showCreate = true }
                 .benahFont(.labelM)
-                .foregroundStyle(Color.benah.brandNavy)
-                .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.isPaused(.lammah))
+                .foregroundStyle(cantPlan ? Color.benah.textTertiary : Color.benah.brandNavy)
+                .disabled(cantPlan)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.s32)

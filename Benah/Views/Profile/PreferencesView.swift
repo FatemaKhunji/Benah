@@ -11,17 +11,22 @@ struct PreferencesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: PreferencesViewModel?
-    /// false for administrators (task X4): no payment, turn or Lammah alerts to switch.
+    /// false for administrators (task X4): no payment, turn or Lammah alerts to switch;
+    /// they get their own switches instead (what the bell on the Overview shows).
     var showsMemberNotifications = true
+    @AppStorage(AdminNoticePrefs.resolvedKey) private var noticeResolved = true
+    @AppStorage(AdminNoticePrefs.pausesKey) private var noticePauses = true
+    @AppStorage(AdminNoticePrefs.announcementsKey) private var noticeAnnouncements = true
 
     var body: some View {
         ScrollView {
             if let viewModel {
                 VStack(alignment: .leading, spacing: Space.s24) {
-                    languageSection(viewModel)
                     appearanceSection
                     if showsMemberNotifications {
                         notificationsSection(viewModel)
+                    } else {
+                        adminNotificationsSection
                     }
                     if let error = viewModel.errorMessage {
                         Text(error)
@@ -56,17 +61,26 @@ struct PreferencesView: View {
 
     // MARK: Sections
 
-    private func languageSection(_ viewModel: PreferencesViewModel) -> some View {
+    /// The administrator's notifications: the lines the bell on the Overview shows.
+    private var adminNotificationsSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Language")
+            sectionTitle("Notifications")
             card {
-                Picker("Language", selection: languageBinding(viewModel)) {
-                    Text("English").tag(AppUser.Language.english)
-                    Text(verbatim: "العربية").tag(AppUser.Language.arabic)
-                }
-                .pickerStyle(.segmented)
-                .padding(.vertical, Space.s12)
+                toggleRow(icon: "checkmark.circle", title: "Handled by other admins",
+                          subtitle: "When another admin resolves a report or answers a question",
+                          isOn: $noticeResolved)
+                Divider()
+                toggleRow(icon: "pause.circle", title: "Pauses that ended",
+                          subtitle: "When a paused feature is working again",
+                          isOn: $noticePauses)
+                Divider()
+                toggleRow(icon: "megaphone", title: "Announcements that ended",
+                          subtitle: "When an announcement ends by itself",
+                          isOn: $noticeAnnouncements)
             }
+            Text("New reports, appeals and questions are always in Needs you.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
         }
     }
 
@@ -248,11 +262,6 @@ struct PreferencesView: View {
         }
     }
     
-    private func languageBinding(_ viewModel: PreferencesViewModel) -> Binding<AppUser.Language> {
-        Binding(get: { viewModel.language },
-                set: { language in Task { await viewModel.setLanguage(language) } })
-    }
-
     // 📘 Learning note: a custom Binding
     // A Toggle needs a Binding (get + set). Here "set" saves to the profile instead of
     // changing a local variable, and "get" reads the saved value back.

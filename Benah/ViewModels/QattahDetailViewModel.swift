@@ -424,8 +424,9 @@ final class QattahDetailViewModel {
     private(set) var lastPeopleChange: PeopleChange?
 
     /// Host: add or remove people, until someone else pays. `shares` is for a custom split.
+    /// `known`: who was in it on the screen, so someone who just joined with the code stays.
     /// Returns true when it was saved.
-    func setPeople(_ others: [String], shares: [String: Money]? = nil) async -> Bool {
+    func setPeople(_ others: [String], shares: [String: Money]? = nil, known: [String]? = nil) async -> Bool {
         guard isHost else { return false }
         let path = "\(FirestorePath.qattahs)/\(qattahId)"
         lastPeopleChange = nil
@@ -435,12 +436,12 @@ final class QattahDetailViewModel {
             // Tried on the newest copy first, so nobody is told about a change that can't be made.
             guard let before = try await session.store.get(Qattah.self, at: path) else { throw DataStoreError.notFound }
             var after = before
-            try after.setPeople(others, customShares: shares)
+            try after.setPeople(others, customShares: shares, known: known)
             let removed = before.currentIds.filter { !after.currentIds.contains($0) }
             // Those removed are told first, while they're still in it (the rules only allow
             // notifications inside a group).
             await tell(removed, .general, "You were removed from \(before.title)", "You don't need to do anything.")
-            let saved = try await session.store.update(Qattah.self, at: path) { try $0.setPeople(others, customShares: shares) }
+            let saved = try await session.store.update(Qattah.self, at: path) { try $0.setPeople(others, customShares: shares, known: known) }
             // Only if nobody else changed it in between: then `before` is really what was there.
             // (People added in the same save were already invited, so that isn't undone.)
             if !removed.isEmpty, Set(after.currentIds).isSubset(of: before.currentIds), before.canUndoRemoving(removed), saved.participantIds == after.participantIds,
@@ -463,7 +464,7 @@ final class QattahDetailViewModel {
 
     func remove(_ userId: String) async -> Bool {
         guard let qattah, canRemove(userId) else { return false }
-        let saved = await setPeople(qattah.currentIds.filter { $0 != userId && $0 != qattah.hostId })
+        let saved = await setPeople(qattah.currentIds.filter { $0 != userId && $0 != qattah.hostId }, known: qattah.currentIds)
         if let problem = peopleError {
             peopleError = nil
             errorMessage = problem
@@ -504,6 +505,17 @@ final class QattahDetailViewModel {
             await tell([id], .general, "Your share of \(after.title) changed",
                        "It is now \((after.shares[id] ?? .zero).formatted()).")
         }
+    }
+
+    // MARK: Join code
+
+    /// Host: the code to share, while people can still join.
+    var joinCode: String? { isHost ? qattah?.openJoinCode : nil }
+
+    /// Host: a Qattah from before there were codes gets one now. Offline it simply stays without.
+    func addJoinCodeIfMissing() async {
+        guard let qattah, isHost, qattah.joinCode == nil else { return }
+        try? await QattahInvitationService(session: session).addJoinCode(to: qattah)
     }
 
     // MARK: Leaving, and hiding my amount (collections)
@@ -561,11 +573,39 @@ final class QattahDetailViewModel {
     /// What I'm choosing now, not saved yet: item id → parts.
     private var draft: [String: Int] = [:]
 
-    /// The least and most I can choose. A member can't take back what they paid for.
+    /// What I confirmed with "Confirm your items": from then on I can add more, not take any back.
+    private var confirmedFloor: [String: Int] = [:]
+
+    /// Member: keep what I chose, so nobody else (the host included) can pick the same items
+    /// before I pay. Returns true when it is saved (or there is nothing new to keep).
+    func reserveChoice() async -> Bool {
+        guard !isHost, hasNewChoice else { return true }
+        let me = uid, choice = myChoice
+        var saved = false
+        await perform {
+            try await self.change { qattah in
+                guard qattah.status == .open else { throw QattahPaymentError.closed }
+                _ = try qattah.choose(choice, by: me)
+            }
+            saved = true
+        }
+        if saved {
+            draft = [:]
+            confirmedFloor = choice
+        }
+        return saved
+    }
+
+    /// Called when I confirm my items (before paying, or for the host when they are saved).
+    func lockChoice() { confirmedFloor = myChoice }
+
+    /// The least and most I can choose. Nobody, the host included, can take back items they
+    /// confirmed: what is saved (also after leaving and coming back) is the least.
     func range(of item: ReceiptItem) -> ClosedRange<Int> {
         guard let qattah else { return 0...0 }
         let most = qattah.partsLeft(of: item, besides: uid)
-        return min(isHost ? 0 : qattah.parts(of: item, by: uid), most)...most
+        let least = max(qattah.parts(of: item, by: uid), confirmedFloor[item.id] ?? 0)
+        return min(least, most)...most
     }
 
     /// My choice for this item. Always within what's still free, even if someone else took
@@ -640,7 +680,10 @@ final class QattahDetailViewModel {
             }
             saved = true
         }
-        if saved { draft = [:] }
+        if saved {
+            draft = [:]
+            confirmedFloor = choice
+        }
         return saved
     }
 

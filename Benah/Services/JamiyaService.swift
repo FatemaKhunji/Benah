@@ -20,6 +20,7 @@ enum JamiyaError: LocalizedError, Equatable {
     case tooFewPlaces(Int)
     case notInvited, turnChangeClosed, chooseTurnFirst, swapConflict
     case proofNeeded, paymentWaiting, debtBlocksEarlierTurn, joinFirst
+    case payOwnFirst, detailsLocked
 
     var errorDescription: String? {
         switch self {
@@ -42,6 +43,8 @@ enum JamiyaError: LocalizedError, Equatable {
         case .proofNeeded: "Add the reference number and a screenshot"
         case .paymentWaiting: "A payment for this is already waiting for an answer"
         case .joinFirst: "Join this Jam'iya first, then you can add people"
+        case .payOwnFirst: "Pay your own share first, then you can cover others"
+        case .detailsLocked: "The details can't change once someone else is invited or in"
         case .debtBlocksEarlierTurn: "Someone who still owes money can't move to an earlier turn"
         }
     }
@@ -277,38 +280,34 @@ struct JamiyaService {
 
     // MARK: - J3 · Host edits before the start
 
-    /// The host can change any detail until the Jam'iya starts.
+    /// The host can change any detail while nobody else is invited or in. After that only the start date,
+    /// once that day is over and the Jam'iya didn't start.
     func updateDetails(_ jamiyaId: String, name: String, description: String,
                        memberCount: Int, monthly: Money, startDate: Date) async throws {
         let myId = me.id
-        let changedTerms = Captured(false)
-        let lostTurns = Captured<[String: Int]>([:])
+        let before = Captured<Date?>(nil)
         let jamiya = try await change(jamiyaId) { jamiya in
             guard jamiya.hostId == myId else { throw JamiyaError.notHost }
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
+            before.value = jamiya.startDate
+            guard jamiya.canEditDetails else {
+                guard jamiya.canMoveStartDate(), jamiya.name == name, jamiya.description == description,
+                      jamiya.memberCount == memberCount, jamiya.monthlyContribution == monthly else { throw JamiyaError.detailsLocked }
+                jamiya.startDate = startDate
+                return
+            }
             guard memberCount >= jamiya.minimumMemberCount else { throw JamiyaError.tooFewPlaces(jamiya.minimumMemberCount) }
-            // Fewer places: turns that no longer exist are cleared, so those members pick again.
-            lostTurns.value = jamiya.turns.filter { $0.value > memberCount }
-            for uid in lostTurns.value.keys { jamiya.turns[uid] = nil }
-            changedTerms.value = jamiya.monthlyContribution != monthly || jamiya.memberCount != memberCount
-                || jamiya.startDate != startDate
+            // Fewer places: my own turn is cleared if it no longer exists, so I pick again.
+            jamiya.turns = jamiya.turns.filter { $0.value <= memberCount }
             jamiya.startDate = startDate
             jamiya.name = name
             jamiya.description = description
             jamiya.memberCount = memberCount
             jamiya.monthlyContribution = monthly
         }
-        if changedTerms.value {
-            await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) was updated",
-                         body: "Now \(monthly.formatted()) a month · \(memberCount) members · starts \(startDate.benahDay).",
-                         jamiya: jamiya)
-        }
-        let others = lostTurns.value.filter { $0.key != myId }
-        for (uid, turn) in others {
-            await notify([uid], kind: .general, title: "Pick a new turn in \(jamiya.name)",
-                         body: "It now has \(memberCount) members, so round \(turn) is gone. Choose a new turn.",
-                         jamiya: jamiya)
-        }
+        guard before.value != startDate else { return }
+        await notify(jamiya.memberIds, kind: .general, title: "\(jamiya.name) has a new start date",
+                     body: "It now starts \(startDate.benahDay).", jamiya: jamiya, event: .startDateChanged)
     }
 
     /// Host removes someone (joined or invited) before the start.
@@ -319,7 +318,7 @@ struct JamiyaService {
         guard before.hostId == myId, userId != myId else { throw JamiyaError.notHost }
         guard before.status == .waiting else { throw JamiyaError.alreadyStarted }
         await notify([userId], kind: .general, title: "You were removed from \(before.name)",
-                     body: "\(me.fullName) removed you before it started.", jamiya: before)
+                     body: "\(me.fullName) removed you before it started.", jamiya: before, event: .removed)
         _ = try await change(jamiyaId) { jamiya in
             guard jamiya.hostId == myId, userId != myId else { throw JamiyaError.notHost }
             guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
@@ -334,9 +333,10 @@ struct JamiyaService {
         let jamiya = try await latest(jamiyaId)
         guard jamiya.hostId == me.id else { throw JamiyaError.notHost }
         guard jamiya.status == .waiting else { throw JamiyaError.alreadyStarted }
+        try await GroupHold.ensureCanDelete(jamiyaId, store: store)   // open report (30 Dec, Sarah)
         await notify(jamiya.memberIds, kind: .general, title: "\(me.fullName) cancelled \(jamiya.name)",
                      body: "The Jam'iya with a monthly contribution of \(jamiya.monthlyContribution.formatted()) was cancelled. Contact \(me.firstName) for details.",
-                     jamiya: jamiya)
+                     jamiya: jamiya, event: .cancelled)
         try await store.delete(at: path(jamiyaId))
         try? await store.delete(at: FirestorePath.joinCode(Self.normalised(jamiya.joinCode)))
     }
@@ -357,7 +357,8 @@ struct JamiyaService {
         }
         await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
                      body: jamiya.needsNewStartDate ? Self.newDateNeeded
-                        : "\(jamiya.joinedIds.count) of \(jamiya.memberCount) members have joined.", jamiya: jamiya)
+                        : "\(jamiya.joinedIds.count) of \(jamiya.memberCount) members have joined.", jamiya: jamiya,
+                     event: .memberJoined)
     }
 
     func declineInvitation(_ jamiyaId: String) async throws {
@@ -365,7 +366,8 @@ struct JamiyaService {
         // Told first, while I'm still in it (the rules only allow notifications in a group).
         let before = try await latest(jamiyaId)
         await notify([before.hostId], kind: .invitationDeclined,
-                     title: "\(me.fullName) declined your invitation", body: before.name, jamiya: before)
+                     title: "\(me.fullName) declined your invitation", body: before.name, jamiya: before,
+                     event: .invitationDeclined)
         _ = try await change(jamiyaId) { jamiya in
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
             jamiya.memberIds.removeAll { $0 == myId }
@@ -404,7 +406,7 @@ struct JamiyaService {
         await notify([jamiya.hostId], kind: .general, title: "\(me.fullName) joined \(jamiya.name)",
                      body: jamiya.needsNewStartDate ? Self.newDateNeeded
                         : "They used your join code. \(jamiya.joinedIds.count) of \(jamiya.memberCount) members are in.",
-                     jamiya: jamiya)
+                     jamiya: jamiya, event: .memberJoined)
     }
 
     // MARK: - J4 · Turns & start
@@ -478,7 +480,7 @@ struct JamiyaService {
         let before = try await latest(jamiyaId)
         guard before.status == .waiting, before.hostId != myId else { return }
         await notify([before.hostId], kind: .general, title: "\(me.fullName) left \(before.name)",
-                     body: "Their place and turn are free again.", jamiya: before)
+                     body: "Their place and turn are free again.", jamiya: before, event: .memberLeft)
         do {
             _ = try await change(jamiyaId) { jamiya in
                 guard jamiya.status == .waiting, jamiya.hostId != myId else { throw Skip() }

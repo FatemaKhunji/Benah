@@ -13,6 +13,8 @@ enum ReportReason {
     // About the group itself
     static let fakeGroup = "Fake or scam group"
     // Everything else
+    /// No longer offered (30 Dec, Sarah): Benah has no chat, so an admin can't check it.
+    /// Kept so older reports still show and sort correctly.
     static let behaviour = "A member is behaving badly"
     static let wrongInfo = "Wrong information in the group"
     static let other = "Something else"
@@ -24,7 +26,7 @@ enum ReportReason {
     static let legacyPayment = "A payment problem"
 
     static let payment = [paidNotConfirmed, notPaying, wrongAmount, fakeProof]
-    static let general = [behaviour, wrongInfo, other]
+    static let general = [wrongInfo, other]
 
     /// What "Report a problem" offers: a Lammah has no money in it.
     static func choices(for module: Module?) -> [String] {
@@ -52,8 +54,10 @@ enum ReportReason {
     static func groupReasons(hasMoney: Bool) -> [String] {
         hasMoney ? [fakeGroup, wrongAmount, wrongInfo, other] : [fakeGroup, wrongInfo, other]
     }
+    /// Only what an admin can check in Benah (30 Dec, Sarah): the payments, or the member
+    /// explains in "Something else".
     static func personReasons(hasMoney: Bool) -> [String] {
-        hasMoney ? [fakeProof, notPaying, behaviour, other] : [behaviour, other]
+        hasMoney ? [fakeProof, notPaying, other] : [other]
     }
 
     static func isPayment(_ reason: String) -> Bool {

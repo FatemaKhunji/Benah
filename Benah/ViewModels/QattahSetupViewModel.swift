@@ -499,7 +499,18 @@ final class QattahSetupViewModel {
             if let me = session.currentUser {   // Manage → Emergency controls (task X5)
                 try await PauseCheck.ensureAllowed(.qattah, .create, me: me, store: session.store)
             }
-            try await session.store.create(qattah, at: "\(FirestorePath.qattahs)/\(qattah.id)")
+            let path = "\(FirestorePath.qattahs)/\(qattah.id)"
+            if qattah.supportsJoinCode {
+                let code = QattahInvitationService.makeJoinCode()
+                qattah.joinCode = code
+                // Both or neither, so a shown code always works.
+                try await session.store.writeTogether([
+                    BatchWrite(path: path, value: qattah),
+                    QattahInvitationService.lookup(for: code, qattahId: qattah.id, hostId: uid),
+                ])
+            } else {
+                try await session.store.create(qattah, at: path)
+            }
             let hostName = session.currentUser?.fullName ?? "Someone"
             let body: String = switch savedKind {
             case .equal, .custom: "Your share is ready to pay."

@@ -22,15 +22,32 @@ final class JamiyaCardTests: XCTestCase {
     /// Someone invited holds a place, but hasn't joined.
     func testOpenPlacesAreTheOnesWithNobodyInThem() {
         var j = jamiya(.waiting, joined: 1)
-        XCTAssertEqual(j.placesText, "2 open places")
+        XCTAssertEqual(j.openPlaces, 2)
         j.memberIds = ["ali", "sara"]
         j.invitedIds = ["sara"]
-        XCTAssertEqual(j.placesText, "1 open place")
+        XCTAssertEqual(j.openPlaces, 1)
         XCTAssertEqual(j.joinedIds, ["ali"])
         j.memberIds = ["ali", "sara", "huda"]
-        XCTAssertEqual(j.placesText, "All places filled")
-        j.invitedIds = []
-        XCTAssertEqual(j.placesText, "Everyone's in")
+        XCTAssertEqual(j.openPlaces, 0)
+    }
+
+    func testAWaitingCardSaysFromWhenToWhen() throws {
+        func day(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(BenahTime.calendar.date(from: DateComponents(year: year, month: month, day: day)))
+        }
+        var j = jamiya(.waiting)
+        j.memberCount = 8
+        j.startDate = try day(2026, 12, 31)
+        XCTAssertEqual(j.runsText(now: try day(2026, 12, 1)), "31 Dec to 31 Jul")
+        XCTAssertEqual(j.runsText(now: try day(2026, 12, 31)), "31 Dec to 31 Jul", "still today")
+        XCTAssertEqual(j.runsText(now: try day(2027, 1, 1)), "Waiting to start")
+        XCTAssertEqual(j.turnMonth(8), "Jul")
+        j.memberCount = 14
+        XCTAssertEqual(j.runsText(now: try day(2026, 12, 1)), "31 Dec 2026 to 31 Jan 2028")
+        XCTAssertEqual(j.turnMonth(8), "Jul 2027")
+        j.startDate = nil
+        XCTAssertEqual(j.runsText(), "No start date yet")
+        XCTAssertEqual(j.turnMonth(8), "Round 8")
     }
 
     // MARK: - Status, groups and filters
@@ -61,6 +78,7 @@ final class JamiyaCardTests: XCTestCase {
     }
 
     /// Every card on the tab is in a filter besides All; what's in Completed is in none.
+    /// Only under All: a finished one where I just wait for someone to confirm my payment.
     func testNoCardIsLeftOutOfTheFilters() {
         var soon = jamiya(.active), running = jamiya(.active)
         soon.startDate = .now.addingTimeInterval(3 * 86_400)
@@ -71,7 +89,8 @@ final class JamiyaCardTests: XCTestCase {
                    finished { $0["1-sara"] = nil }, finished { $0["1-sara"]!.status = .sent }]
         for (place, j) in all.enumerated() {
             for uid in j.memberIds {
-                XCTAssertEqual(filters(j, uid).isEmpty, j.isPutAway(for: uid), "\(uid), number \(place)")
+                let onlyWaits = place == 7 && uid == "sara"
+                XCTAssertEqual(filters(j, uid).isEmpty, j.isPutAway(for: uid) || onlyWaits, "\(uid), number \(place)")
             }
         }
     }
@@ -183,8 +202,8 @@ final class JamiyaCardTests: XCTestCase {
         let j = finished { $0["1-sara"] = nil }
         XCTAssertEqual(j.cardStatus(for: "sara"), .init(text: "Owe BHD 50", tone: .red))
         XCTAssertEqual(j.cardStatus(for: "ali"), .init(text: "Owed BHD 50"))
-        XCTAssertEqual(filters(j, "sara"), [.needsAction, .inProgress])
-        XCTAssertEqual(filters(j, "ali"), [.needsAction, .inProgress], "Sara still owes Ali")
+        XCTAssertEqual(filters(j, "sara"), [.needsAction], "its rounds are over: not in progress")
+        XCTAssertEqual(filters(j, "ali"), [.needsAction], "Sara still owes Ali")
         XCTAssertFalse(j.isPutAway(for: "sara"))
         XCTAssertFalse(j.isPutAway(for: "ali"))
         XCTAssertTrue(j.isPutAway(for: "huda"), "nothing to do with Huda")
@@ -197,8 +216,8 @@ final class JamiyaCardTests: XCTestCase {
         XCTAssertFalse(j.isPutAway(for: "ali"))
         XCTAssertFalse(j.isPutAway(for: "sara"))
         XCTAssertTrue(j.isPutAway(for: "huda"))
-        XCTAssertEqual(filters(j, "ali"), [.needsAction, .inProgress])
-        XCTAssertEqual(filters(j, "sara"), [.inProgress])
+        XCTAssertEqual(filters(j, "ali"), [.needsAction])
+        XCTAssertEqual(filters(j, "sara"), [])
     }
 
     // MARK: - The order of the cards
@@ -233,7 +252,7 @@ final class JamiyaCardTests: XCTestCase {
         XCTAssertEqual(j.myAction("ali"), .owe(Money(dinars: 50)))
         XCTAssertEqual(j.cardStatus(for: "ali"), .init(text: "Owe BHD 50", tone: .red))
         XCTAssertEqual(j.myAction("ali")?.line, "You owe BHD 50")
-        XCTAssertEqual(filters(j, "ali"), [.needsAction, .inProgress])
+        XCTAssertEqual(filters(j, "ali"), [.needsAction])
     }
 
     func testCompletedCardSaysWhenItRan() throws {

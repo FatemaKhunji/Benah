@@ -19,7 +19,11 @@ struct MyQuestionsView: View {
         ScrollView {
             VStack(spacing: Space.s12) {
                 if isLoading && questions.isEmpty {
-                    ProgressView().padding(.top, Space.s24)
+                    ForEach(0..<3, id: \.self) { _ in
+                        SkeletonBlock(height: 96, cornerRadius: Radius.lg)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Loading")
                 } else if failed {
                     note("Couldn't load your questions. Pull down to try again.")
                 } else if questions.isEmpty {

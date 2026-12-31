@@ -1,9 +1,9 @@
 // EarlierRoundsView.swift
 // Task: J7 · Active round & reminders
 //
-// What is still open from earlier rounds and needs, or allows, something from me: a payment to
-// check, a debt of mine, or one between two others that I can cover. One quiet row in the
-// Jam'iya opens that round, or the list of rounds when there are several.
+// The rounds that are over: "Round 2 of 6" on the Jam'iya's card opens the list of all of them.
+// When one of them needs me (a payment to check, or a debt of mine), a quiet row says so and opens
+// that round, or the list when there are several.
 // What others owe me is in Profile → Money owed.
 
 import SwiftUI
@@ -18,9 +18,8 @@ struct EarlierRoundsRow: View {
         case .toCheck(let count): ("\(count) to check", Color.benah.textSecondary)
         case .iOwe(let people):
             (people.count == 1 ? "You owe \(MemberNames.shared.firstName(people[0]))" : "You owe \(people.count) people", Color.benah.danger)
-        case .sent: ("Sent", Color.benah.textSecondary)
-        case .stillOwed(let count): ("\(count) still owed", Color.benah.textSecondary)
-        case nil: nil
+        // Nothing for me to do: it's in the list behind the card's round.
+        case .sent, .stillOwed, nil: nil
         }
     }
 
@@ -82,21 +81,19 @@ struct QuietRow: View {
     }
 }
 
-/// Several rounds need me: one row each. A round that gets settled stays in the list, as Settled.
+/// Every round that is over, newest first. A round that gets settled stays in the list, as Settled.
 struct EarlierRoundsView: View {
     @State private var jamiya: Jamiya
     @State private var openRound: Int?
-    /// As they were when the page opened.
-    @State private var rounds: [Int]
     let myId: String
 
     init(jamiya: Jamiya, myId: String) {
         _jamiya = State(initialValue: jamiya)
-        _rounds = State(initialValue: jamiya.earlierRounds(for: myId).rounds)
         self.myId = myId
     }
 
     var body: some View {
+        let rounds = jamiya.roundsOver
         ScrollView {
             VStack(spacing: Space.s16) {
                 ForEach(rounds, id: \.self) { round in

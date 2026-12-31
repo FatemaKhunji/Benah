@@ -13,20 +13,24 @@ struct QattahEditPeopleSheet: View {
     @State private var viewModel: QattahSetupViewModel
     @State private var search = ContactSearch()
     @State private var confirmRemoving = false
+    /// Who was in it when this opened. Someone who joins with the code meanwhile isn't
+    /// on this list, so they must not count as removed.
+    @State private var known: [String]
 
     init(detail: QattahDetailViewModel, qattah: Qattah) {
         self.detail = detail
         self.qattah = qattah
         _viewModel = State(initialValue: QattahSetupViewModel(editing: qattah, session: detail.session))
+        _known = State(initialValue: qattah.currentIds)
     }
 
     private var hasChanges: Bool {
-        viewModel.selectedIds != Set(qattah.currentIds.filter { $0 != qattah.hostId })
+        viewModel.selectedIds != Set(known.filter { $0 != qattah.hostId })
     }
 
     /// In it now, and taken out here.
     private var removedIds: [String] {
-        qattah.currentIds.filter { $0 != qattah.hostId && !viewModel.selectedIds.contains($0) }
+        known.filter { $0 != qattah.hostId && !viewModel.selectedIds.contains($0) }
     }
 
     var body: some View {
@@ -98,7 +102,7 @@ struct QattahEditPeopleSheet: View {
         Task {
             // The order on screen (A–Z), without the host.
             let others = viewModel.participantIds.filter { $0 != qattah.hostId }
-            if await detail.setPeople(others, shares: qattah.kind == .custom ? viewModel.customShares : nil) {
+            if await detail.setPeople(others, shares: qattah.kind == .custom ? viewModel.customShares : nil, known: known) {
                 dismiss()
                 toasts.showPeopleChange(detail, "People updated")
             }

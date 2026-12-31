@@ -80,7 +80,7 @@ struct SavedGroupFace: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            AvatarView(initials: group.name.initials, size: .large, strong: true)
+            AvatarView(initials: group.name.initials, size: .large)
             Text(group.name)
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
@@ -144,7 +144,7 @@ struct ActivityRow: View {
                     // Just the name. The section already says the status (In progress,
                     // Completed); only something waiting for me keeps its badge ("Pay now").
                     if activity.needsAction {
-                        StatusBadge(activity.badge, tone: activity.badgeTone, strong: true)
+                        StatusBadge(activity.badge, tone: activity.badgeTone)
                             .fixedSize()
                             .padding(.top, 2)
                     }

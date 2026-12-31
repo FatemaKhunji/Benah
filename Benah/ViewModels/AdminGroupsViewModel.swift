@@ -116,9 +116,8 @@ final class AdminGroupDetailViewModel {
         case .jamiya(let j):
             var parts: [String] = []
             if isHost { parts.append("Host") }
-            if (j.invitedIds ?? []).contains(userId) { parts.append("Invited") }
             if let turn = j.turns[userId] { parts.append("Round \(turn)") }
-            if j.status == .active { parts.append(j.isReceiving(userId) ? "Receiving this round" : j.hasPaid(userId) ? "Paid this round" : "Unpaid this round") }
+            // (Paid / Unpaid / Receiving is the badge beside it.)
             return parts.isEmpty ? "Member" : parts.joined(separator: " · ")
         case .lammah(let l):
             if isHost { return "Host" }
@@ -126,8 +125,27 @@ final class AdminGroupDetailViewModel {
         case .qattah(let q):
             let paid = q.paid[userId] ?? .zero
             let share = q.shares[userId]
-            let money = share.map { "\(paid.formatted()) of \($0.formatted()) paid" } ?? "\(paid.formatted()) paid"
+            // Like the members' own list: "Share BHD 177.500" (the badge says paid or not).
+            let money = share.map { "Share \($0.formatted())" } ?? "\(paid.formatted()) given"
             return isHost ? "Host · \(money)" : money
+        }
+    }
+
+    /// The same badge members see on their list (30 Dec, Sarah): Paid / Sent / Unpaid,
+    /// Receiving, Invited, Going.
+    nonisolated static func memberBadge(_ userId: String, in group: AdminGroup) -> (text: String, tone: BadgeTone)? {
+        switch group.source {
+        case .jamiya(let j):
+            if (j.invitedIds ?? []).contains(userId) { return ("Invited", .neutral) }
+            guard j.status == .active else { return nil }
+            if j.isReceiving(userId) { return ("Receiving", .brand) }
+            return j.hasPaid(userId) ? ("Paid", .success) : ("Unpaid", .warning)
+        case .lammah(let l):
+            return l.invitedIds.contains(userId) ? ("Invited", .neutral) : ("Going", .success)
+        case .qattah(let q):
+            if q.hasPaid(userId) { return ("Paid", .success) }
+            if q.waitingPayment(of: userId) != nil { return ("Sent", .info) }
+            return q.shares[userId] == nil ? nil : ("Unpaid", .warning)
         }
     }
 }

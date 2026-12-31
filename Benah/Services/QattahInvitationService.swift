@@ -1,6 +1,7 @@
 // QattahInvitationService.swift
 // Answering an invitation to a collection, and leaving one. Works like Lammah's and Jam'iya's:
 // the host is told either way, and a restricted account can only decline.
+// Joining with a code is in QattahInvitationService+JoinCode.swift.
 
 import Foundation
 
@@ -8,8 +9,8 @@ import Foundation
 struct QattahInvitationService {
     let session: AppSession
 
-    private var store: DataStore { session.store }
-    private func path(_ id: String) -> String { "\(FirestorePath.qattahs)/\(id)" }
+    var store: DataStore { session.store }
+    func path(_ id: String) -> String { "\(FirestorePath.qattahs)/\(id)" }
 
     func accept(_ qattahId: String) async throws {
         guard let me = session.currentUser else { throw DataStoreError.notFound }

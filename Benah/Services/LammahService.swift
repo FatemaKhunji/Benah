@@ -144,6 +144,7 @@ struct LammahService {
     func delete(_ lammahId: String) async throws {
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
+        try await GroupHold.ensureCanDelete(lammahId, store: store)   // open report (30 Dec, Sarah)
         // People who haven't accepted the invitation aren't told.
         let others = lammah.memberIds.filter { $0 != me.id }
         // A failed notification never stops the delete, so errors are ignored.

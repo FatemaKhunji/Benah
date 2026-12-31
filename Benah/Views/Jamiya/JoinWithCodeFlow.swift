@@ -6,10 +6,11 @@
 //
 // Jam'iya: enter code → preview → agree to the rules (the first time) → the Jam'iya opens.
 // Lammah: enter code → preview → you're in → "Open".
+// Qattah: enter code → preview → the Qattah opens (collections and pick-your-items receipts;
+//         see QattahJoining.swift).
 // No host approval: sharing the code is the host's approval.
-// Opened from the + menu in the Jam'iya and Lammah tabs. Any code works in either:
+// Opened from the + menu in the three tabs. Any code works in each of them:
 // the code says which module it belongs to, and the group opens in that tab.
-// Qattah has no join codes.
 
 import SwiftUI
 
@@ -26,7 +27,7 @@ struct JoinWithCodeFlow: View {
     @State private var code = ""
     @State private var codeError: String?
     /// What the code belongs to.
-    enum Found { case jamiya(Jamiya), lammah(Lammah) }
+    enum Found { case jamiya(Jamiya), lammah(Lammah), qattah(Qattah) }
     @State private var found: Found?
     @State private var isWorking = false
     @State private var sendError: String?
@@ -40,6 +41,8 @@ struct JoinWithCodeFlow: View {
     private var lammahService: LammahService? {
         session.currentUser.map { LammahService(store: session.store, me: $0) }
     }
+
+    private var qattahService: QattahInvitationService { QattahInvitationService(session: session) }
 
     var body: some View {
         // One full-height sheet for every step: it slides up once and stays put, so the
@@ -64,6 +67,7 @@ struct JoinWithCodeFlow: View {
                         switch found {
                         case .jamiya(let jamiya): preview(jamiya)
                         case .lammah(let lammah): preview(lammah)
+                        case .qattah(let qattah): preview(qattah)
                         case nil: EmptyView()
                         }
                     case .sent: sentView
@@ -99,7 +103,7 @@ struct JoinWithCodeFlow: View {
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("Ask the host for their code. It works for a Jam'iya or a Lammah.")
+            Text("Ask the host for their code. It works for a Jam'iya, a Lammah or a Qattah.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             TextField("", text: $code)
@@ -243,6 +247,67 @@ struct JoinWithCodeFlow: View {
         }
     }
 
+    // MARK: - Qattah preview
+
+    private func preview(_ qattah: Qattah) -> some View {
+        let hostName = names.name(qattah.hostId)
+
+        return VStack(alignment: .leading, spacing: Space.s16) {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: hostName.initials)
+                    Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
+                }
+                Text(qattah.title).benahFont(.title1).foregroundStyle(Color.benah.qattah)
+            }
+            .padding(Space.s16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.benah.qattahTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+
+            VStack(spacing: Space.s12) {
+                InfoRow(label: "Type", value: qattah.kind.title)
+                switch qattah.kind {
+                case .target:
+                    InfoRow(label: "Target", value: (qattah.target ?? .zero).formatted())
+                case .flexible:
+                    InfoRow(label: "Amount", value: "Any you like")
+                case .itemised:
+                    InfoRow(label: "Receipt total", value: qattah.billTotal.formatted())
+                    InfoRow(label: "Items left to choose", value: "\(qattah.itemsLeft.count) of \(qattah.items.count)")
+                case .equal, .custom:
+                    InfoRow(label: "Total", value: qattah.total.formatted())
+                }
+                InfoRow(label: "People in", value: "\(qattah.joinedIds.count)")
+            }
+            .benahCard()
+
+            switch qattahProblem(qattah) {
+            case .alreadyIn:
+                NoticeCard(icon: .info, title: "You're already in \(qattah.title)", tone: .info)
+            case .closed:
+                NoticeCard(icon: .alert, title: "This Qattah has closed",
+                           message: "Nobody new can join.", tone: .warning)
+            case .full:
+                NoticeCard(icon: .alert, title: "This Qattah is full",
+                           message: "It has \(Qattah.maximumPeople) people already.", tone: .warning)
+            case .notSupported:
+                NoticeCard(icon: .alert, title: "This Qattah can't be joined with a code",
+                           message: "Ask \(hostName) to add you.", tone: .warning)
+            case nil:
+                NoticeCard(icon: .info, title: "You'll join straight away",
+                           message: qattah.isCollection ? "Giving is voluntary." : "Then choose what you had and pay for it.",
+                           tone: .info)
+            }
+            if let sendError {
+                Text(sendError).benahFont(.caption).foregroundStyle(Color.benah.danger)
+            }
+        }
+    }
+
+    private func qattahProblem(_ qattah: Qattah) -> Qattah.JoinError? {
+        qattah.joinProblem(session.currentUser?.id ?? "")
+    }
+
     @ViewBuilder
     private var bottomBar: some View {
         BottomActionBar {
@@ -284,6 +349,8 @@ struct JoinWithCodeFlow: View {
             return jamiya.status == .waiting && !jamiya.isFull && !jamiya.memberIds.contains(myId)
         case .lammah(let lammah):
             return lammah.stage != .completed && !alreadyIn
+        case .qattah(let qattah):
+            return qattahProblem(qattah) == nil
         case nil:
             return false
         }
@@ -294,6 +361,7 @@ struct JoinWithCodeFlow: View {
         switch found {
         case .jamiya(let jamiya): return jamiya.memberIds.contains(myId)
         case .lammah(let lammah): return lammah.participantIds.contains(myId) && !lammah.invitedIds.contains(myId)
+        case .qattah(let qattah): return qattahProblem(qattah) == .alreadyIn
         case nil: return false
         }
     }
@@ -305,6 +373,7 @@ struct JoinWithCodeFlow: View {
         switch found {
         case .jamiya(let jamiya): router.pendingJamiyaId = jamiya.id
         case .lammah(let lammah): router.pendingLammahId = lammah.id
+        case .qattah(let qattah): router.pendingQattahId = qattah.id
         case nil: break
         }
     }
@@ -327,9 +396,14 @@ struct JoinWithCodeFlow: View {
             } else if let lammah = try await lammahService.find(code: code) {
                 await names.load([lammah.hostId], from: session.store)
                 show(.lammah(lammah))
+            } else if let qattah = try await qattahService.find(code: code) {
+                await names.load([qattah.hostId], from: session.store)
+                show(.qattah(qattah))
             } else {
                 codeError = "No group found with this code."
             }
+        } catch let error as Qattah.JoinError {
+            codeError = error.localizedDescription // it has closed
         } catch {
             codeError = "Couldn't check the code."
         }
@@ -354,11 +428,16 @@ struct JoinWithCodeFlow: View {
             case .lammah(let lammah):
                 guard let lammahService else { return }
                 try await lammahService.joinWithCode(lammah.id)
+            case .qattah(let qattah):
+                try await qattahService.joinWithCode(qattah.id)
             }
             Task { await askForNotificationsAtMeaningfulMoment(session) }
             switch found {
             case .jamiya(let jamiya):
                 toasts.show("You've joined \(jamiya.name).", tone: .success, reduceMotion: reduceMotion)
+                openFound()
+            case .qattah(let qattah):
+                toasts.show("You've joined \(qattah.title).", tone: .success, reduceMotion: reduceMotion)
                 openFound()
             case .lammah:
                 stage = .sent

@@ -55,6 +55,8 @@ struct AdminGroupDetailView: View {
         .benahScreenBackground()
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
+        // Room under the round back button (30 Dec, Sarah).
+        .contentMargins(.top, Space.s16, for: .scrollContent)
         .navigationTitle("")   // the header card shows which group, like the member pages
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.reload() }
@@ -104,9 +106,9 @@ struct AdminGroupDetailView: View {
         Section {
             HStack(spacing: Space.s12) {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(current.module.tint)
+                    .fill(current.module.homeTint)
                     .frame(width: 52, height: 52)
-                    .overlay { BenahIconView(current.module.icon, size: 24).foregroundStyle(current.module.color) }
+                    .overlay { BenahIconView(current.module.icon, size: 24).foregroundStyle(current.module.homeText) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(current.name)
                         .benahFont(.title3)
@@ -130,7 +132,7 @@ struct AdminGroupDetailView: View {
                       spacing: Space.s12) {
                 ForEach(detailTiles, id: \.label) { tile in
                     AdminInfoTile(icon: tile.icon, label: tile.label, value: tile.value,
-                                  color: tile.color ?? current.module.color, tint: tile.tint ?? current.module.tint)
+                                  color: tile.color ?? current.module.homeText, tint: tile.tint ?? current.module.homeTint)
                 }
             }
             .adminCardRow()
@@ -190,6 +192,10 @@ struct AdminGroupDetailView: View {
                         Text(AdminGroupDetailViewModel.memberDetail(userId, in: current))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Spacer(minLength: Space.s8)
+                    if let badge = AdminGroupDetailViewModel.memberBadge(userId, in: current) {
+                        StatusBadge(badge.text, tone: badge.tone)
                     }
                 }
                 .accessibilityElement(children: .combine)

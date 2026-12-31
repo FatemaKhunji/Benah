@@ -52,6 +52,7 @@ struct QattahReviewSheet: View {
                 }
                 .padding(Space.s20)
             }
+            .setsSheetHeight()
             .benahScreenBackground()
             .navigationTitle("Review")
             .navigationBarTitleDisplayMode(.inline)
@@ -75,5 +76,6 @@ struct QattahReviewSheet: View {
                 Text(viewModel.errorMessage ?? "")
             }
         }
+        .fittedSheet()
     }
 }

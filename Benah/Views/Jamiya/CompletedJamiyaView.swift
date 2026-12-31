@@ -30,7 +30,15 @@ struct CompletedJamiyaView: View {
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
         }
-        .toolbar { JamiyaBarTitle(jamiya: jamiya, myId: myId) }
+        .toolbar {
+            JamiyaBarTitle(jamiya: jamiya, myId: myId)
+            // A finished Jam'iya can still have money owed, so Report a problem stays here
+            // (30 Dec, Sarah).
+            ToolbarItem(placement: .topBarTrailing) {
+                GroupMenu(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
+                          showsJamiyaRules: true, memberIds: jamiya.memberIds)
+            }
+        }
         .fullScreenCover(isPresented: $showCreate) {
             CreateJamiyaFlow()
         }
@@ -51,19 +59,9 @@ struct CompletedJamiyaView: View {
 
     @ViewBuilder private func belowCard(_ state: Jamiya.FinishedState) -> some View {
         switch state {
-        case .everyonePaid, .allSettled: yourPayout
-        case .unanswered:
-            // The round below says "To check" or "Sent", and opens it.
-            VStack(spacing: Space.s12) {
-                InfoRow(label: "Total paid out", value: jamiya.totalPaidOut().formatted())
-                yourPayoutRow
-            }
-            .benahCard()
-        case .myMoneyOwed, .owedBetweenOthers:
-            // The card above has the first of these amounts.
-            let owed = [jamiya].moneyOwed(for: myId)
-            debts("You owe", owed.iOwe)
-            debts(owed.iOwe.isEmpty ? "You're owed" : "You're owed \(owed.totalOwedToMe.formatted())", owed.owedToMe)
+        // Not confirmed yet: the round below says "To check" or "Sent", and opens it.
+        case .everyonePaid, .allSettled, .unanswered: yourPayout
+        case .myMoneyOwed, .owedBetweenOthers: debts
         }
         rounds
         if state != .myMoneyOwed {
@@ -75,14 +73,12 @@ struct CompletedJamiyaView: View {
 
     // MARK: - Money still owed
 
-    @ViewBuilder private func debts(_ title: String, _ items: [JamiyaDebt]) -> some View {
+    /// One row for each debt, what I owe first.
+    @ViewBuilder private var debts: some View {
+        let owed = [jamiya].moneyOwed(for: myId), items = owed.iOwe + owed.owedToMe
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                Text(title).benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(items) { debt in
-                    DebtRow(debt: debt, myId: myId, showsJamiya: false) { open(debt) }
-                }
+                ForEach(items) { debt in DebtSentenceRow(debt: debt, myId: myId) { open(debt) } }
             }
             .benahCard()
         }
@@ -98,12 +94,8 @@ struct CompletedJamiyaView: View {
     }
 
     @ViewBuilder private var yourPayout: some View {
-        if jamiya.turns[myId] != nil { yourPayoutRow.benahCard() }
-    }
-
-    @ViewBuilder private var yourPayoutRow: some View {
         if let turn = jamiya.turns[myId] {
-            InfoRow(label: "Your payout", value: "\(jamiya.paidOut(inRound: turn).formatted()) · round \(turn)")
+            InfoRow(label: "Your payout", value: "\(jamiya.paidOut(inRound: turn).formatted()) · round \(turn)").benahCard()
         }
     }
 
@@ -117,5 +109,42 @@ struct CompletedJamiyaView: View {
             }
         }
         .benahCard()
+    }
+}
+
+/// "You owe Sarah aljannusani", or "Sarah aljannusani owes you", with how much and from which round under it.
+private struct DebtSentenceRow: View {
+    let debt: JamiyaDebt
+    let myId: String
+    let open: () -> Void
+
+    var body: some View {
+        let share = debt.share
+        let iOwe = share.memberId == myId
+        let person = MemberNames.shared.name(iOwe ? share.creditorId : share.memberId)
+        let waiting = share.waitingPayment.map { $0.receiverId == myId ? " ·\u{a0}to\u{a0}check" : " ·\u{a0}sent" } ?? ""
+        let amount = Text(debt.amount.short)
+            .font(BenahTextStyle.captionStrong.font)
+            .foregroundStyle(iOwe ? Color.benah.danger : Color.benah.textPrimary)
+        Button(action: open) {
+            HStack(spacing: Space.s12) {
+                AvatarView(initials: person.initials)
+                VStack(alignment: .leading, spacing: 2) {
+                    WholeWords(text: iOwe ? "You owe \(person)" : "\(person) owes you", style: .bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text("\(amount) · Round \(share.round)\(waiting)")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                RowArrow()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(iOwe ? "You owe \(person)" : "\(person) owes you") \(debt.amount.formatted()), round \(share.round)\(waiting)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens this debt")
     }
 }

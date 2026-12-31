@@ -127,12 +127,14 @@ extension Qattah {
 
     /// Changes who is in it. An equal split is divided again; a custom split needs
     /// everyone's new amount; people added to a collection are invited first.
-    mutating func setPeople(_ others: [String], customShares: [String: Money]? = nil) throws {
+    /// `known`: who the host saw in it. Someone who joined with the code since then stays.
+    mutating func setPeople(_ others: [String], customShares: [String: Money]? = nil, known: [String]? = nil) throws {
         guard !someonePaid else { throw PeopleError.someonePaid }
         guard canEditPeople else { throw PeopleError.notPossible }
         // Those who stay keep their place, new ones come after them.
         // Those who left stay too, for the records.
-        let wanted = Set(others).subtracting([hostId])
+        let justJoined = known.map { seen in currentIds.filter { !seen.contains($0) } } ?? []
+        let wanted = Set(others + justJoined).subtracting([hostId])
         let kept = participantIds.filter { $0 != hostId && (wanted.contains($0) || hasLeft($0)) }
         let added = others.filter { wanted.contains($0) && !kept.contains($0) }
         guard !wanted.isEmpty else { throw PeopleError.tooFew }

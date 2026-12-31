@@ -19,6 +19,7 @@ struct AdminOverviewView: View {
     @Binding var accountsFilter: AccountFilter
     @Binding var reportsTab: ReportTab
     @Binding var reportsKind: ReportKind
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @Environment(AppSession.self) private var session
     @State private var model: AdminOverviewViewModel?
     /// Bumped when Notifications closes, so the bell's number updates.
@@ -71,7 +72,7 @@ struct AdminOverviewView: View {
 
     /// The bell: Notifications, with a red number for what's new since the last look.
     private var bell: some View {
-        let notices = model?.notices(me: me) ?? []
+        let notices = model?.notices(me: me, superAdmin: isSuperAdmin) ?? []
         let unseen = { _ = seenTick; return AdminNeedsYou.unseenCount(notices, seenAt: AdminNoticesSeen.get(me)) }()
         return NavigationLink {
             AdminNotificationsView(notices: notices, reports: model?.reports ?? [])
@@ -102,7 +103,7 @@ struct AdminOverviewView: View {
     /// What to look at now. Each line opens the right place; "Nothing needs you" when empty.
     @ViewBuilder private var needsYouCard: some View {
         let loading = model?.isLoadingReports ?? true
-        let todos = model?.todos(me: me) ?? []
+        let todos = model?.todos(me: me, superAdmin: isSuperAdmin) ?? []
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Needs you")
@@ -148,6 +149,7 @@ struct AdminOverviewView: View {
             case .mine: todoIcon(.user, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .announcement: todoIcon(.message, tint: Color.benah.brandNavyTint, color: Color.benah.brandNavy)
             case .spike: todoIcon(.alert, tint: Color.benah.warningTint, color: Color.benah.warning)
+            case .pauseRequest: todoIcon(.clock, tint: Color.benah.warningTint, color: Color.benah.warning)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(todo.title)
@@ -351,8 +353,8 @@ private struct StatTile: View {
     var module: Module? = nil
     var tone: BadgeTone? = nil
 
-    private var fg: Color { module?.color ?? tone?.foreground ?? Color.benah.brandNavy }
-    private var bg: Color { module?.tint ?? tone?.background ?? Color.benah.brandNavyTint }
+    private var fg: Color { module?.homeText ?? tone?.foreground ?? Color.benah.brandNavy }
+    private var bg: Color { module?.homeTint ?? tone?.background ?? Color.benah.brandNavyTint }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -557,11 +559,11 @@ private struct ReportRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(report.module?.tint ?? Color.benah.dangerTint)
+                .fill(report.module?.homeTint ?? Color.benah.dangerTint)
                 .frame(width: 40, height: 40)
                 .overlay {
                     BenahIconView(report.module?.icon ?? .flag, size: 18)
-                        .foregroundStyle(report.module?.color ?? Color.benah.danger)
+                        .foregroundStyle(report.module?.homeText ?? Color.benah.danger)
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(report.reason)

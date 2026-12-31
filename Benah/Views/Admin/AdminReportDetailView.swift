@@ -21,6 +21,9 @@ struct AdminReportDetailView: View {
     /// The group's review, for "Put the group under review" on a report about the group.
     @State private var review: GroupReview?
     @State private var members: [AppUser] = []
+    /// The person the report is about deleted their account (29 Dec, Sarah): it says so, and
+    /// a warning or restriction can't be chosen.
+    @State private var aboutGone = false
     @State private var aboutId: String?
     /// A report names one person: only they are listed, so others aren't shown next to a
     /// warning they had nothing to do with (29 Dec, Sarah). "Someone else" shows the rest.
@@ -64,13 +67,16 @@ struct AdminReportDetailView: View {
         .benahScreenBackground()
         .adminTabBarRoom()
         .tint(Color.benah.brandNavy)
+        // Room under the round back button, so the top isn't hidden behind it (30 Dec, Sarah).
+        .contentMargins(.top, Space.s16, for: .scrollContent)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadGroup() }
         // The member chose a ready reason: it's already in the note for a warning or restriction.
         .onChange(of: chosen) {
             if chosen != nil, chosen != .noAction, note.isEmpty,
-               AdminNoteTemplates.behaviour.contains(report.details) {
+               (AdminNoteTemplates.forMember(reason: report.reason, module: report.module)
+                + AdminNoteTemplates.behaviour).contains(report.details) {
                 note = report.details
             }
         }
@@ -126,6 +132,7 @@ struct AdminReportDetailView: View {
                              ?? (report.paymentId != nil ? "About a payment" : "About the group"))
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
+                        if aboutGone { StatusBadge("Deleted account", tone: .neutral) }
                     }
                 }
                 Text("\(report.isAsk ? "Asked by" : report.isAppeal ? "Appeal from" : "Reported by") \(report.reporterName) · \(report.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
@@ -143,9 +150,9 @@ struct AdminReportDetailView: View {
                 } label: {
                     HStack(spacing: Space.s12) {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(group.module.tint)
+                            .fill(group.module.homeTint)
                             .frame(width: 36, height: 36)
-                            .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.color) }
+                            .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.homeText) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(group.name)
                                 .benahFont(.bodyMStrong)
@@ -269,6 +276,7 @@ struct AdminReportDetailView: View {
         }
         if report.handlerId != nil, report.handlerId == myId {
             ReportedPaymentSection(report: report, group: $group)
+            ReportedQattahPaymentSection(report: report, group: group)
             if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
         } else if report.handlerId == nil, report.paymentId != nil {
             Text("Take this report to see the payment.").foregroundStyle(Color.benah.textSecondary)
@@ -381,6 +389,7 @@ struct AdminReportDetailView: View {
         Section {
             ForEach([Report.Outcome.noAction, .warning, .restrict], id: \.self) { option in
                 let isOn = option == chosen
+                let blocked = aboutGone && option.needsPerson
                 Button { chosen = option } label: {
                     HStack(alignment: .top, spacing: Space.s12) {
                         RadioMark(isOn: isOn)
@@ -411,11 +420,17 @@ struct AdminReportDetailView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(blocked)
+                .opacity(blocked ? 0.45 : 1)
                 .adminCardRow()
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         } header: {
             Text("What should happen?")
+        } footer: {
+            if aboutGone {
+                Text("\(report.aboutName ?? "This person") deleted their account, so there's nobody to warn or restrict. Close it with No action needed.")
+            }
         }
 
         if chosen?.needsPerson == true {
@@ -444,11 +459,8 @@ struct AdminReportDetailView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(member.id == aboutId ? .isSelected : [])
                     }
-                    if report.aboutUserId != nil, !showsEveryone, members.count > 1 {
-                        Button("Someone else in the group") { showsEveryone = true }
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.brandNavy)
-                    }
+                    // A report about one person stays about that person: no "Someone else"
+                    // (30 Dec, Sarah). A group report lists the members to choose from.
                 }
             } header: {
                 Text("Who is it about?")
@@ -475,10 +487,9 @@ struct AdminReportDetailView: View {
             // group's rules", so the note says what they did. The admin can still edit it.
             if outcome != .noAction {
                 // The same choices the member had for this reason, so they match.
-                let forReason = AdminNoteTemplates.forMember(reason: report.reason)
-                AdminReasonMenu(note: $note,
-                                reasons: forReason.isEmpty || report.reason == ReportReason.other
-                                    ? AdminNoteTemplates.behaviour : forReason)
+                // The same choices the member had for this reason and feature, so they match.
+                let forReason = AdminNoteTemplates.forMember(reason: report.reason, module: report.module)
+                AdminReasonMenu(note: $note, reasons: forReason.isEmpty ? AdminNoteTemplates.behaviour : forReason)
             }
         } header: {
             Text("Note (optional)")
@@ -674,7 +685,13 @@ struct AdminReportDetailView: View {
         let ids = Set((group?.memberIds ?? []) + [report.aboutUserId].compactMap { $0 })
         var found: [AppUser] = []
         for id in ids {
-            if let user = try? await session.store.get(AppUser.self, at: FirestorePath.user(id)) { found.append(user) }
+            do {
+                if let user = try await session.store.get(AppUser.self, at: FirestorePath.user(id)) {
+                    found.append(user)
+                } else if id == report.aboutUserId {
+                    aboutGone = true   // really not there (not just offline)
+                }
+            } catch {}
         }
         members = found.sorted { $0.fullName < $1.fullName }
         if aboutId == nil { aboutId = report.aboutUserId }

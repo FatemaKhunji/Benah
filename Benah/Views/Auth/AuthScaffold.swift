@@ -139,24 +139,6 @@ struct AuthLink: View {
     }
 }
 
-/// The "العربية" link from the Figma nav bar. Arabic is task feature/arabic-rtl.
-struct ArabicLanguageLink: View {
-    @Environment(ToastCenter.self) private var toasts
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button {
-            toasts.show("Arabic is coming soon.", tone: .info, reduceMotion: reduceMotion)
-        } label: {
-            Text("العربية")
-                .benahFont(.arLabel)
-                .foregroundStyle(Color.benah.brandNavy)
-                .frame(minHeight: 44)
-        }
-        .accessibilityLabel("Switch to Arabic")
-    }
-}
-
 /// Account-screen field: a label above a rounded, filled box. On error the box gets a
 /// red outline and the message sits right under it; otherwise an optional helper line.
 /// Used by Log in and every sign-up step so they all look the same.

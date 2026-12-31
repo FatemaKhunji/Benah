@@ -22,9 +22,13 @@ struct AdminNotificationsView: View {
             Section {
                 if notices.contains(where: { $0.date > (seenBefore ?? .distantPast) }) {
                     // Clears the "New" dots now, not only next time (29 Dec, Sarah).
-                    Button("Mark all as read") { seenBefore = .now }
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.brandNavy)
+                    HStack {
+                        Spacer()
+                        Button("Mark all as read") { seenBefore = .now }
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.brandNavy)
+                    }
+                    .listRowBackground(Color.clear)
                 }
                 if notices.isEmpty {
                     Text("Nothing yet. What other admins decided, and pauses or announcements that ended, show here. New reports are in Needs you.")
@@ -34,6 +38,13 @@ struct AdminNotificationsView: View {
                     ForEach(notices) { notice in
                         if let id = notice.reportId, let report = reports.first(where: { $0.id == id }) {
                             NavigationLink { AdminReportDetailView(report: report) } label: { row(notice) }
+                        } else if let module = notice.module {
+                            // Another admin's pause: the super admin can make it longer here.
+                            VStack(alignment: .leading, spacing: Space.s8) {
+                                row(notice)
+                                AdminExtendPauseMenu(module: module, isRequest: notice.asks)
+                                    .padding(.leading, 52)
+                            }
                         } else {
                             row(notice)
                         }
@@ -45,6 +56,8 @@ struct AdminNotificationsView: View {
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()
+        // Room under the round back button, so the top isn't hidden behind it (30 Dec, Sarah).
+        .contentMargins(.top, Space.s16, for: .scrollContent)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -94,6 +107,7 @@ struct AdminNotificationsView: View {
         case .resolved: .check
         case .announcementEnded: .message
         case .pauseEnded: .clock
+        case .pauseByAdmin: .clock
         }
     }
 
@@ -105,6 +119,7 @@ struct AdminNotificationsView: View {
         case .resolved: Color.benah.successTint
         case .announcementEnded: Color.benah.brandNavyTint
         case .pauseEnded: Color.benah.successTint
+        case .pauseByAdmin: Color.benah.warningTint
         }
     }
 
@@ -116,6 +131,76 @@ struct AdminNotificationsView: View {
         case .resolved: Color.benah.success
         case .announcementEnded: Color.benah.brandNavy
         case .pauseEnded: Color.benah.success
+        case .pauseByAdmin: Color.benah.warning
+        }
+    }
+}
+
+/// Super admin: make a pause longer (another admin can only pause for 1 hour and may ask for
+/// more). Face ID, then saved in the action log.
+struct AdminExtendPauseMenu: View {
+    let module: Module
+    var isRequest = false
+    @Environment(AppSession.self) private var session
+    @State private var isWorking = false
+    @State private var result: String?
+    @State private var failed = false
+
+    var body: some View {
+        if let result {
+            Label(result, systemImage: failed ? "exclamationmark.triangle" : "checkmark.circle")
+                .benahFont(.caption)
+                .foregroundStyle(failed ? Color.benah.danger : Color.benah.success)
+        } else {
+            Menu {
+                Section("Make it longer") {
+                    Button("1 day") { Task { await extend(.day) } }
+                    Button("Until I end it") { Task { await extend(.untilEnded) } }
+                }
+                if FeatureFlags.shared.status.pause(module)?.onlyNewAccounts == true {
+                    Section("Who is stopped") {
+                        Button("Everyone, new and old accounts") { Task { await widen() } }
+                    }
+                }
+            } label: {
+                Label(isRequest ? "Answer request" : "Change pause", systemImage: "slider.horizontal.3")
+                    .benahFont(.labelM)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(Color.benah.warning)
+                    .background(Color.benah.warningTint, in: Capsule())
+            }
+            .disabled(isWorking)
+        }
+    }
+
+    private func widen() async {
+        guard let service = session.adminService else { return }
+        guard await AdminService.confirmWithFaceID("Pause \(module.displayName) for everyone") else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.pauseForEveryone(module)
+            failed = false
+            result = "Now paused for everyone"
+        } catch {
+            failed = true
+            result = error.localizedDescription
+        }
+    }
+
+    private func extend(_ length: PauseLength) async {
+        guard let service = session.adminService else { return }
+        guard await AdminService.confirmWithFaceID("Make the \(module.displayName) pause longer") else { return }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            try await service.extendPause(module, length: length)
+            failed = false
+            result = length == .untilEnded ? "Paused until you end it" : "Paused for 1 more day"
+        } catch {
+            failed = true
+            result = error.localizedDescription
         }
     }
 }

@@ -28,6 +28,19 @@ struct DeleteAccountService {
         guard let uid = session.userId else { throw DataStoreError.notFound }
         var reasons: [String] = []
 
+        // 29 Dec (Sarah, agreed with Ghufran): not while restricted, and not while Benah's
+        // team is looking at a report about this account. The member never learns who reported.
+        if let user = session.currentUser, user.isLimited {
+            let until = user.restrictedUntil.map { " until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? ""
+            reasons.append("Your account is restricted\(until). You can delete it once the restriction ends.")
+        }
+        // Not try?: if it can't be checked, the account isn't deleted.
+        let holds = try await store.list(ReportHold.self, in: FirestorePath.reportHolds,
+                                         whereField: "userId", equals: uid)
+        if !holds.isEmpty {
+            reasons.append("Benah's team is looking at something about your account. You can delete it once that's done.")
+        }
+
         let jamiyas = try await store.list(Jamiya.self, in: FirestorePath.jamiyas, whereArray: "memberIds", contains: uid)
         for jamiya in jamiyas where jamiya.status != .completed {
             if jamiya.hostId == uid {
@@ -83,6 +96,8 @@ struct DeleteAccountService {
             try? await store.delete(at: FirestorePath.phoneIndex(digits))
             try? await store.delete(at: FirestorePath.loginEmail(digits))
         }
+        // Only the name and the date stay, for admins, for 30 days (29 Dec, Sarah).
+        try? await store.set(DeletedAccount(id: uid, name: user.fullName), at: FirestorePath.deletedAccount(uid))
         try await store.delete(at: FirestorePath.user(uid))
 
         // 4. The login last, then back to the start of the app.

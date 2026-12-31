@@ -29,6 +29,9 @@ struct EmptyStateView: View {
     let message: LocalizedStringKey
     var primary: Action? = nil
     var secondary: Action? = nil
+    /// Greys out the main button (e.g. restricted, or an admin paused creating) so it
+    /// doesn't look like it can be pressed (30 Dec, Sarah).
+    var primaryDisabled = false
 
     private var tint: Color { module?.tint ?? Color.benah.brandNavyTint }
     private var iconColor: Color { module?.color ?? Color.benah.brandNavy }
@@ -58,6 +61,7 @@ struct EmptyStateView: View {
             if let primary {
                 Button(primary.title, action: primary.perform)
                     .buttonStyle(.benah(.primary))
+                    .disabled(primaryDisabled)
                     .padding(.top, Space.s8)
             }
             if let secondary {

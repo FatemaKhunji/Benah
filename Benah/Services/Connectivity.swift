@@ -15,20 +15,62 @@ import SwiftUI
 final class Connectivity {
     static let shared = Connectivity()
     private(set) var isOnline = true
-    private let monitor = NWPathMonitor()
+    @ObservationIgnored private var monitor = NWPathMonitor()
+    /// Asks Benah's server while offline.
+    @ObservationIgnored private var checking: Task<Void, Never>?
+    /// The monitor's first answer after the server was reached can still be the old "offline": skip it.
+    @ObservationIgnored private var skipsNextOffline = false
 
-    private init() {
+    private init() { listen() }
+
+    private func listen() {
         // The handler runs on a background queue, so it must NOT be main-actor code
         // (Swift would stop the app). It only passes the answer to the main actor.
-        monitor.pathUpdateHandler = Self.makeHandler()
+        monitor.pathUpdateHandler = Self.makeHandler(for: ObjectIdentifier(monitor))
         monitor.start(queue: DispatchQueue(label: "benah.connectivity"))
     }
 
-    nonisolated private static func makeHandler() -> @Sendable (NWPath) -> Void {
+    nonisolated private static func makeHandler(for id: ObjectIdentifier) -> @Sendable (NWPath) -> Void {
         { path in
             let online = path.status == .satisfied
-            Task { @MainActor in Connectivity.shared.isOnline = online }
+            Task { @MainActor in Connectivity.shared.update(online, from: id) }
         }
+    }
+
+    private func update(_ online: Bool, from id: ObjectIdentifier) {
+        guard id == ObjectIdentifier(monitor) else { return } // an old monitor
+        let skips = skipsNextOffline
+        skipsNextOffline = false
+        if !online && skips { return }
+        isOnline = online
+        checking?.cancel()
+        checking = online ? nil : Task { await checkUntilOnline() }
+    }
+
+    /// iOS doesn't always say that the connection is back (often in the simulator), and "You're offline"
+    /// stayed until the app was opened again. So while offline, this asks every few seconds.
+    private func checkUntilOnline() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            guard await Self.reachesServer(), !Task.isCancelled else { continue }
+            isOnline = true
+            // A new monitor, so the next time it goes offline is noticed too.
+            monitor.cancel()
+            monitor = NWPathMonitor()
+            skipsNextOffline = true
+            listen()
+            return
+        }
+    }
+
+    /// Any answer counts, whatever it says.
+    nonisolated private static func reachesServer() async -> Bool {
+        var request = URLRequest(url: URL(string: "https://firestore.googleapis.com/")!)
+        request.httpMethod = "HEAD"
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.timeoutInterval = 5
+        return (try? await URLSession.shared.data(for: request)) != nil
     }
 }
 

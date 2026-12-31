@@ -62,6 +62,8 @@ service cloud.firestore {
       return !exists(u) || get(u).data.get('createdAt', request.time) > request.time - duration.value(7, 'd');
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // A group with an open report can't be deleted by its host (groupHolds, 30 Dec, Sarah).
+    function notHeld(groupId) { return !exists(/databases/$(database)/documents/groupHolds/$(groupId)); }
     // The reminder stamp for this member is written in the same batch, at this moment.
     function reminderStampedNow(jamiyaId, memberId) {
       return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/inviteReminders/$(memberId))
@@ -122,8 +124,12 @@ service cloud.firestore {
                          && unchanged('restrictedUntil') && unchanged('restrictionNote'))
                     || (isAdmin() && unchanged('role')
                         && request.resource.data.get('restrictionNote', null) == null);
-      // Delete account: a member removes their own profile (never an admin's, which stays).
-      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member';
+      // Delete account: a member removes their own profile (never an admin's, which stays),
+      // and not while restricted (29 Dec, Sarah). A timed restriction that ended doesn't count.
+      allow delete: if isMe(userId) && resource.data.get('role', 'member') == 'member'
+        && (resource.data.get('status', 'active') != 'limited'
+            || (resource.data.get('restrictedUntil', null) != null
+                && resource.data.restrictedUntil <= request.time));
 
       match /people/{personId} { allow read, write: if isMe(userId); }
       match /savedGroups/{groupId} { allow read, write: if isMe(userId); }
@@ -198,8 +204,8 @@ service cloud.firestore {
     match /joinCodes/{code} {
       allow get: if signedIn();
       allow list: if false;
-      allow create: if signedIn() && request.resource.data.hostId == uid();
-      allow update: if signedIn() && resource.data.hostId == uid();
+      allow create: if signedIn() && request.resource.data.hostId == uid() && qattahCodeOK(code);
+      allow update: if signedIn() && resource.data.hostId == uid() && qattahCodeOK(code);
       // The host, or an admin deleting the group it opens (X3).
       allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
     }
@@ -475,7 +481,7 @@ service cloud.firestore {
       }
 
       // The host before the start; an admin any time (fake or test groups, X3).
-      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting') || isAdmin());
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || isAdmin());
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -630,7 +636,7 @@ service cloud.firestore {
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
       allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
                                       || isAdmin() || joinsLammahWithCode());
-      allow delete: if signedIn() && (resource.data.hostId == uid() || isAdmin());
+      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId)) || isAdmin());
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
       // account can't (declining removes me from participantIds too, so it still works).
       function acceptsLammahInvite() {
@@ -641,6 +647,45 @@ service cloud.firestore {
     }
 
     // ---------- Qattah ----------
+    // Joining with a code (Q-7K2Q9): only where a new person doesn't change what others owe.
+    // That's the two collections, and a receipt where everyone picks their items.
+    function supportsCode(q) {
+      return q.get('linkedLammahId', null) == null
+        && (q.kind in ['target', 'flexible']
+            || (q.kind == 'itemised' && (q.get('shares', {}).size() == 0 || q.get('picks', {}).size() > 0)));
+    }
+    function codeFieldOK(q) {
+      return q.get('joinCode', null) == null
+        || (supportsCode(q) && q.joinCode is string && q.joinCode.matches('^Q-[A-Z2-9]{5}$'));
+    }
+    // The host of an older Qattah gives it a code once. It never changes after that.
+    function joinCodeKept() {
+      return unchanged('joinCode')
+        || (resource.data.get('joinCode', null) == null && resource.data.status == 'open'
+            && codeFieldOK(request.resource.data));
+    }
+    // An entry in joinCodes for a Qattah: only its host's, and only for the code it really has.
+    function qattahCodeOK(code) {
+      return request.resource.data.get('module', '') != 'qattah'
+        || isCodeOf(getAfter(/databases/$(database)/documents/qattahs/$(request.resource.data.groupId)).data, code);
+    }
+    function isCodeOf(q, code) {
+      return q.hostId == uid() && supportsCode(q) && q.get('joinCode', '').replace('-', '') == code;
+    }
+    // Open to new people: whoever has the code sees the preview and can join.
+    function openToCode(q) {
+      return q.status == 'open' && q.get('joinCode', null) != null && supportsCode(q);
+    }
+    // Only my own id is added: nobody's items, shares or payments change.
+    function joinsQattahWithCode() {
+      let before = resource.data.participantIds;
+      let after = request.resource.data.participantIds;
+      return notLimited() && !paused('qattah') && openToCode(resource.data)
+        && changed().hasOnly(['participantIds']) && after is list
+        && !(uid() in before) && uid() in after
+        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before);
+    }
+
     // Amounts are whole fils. Payments are simulated, but the records must stay honest:
     // a member's `paid` only goes up together with a receipt (payments/{id}) saved in the
     // same transaction, for exactly that amount. Only the host closes it or marks cash.
@@ -670,7 +715,7 @@ service cloud.firestore {
         && q.get('picks', {}).size() == 0
         && q.get('closeApprovals', []).size() == 0
         && q.get('leftIds', []).size() == 0 && q.get('hiddenAmountIds', []).size() == 0
-        && invitationsAreNew(q)
+        && invitationsAreNew(q) && codeFieldOK(q)
         && !('lastPaymentId' in q);
     }
 
@@ -695,6 +740,7 @@ service cloud.firestore {
       return !changed().hasAny(['hostId', 'kind', 'target', 'participantIds', 'invitedIds', 'linkedLammahId', 'createdAt',
                                 'total', 'items', 'extras', 'discount', 'includedVat', 'claims',
                                 'leftIds', 'hiddenAmountIds'])
+        && joinCodeKept()
         && (!changed().hasAny(['shares', 'picks']) || (isPicking() && resource.data.status == 'open'));
     }
 
@@ -763,6 +809,22 @@ service cloud.firestore {
       return onlyMine('picks') && onlyMine('shares') && onlyMine('paid')
         && paidAfter(uid()) == request.resource.data.get('shares', {}).get(uid(), 0)
         && paidAfter(uid()) <= resource.data.total;
+    }
+
+    // A member keeps the items they chose on a receipt ("Confirm your items") before they pay,
+    // so nobody else, the host included, can pick the same ones meanwhile. Only their own
+    // `picks` and `shares` change, nothing is paid, and the share is never below what they
+    // already paid. (The rules can't add up the items, so the price stays an app check.)
+    // The host's own items are saved with "Confirm your items" through hostManages.
+    function reservesItems() {
+      let mine = request.resource.data.get('shares', {}).get(uid(), 0);
+      return isPicking() && resource.data.status == 'open'
+        && uid() != resource.data.hostId
+        && !(uid() in resource.data.get('invitedIds', []))
+        && changed().hasOnly(['picks', 'shares'])
+        && onlyMine('picks') && onlyMine('shares')
+        && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
+        && mine > 0 && mine >= paidBefore(uid()) && mine <= resource.data.total;
     }
 
     // The host: close it, mark a cash payment (and undo it), while it is open. A closed
@@ -960,12 +1022,16 @@ service cloud.firestore {
 
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
+      // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
+      allow get: if signedIn() && openToCode(resource.data);
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
       allow update: if signedIn() && ((uid() in resource.data.participantIds
                                         && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                                            || reservesItems()
                                             || memberLeaves() || memberHidesAmount()
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
-                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite())) || isAdmin());
+                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))
+                                      || joinsQattahWithCode() || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
@@ -995,8 +1061,12 @@ service cloud.firestore {
       match /paymentProofs/{paymentId} {
         function proofQattah() { return getAfter(/databases/$(database)/documents/qattahs/$(qattahId)).data; }
         function proof() { return request.resource.data; }
+        // ... and the admin who took an open report about this payment, sent by its payer or
+        // the host (30 Dec, Sarah), like a Jam'iya payment.
         allow get: if signedIn() && (resource.data.payerId == uid()
-          || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid());
+          || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid()
+          || (isAdmin() && (tookReportBy(resource.data.payerId, qattahId, paymentId)
+              || tookReportBy(get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId, qattahId, paymentId))));
         allow list, update, delete: if false;
         allow create: if signedIn() && savedWithItsPayment();
         function savedWithItsPayment() {
@@ -1021,8 +1091,10 @@ service cloud.firestore {
 
     // ---------- Payments (simulated: no real money) ----------
     match /payments/{paymentId} {
-      // Your own payments; a list query must filter on payerId == me.
-      allow read: if signedIn() && (resource.data.payerId == uid() || isAdmin());
+      // Your own payments; a list query must filter on payerId == me. A Qattah host also
+      // reads the receipts they saved (recordedBy == me), for "Received" in Payment history.
+      allow read: if signedIn() && (resource.data.payerId == uid()
+                                    || resource.data.get('recordedBy', '') == uid() || isAdmin());
       // Your own payment, for a real amount. A Qattah receipt is saved in the same
       // transaction as the Qattah's `paid[you]` going up by exactly this amount, into a
       // Qattah you're in that is still open (see memberPays).
@@ -1076,6 +1148,50 @@ service cloud.firestore {
       // Who reported what stays as it was: it decides which payment the admin can see.
       allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId']);
       allow delete: if false;
+    }
+
+    // An open report about someone (29 Dec, Sarah): its reporter saves it right after the
+    // report, naming only the person it's about (never who reported). That person reads it so
+    // Delete account can wait; admins remove it when the report is closed.
+    match /reportHolds/{reportId} {
+      function heldReport() { return get(/databases/$(database)/documents/reports/$(reportId)).data; }
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'userId', 'createdAt'])
+        && request.resource.data.id == reportId
+        && exists(/databases/$(database)/documents/reports/$(reportId))
+        && heldReport().reporterId == uid()
+        && heldReport().status == 'open'
+        && heldReport().get('aboutUserId', null) == request.resource.data.userId;
+      allow get, list: if signedIn() && (resource.data.userId == uid() || isAdmin());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // A group with an open report (30 Dec, Sarah): saved by the reporter right after their
+    // report (it names the report, never who sent it), or by an admin. Anyone signed in can see
+    // that it exists (the host's Delete checks it); only admins remove it.
+    match /groupHolds/{groupId} {
+      function heldReport() { return get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data; }
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'reportId', 'createdAt'])
+        && request.resource.data.id == groupId
+        && (isAdmin()
+            || (exists(/databases/$(database)/documents/reports/$(request.resource.data.reportId))
+                && heldReport().reporterId == uid() && heldReport().status == 'open'
+                && heldReport().get('groupId', null) == groupId));
+      allow get: if signedIn();
+      allow list, delete: if isAdmin();
+    }
+
+    // An account deleted in the last 30 days: only the name and when, written by its owner
+    // just before the profile goes. Only admins read it (Accounts → Users → Deleted) and the
+    // admin app removes it after 30 days.
+    match /deletedAccounts/{userId} {
+      allow create: if isMe(userId)
+        && request.resource.data.keys().hasOnly(['id', 'name', 'deletedAt'])
+        && request.resource.data.id == userId && request.resource.data.name is string;
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
 
     // ---------- Admins ----------

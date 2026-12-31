@@ -158,16 +158,22 @@ final class AdminService {
         let why = cleanNote.map { " Reason: \($0)" } ?? ""
         switch group.source {
         case .jamiya(let j):
-            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { Self.removing(userId, from: &$0) }
+            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") {
+                $0.adminReportId = reportId
+                Self.removing(userId, from: &$0)
+            }
         case .lammah(let l):
             let saved = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { lammah in
                 guard lammah.hostId != userId else { throw AdminError.isHost }
                 lammah.adminReportId = reportId
                 Self.removing(userId, from: &lammah)
             }
-            lammahNews = LammahAdminAccess.news(before: l, after: saved)
+            lammahNews = GroupAdminAccess.news(before: l, after: saved)
         case .qattah(let q):
-            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { try Self.removing(userId, from: &$0) }
+            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") {
+                $0.adminReportId = reportId
+                try Self.removing(userId, from: &$0)
+            }
         }
         try? await notifications.send(to: [userId], kind: .general, module: group.module,
                                       title: "You were removed from \(group.name)",
@@ -192,14 +198,20 @@ final class AdminService {
         let cleanNote = Self.clean(note)
         switch group.source {
         case .jamiya(let j):
-            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { $0.status = .completed }
+            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") {
+                $0.adminReportId = reportId
+                $0.status = .completed
+            }
         case .lammah(let l):
             _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") {
                 $0.adminReportId = reportId
                 $0.stage = .completed
             }
         case .qattah(let q):
-            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
+            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") {
+                $0.adminReportId = reportId
+                $0.status = .closed
+            }
         }
         // A confirmed Lammah that hadn't happened yet is cancelled, so the members hear that.
         let cancelled = group.upcomingLammahDate
@@ -218,8 +230,15 @@ final class AdminService {
     func delete(_ group: AdminGroup, note: String, keeping keptReportId: String? = nil) async throws {
         if let reason = group.deleteBlockedReason { throw AdminError.blocked(reason) }
         if let reportId = try await reportToChange(group) {
-            // A delete carries no data, so the rules read the report from the Lammah itself.
-            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(group.id)") { $0.adminReportId = reportId }
+            // A delete carries no data, so the rules read the report from the group itself.
+            switch group.source {
+            case .jamiya(let j):
+                _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { $0.adminReportId = reportId }
+            case .lammah(let l):
+                _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { $0.adminReportId = reportId }
+            case .qattah(let q):
+                _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.adminReportId = reportId }
+            }
         }
         let cleanNote = Self.clean(note)
         // Told first: the notification names the group, which is gone afterwards.
@@ -243,13 +262,12 @@ final class AdminService {
         await closeReports(about: group, keeping: keptReportId)
     }
 
-    /// A Lammah with an open report: only the admin who took that report changes it (31 Dec, Sarah).
+    /// A group with an open report: only the admin who took that report changes it (31 Dec, Sarah).
     /// Returns the report's id, which the security rules check; nil when nothing is reported.
     private func reportToChange(_ group: AdminGroup) async throws -> String? {
-        guard case .lammah(let lammah) = group.source else { return nil }
         let reports = try await store.list(Report.self, in: FirestorePath.reports,
                                            whereField: "groupId", equals: group.id)
-        return try LammahAdminAccess.reportId(for: lammah, in: reports, admin: admin.id)
+        return try GroupAdminAccess.reportId(for: group, in: reports, admin: admin.id)
     }
 
     /// The group is gone, so its open reports can't be acted on any more: they're closed
@@ -942,6 +960,7 @@ final class AdminService {
     /// members are told, and see a banner in the group. Payments carry on.
     /// Only while someone new could get in: otherwise there's nothing to stop.
     func startReview(of group: AdminGroup) async throws {
+        _ = try await reportToChange(group)
         guard group.takesNewPeople else { throw AdminError.blocked(Self.reviewNotNeeded) }
         try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
                             at: FirestorePath.groupReview(group.id))
@@ -957,6 +976,7 @@ final class AdminService {
     nonisolated static let reviewNotNeeded = "Nobody new can join this group any more, so there's nothing to stop."
 
     func endReview(of group: AdminGroup) async throws {
+        _ = try await reportToChange(group)
         try await store.delete(at: FirestorePath.groupReview(group.id))
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is back to normal",

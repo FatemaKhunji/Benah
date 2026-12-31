@@ -1358,6 +1358,43 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
   await t('Review (on): Alice takes Rana out of the collection', 'allow', () => updateDoc(doc(A, 'qattahs/rvC'), { participantIds: ['alice', 'bob'], invitedIds: [] }));
 }
 
+// Jam'iya and Qattah: the same, while a report is open only the admin who took it (31 Dec, Sarah)
+{
+  const Z = db('zain'); // a normal admin (added above); Dave is the super admin
+  const kinds = {
+    jamiya: ['jamiyas', { ...jam, memberIds: ['alice', 'bob'] }, { memberIds: ['alice'] }, { status: 'completed' }],
+    qattah: ['qattahs', { ...qat, participantIds: ['alice', 'bob'], shares: {}, paid: {} }, { participantIds: ['alice'] }, { status: 'closed' }],
+  };
+  for (const [module, [coll, base, remove, close]] of Object.entries(kinds)) {
+    const seed = (id, handlerId) => env.withSecurityRulesDisabled(async (ctx) => {
+      const f = ctx.firestore();
+      await setDoc(doc(f, `${coll}/${id}`), base);
+      if (handlerId === undefined) return;
+      await setDoc(doc(f, `reports/rep${id}`), { reporterId: 'bob', reporterName: 'Bob', module, groupId: id, reason: 'x', status: 'open', ...(handlerId ? { handlerId } : {}) });
+      await setDoc(doc(f, `groupHolds/${id}`), { id, reportId: `rep${id}` });
+    });
+    const [a, b, c] = ['1', '2', '3'].map(n => `ga${module}${n}`);
+    const g = (u, id) => doc(u, `${coll}/${id}`);
+    await seed(a);
+    await t(`${module}: an admin removes Bob, nothing reported`, 'allow', () => updateDoc(g(Z, a), remove));
+    await t(`${module}: an admin closes it, nothing reported`, 'allow', () => updateDoc(g(Z, a), close));
+    await t(`${module}: an admin deletes it, nothing reported`, 'allow', () => del(Z, `${coll}/${a}`));
+    await seed(b, null);
+    await t(`${module}: reported, nobody took it: an admin closes it`, 'deny', () => updateDoc(g(Z, b), { ...close, adminReportId: `rep${b}` }));
+    await seed(c, 'zain');
+    await t(`${module}: Zain took the report, Dave removes Bob`, 'deny', () => updateDoc(g(D, c), { ...remove, adminReportId: `rep${c}` }));
+    await t(`${module}: Zain took the report, Dave closes it`, 'deny', () => updateDoc(g(D, c), close));
+    await t(`${module}: Zain names another group's report`, 'deny', () => updateDoc(g(Z, c), { ...remove, adminReportId: `rep${b}` }));
+    await t(`${module}: Zain, who took it, removes Bob`, 'allow', () => updateDoc(g(Z, c), { ...remove, adminReportId: `rep${c}` }));
+    await t(`${module}: Dave deletes it after Zain changed it`, 'deny', () => del(D, `${coll}/${c}`));
+    await t(`${module}: Zain gives the report back`, 'allow', () => updateDoc(doc(Z, `reports/rep${c}`), { handlerId: deleteField() }));
+    await t(`${module}: after giving it back, Zain deletes it`, 'deny', () => del(Z, `${coll}/${c}`));
+    await t(`${module}: Dave takes it now`, 'allow', () => updateDoc(doc(D, `reports/rep${c}`), { handlerId: 'dave' }));
+    await t(`${module}: Dave, who has it now, closes it`, 'allow', () => updateDoc(g(D, c), { ...close, adminReportId: `rep${c}` }));
+    await t(`${module}: Dave, who has it now, deletes it`, 'allow', () => del(D, `${coll}/${c}`));
+  }
+}
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

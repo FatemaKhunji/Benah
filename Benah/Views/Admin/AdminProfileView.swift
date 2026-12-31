@@ -99,7 +99,7 @@ struct AdminProfileView: View {
             NavigationLink { AdminNotificationSettingsView() } label: {
                 ProfileRow(icon: .bell, title: "Notifications", subtitle: "What the bell shows")
             }
-            NavigationLink { AppearanceView() } label: {
+            NavigationLink { AppearanceView(isAdmin: true) } label: {
                 ProfileRow(icon: .sun, title: "Appearance", subtitle: appearance.title)
             }
         }

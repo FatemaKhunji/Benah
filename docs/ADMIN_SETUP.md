@@ -53,6 +53,9 @@ with the time now. An admin can never make someone an admin from the app.
 ## Reports and Manage (tasks X2, X5)
 - **Reports:** open a report → choose *No action*, *Send a warning* or *Restrict* (pick who
   it's about from the group's members) → Resolve. The reporter is only told it was dealt with.
+- **Under review:** a group's page (or a report about it) → Put under review. Nobody new can be
+  added, join or accept an invitation until it ends; the rules check `groupReviews` too. Only
+  offered while new people can still get in (e.g. not once a Jam'iya has started).
 - **Pause a feature:** Manage → Feature status. Nobody can create or join in that feature
   (the rules check `appConfig/features` too); existing groups keep working.
 - **Announcements:** Manage → New announcement. Shows on every member's Home until ended.

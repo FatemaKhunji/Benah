@@ -934,9 +934,11 @@ final class AdminService {
 
     // MARK: - Group under review
 
-    /// A running group with a problem: nobody new can join while an admin looks at it. The
+    /// A group with a problem: nobody new can join while an admin looks at it. The
     /// members are told, and see a banner in the group. Payments carry on.
+    /// Only while someone new could get in: otherwise there's nothing to stop.
     func startReview(of group: AdminGroup) async throws {
+        guard group.takesNewPeople else { throw AdminError.blocked(Self.reviewNotNeeded) }
         try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
                             at: FirestorePath.groupReview(group.id))
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
@@ -948,11 +950,14 @@ final class AdminService {
         await log(.startReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
     }
 
+    nonisolated static let reviewNotNeeded = "Nobody new can join this group any more, so there's nothing to stop."
+
     func endReview(of group: AdminGroup) async throws {
         try await store.delete(at: FirestorePath.groupReview(group.id))
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is back to normal",
-                                      body: "The Benah team finished looking at this group. People can join it again.",
+                                      body: "The Benah team finished looking at this group."
+                                        + (group.takesNewPeople ? " People can join it again." : ""),
                                       groupId: group.id, referenceId: Self.adminMessageReference, from: admin.id)
         await log(.endReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
     }

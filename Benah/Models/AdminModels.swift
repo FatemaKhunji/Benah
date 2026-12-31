@@ -300,8 +300,8 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// What putting it under review does, in one line.
     var reviewEffect: String {
         // No payments in a Lammah, or in a Jam'iya that hasn't started: then they aren't mentioned.
-        takesNewPeople ? "Nobody new can join\(hostCanDelete ? ", and the host can't delete it," : "") while you look at it. Members see a banner\(hasMoney ? "; payments carry on" : "")."
-            : "Members see a banner while you look at it.\(hasMoney ? " Payments and turns carry on." : "")"
+        takesNewPeople ? "Nobody new can join\(hostCanDelete ? " and the host can't delete it" : ""). Members see a banner.\(hasMoney ? " Payments carry on." : "")"
+            : "Members see a banner.\(hasMoney ? " Payments and turns carry on." : "")"
     }
 
     /// The app gives the host a Delete: a Jam'iya until it starts, a Lammah always, never a Qattah.
@@ -404,11 +404,11 @@ extension Report.Outcome {
     /// `hasMoney`: the group is a running Jam'iya or a Qattah, so payments come up.
     func detail(hasMoney: Bool) -> String {
         switch self {
-        case .noAction: "Nothing was wrong, or it's already sorted. The reporter sees it in Report a problem."
-        case .warning: "The member gets a warning notification. Nothing else changes."
+        case .noAction: "Nothing was wrong, or it's sorted."
+        case .warning: "They get a warning. Nothing else changes."
         case .restrict: hasMoney
-            ? "The member can't create, join or accept new groups for a while. Their current groups keep running and they still pay what they owe."
-            : "The member can't create, join or accept new groups for a while. Their current groups keep working."
+            ? "They can't create or join groups for a while. They still pay what they owe."
+            : "They can't create or join groups for a while. Current groups keep working."
         }
     }
 

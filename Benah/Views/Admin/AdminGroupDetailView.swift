@@ -285,7 +285,7 @@ struct AdminGroupDetailView: View {
             } header: {
                 Text("Group controls")
             } footer: {
-                Text("Each action asks for Face ID and is saved in the action log.")
+                Text("Needs Face ID. Saved in the action log.")
             }
         }
     }

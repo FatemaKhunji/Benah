@@ -118,7 +118,7 @@ struct AdminProfileView: View {
             Text("Sign-in & lock")
         } footer: {
             Text(BiometricService.canLock
-                 ? "When App lock is on, Benah asks every time you open it or come back to it."
+                 ? "Asks every time you open or return to Benah."
                  : "Set a passcode on your iPhone to use App lock.")
         }
     }

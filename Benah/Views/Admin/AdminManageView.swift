@@ -136,8 +136,8 @@ struct AdminManageView: View {
         Section {
             NavigationLink { AdminGroupsView() } label: {
                 ProfileRow(icon: .users, title: "Groups",
-                           subtitle: isSuperAdmin ? "Put a group Under review, close it, or delete a fake one"
-                                                  : "Put a group Under review, or close it")
+                           subtitle: isSuperAdmin ? "Review, close or delete a group"
+                                                  : "Review or close a group")
             }
         }
     }
@@ -190,7 +190,7 @@ struct AdminManageView: View {
         } header: {
             Text("Last resort: emergency controls")
         } footer: {
-            Text("Last resort. Existing groups, payments and history keep working, and a pause ends by itself.")
+            Text("Existing groups and payments keep working.")
         }
     }
 
@@ -274,7 +274,7 @@ struct AdminManageView: View {
             .adminActionButton()
             .disabled(isWorking)
         } footer: {
-            Text("Shows at the top of every member's Home until its end time, or until you end it.")
+            Text("Members see it on Home until it ends.")
         }
     }
 

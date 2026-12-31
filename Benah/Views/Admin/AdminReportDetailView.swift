@@ -525,7 +525,7 @@ struct AdminReportDetailView: View {
             Text("Note (optional)")
         } footer: {
             Text(outcome == .noAction
-                 ? "Only admins see the note. The reporter sees it was dealt with in Report a problem."
+                 ? "Only admins see this. The reporter sees it was dealt with."
                  : "Write what they did. The message already asks them to follow the group's rules.\(person?.id == report.reporterId ? "" : " The reporter only sees it was dealt with.")")
         }
 

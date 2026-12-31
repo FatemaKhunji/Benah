@@ -88,6 +88,7 @@ struct ReportProblemView: View {
     }
     /// From a payment's details (Fatima's screen) the reasons are the payment ones, as before.
     private var reasons: [String] {
+        if let payment { return ReportReason.forPayment(payment, by: session.currentUser?.id) }
         if fromPayment { return ReportReason.choices(for: module) }
         switch target {
         case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
@@ -301,6 +302,10 @@ struct ReportProblemView: View {
         .onAppear {
             if reason != item { reason = item; details = "" }
             if fromPayment, !ReportReason.isAboutPerson(item) { aboutId = nil }
+            // The payment already says who: chosen for them, and they can still change it.
+            if let payment, aboutId == nil, let person = ReportReason.person(in: payment, for: item), others.contains(person) {
+                aboutId = person
+            }
         }
     }
 
@@ -379,7 +384,7 @@ struct ReportProblemView: View {
         defer { isSending = false }
         let about = asksWho ? aboutId : nil
         let newId = session.store.newId()
-        var report = Report(id: paymentId.map { Report.id(forPayment: $0, by: user.id) } ?? newId,
+        var report = Report(id: newId,
                             reporterId: user.id,
                             reporterName: user.fullName,
                             module: module,
@@ -391,12 +396,17 @@ struct ReportProblemView: View {
                             reason: reason,
                             details: details.trimmingCharacters(in: .whitespacesAndNewlines))
         do {
-            do {
-                try await session.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
-            } catch let error as NSError where fromPayment && error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
-                // I already reported this payment, and a sent report can't be changed: send a new one.
-                report.id = newId
-                try await session.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
+            // A sent report can't be changed. So if I already reported this payment, the next id is
+            // tried: the admin can decide from the first two, a later one is only read.
+            let ids = (paymentId.map { [Report.id(forPayment: $0, by: user.id), Report.secondId(forPayment: $0, by: user.id)] } ?? []) + [newId]
+            for id in ids {
+                report.id = id
+                do {
+                    try await session.store.set(report, at: "\(FirestorePath.reports)/\(id)")
+                    break
+                } catch let error as NSError where id != newId && error.domain == "FIRFirestoreErrorDomain" && error.code == 7 {
+                    continue
+                }
             }
             // A hold, so the reported person can't delete their account while it's open.
             if let about {
@@ -427,7 +437,8 @@ struct ReasonLook {
         switch reason {
         case ReportReason.fakeGroup, ReportReason.fakeProof:
             (icon, color, tint) = ("exclamationmark.shield", Color.benah.danger, Color.benah.dangerTint)
-        case ReportReason.notPaying, ReportReason.wrongAmount, ReportReason.paidNotConfirmed, ReportReason.legacyPayment:
+        case ReportReason.notPaying, ReportReason.wrongAmount, ReportReason.paidNotConfirmed, ReportReason.saidNotReceived,
+             ReportReason.markedByMistake, ReportReason.legacyPayment:
             (icon, color, tint) = ("banknote", Color.benah.warning, Color.benah.warningTint)
         case ReportReason.wrongInfo:
             (icon, color, tint) = ("info.circle", Color.benah.info, Color.benah.infoTint)

@@ -3,7 +3,8 @@
 //
 // Only the admin who took the report sees it, with its reference and screenshot (the security
 // rules check the report too). While the receiver hasn't answered, that admin can answer
-// instead of them. Afterwards it's only to look at.
+// instead of them. They can also change a wrong answer, once (31 Dec): "didn't receive" to
+// received, and a payment marked as paid by mistake to not paid (see Jamiya.canMark).
 
 import SwiftUI
 
@@ -30,23 +31,34 @@ struct ReportedPaymentSection: View {
         if case .jamiya(let jamiya) = group?.source { jamiya } else { nil }
     }
 
-    /// Why "received / didn't receive" isn't offered (the admin decides only a payment nobody
-    /// answered yet, through its first report).
-    static func whyNoDecision(_ payment: JamiyaPayment, report: Report, receiver: String, payer: String,
-                              handledByMe: Bool) -> String {
-        if !handledByMe { return "Take the report to decide this payment." }
-        switch payment.status {
-        case .rejected:
-            return "\(receiver) already said it wasn't received, so there's nothing for you to decide:"
-                + " \(payer) was asked to record it again. Wait for that, or send a warning below."
-        case .confirmed:
-            return "\(receiver) already confirmed it, so it counts as paid. You can close the report with No action needed."
-        case .sent:
-            return "This is a second report about the same payment. Decide it from the first report about it."
+    /// Why there is no button to change this payment.
+    static func whyNoDecision(_ payment: JamiyaPayment, in jamiya: Jamiya, report: Report, receiver: String, payer: String,
+                              admin: String?) -> String {
+        guard let admin, report.handlerId == admin else { return "Take the report to decide this payment." }
+        if [jamiya.hostId, payment.payerId, payment.receiverId, payment.memberId].contains(admin) {
+            return "You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back."
         }
+        if jamiya.decidedByBenah(payment) { return "Benah's team already decided this payment. It can't be changed again." }
+        if !report.isLinkedToPayment {
+            return "This person reported this payment before. Decide it from their earlier report, if it's still open."
+        }
+        if jamiya.newerPayment(than: payment) != nil {
+            return "Something newer was recorded for this round, so this one can't be changed. If the new payment is wrong too, it needs its own report."
+        }
+        return payment.status == .confirmed
+            ? "\(receiver) confirmed it, so it counts as paid. Only \(receiver) can report that it was a mistake. You can close the report with No action needed."
+            : "There's nothing to decide about this payment."
     }
 
-    /// Only through the payment's own report, and never by an admin who is part of it.
+    /// Whether the admin who took this report can mark its payment as received, or as not received.
+    static func canMark(_ report: Report, received: Bool, in group: AdminGroup?, admin: String?) -> Bool {
+        guard let admin, report.handlerId == admin, report.status == .open, report.isLinkedToPayment,
+              let jamiya = jamiya(in: group), let payment = report.paymentId.flatMap({ jamiya.payments?[$0] }) else { return false }
+        return jamiya.canMark(payment, received: received, admin: admin, reporter: report.reporterId)
+    }
+
+    /// It has no answer yet, so this admin must give one before closing the report. Only through
+    /// the payment's own report, and never by an admin who is part of it.
     static func canDecide(_ report: Report, in group: AdminGroup?, admin: String?) -> Bool {
         guard let admin, report.handlerId == admin, report.status == .open, report.isLinkedToPayment,
               let jamiya = jamiya(in: group), let payment = report.paymentId.flatMap({ jamiya.payments?[$0] }) else { return false }
@@ -126,7 +138,16 @@ struct ReportedPaymentSection: View {
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         if let problem { quiet(problem) }
-        if Self.canDecide(report, in: group, admin: myId) {
+        let canReceive = Self.canMark(report, received: true, in: group, admin: myId)
+        let canRefuse = Self.canMark(report, received: false, in: group, admin: myId)
+        let payer = names.name(payment.payerId)
+        if canReceive, payment.status == .rejected {
+            quiet("\(receiver) said it didn't arrive. Check the proof above. If it did arrive, mark it as received. If not, close the report below.")
+        }
+        if canRefuse, payment.status == .confirmed {
+            quiet("\(receiver) confirmed this payment and now reports it. If it was a mistake, change it to not paid.")
+        }
+        if canReceive {
             Button("\(receiver) received it") { asksReceived = true }
                 .disabled(isWorking)
                 .alert("\(receiver) received it?", isPresented: $asksReceived) {
@@ -135,20 +156,22 @@ struct ReportedPaymentSection: View {
                 } message: {
                     Text("The payment will count as paid. Both of them are told. You can't undo this.")
                 }
-            Button("\(receiver) didn't receive it") { asksNotReceived = true }
+        }
+        if canRefuse {
+            let undoesPaid = payment.status == .confirmed
+            Button(undoesPaid ? "Change to not paid" : "\(receiver) didn't receive it") { asksNotReceived = true }
                 .disabled(isWorking)
-                .alert("\(receiver) didn't receive it?", isPresented: $asksNotReceived) {
-                    Button("Not received", role: .destructive) { Task { await decide(false) } }
+                .alert(undoesPaid ? "Change to not paid?" : "\(receiver) didn't receive it?", isPresented: $asksNotReceived) {
+                    Button(undoesPaid ? "Not paid" : "Not received", role: .destructive) { Task { await decide(false) } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(names.name(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
+                    Text(undoesPaid ? "\(payer) will have to pay and record it again. Both of them are told. You can't undo this."
+                         : "\(payer) will be asked to check it and record it again. Both of them are told. You can't undo this.")
                 }
-        } else if payment.status == .sent, report.isLinkedToPayment {
-            quiet("You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back.")
-        } else if report.status == .open {
+        }
+        if !canReceive, !canRefuse, report.status == .open {
             // Says why there are no buttons, every time (31 Dec, Sarah).
-            quiet(Self.whyNoDecision(payment, report: report, receiver: receiver, payer: names.name(payment.payerId),
-                                     handledByMe: report.handlerId == myId))
+            quiet(Self.whyNoDecision(payment, in: jamiya, report: report, receiver: receiver, payer: payer, admin: myId))
         }
     }
 

@@ -745,6 +745,60 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
   await t('Completed: Gina answers', 'allow', () => answer(G, 'rjDone', 'fin', 'gina', 'rejected'));
   await t('Completed: Bob pays again after that', 'allow', () => send(B, 'rjDone', pay('again', { kind: 'repayment' })));
   await t('Completed: Carol answers', 'allow', () => answer(C, 'rjDone', 'fin2', 'carol'));
+
+  // Changing a wrong answer, once
+  const old = (id, status, o = {}) => P(id, { status, answeredBy: 'carol', answeredAt: ago(1), ...o });
+  const fixes = [old('no1', 'rejected'), old('no2', 'rejected'), old('no3', 'rejected'), old('noHost', 'rejected', { answeredBy: 'alice' }), old('noAdmin', 'rejected', { answeredBy: 'dave' }),
+    old('noTwo', 'rejected'), old('noThree', 'rejected'), old('noDave', 'rejected'), old('cash', 'confirmed', { method: 'cash', hasProof: false }), old('cashBob', 'confirmed'), old('cashAdmin', 'confirmed', { answeredBy: 'dave' }),
+    old('let', 'confirmed', { kind: 'forgiven' }), old('noSecond', 'rejected'), old('cash2', 'confirmed')];
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(doc(f, 'jamiyas/rjFix'), { ...base, payments: Object.fromEntries(fixes.map((p) => [p.id, p])) });
+    await setDoc(doc(f, 'jamiyas/rjFix/paymentProofs/noSecond'), { id: 'noSecond', payerId: 'bob', receiverId: 'carol', reference: 'BP-1', imageBase64: 'abc' });
+    const fix = { groupId: 'rjFix' }, second = (p, by, o = {}) => rep(p, by, { ...fix, id: `${p}_${by}_2`, ...o });
+    for (const r of [rep('no1', 'bob', fix), rep('no3', 'bob', fix), rep('noHost', 'bob', fix), rep('noAdmin', 'bob', fix), rep('noTwo', 'bob', { ...fix, handlerId: 'dave' }),
+      rep('noThree', 'bob', { ...fix, status: 'resolved' }), rep('cash', 'carol', fix), rep('cashBob', 'bob', fix), rep('cashAdmin', 'carol', fix), rep('let', 'carol', fix),
+      rep('noSecond', 'bob', { ...fix, status: 'resolved' }), second('noSecond', 'alice'), second('cash2', 'carol'), rep('noDave', 'bob', fix)])
+      await setDoc(doc(f, `reports/${r.id}`), r);
+  });
+  await t('Gina changes "didn\'t receive" to received', 'allow', () => answer(G, 'rjFix', 'no1', 'gina'));
+  await t('Gina changes it back', 'deny', () => answer(G, 'rjFix', 'no1', 'gina', 'rejected'));
+  await t('Gina changes one nobody reported', 'deny', () => answer(G, 'rjFix', 'no2', 'gina'));
+  await t('Gina changes the host\'s older answer', 'allow', () => answer(G, 'rjFix', 'noHost', 'gina'));
+  await t('Gina changes what another admin decided', 'deny', () => answer(G, 'rjFix', 'noAdmin', 'gina'));
+  await t('Gina changes one on a report Dave took', 'deny', () => answer(G, 'rjFix', 'noTwo', 'gina'));
+  await t('Gina changes one after its report was resolved', 'deny', () => answer(G, 'rjFix', 'noThree', 'gina'));
+  await t('Dave changes one on a report Gina took', 'deny', () => answer(D, 'rjFix', 'noDave', 'dave'));
+  await t('Carol changes her own answer', 'deny', () => answer(C, 'rjFix', 'no3', 'carol'));
+  await t('Bob makes his refused payment received', 'deny', () => answer(B, 'rjFix', 'no3', 'bob'));
+  await t('Carol takes back cash she marked by mistake', 'deny', () => answer(C, 'rjFix', 'cash', 'carol', 'rejected'));
+  await t('Gina changes and edits the receiver', 'deny', () => updateDoc(doc(G, 'jamiyas/rjFix'), { 'payments.cash.status': 'rejected', 'payments.cash.answeredBy': 'gina',
+    'payments.cash.answeredAt': Timestamp.now(), 'payments.cash.receiverId': 'alice', paymentEdited: 'cash' }));
+  await t('Gina changes cash Carol marked by mistake to not paid', 'allow', () => answer(G, 'rjFix', 'cash', 'gina', 'rejected'));
+  await t('Gina makes a payment not paid when only Bob reported it', 'deny', () => answer(G, 'rjFix', 'cashBob', 'gina', 'rejected'));
+  await t('Gina makes another admin\'s received not paid', 'deny', () => answer(G, 'rjFix', 'cashAdmin', 'gina', 'rejected'));
+  await t('Gina brings back a forgiven debt', 'deny', () => answer(G, 'rjFix', 'let', 'gina', 'rejected'));
+  await t('Gina reads the proof from a second report', 'allow', () => proof(G, 'noSecond', 'rjFix'));
+  await t('Gina decides from the host\'s second report', 'allow', () => answer(G, 'rjFix', 'noSecond', 'gina'));
+  await t('Gina undoes a wrong "paid" from Carol\'s second report', 'allow', () => answer(G, 'rjFix', 'cash2', 'gina', 'rejected'));
+  await t('Bob sends his second report', 'allow', () => setDoc(doc(B, 'reports/new1_bob_2'), mine({ id: 'new1_bob_2' })));
+  await t('Carol uses Bob\'s second report id', 'deny', () => setDoc(doc(C, 'reports/new2_bob_2'), mine({ id: 'new2_bob_2', paymentId: 'new2', reporterId: 'carol' })));
+
+  // Only the admin who took a report works on it
+  const put = (id, o = {}) => env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), `reports/${id}`), rep('x', 'bob', { id, ...o })));
+  await put('own1'); await put('own2', { handlerId: null, handlerName: null }); await put('own3'); await put('own4', { status: 'resolved' }); await put('own5');
+  const closing = (note, by) => ({ status: 'resolved', outcome: 'noAction', adminNote: note, resolvedAt: Timestamp.now(), resolvedById: by, resolvedByName: by });
+  await t('Dave takes a report from Gina', 'deny', () => updateDoc(doc(D, 'reports/own1'), { handlerId: 'dave', handlerName: 'Dave' }));
+  await t('Dave resolves a report Gina took', 'deny', () => updateDoc(doc(D, 'reports/own1'), closing('Sorted', 'dave')));
+  await t('Dave gives back a report Gina took', 'deny', () => updateDoc(doc(D, 'reports/own1'), { handlerId: null, handlerName: null }));
+  await t('Gina hands her report to Dave', 'deny', () => updateDoc(doc(G, 'reports/own1'), { handlerId: 'dave', handlerName: 'Dave' }));
+  await t('Gina gives it back', 'allow', () => updateDoc(doc(G, 'reports/own1'), { handlerId: null, handlerName: null }));
+  await t('Dave takes it now', 'allow', () => updateDoc(doc(D, 'reports/own1'), { handlerId: 'dave', handlerName: 'Dave' }));
+  await t('Dave takes a report in Gina\'s name', 'deny', () => updateDoc(doc(D, 'reports/own2'), { handlerId: 'gina', handlerName: 'Gina' }));
+  await t('Gina resolves her report with a warning', 'allow', () => updateDoc(doc(G, 'reports/own3'), { ...closing('Late', 'gina'), outcome: 'warning', aboutUserId: 'carol', aboutName: 'Carol' }));
+  await t('Gina opens a resolved report again', 'deny', () => updateDoc(doc(G, 'reports/own4'), { status: 'open' }));
+  await t('Dave deleted the group: Gina\'s report closes by itself', 'allow', () => updateDoc(doc(D, 'reports/own5'), closing('The group was deleted', 'dave')));
+
   await t('Dave (admin) still closes a Jamiya', 'allow', () => updateDoc(doc(D, 'jamiyas/rj'), { status: 'completed' }));
   // The last round ends with a payment still waiting.
   await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'jamiyas/rjLast'), { ...running, currentRound: 3, startDate: ago(65), payments: { w: P('w', { round: 3, receiverId: 'bob', memberId: 'alice', payerId: 'alice' }) } }));
@@ -752,7 +806,7 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
 }
 
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'reports/rp1'), { reporterId: 'alice', reporterName: 'Alice', reason: 'Late', status: 'open' }));
-await t('Dave (admin) resolves a report', 'allow', () => updateDoc(doc(D, 'reports/rp1'), { status: 'resolved', outcome: 'warning', adminNote: 'Talked to them' }));
+await t('Dave (admin) resolves a report', 'allow', () => updateDoc(doc(D, 'reports/rp1'), { status: 'resolved', outcome: 'warning', adminNote: 'Talked to them', handlerId: 'dave', handlerName: 'Dave' }));
 await t('Alice edits her own report after it was resolved', 'deny', () => updateDoc(doc(A, 'reports/rp1'), { status: 'open' }));
 await t('Dave (admin) pauses Jam\'iya', 'allow', () => setDoc(doc(D, 'appConfig/features'), { jamiyaPaused: true, lammahPaused: false, qattahPaused: false }));
 await t('Bob pauses Lammah', 'deny', () => setDoc(doc(B, 'appConfig/features'), { lammahPaused: true }));

@@ -200,5 +200,11 @@ struct Report: Codable, Identifiable, Hashable, Sendable {
     /// A payment's first report by each person has this fixed id: the security rules look it up
     /// to let the admin who took it see the payment's proof and answer it.
     static func id(forPayment paymentId: String, by reporterId: String) -> String { "\(paymentId)_\(reporterId)" }
-    var isLinkedToPayment: Bool { paymentId.map { id == Self.id(forPayment: $0, by: reporterId) } ?? false }
+    /// Their second report about it has one too (31 Dec): the first can be closed while the payment
+    /// waits, and then the receiver says it didn't arrive.
+    static func secondId(forPayment paymentId: String, by reporterId: String) -> String { "\(paymentId)_\(reporterId)_2" }
+    var isLinkedToPayment: Bool {
+        guard let paymentId else { return false }
+        return [Self.id(forPayment: paymentId, by: reporterId), Self.secondId(forPayment: paymentId, by: reporterId)].contains(id)
+    }
 }

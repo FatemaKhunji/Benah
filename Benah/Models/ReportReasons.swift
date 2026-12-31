@@ -7,6 +7,10 @@ import Foundation
 enum ReportReason {
     // Money (Jam'iya and Qattah)
     static let paidNotConfirmed = "I paid but it isn't confirmed"
+    /// The receiver answered "I didn't receive it", but the payer did pay (31 Dec, Sarah).
+    static let saidNotReceived = "I paid, but they said they didn't receive it"
+    /// The receiver confirmed it, or tapped Paid cash, by accident, and Undo is over (31 Dec, Sarah).
+    static let markedByMistake = "I marked it as paid by mistake"
     static let notPaying = "Someone isn't paying"
     static let wrongAmount = "Wrong amount or share"
     static let fakeProof = "Scam or fake proof"
@@ -35,7 +39,7 @@ enum ReportReason {
 
     /// Reports that are about one member: "Report a problem" asks who.
     static func isAboutPerson(_ reason: String) -> Bool {
-        [paidNotConfirmed, notPaying, fakeProof, behaviour].contains(reason)
+        [paidNotConfirmed, saidNotReceived, notPaying, fakeProof, behaviour].contains(reason)
     }
 
     /// Reports that can't be sent without choosing the member.
@@ -64,7 +68,25 @@ enum ReportReason {
     }
 
     static func isPayment(_ reason: String) -> Bool {
-        payment.contains(reason) || reason == legacyPayment
+        payment.contains(reason) || [saidNotReceived, markedByMistake, legacyPayment].contains(reason)
+    }
+
+    /// From a Jam'iya payment's details: only what can be wrong with it now, for this person (31 Dec).
+    /// The first one is what they most likely came for.
+    static func forPayment(_ payment: JamiyaPayment, by userId: String?) -> [String] {
+        switch payment.status {
+        case .sent: [paidNotConfirmed, other]
+        case .rejected: payment.payerId == userId ? [saidNotReceived, other] : [fakeProof, other]
+        case .confirmed: [markedByMistake, other]
+        }
+    }
+    /// Who such a report is about: the receiver, or the payer when the proof looks fake.
+    static func person(in payment: JamiyaPayment, for reason: String) -> String? {
+        switch reason {
+        case paidNotConfirmed, saidNotReceived: payment.receiverId
+        case fakeProof: payment.payerId
+        default: nil
+        }
     }
 }
 

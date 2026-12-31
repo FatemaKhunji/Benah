@@ -72,16 +72,21 @@ service cloud.firestore {
     function unchanged(field) { return !(field in changed()); }
 
     // This admin has taken an open report about this Jam'iya payment, sent by its payer, its
-    // receiver or the host. Their reports have fixed ids, {paymentId}_{reporterId}, so they can
-    // be looked up here. Nothing any more once it's resolved or given back.
+    // receiver or the host. Their reports have fixed ids, {paymentId}_{reporterId} and, for a
+    // second one, {paymentId}_{reporterId}_2, so they can be looked up here. Nothing any more once it's resolved or given back.
     function tookPaymentReport(jamiyaId, paymentId, hostId, payerId, receiverId) {
       return isAdmin() && (tookReportBy(payerId, jamiyaId, paymentId)
         || tookReportBy(receiverId, jamiyaId, paymentId)
         || tookReportBy(hostId, jamiyaId, paymentId));
     }
     function tookReportBy(person, jamiyaId, paymentId) {
-      let path = /databases/$(database)/documents/reports/$(paymentId + '_' + person);
-      return exists(path) && isMyPaymentReport(get(path).data, person, jamiyaId, paymentId);
+      return tookReport(paymentId + '_' + person, person, jamiyaId, paymentId)
+        || tookReport(paymentId + '_' + person + '_2', person, jamiyaId, paymentId);
+    }
+    function tookReport(reportId, person, jamiyaId, paymentId) {
+      // No exists() first: a rule may look up at most 10 documents, and up to 6 are reports.
+      let report = get(/databases/$(database)/documents/reports/$(reportId));
+      return report != null && isMyPaymentReport(report.data, person, jamiyaId, paymentId);
     }
     function isMyPaymentReport(report, person, jamiyaId, paymentId) {
       return report.reporterId == person
@@ -401,17 +406,31 @@ service cloud.firestore {
       }
 
       // A payment its receiver didn't answer: the admin who took a report about it answers
-      // instead. Never one they made, got, owe or host. It's the only thing an admin can
-      // change in the payments.
+      // instead. They can also change a wrong answer (31 Dec, see changesAnswer). Never one they
+      // made, got, owe or host. It's the only thing an admin can change in the payments.
       function adminAnswersPayment() {
         let id = data().paymentEdited;
         let was = old().payments[id];
         return old().status in ['active', 'completed']
           && changed().hasOnly(['payments', 'paymentEdited'])
           && data().payments.diff(old().payments).affectedKeys() == [id].toSet()
-          && isAnswer(data().payments[id], was)
+          && (isAnswer(data().payments[id], was) || changesAnswer(data().payments[id], was, id))
           && !(uid() in [old().hostId, was.payerId, was.receiverId, was.memberId])
           && tookPaymentReport(jamiyaId, id, old().hostId, was.payerId, was.receiverId);
+      }
+
+      // Once, an admin can change what the receiver answered (or the host, in older payments):
+      // "didn't receive" to received, or a confirmed one to not received when the receiver
+      // reported it themselves (marked by mistake). An admin's own answer stays. (That nothing
+      // newer was recorded for the same share is checked in the app: Jamiya.canChangeAnswer.)
+      function changesAnswer(p, was, id) {
+        return was.kind != 'forgiven'
+          && was.get('answeredBy', was.receiverId) in [was.receiverId, old().hostId]
+          && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
+          && p.answeredBy == uid()
+          && ((was.status == 'rejected' && p.status == 'confirmed')
+              || (was.status == 'confirmed' && p.status == 'rejected'
+                  && tookReportBy(was.receiverId, jamiyaId, id)));
       }
 
       // The next round starts on its date (months are at least 28 days), and the Jam'iya
@@ -1091,8 +1110,10 @@ service cloud.firestore {
 
     // ---------- Payments (simulated: no real money) ----------
     match /payments/{paymentId} {
-      // Your own payments; a list query must filter on payerId == me.
-      allow read: if signedIn() && (resource.data.payerId == uid() || isAdmin());
+      // Your own payments; a list query must filter on payerId == me. A Qattah host also
+      // reads the receipts they saved (recordedBy == me), for "Received" in Payment history.
+      allow read: if signedIn() && (resource.data.payerId == uid()
+                                    || resource.data.get('recordedBy', '') == uid() || isAdmin());
       // Your own payment, for a real amount. A Qattah receipt is saved in the same
       // transaction as the Qattah's `paid[you]` going up by exactly this amount, into a
       // Qattah you're in that is still open (see memberPays).
@@ -1152,14 +1173,33 @@ service cloud.firestore {
 
     // ---------- Reports ----------
     match /reports/{reportId} {
-      // {paymentId}_{reporterId} is kept for that person's own report about that payment.
+      // {paymentId}_{reporterId} (and _2) is kept for that person's own reports about that payment.
       allow create: if signedIn() && request.resource.data.reporterId == uid()
         && (!reportId.matches('.*_.*')
-            || reportId == request.resource.data.get('paymentId', '') + '_' + uid());
+            || reportId == request.resource.data.get('paymentId', '') + '_' + uid()
+            || reportId == request.resource.data.get('paymentId', '') + '_' + uid() + '_2');
       allow read: if signedIn() && (resource.data.reporterId == uid() || isAdmin());
       // Who reported what stays as it was: it decides which payment the admin can see.
-      allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId']);
+      allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId'])
+        && resource.data.status == 'open' && (handlesReport() || closesByItself());
       allow delete: if false;
+
+      // Only the admin who took it works on it (31 Dec, Sarah). Another admin can take it once
+      // it's given back (no handler), and nobody can hand it to someone else.
+      function handlesReport() {
+        let handler = resource.data.get('handlerId', null);
+        let next = request.resource.data.get('handlerId', null);
+        return handler == null ? next == uid() : handler == uid() && (next == uid() || next == null);
+      }
+      // Closed by the app because there's nothing left to decide: the group was deleted, or
+      // the restriction an appeal is about was lifted. Any admin's app does it.
+      function closesByItself() {
+        return request.resource.data.status == 'resolved'
+          && request.resource.data.get('outcome', '') == 'noAction'
+          && request.resource.data.get('adminNote', '') in ['The group was deleted', 'Restriction lifted']
+          && request.resource.data.get('resolvedById', '') == uid()
+          && changed().hasOnly(['status', 'outcome', 'adminNote', 'resolvedAt', 'resolvedById', 'resolvedByName']);
+      }
     }
 
     // An open report about someone (29 Dec, Sarah): its reporter saves it right after the

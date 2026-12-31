@@ -4,7 +4,8 @@
 //        (all _FatimaAlrafaei_202406461)
 // Task: J5 · Join with code & request
 //
-// Jam'iya: enter code → preview → agree to the rules (the first time) → the Jam'iya opens.
+// The first time for each module, its rules are agreed to after the preview.
+// Jam'iya: enter code → preview → the Jam'iya opens.
 // Lammah: enter code → preview → you're in → "Open".
 // Qattah: enter code → preview → the Qattah opens (collections and pick-your-items receipts;
 //         see QattahJoining.swift).
@@ -27,7 +28,17 @@ struct JoinWithCodeFlow: View {
     @State private var code = ""
     @State private var codeError: String?
     /// What the code belongs to.
-    enum Found { case jamiya(Jamiya), lammah(Lammah), qattah(Qattah) }
+    enum Found {
+        case jamiya(Jamiya), lammah(Lammah), qattah(Qattah)
+
+        var module: Module {
+            switch self {
+            case .jamiya: .jamiya
+            case .lammah: .lammah
+            case .qattah: .qattah
+            }
+        }
+    }
     @State private var found: Found?
     @State private var isWorking = false
     @State private var sendError: String?
@@ -51,7 +62,9 @@ struct JoinWithCodeFlow: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         .sheet(isPresented: $showAgreement) {
-            JamiyaTermsSheet(purpose: .join) { Task { await sendRequest() } }
+            if let found {
+                GroupTermsSheet(module: found.module, purpose: .join) { Task { await sendRequest() } }
+            }
         }
     }
 
@@ -203,44 +216,16 @@ struct JoinWithCodeFlow: View {
 
     // MARK: - Lammah preview
 
+    /// The same layout as the invitation (LammahInvitationView in LammahDetailView.swift).
     private func preview(_ lammah: Lammah) -> some View {
-        let hostName = names.name(lammah.hostId)
-        let myId = session.currentUser?.id
-        let alreadyIn = myId.map { lammah.participantIds.contains($0) && !lammah.invitedIds.contains($0) } ?? false
-
-        return VStack(alignment: .leading, spacing: Space.s16) {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: hostName.initials)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                        Text("Code \(lammah.joinCode)").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                    }
-                }
-                Text(lammah.title).benahFont(.title1).foregroundStyle(Color.benah.lammah)
-                if !lammah.description.isEmpty {
-                    Text(lammah.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                }
-            }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.benah.lammahTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-
-            VStack(spacing: Space.s12) {
-                InfoRow(label: "People in", value: "\(lammah.memberIds.count)")
-                InfoRow(label: "Date", value: lammah.confirmedWhenText ?? "Not picked yet")
-                InfoRow(label: "Place", value: lammah.confirmedVenue?.name ?? "Not picked yet")
-            }
-            .benahCard()
-
+        VStack(alignment: .leading, spacing: Space.s16) {
+            LammahInvitationInfo(lammah: lammah, overline: "Code \(lammah.joinCode)", showsNextStep: canJoin)
             if alreadyIn {
                 NoticeCard(icon: .info, title: "You're already in \(lammah.title)", tone: .info)
             } else if lammah.stage == .completed {
                 NoticeCard(icon: .alert, title: "This Lammah has already happened", tone: .warning)
-            } else {
-                NoticeCard(icon: .info, title: "You'll join straight away",
-                           message: "Then share the days you're free and vote.", tone: .info)
             }
+            LammahNamesCard(title: "People in", ids: lammah.memberIds)
             if let sendError {
                 Text(sendError).benahFont(.caption).foregroundStyle(Color.benah.danger)
             }
@@ -326,8 +311,10 @@ struct JoinWithCodeFlow: View {
                         .buttonStyle(.benah(.primary))
                 } else {
                     Button {
-                        // The rules are accepted once per account. Lammah has none.
-                        if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
+                        // Paused for me? Say so now, not after the rule pages.
+                        if let found, let paused = FeatureFlags.shared.pausedMessage(found.module, .join) { sendError = paused }
+                        // The rules are accepted once per account.
+                        else if let found, !session.hasAcceptedTerms(for: found.module) { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }
@@ -396,6 +383,8 @@ struct JoinWithCodeFlow: View {
             } else if let lammah = try await lammahService.find(code: code) {
                 await names.load([lammah.hostId], from: session.store)
                 show(.lammah(lammah))
+                // The other names fill in on the page.
+                Task { await names.load(lammah.memberIds, from: session.store) }
             } else if let qattah = try await qattahService.find(code: code) {
                 await names.load([qattah.hostId], from: session.store)
                 show(.qattah(qattah))

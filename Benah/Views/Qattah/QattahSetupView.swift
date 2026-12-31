@@ -42,9 +42,10 @@ struct QattahSetupForm: View {
     @Bindable var viewModel: QattahSetupViewModel
     var onCreated: () -> Void
 
+    @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @State private var reviewing = false
-    @State private var confirmRemoveReceipt = false
+    @State private var showAgreement = false
 
     var body: some View {
         ScrollViewReader { page in
@@ -78,11 +79,8 @@ struct QattahSetupForm: View {
         .sheet(isPresented: $reviewing) {
             QattahReviewSheet(viewModel: viewModel) { send() }
         }
-        .alert("Remove the receipt?", isPresented: $confirmRemoveReceipt) {
-            Button("Remove", role: .destructive) { removeReceipt() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The amount and everything read from the receipt go away.")
+        .sheet(isPresented: $showAgreement) {
+            GroupTermsSheet(module: .qattah, purpose: .create) { send() }
         }
         .alert("Something went wrong", isPresented: errorBinding) {
             Button("OK", role: .cancel) {}
@@ -119,7 +117,7 @@ struct QattahSetupForm: View {
                     ReceiptScanButton(viewModel: viewModel)
                     Spacer()
                     if !viewModel.items.isEmpty || viewModel.byItems {
-                        Button("Remove") { confirmRemoveReceipt = true }
+                        Button("Remove") { viewModel.removeReceipt() }
                             .benahFont(.labelM)
                             .foregroundStyle(Color.benah.danger)
                             .frame(minHeight: 44)
@@ -147,7 +145,9 @@ struct QattahSetupForm: View {
                     UIAccessibility.post(notification: .announcement, argument: viewModel.validationMessage ?? "")
                     return
                 }
-                if viewModel.isSplit { reviewing = true } else { send() }
+                if viewModel.isSplit { reviewing = true } // the review sheet asks about the rules
+                else if session.hasAcceptedTerms(for: .qattah) { send() }
+                else { showAgreement = true } // the rules are accepted once per account
             }
             .buttonStyle(.benah(.primary))
             .disabled(viewModel.isSaving)
@@ -163,14 +163,6 @@ struct QattahSetupForm: View {
     private var buttonTitle: String {
         if viewModel.isSplit { return "Review payment requests" }
         return viewModel.isSaving ? "Creating…" : "Create collection"
-    }
-
-    private func removeReceipt() {
-        let receipt = viewModel.removeReceipt(), toasts = toasts
-        toasts.show("Receipt removed") {
-            if viewModel.putBack(receipt) { toasts.show("The receipt is back", tone: .info) }
-            else { toasts.show("Can't undo: something else was entered since.", tone: .danger) }
-        }
     }
 
     private func send() {

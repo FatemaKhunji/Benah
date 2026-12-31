@@ -211,7 +211,7 @@ struct CreateJamiyaFlow: View {
             }
             .onAppear(perform: loadEditing)
             .sheet(isPresented: $showAgreement) {
-                JamiyaTermsSheet(purpose: .create) { Task { await save() } }
+                GroupTermsSheet(module: .jamiya, purpose: .create) { Task { await save() } }
             }
             .alert(lostTurnsTitle, isPresented: $confirmLostTurns) {
                 Button("Save") { Task { await save() } }
@@ -533,7 +533,7 @@ struct CreateJamiyaFlow: View {
                 toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
             } else {
                 // The rules are accepted once per account.
-                if session.hasAcceptedTerms { await save() } else { showAgreement = true }
+                if session.hasAcceptedTerms(for: .jamiya) { await save() } else { showAgreement = true }
             }
         } else {
             withAnimation { step = min(step + 1, lastStep) }

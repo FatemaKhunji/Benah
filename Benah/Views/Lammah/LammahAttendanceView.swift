@@ -3,7 +3,7 @@
 // Task: L8 · Children
 //
 // The one question on the confirmed-plan page (LammahPlanView): are you bringing children
-// under 12, and how many. Everyone in the Lammah is counted as coming. LammahPlanView saves
+// (under the age the host set, or 12), and how many. Everyone in the Lammah is counted as coming. LammahPlanView saves
 // the answer with LammahService.setChildren; the host sees the counts and costs are split by them.
 
 import SwiftUI
@@ -11,8 +11,10 @@ import SwiftUI
 struct LammahAttendanceForm: View {
     @Binding var hasKids: Bool
     @Binding var children: Int
-    /// Costs are weighted: a child under 12 pays half a share.
+    /// Costs are weighted: a child under the age limit pays half a share.
     var isWeighted: Bool = false
+    /// Who counts as a child: younger than this.
+    var childAgeLimit = VenueCost.defaultChildAgeLimit
 
     /// What the card shows: 0 until a child is added.
     private var count: Int { hasKids ? children : 0 }
@@ -24,7 +26,7 @@ struct LammahAttendanceForm: View {
                     .benahFont(.title3)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                Text("Only include children under 12.")
+                Text("Only include children under \(childAgeLimit).")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -43,8 +45,8 @@ struct LammahAttendanceForm: View {
                     Spacer(minLength: Space.s8)
                     stepper
                 }
-                if isWeighted && count > 0 {
-                    Text("Costs are weighted: a child under 12 pays half a share.")
+                if isWeighted {
+                    Text("Costs are weighted: a child under \(childAgeLimit) pays half a share.")
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }

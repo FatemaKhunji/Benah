@@ -2,7 +2,9 @@
 // Small building blocks used by the Home screen (H1) and the Notifications list (H2).
 // Each one matches a named layer in Figma.
 //
-//   ModuleTile        "Module tile · Jam'iya"          coloured tile with icon, name, count
+//   ModuleTile        "Module tile · Jam'iya"          coloured tile with icon, name, small text ("Start something new")
+//   ActivityCards     one swipeable card per running group, with dots
+//   ComingUpRow       a date tile, what happens and where
 //   AddFace           "Face · Add"                     the "+" circle at the start of Your Groups
 //   SavedGroupFace    "Your Groups" item                56 pt circle with initials + group name
 //   ActivityRow       "List row · Family Winter Camp"  icon box, title, subtitle, badge, chevron
@@ -124,7 +126,139 @@ struct LiveGroupFace: View {
     }
 }
 
-// MARK: - In progress row
+// MARK: - Activity cards
+
+/// One card per group. Swipe for the next; the dots show the place.
+struct ActivityCards: View {
+    let items: [HomeActivity]
+    let onOpen: (HomeActivity) -> Void
+    @State private var page = 0
+
+    var body: some View {
+        if items.count == 1 {
+            ActivityCard(activity: items[0]) { onOpen(items[0]) }
+        } else {
+            VStack(spacing: Space.s12) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Space.s12) {
+                        ForEach(items) { activity in
+                            ActivityCard(activity: activity) { onOpen(activity) }
+                                // The next card shows at the edge.
+                                .containerRelativeFrame(.horizontal) { width, _ in min(width * 0.84, 340) }
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.viewAligned)
+                .scrollClipDisabled() // cards run to the screen edge
+                // From how far it's scrolled, so the last card gets the last dot too.
+                .onScrollGeometryChange(for: Int.self) { scroll in
+                    let distance = scroll.contentSize.width - scroll.containerSize.width
+                    guard distance > 0 else { return 0 }
+                    let part = min(max(scroll.contentOffset.x / distance, 0), 1)
+                    return Int((part * CGFloat(items.count - 1)).rounded())
+                } action: { _, new in page = new }
+
+                HStack(spacing: 6) {
+                    ForEach(items.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(index == page ? Color.benah.brandNavy : Color.benah.borderStrong)
+                            .frame(width: index == page ? 20 : 7, height: 7)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: page)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+struct ActivityCard: View {
+    let activity: HomeActivity
+    let action: () -> Void
+
+    private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    ModuleIconTile(module: activity.module)
+                    Text(activity.module.displayName)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(activity.module.homeText)
+                    Spacer()
+                    BenahIconView(.chevron, size: 18)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Text(activity.title)
+                    .benahFont(.title2)
+                    .foregroundStyle(Color.benah.textPrimary)
+                    .padding(.top, Space.s20)
+                Text(activity.subtitle)
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .minimumScaleFactor(0.8)
+                StatusBadge(activity.badge, tone: activity.badgeTone)
+                    .padding(.top, Space.s12)
+            }
+            .lineLimit(1)
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(activity.module.homeTint.opacity(0.4), in: Self.shape)
+            .overlay { Self.shape.strokeBorder(Color.benah.borderDefault) }
+            .contentShape(Self.shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens \(activity.module.displayName)")
+    }
+}
+
+// MARK: - Coming up row
+
+struct ComingUpRow: View {
+    let item: HomeComingUp
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.s12) {
+                VStack(spacing: 0) {
+                    Text(item.date.formatted(Date.FormatStyle.dateTime.day().inBahrain))
+                        .benahFont(.title3)
+                    Text(item.date.formatted(Date.FormatStyle.dateTime.month(.abbreviated).inBahrain))
+                        .benahFont(.labelS)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(item.module.homeText)
+                .frame(width: 44, height: 44)
+                .background(item.module.homeTint, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(item.title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(item.detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, Space.s8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens \(item.module.displayName)")
+    }
+}
+
+// MARK: - Row under "See all"
 
 struct ActivityRow: View {
     let activity: HomeActivity

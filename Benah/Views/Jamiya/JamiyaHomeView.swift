@@ -78,7 +78,11 @@ struct JamiyaHomeView: View {
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openJamiyaId) { id in
-            JamiyaDetailView(jamiyaId: id, known: jamiyas.first { $0.id == id })
+            JamiyaDetailView(jamiyaId: id, known: jamiyas.first { $0.id == id }) { latest in
+                // This list isn't listening while a Jam'iya is open.
+                if let place = jamiyas.firstIndex(where: { $0.id == latest.id }) { jamiyas[place] = latest }
+                wallet?.update(latest)
+            }
                 .walletBackButton(id) { openJamiyaId = nil }
         }
         .navigationDestination(isPresented: $showCompleted) { CompletedJamiyasView(jamiyas: finished, myId: myId ?? "") }
@@ -211,7 +215,7 @@ struct JamiyaHomeView: View {
 
     /// In the Completed row now. A card that was in the stack when a Jam'iya opened stays there until I'm back.
     private var finished: [Jamiya] {
-        filter == .all ? putAway.filter { held?.contains($0.id) != true } : []
+        putAway.filter { held?.contains($0.id) != true }
     }
 
     /// The cards, most important first: that one is in front.
@@ -228,13 +232,14 @@ struct JamiyaHomeView: View {
     private var holdsOrder: Bool { openJamiyaId != nil || wallet.map { $0.phase != .idle } == true }
 
     @ViewBuilder private var cards: some View {
-        let items = shown, finished = finished
+        let items = shown
         if !items.isEmpty {
             JamiyaCardStack(jamiyas: items, myId: myId ?? "", swaps: swaps, pull: pull,
                             onFrame: { wallet?.note($0.id, $1) }) { open($0, from: items) }
                 .animation(reduceMotion ? nil : Self.reorder, value: items.map(\.id))
         }
-        if !finished.isEmpty {
+        // Always there, also with 0.
+        if hasLoaded && loadError == nil {
             completedRow
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteFooter($0) }
                 .padding(.top, items.isEmpty ? 0 : Space.s4)
@@ -249,10 +254,9 @@ struct JamiyaHomeView: View {
     private func open(_ jamiya: Jamiya, from items: [Jamiya]) {
         held = items.map(\.id)
         guard let wallet else { return openJamiyaId = jamiya.id }
-        let finished = finished
         wallet.open(jamiya, in: items, myId: myId ?? "", swaps: swaps, pull: pull, reduceMotion: reduceMotion,
                     header: AnyView(fixedHeader), banners: AnyView(banners),
-                    footer: finished.isEmpty ? nil : AnyView(completedRow)) {
+                    footer: AnyView(completedRow)) {
             openJamiyaId = jamiya.id
         }
     }
@@ -295,31 +299,13 @@ struct JamiyaHomeView: View {
         .accessibilityLabel("Loading")
     }
 
-    /// The Jam'iya icon in a small tile (like Lammah's), a headline, one line, and the two ways to start.
     private var emptyState: some View {
-        VStack(spacing: Space.s16) {
-            JamiyaIconTile(size: 72)
-                .accessibilityHidden(true)
-            Text("Start your first Jam'iya")
-                .benahFont(.title2)
-                .foregroundStyle(Color.benah.textPrimary)
-            Text("Save together with people you trust. Each month, one of you takes the full pot.")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-            VStack(spacing: Space.s8) {
-                Button("Create a Jam'iya") { showCreate = true }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .create))
-                Button("Join with a code") { showJoinWithCode = true }
-                    .buttonStyle(.benah(.secondary))
-                    .disabled(session.currentUser?.isLimited == true || FeatureFlags.shared.blocks(.jamiya, .join))
-            }
-            .padding(.top, Space.s8)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 460)
-        .padding(.horizontal, Space.s16)
+        ModuleStartView(module: .jamiya,
+                        title: "Start your first Jam'iya",
+                        message: "Save together with people you trust. Each month, one of you takes the full pot.",
+                        createTitle: "Create a Jam'iya",
+                        onCreate: { showCreate = true },
+                        onJoin: { showJoinWithCode = true })
     }
 
     // MARK: - Data

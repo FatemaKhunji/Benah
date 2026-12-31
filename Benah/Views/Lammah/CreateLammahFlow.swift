@@ -29,6 +29,7 @@ struct CreateLammahFlow: View {
     @State private var step: Step = .basics
     @State private var showErrors = false
     @State private var isSaving = false
+    @State private var showAgreement = false
 
     // Basics
     @State private var name = ""
@@ -57,6 +58,7 @@ struct CreateLammahFlow: View {
     @State private var depositText = ""
     @State private var insuranceText = ""
     @State private var split: VenueCost.Split = .equal
+    @State private var childAgeLimit = VenueCost.defaultChildAgeLimit
     @State private var placeTimes: [Date: [DayPart]] = [:]
 
     // Invite
@@ -64,7 +66,7 @@ struct CreateLammahFlow: View {
     @State private var groupPicks = GroupPicks()
 
     // Calendar
-    @State private var month: Date = BenahTime.today
+    @State private var month: Date = BenahTime.tomorrow // today can't be picked
     @State private var editingDay: EditingDay?
 
     /// The day whose times are being changed in the sheet.
@@ -130,6 +132,9 @@ struct CreateLammahFlow: View {
             }
             .sheet(item: $editingDay) { editing in
                 timesSheet(for: editing.day)
+            }
+            .sheet(isPresented: $showAgreement) {
+                GroupTermsSheet(module: .lammah, purpose: .create) { Task { await save() } }
             }
             // The invite step lists phone contacts: ask once, as the Jam'iya flow does.
             .task { await PhoneContacts.requestAccessIfNeeded() }
@@ -363,7 +368,7 @@ struct CreateLammahFlow: View {
             moneyField("Insurance (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
-            LammahSplitPicker(split: $split)
+            LammahSplitPicker(split: $split, childAgeLimit: $childAgeLimit)
         }
     }
 
@@ -421,6 +426,9 @@ struct CreateLammahFlow: View {
                     .foregroundStyle(invitees.isEmpty ? Color.benah.textSecondary : Color.benah.lammah)
                     .accessibilityLabel("\(invitees.count) of up to \(LammahRules.maxInvites) people invited")
             }
+            Text("Pick at least \(LammahRules.minInvites) people. A Lammah is for \(LammahRules.minPeople) to \(LammahRules.maxPeople) people, including you.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
             PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true,
                          groupPicks: $groupPicks)
         }
@@ -520,6 +528,9 @@ struct CreateLammahFlow: View {
         case .placeTimes:
             guard (2...10).contains(placeTimes.count) else { return fail("Pick 2 to 10 days") }
         case .invite:
+            guard invitees.count >= LammahRules.minInvites else {
+                return fail("Invite at least \(LammahRules.minInvites) people")
+            }
             guard invitees.count <= LammahRules.maxInvites else {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")
             }
@@ -533,7 +544,8 @@ struct CreateLammahFlow: View {
     private func next() async {
         guard validate(step) else { return }
         if isLastStep {
-            await save()
+            // The rules are accepted once per account.
+            if session.hasAcceptedTerms(for: .lammah) { await save() } else { showAgreement = true }
         } else {
             go(by: 1)
         }
@@ -567,7 +579,8 @@ struct CreateLammahFlow: View {
             var cost: VenueCost?
             if costsMoney, let price {
                 cost = VenueCost(price: price, deposit: deposit,
-                                 insurance: insurance, split: split)
+                                 insurance: insurance, split: split,
+                                 childAgeLimit: split == .weighted ? childAgeLimit : nil)
             }
             new.venue = Venue(id: session.store.newId(),
                               name: placeName.trimmingCharacters(in: .whitespaces),

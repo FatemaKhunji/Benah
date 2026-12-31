@@ -3,20 +3,18 @@
 // Figma: "Home_FatimaAlrafaei_202406461" and "Home-NewAccountWelcome_FatimaAlrafaei_202406461".
 //
 // Layout, top to bottom:
-//   Header           date caption · "Welcome/Hello, <first name>" · envelope (invitations) · bell (→ Notifications, H2)
-//   (Join with a code lives in the Jam'iya tab's + menu)
-//   Your activities  three module tiles (→ that module's tab)
-//   Needs you        groups waiting for me (pay, vote, share my days), only when there are any
-//   In progress      the other running groups, 5 at first, then "See all"
-//   Your Lists       "Add" circle + the user's saved groups
-// Invitations (Jam'iya and Lammah) are behind the envelope in the header.
+//   Header       date caption · "Welcome/Hello, <first name>" · key (join with a code) · envelope (invitations) · bell (→ Notifications, H2)
+//   Your Lists   "Add" circle + the user's saved groups
+//   Activity     one card per running group, most urgent first; swipe for the next, "See all" for the whole list
+//   Coming up    the next three dates from all the groups (HomeComingUp), "See all" for every one
+//                nothing coming up: "Start something new" is there instead, so the page never ends early
+// Invitations are behind the envelope too.
 //
-// Home shows only real data for the signed-in user. Someone who has just signed up has
-// nothing yet: the tiles say "Start new" and In progress says "Nothing in progress yet".
-// Rows fill in by themselves as the user creates or joins groups.
+// Home shows only real data for the signed-in user. Someone who has just signed up sees
+// "Nothing in progress yet" and "Start something new".
 //
 // 📘 Learning note: why the view gets `selectedTab`
-// The tiles and rows need to jump to another tab. The tab selection lives in
+// The cards and rows need to jump to another tab. The tab selection lives in
 // MainTabView, so it hands us a `Binding` to it. Setting `selectedTab = .lammah`
 // here changes the tab there.
 
@@ -41,10 +39,21 @@ struct HomeView: View {
     /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
     @State private var tappedLammahId: String?
     @State private var openLammahId: String?
-    /// "See all" under In progress / Completed: that list on its own screen.
+    /// "See all" beside Activity: every group on its own screen.
     @State private var showAllActivities = false
-    @State private var showAllCompleted = false
-    @State private var showAllNeedsYou = false
+    @State private var showAllComingUp = false
+    @State private var showJoinWithCode = false
+    /// "Start something new": the module being created, and what it made.
+    @State private var creating: NewGroup?
+    @State private var created: (module: Module, id: String)?
+    @State private var showNewQattah = false
+    @State private var chosenKind: Qattah.Kind?
+    @State private var newQattahKind: Qattah.Kind?
+
+    private enum NewGroup: Identifiable {
+        case jamiya, lammah
+        var id: Self { self }
+    }
 
     var body: some View {
         ScrollView {
@@ -57,12 +66,10 @@ struct HomeView: View {
                     } else if viewModel.isLoading {
                         loading
                     } else {
-                        // Each section decides for itself whether it has anything to show.
-                        activitiesSection(viewModel)
+                        // Coming up decides for itself what to show when there are no dates.
                         groupsSection(viewModel)
-                        needsYouSection(viewModel)
-                        inProgressSection(viewModel)
-                        completedSection(viewModel)
+                        activitySection(viewModel)
+                        comingUpSection(viewModel)
                     }
                 } else {
                     loading
@@ -95,26 +102,43 @@ struct HomeView: View {
         .navigationDestination(isPresented: $showAllGroups) { YourGroupsView() }
         .navigationDestination(isPresented: $showAllActivities) {
             if let viewModel {
-                AllActivitiesView(title: "In progress", items: viewModel.allRunning) { activity in
+                AllActivitiesView(needsYou: viewModel.needsYou, inProgress: viewModel.activities, completed: viewModel.completed) { activity in
                     showAllActivities = false
                     open(activity)
                 }
             }
         }
-        .navigationDestination(isPresented: $showAllNeedsYou) {
+        .navigationDestination(isPresented: $showAllComingUp) {
             if let viewModel {
-                AllActivitiesView(title: "Needs you", items: viewModel.needsYou) { activity in
-                    showAllNeedsYou = false
-                    open(activity)
+                AllComingUpView(items: viewModel.allComingUp) { item in
+                    showAllComingUp = false
+                    open(item.module, id: item.groupId)
                 }
             }
         }
-        .navigationDestination(isPresented: $showAllCompleted) {
-            if let viewModel {
-                AllActivitiesView(title: "Completed", items: viewModel.completed) { activity in
-                    showAllCompleted = false
-                    open(activity)
-                }
+        // Made: the Qattah tab, where the new one is listed.
+        .navigationDestination(item: $newQattahKind) { kind in
+            QattahSetupView(kind: kind) {
+                newQattahKind = nil
+                selectedTab = .qattah
+            }
+        }
+        // It opens what was joined in its own tab.
+        .sheet(isPresented: $showJoinWithCode) { JoinWithCodeFlow() }
+        // The setup page opens once the sheet is gone, or the push can be lost.
+        .sheet(isPresented: $showNewQattah, onDismiss: {
+            newQattahKind = chosenKind
+            chosenKind = nil
+        }) {
+            NewQattahTypeSheet { chosenKind = $0 }
+        }
+        .fullScreenCover(item: $creating, onDismiss: {
+            if let created { open(created.module, id: created.id) }
+            created = nil
+        }) { group in
+            switch group {
+            case .jamiya: CreateJamiyaFlow { created = (.jamiya, $0) }
+            case .lammah: CreateLammahFlow { created = (.lammah, $0) }
             }
         }
         .sheet(isPresented: $showNewGroup) { GroupEditorView() }
@@ -145,7 +169,7 @@ struct HomeView: View {
     // MARK: - Header
 
     /// Same as the module tabs' header: a small coloured caption (today's date) above a big
-    /// greeting, with the envelope and bell as small round tinted buttons. Profile is its own tab.
+    /// greeting, with the key (join with a code), envelope and bell as small round tinted buttons. Profile is its own tab.
     private func header(_ viewModel: HomeViewModel) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
             Text(Date.now.formatted(Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide).inBahrain))
@@ -159,6 +183,7 @@ struct HomeView: View {
                     .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                joinButton
                 InvitationsButton(count: viewModel.invitationCount) { showInvitations = true }
                 NotificationBell(unreadCount: viewModel.unreadCount, tinted: true) {
                     showNotifications = true
@@ -167,18 +192,33 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Your activities
+    /// Joins a Jam'iya, Qattah or Lammah. Creating one is in its own tab.
+    private var joinButton: some View {
+        Button { showJoinWithCode = true } label: {
+            Image(systemName: "key")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.benah.brandNavy)
+                .frame(width: 36, height: 36)
+                .background(Color.benah.brandNavyTint, in: Circle())
+                .frame(width: 44, height: 44) // bigger tap area
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(session.isLimited)
+        .opacity(session.isLimited ? 0.4 : 1)
+        .accessibilityLabel("Join with a code")
+    }
 
-    private func activitiesSection(_ viewModel: HomeViewModel) -> some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            SectionHeader("Your activities")
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(Module.allCases, id: \.self) { module in
-                    ModuleTile(module: module, subtitle: viewModel.tileSubtitle(for: module)) {
-                        selectedTab = AppTab(module)
-                    }
-                }
-            }
+    /// Restricted, or an admin paused creating in this module.
+    private func cantCreate(_ module: Module) -> Bool {
+        session.isLimited || FeatureFlags.shared.blocks(module, .create)
+    }
+
+    private func create(_ module: Module) {
+        switch module {
+        case .jamiya: creating = .jamiya
+        case .lammah: creating = .lammah
+        case .qattah: showNewQattah = true
         }
     }
 
@@ -187,17 +227,12 @@ struct HomeView: View {
     private func groupsSection(_ viewModel: HomeViewModel) -> some View {
         let live = viewModel.liveGroups
         return VStack(alignment: .leading, spacing: Space.s12) {
-            // "View all" opens the full list (the same screen as Profile → Your groups).
+            // "See all" opens the full list (the same screen as Profile → Your groups).
             if viewModel.savedGroups.isEmpty && live.isEmpty {
                 SectionHeader("Your Lists")
             } else {
-                SectionHeader("Your Lists", actionTitle: "View all") { showAllGroups = true }
+                SectionHeader("Your Lists", actionTitle: "See all") { showAllGroups = true }
             }
-            // So "Lists" doesn't read like a to-do list.
-            Text("People you invite together")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-                .padding(.top, -Space.s8)
             // Figma: the "Add" circle first, then one circle per saved group.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
@@ -224,105 +259,100 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Needs you
+    // MARK: - Activity
 
-    /// Only when something waits for me. At most 3 rows, then "See all".
-    @ViewBuilder
-    private func needsYouSection(_ viewModel: HomeViewModel) -> some View {
-        let items = Array(viewModel.needsYou.prefix(3))
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                if viewModel.needsYou.count > 3 {
-                    SectionHeader("Needs you", actionTitle: "See all") { showAllNeedsYou = true }
-                } else {
-                    SectionHeader("Needs you")
-                }
-                rowsCard(items)
-            }
-        }
-    }
+    /// The first cards; the rest are under "See all".
+    private static let cardLimit = 8
 
-    // MARK: - In progress
-
-    private func inProgressSection(_ viewModel: HomeViewModel) -> some View {
-        // Anything past the first 3 "Needs you" rows is listed here too, so nothing is hidden.
-        let activities = Array(viewModel.needsYou.dropFirst(3)) + viewModel.activities
+    private func activitySection(_ viewModel: HomeViewModel) -> some View {
+        let running = viewModel.allRunning
         return VStack(alignment: .leading, spacing: Space.s12) {
-            // "See all" opens the whole list on its own screen (like Your Lists → View all).
-            SectionHeader("In progress", actionTitle: "See all") { showAllActivities = true }
-            if activities.isEmpty {
-                // Always shown; empty until the user creates or joins something.
-                Text(viewModel.needsYou.isEmpty ? "Nothing in progress yet" : "Nothing else in progress")
-                    .benahFont(.caption)
+            if running.isEmpty && viewModel.completed.isEmpty {
+                SectionHeader("Activity")
+            } else {
+                SectionHeader("Activity", actionTitle: "See all") { showAllActivities = true }
+            }
+            if running.isEmpty {
+                Text("Nothing in progress yet")
+                    .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Space.s12)
+                    .padding(.vertical, Space.s24)
+                    .benahCard()
             } else {
-                rowsCard(Array(activities.prefix(5)))
+                ActivityCards(items: Array(running.prefix(Self.cardLimit)), onOpen: open)
             }
         }
     }
 
-    // MARK: - Completed
+    // MARK: - Coming up
 
-    /// Only when something has finished: the 3 newest, then "See all".
     @ViewBuilder
-    private func completedSection(_ viewModel: HomeViewModel) -> some View {
-        let items = viewModel.completed
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                if items.count > 3 {
-                    SectionHeader("Completed", actionTitle: "See all") { showAllCompleted = true }
-                } else {
-                    SectionHeader("Completed")
+    private func comingUpSection(_ viewModel: HomeViewModel) -> some View {
+        let items = viewModel.comingUp
+        VStack(alignment: .leading, spacing: Space.s12) {
+            if items.isEmpty {
+                SectionHeader("Start something new")
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(Module.allCases, id: \.self) { module in
+                        ModuleTile(module: module, subtitle: startText(module)) { create(module) }
+                            .disabled(cantCreate(module))
+                            .opacity(cantCreate(module) ? 0.4 : 1)
+                    }
                 }
-                rowsCard(Array(items.prefix(3)))
+            } else {
+                SectionHeader("Coming up", actionTitle: "See all") { showAllComingUp = true }
+                VStack(spacing: 0) {
+                    ForEach(items) { item in
+                        if item.id != items.first?.id {
+                            Divider().overlay(Color.benah.borderDefault)
+                        }
+                        ComingUpRow(item: item) { open(item.module, id: item.groupId) }
+                    }
+                }
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s4)
+                .benahCard(padding: 0)
             }
         }
     }
 
-    private func rowsCard(_ items: [HomeActivity]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, activity in
-                if index > 0 {
-                    Divider().overlay(Color.benah.borderDefault)
-                }
-                ActivityRow(activity: activity) { open(activity) }
-            }
+    private func startText(_ module: Module) -> String {
+        switch module {
+        case .jamiya: "Save together"
+        case .qattah: "Split a bill"
+        case .lammah: "Plan a day"
         }
-        .padding(.horizontal, Space.s16)
-        .padding(.vertical, Space.s4)
-        .benahCard(padding: 0)
     }
 
     /// Opens that exact group in its own tab (the same way a tapped notification does).
     private func open(_ activity: HomeActivity) {
         // An invitation opens the envelope sheet, where it's accepted or declined.
         if activity.id.hasPrefix("invitation-") {
-            showAllNeedsYou = false
             showInvitations = true
             return
         }
+        open(activity.module, id: activity.groupId)
+    }
+
+    private func open(_ module: Module, id: String) {
         let router = NotificationRouter.shared
-        switch activity.module {
-        case .jamiya: router.pendingJamiyaId = activity.groupId
-        case .lammah: router.pendingLammahId = activity.groupId
-        case .qattah: router.pendingQattahId = activity.groupId
+        switch module {
+        case .jamiya: router.pendingJamiyaId = id
+        case .lammah: router.pendingLammahId = id
+        case .qattah: router.pendingQattahId = id
         }
-        selectedTab = AppTab(activity.module)
+        selectedTab = AppTab(module)
     }
 
     // MARK: - Loading
 
     private var loading: some View {
         VStack(alignment: .leading, spacing: Space.s20) {
-            HStack(spacing: 10) {
-                ForEach(0..<3, id: \.self) { _ in
-                    SkeletonBlock(height: 112, cornerRadius: Radius.lg)
-                }
-            }
             SkeletonBlock(width: 120, height: 18)
-            SkeletonBlock(height: 150, cornerRadius: Radius.lg)
+            SkeletonBlock(height: 90, cornerRadius: Radius.lg)
+            SkeletonBlock(width: 120, height: 18)
+            SkeletonBlock(height: 180, cornerRadius: Radius.lg)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
@@ -339,45 +369,6 @@ extension AppTab {
         case .lammah: self = .lammah
         case .qattah: self = .qattah
         }
-    }
-}
-
-// MARK: - See all
-
-/// One whole list (In progress or Completed), from that section's "See all".
-private struct AllActivitiesView: View {
-    let title: String
-    let items: [HomeActivity]
-    let onOpen: (HomeActivity) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if items.isEmpty {
-                    Text("Nothing here yet")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Space.s24)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, activity in
-                            if index > 0 { Divider().overlay(Color.benah.borderDefault) }
-                            ActivityRow(activity: activity) { onOpen(activity) }
-                        }
-                    }
-                    .padding(.horizontal, Space.s16)
-                    .padding(.vertical, Space.s4)
-                    .benahCard(padding: 0)
-                }
-            }
-            .padding(.horizontal, Space.s20)
-            .padding(.top, Space.s8)
-            .padding(.bottom, Space.s24)
-        }
-        .benahScreenBackground()
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.large)
     }
 }
 

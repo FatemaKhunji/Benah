@@ -88,7 +88,7 @@ struct GroupMenu: View {
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: groupId, groupName: groupName, module: module, memberIds: memberIds)
         }
-        .sheet(isPresented: $showRules) { JamiyaRulesSheet() }
+        .sheet(isPresented: $showRules) { GroupRulesSheet(module: .jamiya) }
         .alert("Leave \(groupName)?", isPresented: $confirmLeave) {
             Button("Leave", role: .destructive) {
                 Task { await onLeave?() }

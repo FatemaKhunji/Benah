@@ -73,8 +73,7 @@ struct WelcomeOrbitLogo: View {
 
     private func dot(for module: Module) -> some View {
         ZStack {
-            Circle().fill(Color.benah.bgSurface)   // solid base, so the background doesn't show through
-            Circle().fill(module.logoTint)
+            Circle().fill(module.logoTint)   // solid card colour, so the background doesn't show through
             BenahIconView(module.icon, size: 22)
                 .foregroundStyle(module.logoShade)
         }

@@ -34,7 +34,7 @@
 // (the splash already plays Benah's). On arrival the logo, the title and the buttons
 // come in once, one after another (≈0.8 s).
 //
-// Light mode: light canvas; dark mode: brand navy (WelcomePalette).
+// Light mode: light canvas; dark mode: near-black canvas (WelcomePalette).
 // Reduce Motion: no greeting animation, still background, no entrance movement.
 
 import SwiftUI

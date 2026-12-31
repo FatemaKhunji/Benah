@@ -85,7 +85,9 @@ struct PeoplePicker: View {
 
     private var filtered: [PhoneContact] {
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let digits = query.filter(\.isNumber)
+        // iOS fills numbers in as "+973 3912 3456"; contacts are kept as the last 8 digits.
+        let typed = query.filter(\.isNumber)
+        let digits = typed.count > 8 ? PhoneContacts.normalise(typed) : typed
         let matches = query.isEmpty ? contacts : contacts.filter {
             $0.name.lowercased().contains(query) || (!digits.isEmpty && $0.phone.contains(digits))
         }
@@ -234,6 +236,8 @@ struct PeoplePicker: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .tint(Color.benah.brandNavy)
                 .autocorrectionDisabled()
+                // iOS suggests contacts' numbers above the keyboard while a name is typed.
+                .textContentType(.telephoneNumber)
                 .accessibilityLabel("Search contacts")
             if !search.isEmpty {
                 Button { search = "" } label: {

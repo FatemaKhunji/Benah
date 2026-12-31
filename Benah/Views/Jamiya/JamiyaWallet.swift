@@ -15,7 +15,7 @@ final class JamiyaWallet {
     enum Phase { case idle, opening, open, closing }
 
     struct Card: Identifiable {
-        let jamiya: Jamiya
+        var jamiya: Jamiya
         let depth: Int
         /// Where it was when tapped, and where it lies when nobody is pulling.
         let start: CGRect
@@ -25,7 +25,7 @@ final class JamiyaWallet {
 
     /// The copy of the tab: back card first.
     struct Scene {
-        let cards: [Card]
+        var cards: [Card]
         let myId: String
         let swaps: [String: [SwapRequest]]
         let header: AnyView
@@ -66,6 +66,13 @@ final class JamiyaWallet {
 
     private static let spring = Animation.spring(duration: 0.42, bounce: 0.06)
     private static let fade = Animation.easeInOut(duration: 0.25)
+
+    /// Something changed on the open page: its card folds back with that, not with what it said when tapped.
+    func update(_ jamiya: Jamiya) {
+        guard phase != .idle, let place = scene?.cards.firstIndex(where: { $0.id == jamiya.id }),
+              scene?.cards[place].jamiya != jamiya else { return }
+        scene?.cards[place].jamiya = jamiya
+    }
 
     /// `push` shows the page. A second tap while a card is moving does nothing.
     /// `barBottom`: the cards are on a page, under its bar.

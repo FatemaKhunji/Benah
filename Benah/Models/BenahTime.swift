@@ -29,6 +29,13 @@ enum BenahTime {
     /// Today's date at 00:00 Bahrain.
     static var today: Date { startOfDay(.now) }
 
+    /// The day after `date`. Calendars where today can't be picked open on tomorrow's month, so
+    /// on the last day of a month they show the next one.
+    static func dayAfter(_ date: Date) -> Date {
+        calendar.date(byAdding: .day, value: 1, to: startOfDay(date)) ?? startOfDay(date)
+    }
+    static var tomorrow: Date { dayAfter(.now) }
+
     /// Whole Bahrain days from `from`'s day to `to`'s day (0 = same day).
     static func days(from: Date, to: Date) -> Int {
         calendar.dateComponents([.day], from: startOfDay(from), to: startOfDay(to)).day ?? 0

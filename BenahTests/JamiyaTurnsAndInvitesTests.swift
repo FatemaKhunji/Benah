@@ -230,10 +230,30 @@ final class JamiyaTurnsAndInvitesTests: XCTestCase {
     func testAnAdminsDeleteLeavesNothingBehind() async throws {
         let group = AdminGroup(source: .lammah(lammah()))
         try await admin.startReview(of: group)
-        try await admin.delete(group, note: "")
+        store.docs["admins/admin"] = StaffRecord(id: "admin", superAdmin: true)
+        try await admin.delete(group, note: "Fake")
         XCTAssertNil(store.docs["lammahs/l"])
         XCTAssertNil(store.docs["groupReviews/l"])
         XCTAssertNil(store.docs["groupHolds/l"])
+    }
+
+    func testOnlyTheSuperAdminDeletesAndWritesWhy() async throws {
+        let group = AdminGroup(source: .lammah(lammah()))
+        for staff in [StaffRecord(id: "admin"), StaffRecord(id: "admin", superAdmin: false)] {
+            store.docs["admins/admin"] = staff
+            do { try await admin.delete(group, note: "Fake"); XCTFail("not the super admin") } catch is AdminError {}
+        }
+        store.docs["admins/admin"] = StaffRecord(id: "admin", superAdmin: true)
+        do { try await admin.delete(group, note: "  \n "); XCTFail("no reason") } catch is AdminError {}
+        XCTAssertNotNil(store.docs["lammahs/l"])
+        XCTAssertTrue(store.docs.values.compactMap { $0 as? AppNotification }.isEmpty, "nobody is told until it's deleted")
+
+        try await admin.delete(group, note: "Offensive name")
+        XCTAssertNil(store.docs["lammahs/l"])
+        XCTAssertEqual(store.docs.values.compactMap { $0 as? AdminAction }.first?.note, "Offensive name")
+        let told = store.docs.values.compactMap { $0 as? AppNotification }
+        XCTAssertFalse(told.isEmpty)
+        XCTAssertFalse(told.contains { $0.body.contains("Offensive") }, "members don't see the reason")
     }
 
     func testAWaitingJamiyaIsBlockedToo() async throws {

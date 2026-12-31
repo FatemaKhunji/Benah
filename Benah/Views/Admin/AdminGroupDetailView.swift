@@ -2,7 +2,8 @@
 // Task X3 (Sarah Aljannusani): one group, as an administrator sees it.
 //
 //   Host, money and progress, members (turn, paid or not)
-//   Admin actions: Remove a member · Close group · Delete group (fake or test groups)
+//   Admin actions: Remove a member · Close group
+//   Delete group (fake or test groups): only the super admin, with a written reason
 //
 // Every action asks for Face ID, notifies the people affected and is saved in the
 // action log (AdminService).
@@ -19,11 +20,14 @@ struct AdminGroupDetailView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var model: AdminGroupDetailViewModel?
     @State private var names: [String: AppUser] = [:]
     @State private var showRemove = false
     @State private var confirmClose = false
-    @State private var confirmDelete = false
+    @State private var showDelete = false
+    /// Deleted: this page closes once the Delete sheet is gone.
+    @State private var wasDeleted = false
     @State private var note = ""
     @State private var isWorking = false
     @State private var error: String?
@@ -98,12 +102,8 @@ struct AdminGroupDetailView: View {
                 Text("It ends for everyone and stays in their history. Everyone in it is told.")
             }
         }
-        .alert("Delete \(current.name)?", isPresented: $confirmDelete) {
-            TextField("Reason (optional)", text: $note)
-            Button("Delete", role: .destructive) { Task { await delete() } }
-            Button("Cancel", role: .cancel) { note = "" }
-        } message: {
-            Text("Only for fake or test groups. It disappears for everyone and can't be undone.")
+        .sheet(isPresented: $showDelete, onDismiss: { if wasDeleted { dismiss() } }) {
+            AdminDeleteGroupSheet(group: current) { reason in await delete(reason) }
         }
     }
 
@@ -222,7 +222,7 @@ struct AdminGroupDetailView: View {
             Section { Text("This group was deleted.").foregroundStyle(Color.benah.textSecondary) }
         } else {
             Section {
-                if let summary = current.manageSummary {
+                if let summary = current.manageSummary(superAdmin: isSuperAdmin) {
                     Label {
                         Text(summary)
                             .benahFont(.caption)
@@ -271,15 +271,17 @@ struct AdminGroupDetailView: View {
                 .adminCardRow()
                 .disabled(isWorking || !current.canClose)
 
-                Button { note = ""; confirmDelete = true } label: {
-                    AdminControlCard(title: "Delete group",
-                                     detail: current.deleteBlockedReason ?? "Only for fake or test groups. Can't be undone.",
-                                     icon: .trash, color: Color.benah.danger, tint: Color.benah.dangerTint,
-                                     isEnabled: current.canDelete)
+                if isSuperAdmin {
+                    Button { error = nil; showDelete = true } label: {
+                        AdminControlCard(title: "Delete group",
+                                         detail: current.deleteBlockedReason ?? "Only for fake or test groups. Can't be undone.",
+                                         icon: .trash, color: Color.benah.danger, tint: Color.benah.dangerTint,
+                                         isEnabled: current.canDelete)
+                    }
+                    .buttonStyle(.plain)
+                    .adminCardRow()
+                    .disabled(isWorking || !current.canDelete)
                 }
-                .buttonStyle(.plain)
-                .adminCardRow()
-                .disabled(isWorking || !current.canDelete)
             } header: {
                 Text("Group controls")
             } footer: {
@@ -359,13 +361,68 @@ struct AdminGroupDetailView: View {
         note = ""
     }
 
-    private func delete() async {
-        let group = current, reason = note
-        let deleted = await run("Delete \(group.name)", success: "The group was deleted.") { service in
+    private func delete(_ reason: String) async {
+        let group = current
+        wasDeleted = await run("Delete \(group.name)", success: "The group was deleted.") { service in
             try await service.delete(group, note: reason)
         }
-        note = ""
-        if deleted { dismiss() }
+    }
+}
+
+// MARK: - Delete a group
+
+/// The super admin writes why first: Delete stays grey until then. The reason is saved in the
+/// action log and members never see it.
+struct AdminDeleteGroupSheet: View {
+    let group: AdminGroup
+    /// Runs the delete; the sheet then closes and the page shows the result.
+    let onConfirm: (String) async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var reason = ""
+    @State private var isWorking = false
+
+    private var canDelete: Bool { AdminService.clean(reason) != nil }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    NoteField(placeholder: "e.g. Fake group with an offensive name", text: $reason,
+                              color: Color.benah.danger, tint: Color.benah.dangerTint)
+                } header: {
+                    Text("Why are you deleting \(group.name)?")
+                } footer: {
+                    Text("It disappears for everyone and can't be undone. Your reason is saved in the action log. Members don't see it.")
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(group.module == .lammah ? "Delete Lammah" : "Delete group")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(isWorking)
+                }
+            }
+            .interactiveDismissDisabled(isWorking)
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    Task {
+                        isWorking = true
+                        await onConfirm(reason)
+                        isWorking = false
+                        dismiss()
+                    }
+                } label: {
+                    if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Delete") }
+                }
+                .buttonStyle(.benah(.primary))
+                .disabled(!canDelete || isWorking)
+                .padding(Space.s20)
+                .background(.bar)
+            }
+        }
     }
 }
 

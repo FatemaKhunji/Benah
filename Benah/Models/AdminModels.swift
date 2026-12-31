@@ -270,7 +270,8 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// Why it can't be deleted (nil: it can). Delete is only for fake or test groups.
+    /// Why it can't be deleted (nil: it can). Delete is only for fake or test
+    /// groups, and only the super admin has it (31 Dec).
     var deleteBlockedReason: String? {
         switch source {
         case .jamiya(let j) where j.status != .waiting:
@@ -314,7 +315,8 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// One plain sentence above the actions, only when something can't be done:
     /// where the group is and why. nil: everything is allowed, so there's nothing to explain.
     /// Everything follows two questions: is it finished? has money moved or is money owed?
-    var manageSummary: String? {
+    /// Only the super admin deletes groups, so nobody else reads why one can't be deleted.
+    func manageSummary(superAdmin: Bool) -> String? {
         if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
         switch source {
         case .jamiya(let j) where j.status != .waiting:
@@ -323,14 +325,14 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
             return nil
         case .qattah(let q):
             if q.kind == .target || q.kind == .flexible {
-                guard deleteBlockedReason != nil else { return nil }
+                guard superAdmin, deleteBlockedReason != nil else { return nil }
                 return "A collection: people give what they like, so nobody owes a set amount. It can be closed;"
                     + " it can't be deleted because people have paid into it."
             }
             if memberIds.contains(where: owes) {
                 return "Some people still owe money: nobody who owes or paid can be removed, and it can't be closed yet."
             }
-            if deleteBlockedReason != nil {
+            if superAdmin, deleteBlockedReason != nil {
                 return "Nobody owes money anymore, so it can be closed. It can't be deleted: people have paid into it."
             }
             return nil
@@ -730,7 +732,7 @@ enum GroupReviewError: LocalizedError, Equatable {
 
 /// admins/{uid}: this account is staff. Made by hand in the Firebase console.
 ///   name        "Benah Admin · Sarah" (a label for the console; the app shows the full name)
-///   superAdmin  true for ONE account: sees every admin's actions and can turn admins off
+///   superAdmin  true for ONE account: sees every admin's actions, can turn admins off and delete a group
 ///   active      false = turned off by the super admin (missing counts as on)
 struct StaffRecord: Codable, Hashable, Sendable {
     /// The admin's user id (the document id).

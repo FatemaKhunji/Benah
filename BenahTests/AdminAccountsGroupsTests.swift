@@ -183,20 +183,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
     }
 
     func testOneSentenceSaysWhy() {
-        XCTAssertEqual(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary?.hasPrefix("Running"), true)
+        XCTAssertEqual(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary(superAdmin: true)?.hasPrefix("Running"), true)
     }
 
     func testNothingIsExplainedWhenEverythingIsAllowed() {
-        XCTAssertNil(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary)
+        XCTAssertNil(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary(superAdmin: true))
         let lammah = AdminGroup(source: .lammah(Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"],
                                                        approach: .dateFirst, joinCode: "L-TEST1")))
-        XCTAssertNil(lammah.manageSummary)
+        XCTAssertNil(lammah.manageSummary(superAdmin: true))
         XCTAssertFalse(lammah.reviewEffect.contains("payments"), "a Lammah has none")
         var gift = Qattah(id: "q", title: "Gift", kind: .flexible, hostId: "h", participantIds: ["h", "a"])
-        XCTAssertNil(AdminGroup(source: .qattah(gift)).manageSummary)
+        XCTAssertNil(AdminGroup(source: .qattah(gift)).manageSummary(superAdmin: true))
         XCTAssertTrue(AdminGroup(source: .qattah(gift)).reviewEffect.contains("ayments"))
         gift.paid = ["a": Money(dinars: 1)]
-        XCTAssertNotNil(AdminGroup(source: .qattah(gift)).manageSummary, "it can't be deleted")
+        XCTAssertNotNil(AdminGroup(source: .qattah(gift)).manageSummary(superAdmin: true), "it can't be deleted")
+        XCTAssertNil(AdminGroup(source: .qattah(gift)).manageSummary(superAdmin: false), "no Delete, so nothing about it")
     }
 
     func testACollectionIsExplainedAsACollection() {
@@ -204,7 +205,7 @@ final class AdminAccountsGroupsTests: XCTestCase {
         q.target = Money(dinars: 50)
         q.paid = ["a": Money(dinars: 10)]
         let group = AdminGroup(source: .qattah(q))
-        XCTAssertTrue(group.manageSummary?.hasPrefix("A collection") == true)
+        XCTAssertTrue(group.manageSummary(superAdmin: true)?.hasPrefix("A collection") == true)
         XCTAssertTrue(group.canClose, "nobody owes a set amount")
         XCTAssertFalse(group.canDelete, "a paid into it")
         XCTAssertEqual(group.removableIds, ["b"], "a gave money, so a stays")

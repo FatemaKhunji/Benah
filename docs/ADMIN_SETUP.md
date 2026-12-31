@@ -43,8 +43,8 @@ rules check before letting anyone read all reports or list users. Both are neede
 | Accounts → a person | Lift restriction | `status: active`, the two fields removed |
 | Overview number → Groups → a group | Remove a member | the group's member list (not the host; not someone who paid into a Qattah) |
 | … | Close group | Jam'iya / Lammah finished, Qattah closed |
-| … | Delete group | the group and its join code (fake or test groups only) |
-| Reports → a Lammah report I took | Remove a person, cancel or delete the Lammah | the same as above. While any group (Jam'iya, Lammah or Qattah) has an open report, only the admin who took it can use its group controls, until they give it back (checked in the app; the published rules let any admin) |
+| … | Delete group (only the super admin, with a written reason) | the group and its join code (fake or test groups only). The reason is in `adminLog`, not told to members. Checked in the app; the published rules let any admin |
+| Reports → a Lammah report I took | Remove a person or cancel the Lammah (the super admin can also delete it) | the same as above. While any group (Jam'iya, Lammah or Qattah) has an open report, only the admin who took it can use its group controls, until they give it back (checked in the app; the published rules let any admin) |
 
 Each one asks for Face ID, notifies the people affected and adds a line to `adminLog`.
 A timed restriction ends by itself: the app and the rules both compare `restrictedUntil`

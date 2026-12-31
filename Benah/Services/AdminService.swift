@@ -5,7 +5,7 @@
 //                                            + restrictions/{uid} (the private reason)
 //   remove a member from a group           → the group's member list
 //   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
-//   delete a group (fake or test groups)   → the group document and its join code
+//   delete a group (super admin, fake or test) → the group document and its join code
 //   decide on a reported payment           → the Jam'iya payment nobody answered
 //
 // Each action: the person affected (and the host, for group actions) gets a notification,
@@ -224,10 +224,15 @@ final class AdminService {
         await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
     }
 
-    /// Only for fake or test groups: it disappears for everyone and can't be undone.
+    /// Only for fake or test groups: it disappears for everyone and can't be undone. Only the
+    /// super admin can, with a written reason (31 Dec): it's in the action log, not told to members.
     /// `keeping`: the report it was deleted from stays open, so its admin can still warn or
     /// restrict someone.
     func delete(_ group: AdminGroup, note: String, keeping keptReportId: String? = nil) async throws {
+        guard try await store.get(StaffRecord.self, at: FirestorePath.admin(admin.id))?.isSuperAdmin == true else {
+            throw AdminError.blocked("Only the super admin can delete a group.")
+        }
+        guard let cleanNote = Self.clean(note) else { throw AdminError.blocked("Write why you're deleting it first.") }
         if let reason = group.deleteBlockedReason { throw AdminError.blocked(reason) }
         if let reportId = try await reportToChange(group) {
             // A delete carries no data, so the rules read the report from the group itself.
@@ -240,12 +245,10 @@ final class AdminService {
                 _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.adminReportId = reportId }
             }
         }
-        let cleanNote = Self.clean(note)
         // Told first: the notification names the group, which is gone afterwards.
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) was removed",
-                                      body: "A Benah administrator deleted this \(group.module.displayName)."
-                                        + (cleanNote.map { " Reason: \($0)" } ?? ""),
+                                      body: "A Benah administrator deleted this \(group.module.displayName).",
                                       referenceId: Self.adminActionReference, from: admin.id)
         switch group.source {
         case .jamiya(let j):

@@ -2,7 +2,7 @@
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
 //   Announcements  · (below)
-//   Groups         · every group: Under review, delete a fake group.
+//   Groups         · every group: Under review, close; the super admin can also delete a fake one.
 //   Action log     · (below)
 //   Emergency controls (last, "Last resort") · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
 //                    reason (security → only accounts newer than 7 days; technical problem →
@@ -128,13 +128,14 @@ struct AdminManageView: View {
 
     // MARK: Groups
 
-    /// Every group, to put one Under review or delete a fake one (people are in Accounts,
+    /// Every group, to put one Under review or close it; the super admin can also delete a fake one (people are in Accounts,
     /// reports in Reports, so they aren't repeated here).
     private var groupsSection: some View {
         Section {
             NavigationLink { AdminGroupsView() } label: {
                 ProfileRow(icon: .users, title: "Groups",
-                           subtitle: "Put a group Under review, or delete a fake group")
+                           subtitle: isSuperAdmin ? "Put a group Under review, close it, or delete a fake one"
+                                                  : "Put a group Under review, or close it")
             }
         }
     }

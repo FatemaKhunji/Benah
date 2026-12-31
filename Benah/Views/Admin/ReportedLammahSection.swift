@@ -2,7 +2,7 @@
 // "The Lammah" in AdminReportDetailView: what the admin who took the report can do about it.
 //
 //   Remove the reported person (or choose who, when the report is about the Lammah itself)
-//   Cancel the Lammah · Delete it (fake or test ones)
+//   Cancel the Lammah · Delete it (fake or test ones): only the super admin, with a written reason
 //
 // The report stays open afterwards, so the admin can still warn or restrict someone.
 
@@ -15,10 +15,13 @@ struct ReportedLammahSection: View {
     let members: [AppUser]
 
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var asksRemove = false
     @State private var choosesWho = false
     @State private var asksCancel = false
     @State private var asksDelete = false
+    /// Deleted: this section goes away once the Delete sheet is gone.
+    @State private var wasDeleted = false
     @State private var reason = ""
     @State private var isWorking = false
     @State private var problem: String?
@@ -45,23 +48,25 @@ struct ReportedLammahSection: View {
                         Text("It ends for everyone and stays in their history. Everyone in it is told. You can't undo this.")
                     }
                 }
-                card("Delete this Lammah", detail: group.deleteBlockedReason ?? "Only for fake or test ones. Can't be undone.",
-                     icon: .trash, color: Color.benah.danger, tint: Color.benah.dangerTint,
-                     isEnabled: group.canDelete) { asksDelete = true }
-                .alert("Delete \(group.name)?", isPresented: $asksDelete) {
-                    TextField("Reason (optional)", text: $reason)
-                    Button("Delete", role: .destructive) { Task { await delete() } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Only for fake or test groups. It disappears for everyone and can't be undone."
-                         + (report.aboutUserId == nil ? " To warn or restrict someone, choose them on this page before you leave it." : ""))
+                if isSuperAdmin {
+                    card("Delete this Lammah", detail: group.deleteBlockedReason ?? "Only for fake or test ones. Can't be undone.",
+                         icon: .trash, color: Color.benah.danger, tint: Color.benah.dangerTint,
+                         isEnabled: group.canDelete) { asksDelete = true }
+                    .sheet(isPresented: $asksDelete, onDismiss: {
+                        guard wasDeleted else { return }
+                        self.group = nil
+                        groupGone = true
+                    }) {
+                        AdminDeleteGroupSheet(group: group) { reason in await delete(reason) }
+                    }
                 }
                 if let problem { quiet(problem, color: Color.benah.danger) }
                 if let done { quiet(done, color: Color.benah.success) }
             } header: {
                 Text("The Lammah")
             } footer: {
-                Text(lammah.linkedQattahId == nil
+                Text(group.isFinished && !isSuperAdmin ? "Choose below what should happen, to close the report."
+                     : lammah.linkedQattahId == nil
                      ? "Each one asks for Face ID and is saved in the action log. Then choose below what should happen, to close the report."
                      : "Its costs are in a separate Qattah, which this doesn't change. Each one asks for Face ID and is saved in the action log.")
             }
@@ -125,13 +130,9 @@ struct ReportedLammahSection: View {
         }
     }
 
-    private func delete() async {
-        let deleted = await run("Delete this Lammah", success: "The Lammah was deleted.") { service, group in
+    private func delete(_ reason: String) async {
+        wasDeleted = await run("Delete this Lammah", success: "The Lammah was deleted.") { service, group in
             try await service.delete(group, note: reason, keeping: report.id)
-        }
-        if deleted {
-            group = nil
-            groupGone = true
         }
     }
 

@@ -1,0 +1,13 @@
+{
+  "name": "benah-functions",
+  "private": true,
+  "description": "Remote push for Benah (prepared, NOT deployed: needs approval, Blaze billing and an APNs key). See docs/remote-push/README.md.",
+  "type": "commonjs",
+  "main": "index.js",
+  "engines": { "node": "20" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}

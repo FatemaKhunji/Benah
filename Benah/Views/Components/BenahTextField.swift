@@ -27,6 +27,8 @@ struct BenahTextField: View {
     var error: String? = nil
     var keyboard: UIKeyboardType = .default
     var textContentType: UITextContentType? = nil
+    /// Typing stops here.
+    var typingLimit: Int? = nil
 
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
@@ -66,6 +68,7 @@ struct BenahTextField: View {
                         .frame(width: 1, height: 24)
                 }
                 TextField(placeholder, text: $text)
+                    .stopsTyping(at: typingLimit, $text)
                     .benahFont(.bodyL)
                     .foregroundStyle(isEnabled ? Color.benah.textPrimary : Color.benah.textTertiary)
                     .tint(Color.benah.brandNavy) // caret colour
@@ -101,20 +104,29 @@ struct BenahTextField: View {
     }
 }
 
+extension View {
+    /// On a text field: what is typed or pasted past `limit` characters isn't kept. nil: no limit.
+    func stopsTyping(at limit: Int?, _ text: Binding<String>) -> some View {
+        onChange(of: text.wrappedValue) { _, new in
+            if let limit, new.count > limit { text.wrappedValue = String(new.prefix(limit)) }
+        }
+    }
+}
+
 #Preview {
-    struct Demo: View {
+    struct PreviewHost: View {
         @State var name = ""
-        @State var phone = "3612 3456"
+        @State var phone = ""
         var body: some View {
             VStack(spacing: 20) {
-                BenahTextField(label: "First name", text: $name, placeholder: "Fatima", isRequired: true)
+                BenahTextField(label: "First name", text: $name, placeholder: "Your first name", isRequired: true)
                 BenahTextField(label: "Mobile number", text: $phone, prefix: "+973", helper: "We'll send a 6-digit code")
                 BenahTextField(label: "Surname", text: .constant(""), isRequired: true, error: "Enter your surname")
-                BenahTextField(label: "Email", text: .constant("fatima@example.com")).disabled(true)
+                BenahTextField(label: "Email", text: .constant("name@example.com")).disabled(true)
             }
             .padding()
             .background(Color.benah.bgCanvas)
         }
     }
-    return Demo()
+    return PreviewHost()
 }

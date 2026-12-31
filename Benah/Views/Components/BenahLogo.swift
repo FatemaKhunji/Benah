@@ -9,7 +9,7 @@
 import SwiftUI
 
 /// Shapes from Figma "Logo / Benah mark", in its 300 × 300 drawing box.
-private enum LogoGeometry {
+enum LogoGeometry {
     static let box: CGFloat = 300
 
     static func coralPane() -> Path {
@@ -37,6 +37,25 @@ private enum LogoGeometry {
     }
 }
 
+/// One piece of the mark as a SwiftUI shape, so the pieces can be animated
+/// separately (the splash builds the B from its stem and two panes).
+struct BenahLogoPart: Shape {
+    enum Part { case coral, teal, stem }
+    let part: Part
+
+    func path(in rect: CGRect) -> Path {
+        let path: Path = switch part {
+        case .coral: LogoGeometry.coralPane()
+        case .teal: LogoGeometry.tealPane()
+        case .stem: LogoGeometry.stem()
+        }
+        let scale = min(rect.width, rect.height) / LogoGeometry.box
+        return path
+            .applying(CGAffineTransform(scaleX: scale, y: scale))
+            .offsetBy(dx: rect.minX, dy: rect.minY)
+    }
+}
+
 struct BenahLogo: View {
     var size: CGFloat = 120
 
@@ -49,10 +68,10 @@ struct BenahLogo: View {
             let teal = LogoGeometry.tealPane()
             context.fill(coral, with: .color(c.logoCoral))
             context.fill(teal, with: .color(c.logoTeal))
-            // Where the two panes overlap, the colour mixes to amber ("clear pane" effect).
+            // Where the two panes overlap, the colour turns purple ("clear pane" effect).
             var overlap = context
             overlap.clip(to: coral)
-            overlap.fill(teal, with: .color(c.logoAmber))
+            overlap.fill(teal, with: .color(c.logoPurple))
             context.fill(LogoGeometry.stem(), with: .color(c.logoStem))
         }
         .frame(width: size, height: size)

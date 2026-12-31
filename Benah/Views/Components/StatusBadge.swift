@@ -18,13 +18,13 @@ enum BadgeTone: CaseIterable {
         switch self {
         case .neutral: return c.textSecondary
         case .brand: return c.brandNavy
-        case .success: return c.success
-        case .warning: return c.warning
-        case .danger: return c.danger
-        case .info: return c.info
-        case .jamiya: return c.jamiya
-        case .lammah: return c.lammah
-        case .qattah: return c.qattah
+        case .success: return c.successHomeText
+        case .warning: return c.warningHomeText
+        case .danger: return c.dangerHomeText
+        case .info: return c.infoHomeText
+        case .jamiya: return c.jamiyaHomeText
+        case .lammah: return c.lammahHomeText
+        case .qattah: return c.qattahHomeText
         }
     }
 
@@ -32,14 +32,14 @@ enum BadgeTone: CaseIterable {
         let c = Color.benah
         switch self {
         case .neutral: return c.bgSunken
-        case .brand: return c.brandNavyTint
-        case .success: return c.successTint
-        case .warning: return c.warningTint
-        case .danger: return c.dangerTint
-        case .info: return c.infoTint
-        case .jamiya: return c.jamiyaTint
-        case .lammah: return c.lammahTint
-        case .qattah: return c.qattahTint
+        case .brand: return c.navyHomeTint
+        case .success: return c.successHomeTint
+        case .warning: return c.warningHomeTint
+        case .danger: return c.dangerHomeTint
+        case .info: return c.infoHomeTint
+        case .jamiya: return c.jamiyaHomeTint
+        case .lammah: return c.lammahHomeTint
+        case .qattah: return c.qattahHomeTint
         }
     }
 }
@@ -48,6 +48,8 @@ struct StatusBadge: View {
     let text: String
     var tone: BadgeTone = .neutral
     var showsDot: Bool = true
+
+    private var foreground: Color { tone.foreground }
 
     init(_ text: String, tone: BadgeTone = .neutral, showsDot: Bool = true) {
         self.text = text
@@ -58,11 +60,11 @@ struct StatusBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             if showsDot {
-                Circle().fill(tone.foreground).frame(width: 6, height: 6)
+                Circle().fill(foreground).frame(width: 6, height: 6)
             }
             Text(text).benahFont(.captionStrong)
         }
-        .foregroundStyle(tone.foreground)
+        .foregroundStyle(foreground)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(tone.background, in: Capsule())

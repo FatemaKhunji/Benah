@@ -29,6 +29,11 @@ struct EmptyStateView: View {
     let message: LocalizedStringKey
     var primary: Action? = nil
     var secondary: Action? = nil
+    /// Greys out the main button (e.g. restricted, or an admin paused creating) so it
+    /// doesn't look like it can be pressed (30 Dec, Sarah).
+    var primaryDisabled = false
+    /// The same for the second button, e.g. "Join with a code" (31 Dec).
+    var secondaryDisabled = false
 
     private var tint: Color { module?.tint ?? Color.benah.brandNavyTint }
     private var iconColor: Color { module?.color ?? Color.benah.brandNavy }
@@ -58,17 +63,69 @@ struct EmptyStateView: View {
             if let primary {
                 Button(primary.title, action: primary.perform)
                     .buttonStyle(.benah(.primary))
+                    .disabled(primaryDisabled)
                     .padding(.top, Space.s8)
             }
             if let secondary {
                 Button(secondary.title, action: secondary.perform)
                     .buttonStyle(.benah(.secondary))
+                    .disabled(secondaryDisabled)
             }
         }
         .padding(.horizontal, Space.s20)
         .padding(.vertical, 48)
         .frame(maxWidth: 480) // stays readable on iPad
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Start page
+
+/// The Jam'iya, Lammah and Qattah tabs when there is nothing in them yet: the module's icon in a
+/// small tile, a headline, one line, and the two ways to start.
+struct ModuleStartView: View {
+    let module: Module
+    let title: String
+    let message: String
+    let createTitle: String
+    let onCreate: () -> Void
+    let onJoin: () -> Void
+
+    @Environment(AppSession.self) private var session
+
+    /// Greyed out when my account is restricted or an admin paused it for me.
+    private func isOff(_ action: PauseAction) -> Bool {
+        session.isLimited || FeatureFlags.shared.blocks(module, action)
+    }
+
+    var body: some View {
+        VStack(spacing: Space.s16) {
+            BenahIconView(module.icon, size: 40)
+                .foregroundStyle(module.color)
+                .frame(width: 72, height: 72)
+                .background(module.tint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+            Text(title)
+                .benahFont(.title2)
+                .foregroundStyle(Color.benah.textPrimary)
+                .multilineTextAlignment(.center)
+            Text(message)
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .multilineTextAlignment(.center)
+            VStack(spacing: Space.s8) {
+                Button(createTitle, action: onCreate)
+                    .buttonStyle(.benah(.primary))
+                    .disabled(isOff(.create))
+                Button("Join with a code", action: onJoin)
+                    .buttonStyle(.benah(.secondary))
+                    .disabled(isOff(.join))
+            }
+            .padding(.top, Space.s8)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 460)
+        .padding(.horizontal, Space.s16)
     }
 }
 
@@ -140,10 +197,14 @@ private struct SkeletonPulseModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(dim ? 0.45 : 1)
+            // Only the opacity repeats. (`withAnimation` here also caught the layout change
+            // when the page arrived, and the whole page kept drifting up and down.)
+            .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                $0.opacity(dim ? 0.45 : 1)
+            }
             .onAppear {
                 guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+                dim = true
             }
     }
 }
@@ -176,6 +237,28 @@ struct SkeletonList: View {
             }
         }
         .padding(Space.s20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
+    }
+}
+
+/// One row that isn't loaded yet: a round picture (or a small icon square) and two lines.
+/// For lists of people or groups.
+struct SkeletonRow: View {
+    var iconSize: CGFloat = 40
+    /// nil = round, like an avatar.
+    var iconRadius: CGFloat? = nil
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            SkeletonBlock(width: iconSize, height: iconSize, cornerRadius: iconRadius ?? iconSize / 2)
+            VStack(alignment: .leading, spacing: 6) {
+                SkeletonBlock(width: 130, height: 14)
+                SkeletonBlock(width: 80, height: 12)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
     }

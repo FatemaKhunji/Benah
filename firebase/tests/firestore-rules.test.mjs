@@ -542,6 +542,33 @@ await t('Alice closes the receipt', 'allow', () => updateDoc(doc(A, 'qattahs/rc1
 await t('Alice changes her choice after closing', 'deny', () => updateDoc(doc(A, 'qattahs/rc1'), { 'picks.alice': { i2: 10 } }));
 await t('Bob adds more after closing', 'deny', () => chooseQ(B, 'bob', 'rc1', 'rr5', { i1: 60, i2: 10 }, 4000, 4000, 700));
 
+// Mark paid: `paid` and the cash receipt in one write
+const cashTogether = (ctx, by, qid, rid, amount) => {
+  const b = writeBatch(ctx);
+  b.update(doc(ctx, `qattahs/${qid}`), { 'paid.bob': 10000, lastPaymentId: rid });
+  b.set(doc(ctx, `payments/${rid}`), cash('bob', by, qid, amount));
+  return b.commit();
+};
+await env.withSecurityRulesDisabled(async (ctx) => {
+  for (const id of ['ct1', 'ct2']) await setDoc(doc(ctx.firestore(), `qattahs/${id}`), { ...qat });
+});
+await t('Alice (host) marks Bob paid with his cash receipt in one write', 'allow', () => cashTogether(A, 'alice', 'ct1', 'ctr1', 10000));
+await t('Alice saves a cash receipt for more than Bob is marked paid', 'deny', () => cashTogether(A, 'alice', 'ct2', 'ctr2', 10001));
+
+// Removing someone from a receipt frees what they had chosen
+const chose = { picks: { bob: { i1: 2520 }, carol: { i2: 2520 } }, shares: { bob: 3300, carol: 1100 } };
+await env.withSecurityRulesDisabled(async (ctx) => {
+  for (const id of ['fr1', 'fr2', 'fr3', 'fr4']) await setDoc(doc(ctx.firestore(), `qattahs/${id}`),
+    { ...qat, kind: 'itemised', total: 4400, paid: {}, participantIds: ['alice', 'bob', 'carol'], ...chose });
+});
+const free = { 'picks.bob': deleteField(), 'shares.bob': deleteField() };
+await t('Alice removes Bob and frees his items', 'allow', () => updateDoc(doc(A, 'qattahs/fr1'), { participantIds: ['alice', 'carol'], ...free }));
+await t('Alice removes Bob but leaves his items taken', 'deny', () => updateDoc(doc(A, 'qattahs/fr2'), { participantIds: ['alice', 'carol'] }));
+await t('Alice removes Bob and clears Carol\'s items too', 'deny', () => updateDoc(doc(A, 'qattahs/fr3'), { participantIds: ['alice', 'carol'], ...free, 'picks.carol': deleteField(), 'shares.carol': deleteField() }));
+await t('Alice removes Bob and changes Carol\'s share', 'deny', () => updateDoc(doc(A, 'qattahs/fr3'), { participantIds: ['alice', 'carol'], ...free, 'shares.carol': 1 }));
+await t('Alice frees Bob\'s items without removing him', 'deny', () => updateDoc(doc(A, 'qattahs/fr4'), free));
+await t('Alice adds Dave to a receipt', 'allow', () => updateDoc(doc(A, 'qattahs/fr4'), { participantIds: ['alice', 'bob', 'carol', 'dave'] }));
+
 // A member keeps the items they chose before paying (so the host can't pick them meanwhile)
 await env.withSecurityRulesDisabled(async (ctx) => {
   const f = ctx.firestore();

@@ -31,7 +31,7 @@ struct QattahDetailView: View {
                     if qattah.isInvited(viewModel.uid) {
                         QattahInvitationView(qattah: qattah, hostName: viewModel.hostName)
                     } else {
-                        QattahDetailContent(viewModel: viewModel, qattah: qattah)
+                        QattahDetailContent(viewModel: viewModel, qattah: viewModel.showing(qattah))
                     }
                 } empty: {
                     EmptyView()
@@ -232,6 +232,17 @@ private struct QattahDetailContent: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: viewModel.lastMarked?.userId)
+        // Undo is gone with this page or the app: save the cash now, don't wait for the timer.
+        .onDisappear {
+            Task {
+                await viewModel.saveCash()
+                // This page can't show its alert any more.
+                if let problem = viewModel.errorMessage { toasts.show(problem, tone: .danger) }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            Task { await viewModel.saveCash() }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if hasActions {
                 BottomActionBar {
@@ -473,7 +484,8 @@ private struct QattahDetailContent: View {
                                              // The pay sheet opens once this one has closed.
                                              Task {
                                                  try? await Task.sleep(for: .milliseconds(450))
-                                                 paying = qattah.isPicking ? .choice : .share
+                                                 // A collection has no fixed share: they type the amount again.
+                                                 paying = qattah.isPicking ? .choice : qattah.isCollection ? .contribution : .share
                                              }
                                          },
                                          onReport: { showMyPayment = false; report(payment) })
@@ -605,10 +617,10 @@ private struct QattahDetailContent: View {
                 .foregroundStyle(Color.benah.textOnBrand)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Undo") {
-                Task {
-                    await viewModel.undoMarkPaid()
-                    // If it couldn't be undone, the error alert explains why instead.
-                    if viewModel.errorMessage == nil { toasts.show("Undone", tone: .info) }
+                if viewModel.undoMarkPaid() {
+                    toasts.show("Undone", tone: .info)
+                } else {
+                    toasts.show("It's already saved, so it can't be undone.", tone: .info)
                 }
             }
             .buttonStyle(.plain)
@@ -621,11 +633,6 @@ private struct QattahDetailContent: View {
         .background(Color.benah.bgInverse, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .elevation(.raised)
         .padding(.horizontal, Space.s16)
-        .task(id: userId) {
-            // The undo choice stays for 8 seconds, then goes away.
-            try? await Task.sleep(for: .seconds(8))
-            if !Task.isCancelled { viewModel.clearUndo() }
-        }
     }
 
     // MARK: People

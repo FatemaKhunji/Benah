@@ -752,14 +752,25 @@ service cloud.firestore {
       let after = request.resource.data;
       return uid() == before.hostId && before.status == 'open'
         && changed().hasAny(['participantIds', 'leftIds'])
-        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds', 'picks'])
         && before.get('linkedLammahId', null) == null
         && before.get('paid', {}).keys().hasOnly([uid()])
         && after.participantIds is list && uid() in after.participantIds
         && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
         && after.participantIds.toSet().size() == after.participantIds.size()
-        && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
+        && (before.kind in ['equal', 'custom'] ? newSharesOK() : unchanged('paid'))
+        && (before.kind == 'itemised' ? (freesItemsOfRemoved('picks') && freesItemsOfRemoved('shares'))
+            : (unchanged('picks') && (before.kind in ['equal', 'custom'] || unchanged('shares'))))
         && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')));
+    }
+    // A receipt: what someone removed had chosen (and not paid) is free again. It can't stay,
+    // or nobody could pay for it. Nobody else's items or share change.
+    function freesItemsOfRemoved(field) {
+      let people = request.resource.data.participantIds;
+      let after = request.resource.data.get(field, {});
+      let change = after.diff(resource.data.get(field, {}));
+      return after.keys().hasOnly(people)
+        && change.affectedKeys() == change.removedKeys() && !change.removedKeys().hasAny(people);
     }
     function newSharesOK() {
       let after = request.resource.data;
@@ -1126,7 +1137,9 @@ service cloud.firestore {
         && p.get('recordedBy', '') == uid() && p.payerId != uid()
         && exists(q) && get(q).data.hostId == uid()
         && p.payerId in get(q).data.participantIds
-        && get(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount;
+        // After this write: `paid` and the receipt are saved together. (Older app versions
+        // save the receipt a moment later, when `paid` is already up.)
+        && getAfter(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount;
     }
     function isQattahReceipt(paymentId) {
       let q = /databases/$(database)/documents/qattahs/$(request.resource.data.groupId);

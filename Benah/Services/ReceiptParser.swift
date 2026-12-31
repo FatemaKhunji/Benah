@@ -713,10 +713,12 @@ enum ReceiptParser {
         if plain(name).hasPrefix("7 up") {
             // A drink, not seven of them.
         } else if let front = name.range(of: "^\\d{1,3}\\s*[xX×*]\\s*(?=\\S)|^\\d{1,2}\\s+(?=\\D|7 ?(?:UP|Up|up)\\b)", options: .regularExpression) {
+            // Read before `name` changes: `front` is a place in the old text only.
             let number = Int(name[front].filter(\.isNumber))
+            let hasTimesSign = name[front].contains(where: { "xX×*".contains($0) })
             name = String(name[front.upperBound...])
             // With a quantity column, a bare number in front is only the line's number.
-            if !hasQuantityColumn || name[front].contains(where: { "xX×*".contains($0) }) {
+            if !hasQuantityColumn || hasTimesSign {
                 quantity = quantity ?? number
             }
         }

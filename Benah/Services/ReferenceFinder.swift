@@ -10,7 +10,9 @@ import Foundation
 enum ReferenceFinder {
     /// `rows`: the screenshot's lines, top to bottom. A bank often shows several references:
     /// the best kind wins (see `Kind`), and the first on the page among the same kind.
-    nonisolated static func reference(in rows: [String]) -> String? {
+    /// `withoutLabel`: also accepts a bank's FT number whose label wasn't read. Not for a first
+    /// reading: a label it couldn't read may say the number is somebody else's.
+    nonisolated static func reference(in rows: [String], withoutLabel: Bool = true) -> String? {
         let rows = rows.map(clean).filter { !$0.isEmpty }
         let found = rows.indices.compactMap { index -> (kind: Kind, value: String)? in
             guard let label = label(rows[index]) else { return nil }
@@ -18,10 +20,34 @@ enum ReferenceFinder {
             let under = index + 1 < rows.count ? words(rows[index + 1]) : []
             // A BenefitPay number may be cut in two, or go on in the next line.
             let value = benefitPay(beside, under) ?? benefitPay(under, []) ?? onlyReference(beside.isEmpty ? under : beside)
-            return value.map { (label.kind, $0) }
+            // An FT number has no small letters: "XYz89" is a misread "XYZ89".
+            return value.map { (label.kind, isShape(transferShape, $0) ? $0.uppercased() : $0) }
         }
         return Kind.allCases.lazy.compactMap { kind in found.first { $0.kind == kind }?.value }.first
-            ?? onlyBenefitPay(in: rows)
+            ?? only(benefitPayShape, in: rows)
+            ?? (withoutLabel ? only(transferShape, in: rows)?.uppercased() : nil)
+    }
+
+    // MARK: - File name
+
+    /// ila prints no reference on its PDF: it is only at the end of the file name,
+    /// "transaction-<the sender's IBAN>-<4 letters, yymmdd, 6 digits>.pdf". Only that whole
+    /// shape counts (a copy may end in " 2", "(1)", "-1" or "_1"), and never the IBAN.
+    nonisolated static func reference(inFileName name: String) -> String? {
+        let shape = #"^transaction-BH[0-9]{2}[A-Z]{4}[A-Z0-9]{14}-([A-Z]{4}([0-9]{6})[0-9]{6})(?: ?\([0-9]{1,2}\)|[ _-][0-9]{1,2})?\.pdf$"#
+        guard let regex = try? NSRegularExpression(pattern: shape, options: .caseInsensitive),
+              let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+              let value = Range(match.range(at: 1), in: name), let day = Range(match.range(at: 2), in: name),
+              isDate(name[day]) else { return nil }
+        return name[value].uppercased()
+    }
+
+    /// yymmdd, a day that exists.
+    private nonisolated static func isDate(_ text: Substring) -> Bool {
+        let digits = text.compactMap(\.wholeNumberValue)
+        guard digits.count == 6 else { return false }
+        return DateComponents(calendar: Calendar(identifier: .gregorian), year: 2000 + digits[0] * 10 + digits[1],
+                              month: digits[2] * 10 + digits[3], day: digits[4] * 10 + digits[5]).isValidDate
     }
 
     // MARK: - BenefitPay
@@ -40,14 +66,21 @@ enum ReferenceFinder {
         return whole(words) ?? (next.count == 1 ? whole(words + next) : nil)
     }
 
+    /// The banks' transfer numbers: "FT", the year, the day of the year (001–366), five letters or digits.
+    private nonisolated static let transferShape = "(?i:FT[0-9]{2}(?:00[1-9]|0[1-9][0-9]|[12][0-9]{2}|3[0-5][0-9]|36[0-6])[A-Z0-9]{5})"
+
+    private nonisolated static func isShape(_ shape: String, _ text: String) -> Bool {
+        text.range(of: "^\(shape)$", options: .regularExpression) != nil
+    }
+
     /// For a label that was misread: the only number of that shape on the page. Two different
     /// ones, or one in a line the sender typed, don't count.
-    private nonisolated static func onlyBenefitPay(in rows: [String]) -> String? {
+    private nonisolated static func only(_ shape: String, in rows: [String]) -> String? {
         let found = Set(rows.indices.compactMap { index -> String? in
             // The row above matters only when it's a label without its value.
             let above = index > 0 ? rows[index - 1] : ""
             guard !isNotOurs(rows[index]), above.contains(where: \.isNumber) || !isNotOurs(above),
-                  let range = rows[index].range(of: "(?<![A-Za-z0-9-])\(benefitPayShape)(?![A-Za-z0-9-])", options: .regularExpression)
+                  let range = rows[index].range(of: "(?<![A-Za-z0-9-])\(shape)(?![A-Za-z0-9-])", options: .regularExpression)
             else { return nil }
             return String(rows[index][range])
         })

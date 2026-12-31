@@ -72,11 +72,24 @@ enum ReceiptScanner {
         return isDrawn ? squares.map { Double($0) / 255 } : []
     }
 
+    /// The reference number on a payment screenshot, or in the name of the file it came from.
+    /// Read with English first, Arabic labels often come out as nonsense ("gallü" for "رقم المرجع").
+    /// So when that finds nothing, it's read once more with Arabic first. The page comes before the file name.
+    static func reference(in image: UIImage, fileName: String? = nil) async -> String? {
+        let first = (try? await privateRows(in: image)) ?? []
+        if let found = ReferenceFinder.reference(in: first, withoutLabel: false) { return found }
+        guard !Task.isCancelled else { return nil }
+        let second = (try? await privateRows(in: image, arabicFirst: true)) ?? []
+        return ReferenceFinder.reference(in: second) ?? fileName.flatMap(ReferenceFinder.reference(inFileName:))
+    }
+
     /// The rows of a payment screenshot, for ReferenceFinder. Never logged: they show payment details.
-    static func privateRows(in image: UIImage) async throws -> [String] {
+    static func privateRows(in image: UIImage, arabicFirst: Bool = false) async throws -> [String] {
         guard let picture = image.cgImage else { throw Failure() }
         let orientation = CGImagePropertyOrientation(image.imageOrientation)
-        return try await Task.detached(priority: .utility) { try read(picture, orientation, languages: ["en-US", "ar-SA"]).filter { !$0.isEmpty } }.value
+        return try await Task.detached(priority: .userInitiated) {
+            try read(picture, orientation, languages: arabicFirst ? ["ar-SA", "en-US"] : ["en-US", "ar-SA"]).filter { !$0.isEmpty }
+        }.value
     }
 
     private struct Photo { let image: CGImage; let orientation: CGImagePropertyOrientation }

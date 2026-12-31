@@ -429,7 +429,7 @@ struct CreateLammahFlow: View {
             Text("Pick at least \(LammahRules.minInvites) people. A Lammah is for \(LammahRules.minPeople) to \(LammahRules.maxPeople) people, including you.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
-            PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true,
+            PeoplePicker(selected: $invitees, module: .lammah, placesLeft: LammahRules.maxInvites, showsMe: true, fullNames: true,
                          groupPicks: $groupPicks)
         }
     }

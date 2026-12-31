@@ -11,7 +11,6 @@ struct QattahEditPeopleSheet: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel: QattahSetupViewModel
-    @State private var search = ContactSearch()
     @State private var confirmRemoving = false
     /// Who was in it when this opened. Someone who joins with the code meanwhile isn't
     /// on this list, so they must not count as removed.
@@ -36,8 +35,7 @@ struct QattahEditPeopleSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.s16) {
-                    QattahAddPeople(viewModel: viewModel, search: search)
+                QattahAddPeople(viewModel: viewModel, shareText: qattah.openJoinCode.map(qattah.joinMessage)) {
                     if qattah.kind == .custom, !viewModel.selectedIds.isEmpty {
                         QattahCustomAmounts(viewModel: viewModel)
                     }
@@ -52,7 +50,6 @@ struct QattahEditPeopleSheet: View {
                 .padding(Space.s20)
             }
             .scrollDismissesKeyboard(.interactively)
-            .contactSuggestions(search)
             .benahScreenBackground()
             .navigationTitle("Edit people")
             .navigationBarTitleDisplayMode(.inline)
@@ -67,7 +64,6 @@ struct QattahEditPeopleSheet: View {
                         .disabled(!hasChanges || viewModel.peopleProblem != nil || detail.isWorking)
                 }
             }
-            .task(id: viewModel.selectedIds) { await viewModel.loadNames() }
             .alert("Remove \(removedIds.count == 1 ? detail.name(for: removedIds[0]) : "\(removedIds.count) people")?",
                    isPresented: $confirmRemoving) {
                 Button("Remove", role: .destructive) { save() }

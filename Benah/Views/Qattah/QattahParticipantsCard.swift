@@ -1,7 +1,6 @@
 // QattahParticipantsCard.swift
 // "Participants" on the New Qattah page: how many, and everyone's circle.
-// Tapping Add opens the sheet with the mobile-number field and contacts, where
-// people can also be removed.
+// Tapping Add opens the sheet where people are picked and removed.
 
 import SwiftUI
 
@@ -76,25 +75,19 @@ struct QattahParticipantsCard: View {
     }
 }
 
-/// The mobile-number field, contacts button and the people added so far.
+/// The people picker on its own page.
 private struct AddPeopleSheet: View {
     let viewModel: QattahSetupViewModel
 
     @Environment(\.dismiss) private var dismiss
-    @State private var search = ContactSearch()
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    QattahAddPeople(viewModel: viewModel, search: search)
-                    Text("Only people with a Benah account can be added.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                }
-                .padding(Space.s20)
+                QattahAddPeople(viewModel: viewModel) {}
+                    .padding(Space.s20)
             }
-            .contactSuggestions(search)
+            .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
             .navigationTitle("Add people")
             .navigationBarTitleDisplayMode(.inline)
@@ -103,9 +96,7 @@ private struct AddPeopleSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            // Contacts only gives ids: read the names so the list isn't "Member".
-            .task(id: viewModel.selectedIds) { await viewModel.loadNames() }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }

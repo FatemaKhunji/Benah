@@ -27,6 +27,8 @@ final class AppSession {
     let imageUploader: ImageUploadService
     /// The shared API for in-app notifications (see Services/NotificationService.swift).
     let notifications: NotificationService
+    /// The rules agreed to on this phone, in case the profile loses them.
+    private let agreements: AgreementMemory
 
     private(set) var state: State = .loading
     private(set) var currentUser: AppUser?
@@ -38,11 +40,13 @@ final class AppSession {
     init(store: DataStore,
          auth: AuthService,
          analytics: AnalyticsService = ConsoleAnalyticsService(),
-         imageUploader: ImageUploadService = LocalImageUploadService()) {
+         imageUploader: ImageUploadService = LocalImageUploadService(),
+         agreements: AgreementMemory = AgreementMemory()) {
         self.store = store
         self.auth = auth
         self.analytics = analytics
         self.imageUploader = imageUploader
+        self.agreements = agreements
         self.notifications = NotificationService(store: store)
     }
 
@@ -79,15 +83,25 @@ final class AppSession {
         await loadProfile(uid: uid)
     }
 
-    /// Creates or updates the signed-in user's profile document.
+    /// Creates or updates the signed-in user's profile document. `user` may be an older copy
+    /// (another phone), so the rules agreed to since then are kept.
     func saveProfile(_ user: AppUser) async throws {
-        try await store.set(user, at: FirestorePath.user(user.id))
+        let mine = agreements.filled(user), path = FirestorePath.user(user.id)
+        let saved: AppUser
+        do {
+            saved = try await store.update(AppUser.self, at: path) { newest in
+                newest = mine.keepingAgreements(of: newest)
+            }
+        } catch DataStoreError.notFound {
+            try await store.set(mine, at: path) // a new account
+            saved = mine
+        }
         // Lets people who have this number in their contacts invite this user.
         let digits = PhoneContacts.normalise(user.phone)
         if digits.count == 8 {
             try? await store.set(PhoneIndexEntry(id: digits, userId: user.id), at: FirestorePath.phoneIndex(digits))
         }
-        currentUser = user
+        currentUser = saved
         state = .signedIn
     }
 
@@ -197,7 +211,8 @@ final class AppSession {
     func refreshProfile() async {
         guard let uid = userId,
               let fresh = try? await store.get(AppUser.self, at: FirestorePath.user(uid)) else { return }
-        currentUser = fresh
+        currentUser = agreements.filled(fresh)
+        restoreAgreements(missingFrom: fresh)
     }
 
     /// Follows an administrator restricting or restoring this account while the app is open, so
@@ -229,7 +244,9 @@ final class AppSession {
 
     private func loadProfile(uid: String) async {
         do {
-            currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))
+            let loaded = try await store.get(AppUser.self, at: FirestorePath.user(uid))
+            currentUser = loaded.map(agreements.filled)
+            if let loaded { restoreAgreements(missingFrom: loaded) }
             // A deactivated admin can't use Benah at all: signed straight out again.
             if currentUser?.role == .admin,
                let staff = await AdminService.staffRecord(for: uid, store: store), !staff.isActive {
@@ -249,12 +266,12 @@ final class AppSession {
 
     /// Once the user has opened the email link, the profile shows the email as verified.
     private func markEmailVerifiedIfConfirmed() async {
-        guard var user = currentUser, let email = user.email, !user.isEmailVerified,
+        guard let user = currentUser, let email = user.email, !user.isEmailVerified,
               let verified = await auth.verifiedLoginEmail(),
               verified.lowercased() == email.lowercased() else { return }
-        user.isEmailVerified = true
-        try? await store.set(user, at: FirestorePath.user(user.id))
-        currentUser = user
+        // Only this field: another save at the same moment isn't undone.
+        _ = try? await store.update(AppUser.self, at: FirestorePath.user(user.id)) { $0.isEmailVerified = true }
+        currentUser?.isEmailVerified = true
     }
     
     /// Looks again whether the email link was opened, so Personal details can say "verified".
@@ -281,15 +298,31 @@ final class AppSession {
     /// rules pages are skipped from then on.
     func hasAcceptedTerms(for module: Module) -> Bool { currentUser?.hasAcceptedTerms(for: module) ?? false }
 
-    /// Saves the agreement on the profile (Firestore), so it survives a reinstall. If saving
-    /// fails, `currentUser` stays as it was and the rules are shown again next time.
+    /// Remembered at once here and on this phone, then saved on the profile (Firestore), so it
+    /// survives a reinstall. If that fails, it's saved the next time the profile loads.
     func recordTermsAccepted(for module: Module) async {
-        guard let user = currentUser, !user.hasAcceptedTerms(for: module) else { return }
-        // Only this date, on the newest copy: another save at the same moment isn't undone.
-        guard (try? await store.update(AppUser.self, at: FirestorePath.user(user.id), {
-            $0.acceptTerms(for: module)
-        })) != nil else { return }
-        currentUser?.acceptTerms(for: module)
+        guard var user = currentUser, !user.hasAcceptedTerms(for: module) else { return }
+        user.acceptTerms(for: module)
+        currentUser = user
+        agreements.remember(user)
+        await saveAgreements(of: user)
+    }
+
+    /// The running save of `restoreAgreements`.
+    @ObservationIgnored private(set) var restoringAgreements: Task<Void, Never>?
+
+    /// Agreed to on this phone, but not on the saved profile: an older version of the app saves
+    /// the profile without the dates it doesn't know, or saving failed.
+    private func restoreAgreements(missingFrom saved: AppUser) {
+        agreements.remember(saved)
+        let mine = agreements.filled(saved)
+        guard mine != saved else { return }
+        restoringAgreements = Task { await saveAgreements(of: mine) }
+    }
+
+    /// Only the missing dates, on the newest copy: another save at the same moment isn't undone.
+    private func saveAgreements(of user: AppUser) async {
+        _ = try? await store.update(AppUser.self, at: FirestorePath.user(user.id)) { $0 = $0.keepingAgreements(of: user) }
     }
 
     /// Admins see the separate administrator view (tasks X1–X3).

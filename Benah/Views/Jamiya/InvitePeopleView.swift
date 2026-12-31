@@ -5,9 +5,7 @@
 //
 // `PeoplePicker` searches the phone's contacts like WhatsApp (type a name or number, see the
 // matches): those already on Benah can be ticked and get an in-app invitation; the others
-// get the join code by message. It's used in two places:
-//   • step 3 of creating a Jam'iya (people are invited the moment it's created)
-//   • the waiting room's "Invite people" sheet (`InvitePeopleView`)
+// get a message. Everywhere people are added uses it: Jam'iya, Lammah, Qattah and Your lists.
 // Invited people join as soon as they accept. People who aren't on Benah yet can't be
 // invited directly: share the join code with them instead.
 // No separate friends list: the phone's contacts are the list (team decision, Dec 2026).
@@ -23,22 +21,22 @@ import MessageUI
 struct PeoplePicker: View {
     /// Selected Benah user ids.
     @Binding var selected: Set<String>
-    /// People already in the Jam'iya (shown, not selectable).
+    /// What people are added to: its name in the texts, and the colour of the ticks. nil = Your lists.
+    var module: Module? = .jamiya
+    /// People already in it (shown, not selectable).
     var alreadyIn: [String] = []
     /// How many more people fit.
     let placesLeft: Int
-    /// Message to send people who aren't on Benah. nil = the Jam'iya doesn't exist yet.
+    /// Message to send people who aren't on Benah. nil = it doesn't exist yet.
     var shareText: String? = nil
     /// Show "You" first in the row of picked faces (when creating).
     var showsMe: Bool = false
     /// Show the person's saved groups (Your groups, task H5) as chips: one tap ticks
     /// everyone in the group. Off inside the group editor itself.
     var showsSavedGroups: Bool = true
-    /// Jam'iya: long names wrap instead of being cut. Off for the other features.
+    /// Full names under the faces: long ones wrap instead of being cut. Off for Your lists.
     var fullNames: Bool = false
-    /// The colour of a ticked person (Your lists uses navy, 29 Dec, Sarah).
-    var tickColor: Color = Color.benah.jamiyaSolid
-    /// Your lists have no join code, so their messages don't mention one (29 Dec, Sarah).
+    /// Without a join code (Your lists, some Qattahs) the messages don't mention one (29 Dec, Sarah).
     var hasJoinCode: Bool = true
     /// The tapped groups, when the screen around the picker needs to remember them
     /// (going back a step in a flow). nil = the picker remembers them itself.
@@ -111,6 +109,8 @@ struct PeoplePicker: View {
     var body: some View {
         contactList
             .task { await loadSavedGroups() }
+            // Someone picked earlier may not be in this phone's contacts: their name for the faces.
+            .task(id: selected) { await MemberNames.shared.load(Array(selected), from: session.store) }
             .sheet(item: $listChoice) { choice in
                 ListMemberChooser(choice: choice) { chosen in
                     withAnimation(.snappy) {
@@ -318,7 +318,7 @@ struct PeoplePicker: View {
                              name: fullNames ? fullName : (user?.firstName ?? MemberNames.shared.firstName(uid)), isMe: false)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(user?.firstName ?? "member")")
+                    .accessibilityLabel("Remove \(fullName)")
                 }
             }
             .padding(.top, 4)
@@ -372,10 +372,12 @@ struct PeoplePicker: View {
         }
     }
 
+    private var alreadyInText: String { module.map { "Already in this \($0.displayName)" } ?? "Already on this list" }
+
     private func roundTick(_ isOn: Bool) -> some View {
         ZStack {
             if isOn {
-                Circle().fill(tickColor)
+                Circle().fill(module?.solid ?? Color.benah.brandNavy)
                 BenahIconView(.check, size: 12).foregroundStyle(Color.benah.textOnBrand)
             } else {
                 Circle().strokeBorder(Color.benah.borderStrong, lineWidth: 1.5)
@@ -392,7 +394,7 @@ struct PeoplePicker: View {
                 AvatarView(initials: contact.name.initials)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(contact.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                    Text(invitedHere.contains(user.id) ? "Invited" : alreadyIn.contains(user.id) ? "Already in this Jam'iya" : contact.phone)
+                    Text(invitedHere.contains(user.id) ? "Invited" : alreadyIn.contains(user.id) ? alreadyInText : contact.phone)
                         .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 }
                 Spacer()
@@ -440,7 +442,7 @@ struct PeoplePicker: View {
                     AvatarView(initials: contact.name.initials)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(contact.name).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                        Text(isIn ? "Already in this Jam'iya" : contact.phone)
+                        Text(isIn ? alreadyInText : contact.phone)
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
                     .multilineTextAlignment(fullNames ? .leading : .center)
@@ -499,16 +501,19 @@ struct PeoplePicker: View {
                 selected.formUnion(members)
             }
         } else if room == 0 {
-            listChoice = nil   // nothing fits; the faces row already shows the Jam'iya is full
+            listChoice = nil   // nothing fits; the faces row already shows it's full
         } else {
             listChoice = ListChoice(listName: listName, members: members,
                                     alreadyPicked: selected.intersection(members), room: room)
         }
     }
 
-    /// With a join code once the Jam'iya exists; before that, an invite to get the app.
+    /// With the join code once there is one; before that, an invite to get the app.
     private var inviteText: String {
-        shareText ?? "I'm starting a Jam'iya on Benah and want you in it. Download Benah and I'll send you the join code."
+        if let shareText { return shareText }
+        guard let name = module?.displayName else { return "Join me on Benah. Download the app and I'll add you to my list." }
+        return hasJoinCode ? "I'm starting a \(name) on Benah and want you in it. Download Benah and I'll send you the join code."
+                           : "I want you in my \(name) on Benah. Download Benah and I'll add you."
     }
 
     // MARK: Data

@@ -27,12 +27,20 @@ struct LammahInviteSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {
-                    Text("Invite more people")
-                        .benahFont(.title1)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    PeoplePicker(selected: $selected, alreadyIn: lammah.participantIds, placesLeft: placesLeft,
-                                 shareText: shareText)
+                    // Here and not in the navigation bar, which cuts a long name.
+                    Text(lammah.title).benahFont(.bodyMStrong).foregroundStyle(Color.benah.textSecondary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Invite more people")
+                            .benahFont(.title1)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: Space.s8)
+                        Text("\(selected.count) picked")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    PeoplePicker(selected: $selected, module: .lammah, alreadyIn: lammah.participantIds, placesLeft: placesLeft,
+                                 shareText: shareText, fullNames: true)
                 }
                 .padding(.horizontal, Space.s20)
                 .padding(.top, Space.s8)
@@ -40,7 +48,6 @@ struct LammahInviteSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
-            .navigationTitle(lammah.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

@@ -52,13 +52,18 @@ struct LammahPlanView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
+                if lammah.isCancelled {
+                    Text("Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
+                        .benahFont(.bodyM)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
                 if !lammah.isFinalised && !isCompleted && lammah.dateAgreedWithoutVote {
                     LammahAgreedDateBanner(lammah: lammah)
                 }
-                whenAndWhere
+                if !lammah.isCancelled || lammah.confirmedDate != nil || lammah.confirmedVenue != nil || lammah.hasCosts { whenAndWhere }
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.
-                if lammah.isFinalised { whoIsComing }
+                if lammah.isFinalised && !lammah.isCancelled { whoIsComing }
                 if showsForm {
                     LammahAttendanceForm(hasKids: $hasKids, children: $children, isWeighted: isWeighted)
                 }
@@ -226,7 +231,7 @@ struct LammahPlanView: View {
                             linkLabel("Open Qattah")
                         }
                         .buttonStyle(.plain)
-                    } else if isHost && !showsForm {
+                    } else if isHost && !showsForm && !lammah.isCancelled {
                         Text("To collect the money, create a Qattah and pick this Lammah under My Groups (it has a green dot).")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)

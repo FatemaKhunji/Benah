@@ -206,6 +206,7 @@ final class AdminService {
             _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") {
                 $0.adminReportId = reportId
                 $0.stage = .completed
+                $0.closedByAdminAt = .now
             }
         case .qattah(let q):
             _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") {

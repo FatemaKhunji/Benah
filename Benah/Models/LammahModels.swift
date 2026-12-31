@@ -105,6 +105,9 @@ struct Lammah: Codable, Identifiable, Hashable, Sendable {
     /// The report an admin last changed this Lammah from. The security rules check that the
     /// admin took it.
     var adminReportId: String?
+    /// When an admin closed it (31 Dec). It stays in everyone's history, nothing in it changes
+    /// any more, and its host can't delete it.
+    var closedByAdminAt: Date?
 
     var confirmedVenue: Venue? { venues.first { $0.id == confirmedVenueId } }
 }

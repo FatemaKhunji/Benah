@@ -36,7 +36,7 @@ struct JamiyaHomeView: View {
     private var names: MemberNames { MemberNames.shared }
 
     // Same grouping as Home (Jamiya.listGroup), so both screens always agree.
-    private var invitations: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .invitation } }
+    private var invitations: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .invitation && $0.status != .completed } }
     private var waiting: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .waiting } }
     private var active: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .active } }
     private var completed: [Jamiya] { jamiyas.filter { $0.listGroup(for: myId) == .completed } }

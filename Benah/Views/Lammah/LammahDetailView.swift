@@ -51,7 +51,7 @@ struct LammahDetailView: View {
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let lammah, let day = lammah.confirmedDate {
+            if let lammah, !lammah.isCancelled, let day = lammah.confirmedDate {
                 ToolbarItem(placement: .topBarTrailing) {
                     AddToCalendarButton(
                         draft: .lammahGathering(title: lammah.title, day: day, parts: lammah.confirmedParts))
@@ -80,8 +80,10 @@ struct LammahDetailView: View {
                             Divider()
                         }
                         ReportProblemMenuItem(isPresented: $showReport)
-                        Button(role: .destructive) { confirmDelete = true } label: {
-                            Label("Delete Lammah", systemImage: "trash")
+                        if lammah.closedByAdminAt == nil {
+                            Button(role: .destructive) { confirmDelete = true } label: {
+                                Label("Delete Lammah", systemImage: "trash")
+                            }
                         }
                     } label: {
                         BenahIconView(.more, size: 18)
@@ -234,9 +236,15 @@ private struct LammahInvitationView: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.danger)
                 }
-                Button("Accept invitation") { Task { await accept() } }
-                    .buttonStyle(.benah(.primary))
-                    .disabled(busy || session.isLimited)
+                if lammah.stage == .completed {
+                    Text(LammahError.closed.localizedDescription)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else {
+                    Button("Accept invitation") { Task { await accept() } }
+                        .buttonStyle(.benah(.primary))
+                        .disabled(busy || session.isLimited)
+                }
                 Button("Decline") { Task { await decline() } }
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)

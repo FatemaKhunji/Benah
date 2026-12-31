@@ -9,7 +9,7 @@ import Foundation
 enum LammahError: LocalizedError, Equatable {
     case notFound, notHost
     /// The Lammah has moved on (or hasn't reached) the step this change belongs to.
-    case wrongStage
+    case wrongStage, closed, closedByAdmin
     /// Something the person picked isn't allowed, with the reason to show.
     case invalid(String)
 
@@ -18,6 +18,8 @@ enum LammahError: LocalizedError, Equatable {
         case .notFound: "This Lammah couldn't be found"
         case .notHost: "Only the host can do this"
         case .wrongStage: "This Lammah has moved on, so that can't be changed any more"
+        case .closed: "This Lammah has closed, so nobody new can join"
+        case .closedByAdmin: "Benah's team closed this Lammah, so it stays in everyone's history and can't be deleted"
         case .invalid(let reason): reason
         }
     }
@@ -145,6 +147,7 @@ struct LammahService {
     func delete(_ lammahId: String) async throws {
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
+        guard lammah.closedByAdminAt == nil else { throw LammahError.closedByAdmin }
         try await GroupHold.ensureCanDelete(lammahId, store: store)   // open report (30 Dec, Sarah)
         // People who haven't accepted the invitation aren't told.
         let others = lammah.memberIds.filter { $0 != me.id }

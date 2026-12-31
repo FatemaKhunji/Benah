@@ -274,7 +274,8 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// groups, and only the super admin has it (31 Dec).
     var deleteBlockedReason: String? {
         switch source {
-        case .jamiya(let j) where j.status != .waiting:
+        // One that was closed before it started never had any money in it.
+        case .jamiya(let j) where j.status != .waiting && !j.closedBeforeStarting:
             return "Not after money has moved: everyone keeps the history."
         case .qattah(let q) where q.paid.contains(where: { $0.key != q.hostId && $0.value > .zero }):
             return "Not after money has moved: everyone keeps the history."
@@ -317,7 +318,10 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// Everything follows two questions: is it finished? has money moved or is money owed?
     /// Only the super admin deletes groups, so nobody else reads why one can't be deleted.
     func manageSummary(superAdmin: Bool) -> String? {
-        if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
+        if isFinished {
+            return "Finished: it's kept as history, so nothing can be changed."
+                + (superAdmin && deleteBlockedReason == nil ? " You can still delete it." : "")
+        }
         switch source {
         case .jamiya(let j) where j.status != .waiting:
             return "Running: money is moving between members every month, so nothing can be changed until the last round."

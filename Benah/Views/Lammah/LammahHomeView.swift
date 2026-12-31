@@ -40,7 +40,7 @@ struct LammahHomeView: View {
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
 
-    private var invitations: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .invitation } }
+    private var invitations: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .invitation && $0.stage != .completed } }
     private var planning: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .planning } }
     private var upcoming: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .upcoming } }
     private var completed: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .completed } }
@@ -201,7 +201,7 @@ struct LammahHomeView: View {
     }
 
     private func swipeActions(for lammah: Lammah) -> [SwipeAction] {
-        guard lammah.isHost(myId) else { return [] }
+        guard lammah.isHost(myId), lammah.closedByAdminAt == nil else { return [] }
         return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
             lammahToDelete = lammah
         }]
@@ -211,7 +211,7 @@ struct LammahHomeView: View {
     private func card(_ lammah: Lammah) -> some View {
         let isHost = lammah.isHost(myId)
         return HStack(alignment: .top, spacing: Space.s12) {
-            LammahIconTile(icon: lammah.isOver ? .check : .calendar)
+            LammahIconTile(icon: lammah.isCancelled ? .close : lammah.isOver ? .check : .calendar)
             VStack(alignment: .leading, spacing: Space.s4) {
                 Text(lammah.title)
                     .benahFont(.title3)
@@ -257,6 +257,7 @@ struct LammahHomeView: View {
             let voted = lammah.askedToVoteIds.filter { lammah.hasVotedOnVenue($0) }.count
             return "\(voted) of \(lammah.askedToVoteIds.count) voted on a place"
         case .confirmed, .completed:
+            if lammah.isCancelled { return "Cancelled" }
             if lammah.isOver { return "\(lammah.memberCount) attended" }
             if lammah.isFinalised { return "\(lammah.attendingIds.count) going" }
             let answered = lammah.memberIds.filter { lammah.attendance?[$0] != nil }.count

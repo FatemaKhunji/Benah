@@ -256,6 +256,65 @@ final class JamiyaTurnsAndInvitesTests: XCTestCase {
         XCTAssertFalse(told.contains { $0.body.contains("Offensive") }, "members don't see the reason")
     }
 
+    func testALammahAnAdminClosedStaysClosed() async throws {
+        var l = lammah()
+        l.participantIds.append("late")
+        l.invitedIds = ["late"]
+        l.stage = .confirmed
+        l.confirmedDate = BenahTime.today.addingTimeInterval(10 * 86400)
+        store.docs["lammahs/l"] = l
+        try await admin.close(AdminGroup(source: .lammah(l)), note: "")
+        let closed = try XCTUnwrap(store.docs["lammahs/l"] as? Lammah)
+        XCTAssertTrue(closed.isCancelled)
+        XCTAssertTrue(closed.isOver)
+        func blocked(_ why: String, _ action: () async throws -> Void) async {
+            do { try await action(); XCTFail(why) } catch is LammahError {} catch { XCTFail("\(why): \(error)") }
+        }
+        await blocked("accept") { try await LammahService(store: store, me: person("late")).acceptInvitation("l") }
+        await blocked("leave") { try await LammahService(store: store, me: person("a")).declineInvitation("l") }
+        await blocked("hand over") { try await LammahService(store: store, me: person("h")).leaveAsHost("l", newHostId: "a") }
+        await blocked("remove") { try await LammahService(store: store, me: person("h")).removeMember("a", from: "l") }
+        await blocked("delete") { try await hostDeletes() }
+        XCTAssertEqual(store.docs["lammahs/l"] as? Lammah, closed)
+        try await LammahService(store: store, me: person("late")).declineInvitation("l")   // saying no still works
+        XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.participantIds, ["h", "a"])
+    }
+
+    func testClosedAfterItHappenedIsCompletedNotCancelled() {
+        var l = lammah()
+        l.stage = .completed
+        l.confirmedDate = BenahTime.today.addingTimeInterval(-3 * 86400)
+        l.closedByAdminAt = .now
+        XCTAssertFalse(l.isCancelled)
+        XCTAssertTrue(l.isOver)
+    }
+
+    func testTheSuperAdminCanDeleteAJamiyaClosedBeforeItStarted() {
+        var j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 5,
+                       monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+        j.status = .completed
+        XCTAssertTrue(AdminGroup(source: .jamiya(j)).canDelete)
+        j.currentRound = 5   // it ran
+        XCTAssertFalse(AdminGroup(source: .jamiya(j)).canDelete)
+        j.currentRound = 0
+        j.status = .active
+        XCTAssertFalse(AdminGroup(source: .jamiya(j)).canDelete)
+    }
+
+    func testAClosedJamiyaRefusesOldInvitations() async throws {
+        var j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 5,
+                       monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+        j.invitedIds = ["a"]
+        j.status = .completed
+        store.docs["jamiyas/j"] = j
+        do {
+            try await JamiyaService(store: store, me: person("a")).acceptInvitation("j")
+            XCTFail("closed")
+        } catch { XCTAssertEqual(error as? JamiyaError, .closed) }
+        XCTAssertEqual((store.docs["jamiyas/j"] as? Jamiya)?.invited, ["a"])
+        XCTAssertTrue(HomeViewModel.split([j], me: "a").invitations.isEmpty)
+    }
+
     func testAWaitingJamiyaIsBlockedToo() async throws {
         let j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 5,
                        monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")

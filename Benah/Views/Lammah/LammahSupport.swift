@@ -46,14 +46,14 @@ extension Lammah {
         case .collectingAvailability: "Picking days"
         case .dateVote: "Date vote"
         case .venueVote: "Choosing place"
-        case .confirmed, .completed: isOver ? "Completed" : (isFinalised ? "Fully confirmed" : "Confirming")
+        case .confirmed, .completed: isCancelled ? "Cancelled" : isOver ? "Completed" : (isFinalised ? "Fully confirmed" : "Confirming")
         }
     }
 
     var stageTone: BadgeTone {
         switch stage {
         case .collectingAvailability, .dateVote, .venueVote: .lammah
-        case .confirmed, .completed: .success
+        case .confirmed, .completed: isCancelled ? .neutral : .success
         }
     }
 }

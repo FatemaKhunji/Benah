@@ -20,7 +20,7 @@ enum JamiyaError: LocalizedError, Equatable {
     case tooFewPlaces(Int)
     case notInvited, turnChangeClosed, chooseTurnFirst, swapConflict
     case proofNeeded, paymentWaiting, debtBlocksEarlierTurn, joinFirst
-    case payOwnFirst, detailsLocked
+    case payOwnFirst, detailsLocked, closed
 
     var errorDescription: String? {
         switch self {
@@ -45,6 +45,7 @@ enum JamiyaError: LocalizedError, Equatable {
         case .joinFirst: "Join this Jam'iya first, then you can add people"
         case .payOwnFirst: "Pay your own share first, then you can cover others"
         case .detailsLocked: "The details can't change once someone else is invited or in"
+        case .closed: "This Jam'iya has closed, so nobody new can join"
         case .debtBlocksEarlierTurn: "Someone who still owes money can't move to an earlier turn"
         }
     }
@@ -353,6 +354,7 @@ struct JamiyaService {
         try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
+            guard jamiya.status != .completed else { throw JamiyaError.closed }
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
             jamiya.acceptRules(as: myId)
         }

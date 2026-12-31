@@ -267,6 +267,11 @@ extension [Jamiya] {
 }
 
 extension Jamiya {
+    /// An admin closed it while it was waiting to start: no round, so nobody ever paid.
+    var closedBeforeStarting: Bool {
+        status == .completed && currentRound == 0 && ledgerStart == nil && paidThisRound.isEmpty && (payments ?? [:]).isEmpty
+    }
+
     func listGroup(for uid: String?) -> JamiyaListGroup {
         if let uid, invited.contains(uid) { return .invitation }
         switch status {

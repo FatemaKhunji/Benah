@@ -765,9 +765,16 @@ final class AdminService {
     }
 
     /// "Take this report": it moves to my Mine list and other admins see who has it.
-    /// Fails if it's already resolved or another admin took it first.
+    /// Fails if it's already resolved, another admin took it first, or another admin has a
+    /// different open report about the same group (31 Dec: one admin at a time for a group).
     func take(_ report: Report) async throws -> Report {
         let me = (id: admin.id, name: admin.fullName)
+        if let groupId = report.groupId, !groupId.isEmpty {
+            let others = try await store.list(Report.self, in: FirestorePath.reports, whereField: "groupId", equals: groupId)
+            if let held = GroupAdminAccess.heldByAnother(report, in: others, admin: me.id) {
+                throw AdminError.blocked("\(held.handlerName ?? "Another admin") is handling another report about this group. You can take this one once they give theirs back or resolve it.")
+            }
+        }
         return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
             try Self.taking(&saved, by: me.id, name: me.name)
         }

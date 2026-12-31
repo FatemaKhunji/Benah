@@ -8,7 +8,11 @@ import Foundation
 /// One line of the "Needs you" card.
 struct AdminTodo: Identifiable, Equatable, Sendable {
     enum Kind: String, Sendable { case newReports, mine, appeals, questions, announcement, spike, pauseRequest }
-    enum Goal: Equatable, Sendable { case reports(ReportTab, ReportKind = .reports), manage }
+    enum Goal: Equatable, Sendable {
+        case reports(ReportTab, ReportKind = .reports), manage
+        /// The page about many reports in one feature, from this time on.
+        case spike(Module, since: Date)
+    }
 
     let kind: Kind
     let title: String
@@ -59,9 +63,6 @@ enum AdminNoticePrefs {
 enum AdminNeedsYou {
     /// New reports nobody took, my reports in progress, appeals waiting, and announcements
     /// that are still showing. Empty when nothing needs the admin.
-    /// Reports about one feature in the last hour that make Needs you say "consider looking".
-    static let spikeCount = 5
-
     static func todos(reports: [Report], announcements: [Announcement], me: String,
                       now: Date = .now, features: FeatureStatus? = nil, superAdmin: Bool = false) -> [AdminTodo] {
         var items: [AdminTodo] = []
@@ -75,17 +76,15 @@ enum AdminNeedsYou {
                                        goal: .manage))
             }
         }
-        // Many reports about one feature in the last hour: look before deciding anything
-        // (5 reports can be about the same person). It never pauses anything by itself.
-        let lastHour = reports.filter { $0.createdAt > now.addingTimeInterval(-3600) && ReportKind.reports.matches($0) }
+        // Many reports about one feature in the last hour: what they have in common, and a page
+        // to deal with them. It never pauses anything by itself, and it goes away once
+        // there are none left for this admin to take.
         for module in Module.allCases {
-            let these = lastHour.filter { $0.module == module }
-            guard these.count >= spikeCount else { continue }
-            let groups = Set(these.compactMap(\.groupId)).count
+            guard let spike = AdminReportSpike.current(module, in: reports, me: me, now: now), let since = spike.oldest else { continue }
             items.append(AdminTodo(kind: .spike,
-                                   title: "\(these.count) reports in \(module.displayName) in the last hour",
-                                   detail: "About \(groups == 1 ? "1 group" : "\(groups) groups") · consider looking before pausing anything",
-                                   goal: .reports(.new, .reports)))
+                                   title: "\(spike.reports.count) reports in \(module.displayName) in the last hour",
+                                   detail: spike.summary,
+                                   goal: .spike(module, since: since)))
         }
         // (A pause that ended is in the bell now, see `notices`: it's news, not a task.)
         let open = reports.filter { $0.status == .open }

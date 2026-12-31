@@ -24,6 +24,8 @@ struct AdminOverviewView: View {
     @State private var model: AdminOverviewViewModel?
     /// Bumped when Notifications closes, so the bell's number updates.
     @State private var seenTick = 0
+    /// Many reports about one feature: the page opened from its Needs you row.
+    @State private var spike: SpikeTarget?
 
     private var me: String { session.currentUser?.id ?? "" }
 
@@ -49,6 +51,14 @@ struct AdminOverviewView: View {
         .adminTabBarRoom()
         .navigationTitle("Overview")
         .toolbar(.hidden, for: .navigationBar)   // the greeting is the header, like the member tabs
+        // Not a link in the row: the row goes away once the reports are taken, and it would
+        // close the page with it.
+        .navigationDestination(item: $spike) { target in
+            AdminSpikeView(module: target.module, since: target.since) {
+                spike = nil
+                selectedTab = .manage
+            }
+        }
         .refreshable { await model?.loadCounts() }
         .task {
             let model = AdminOverviewViewModel(store: session.store)
@@ -183,6 +193,8 @@ struct AdminOverviewView: View {
             selectedTab = .reports
         case .manage:
             selectedTab = .manage
+        case .spike(let module, let since):
+            spike = SpikeTarget(module: module, since: since)
         }
     }
 
@@ -344,6 +356,11 @@ struct AdminOverviewView: View {
 }
 
 // MARK: - Pieces
+
+private struct SpikeTarget: Hashable {
+    let module: Module
+    let since: Date
+}
 
 /// One number on the Overview: icon, big value, label.
 private struct StatTile: View {

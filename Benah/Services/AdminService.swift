@@ -152,13 +152,20 @@ final class AdminService {
         guard group.removableIds.contains(userId) else {
             throw group.owes(userId) ? AdminError.owesMoney : AdminError.hasPaid
         }
+        let reportId = try await reportToChange(group)
+        var lammahNews: (title: String, body: String)?
         let cleanNote = Self.clean(note)
         let why = cleanNote.map { " Reason: \($0)" } ?? ""
         switch group.source {
         case .jamiya(let j):
             _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { Self.removing(userId, from: &$0) }
         case .lammah(let l):
-            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { Self.removing(userId, from: &$0) }
+            let saved = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { lammah in
+                guard lammah.hostId != userId else { throw AdminError.isHost }
+                lammah.adminReportId = reportId
+                Self.removing(userId, from: &lammah)
+            }
+            lammahNews = LammahAdminAccess.news(before: l, after: saved)
         case .qattah(let q):
             _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { try Self.removing(userId, from: &$0) }
         }
@@ -170,18 +177,27 @@ final class AdminService {
                                       title: "\(name) was removed from \(group.name)",
                                       body: "A Benah administrator removed them.\(why)",
                                       groupId: group.id, from: admin.id)
+        // The date or the place may only have been waiting for them.
+        if let news = lammahNews {
+            try? await notifications.send(to: group.memberIds.filter { $0 != userId }, kind: .planConfirmed, module: group.module,
+                                          title: news.title, body: news.body, groupId: group.id, from: admin.id)
+        }
         await log(.removeMember, target: .init(group.module), id: group.id, name: group.name,
                   personId: userId, personName: name, note: cleanNote)
     }
 
     func close(_ group: AdminGroup, note: String) async throws {
         if let reason = group.closeBlockedReason { throw AdminError.blocked(reason) }
+        let reportId = try await reportToChange(group)
         let cleanNote = Self.clean(note)
         switch group.source {
         case .jamiya(let j):
             _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { $0.status = .completed }
         case .lammah(let l):
-            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { $0.stage = .completed }
+            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") {
+                $0.adminReportId = reportId
+                $0.stage = .completed
+            }
         case .qattah(let q):
             _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
         }
@@ -197,8 +213,14 @@ final class AdminService {
     }
 
     /// Only for fake or test groups: it disappears for everyone and can't be undone.
-    func delete(_ group: AdminGroup, note: String) async throws {
+    /// `keeping`: the report it was deleted from stays open, so its admin can still warn or
+    /// restrict someone.
+    func delete(_ group: AdminGroup, note: String, keeping keptReportId: String? = nil) async throws {
         if let reason = group.deleteBlockedReason { throw AdminError.blocked(reason) }
+        if let reportId = try await reportToChange(group) {
+            // A delete carries no data, so the rules read the report from the Lammah itself.
+            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(group.id)") { $0.adminReportId = reportId }
+        }
         let cleanNote = Self.clean(note)
         // Told first: the notification names the group, which is gone afterwards.
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
@@ -218,16 +240,25 @@ final class AdminService {
             if let code = q.joinCode { try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(code))) }
         }
         await log(.deleteGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
-        await closeReports(about: group)
+        await closeReports(about: group, keeping: keptReportId)
+    }
+
+    /// A Lammah with an open report: only the admin who took that report changes it (31 Dec, Sarah).
+    /// Returns the report's id, which the security rules check; nil when nothing is reported.
+    private func reportToChange(_ group: AdminGroup) async throws -> String? {
+        guard case .lammah(let lammah) = group.source else { return nil }
+        let reports = try await store.list(Report.self, in: FirestorePath.reports,
+                                           whereField: "groupId", equals: group.id)
+        return try LammahAdminAccess.reportId(for: lammah, in: reports, admin: admin.id)
     }
 
     /// The group is gone, so its open reports can't be acted on any more: they're closed
     /// ("The group was deleted") and the people who reported them are told.
-    func closeReports(about group: AdminGroup, now: Date = .now) async {
+    func closeReports(about group: AdminGroup, keeping keptReportId: String? = nil, now: Date = .now) async {
         let theirs = (try? await store.list(Report.self, in: FirestorePath.reports,
                                             whereField: "groupId", equals: group.id)) ?? []
         let me = (id: admin.id, name: admin.fullName)
-        for report in theirs where report.status == .open {
+        for report in theirs where report.status == .open && report.id != keptReportId {
             _ = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
                 saved.handlerId = saved.handlerId ?? me.id
                 saved.handlerName = saved.handlerName ?? me.name
@@ -296,13 +327,12 @@ final class AdminService {
     }
 
     nonisolated static func removing(_ userId: String, from l: inout Lammah) {
-        l.participantIds.removeAll { $0 == userId }
-        l.invitedIds.removeAll { $0 == userId }
-        l.availability[userId] = nil
-        l.dateVotes[userId] = nil
-        l.venueVotes[userId] = nil
-        l.venueSkippedIds?.removeAll { $0 == userId }
-        l.childrenCount[userId] = nil
+        // The same as when the host removes them: every answer of theirs goes, and a date or a
+        // vote that was only waiting for them is settled.
+        l.removePerson(userId)
+        l.applyDatePlan()
+        l.settleDateVote()
+        l.settleVenueVote()
     }
 
     nonisolated static func removing(_ userId: String, from q: inout Qattah) throws {

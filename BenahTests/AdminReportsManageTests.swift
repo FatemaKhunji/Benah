@@ -416,6 +416,9 @@ final class AdminGroupCheckTests: XCTestCase {
         XCTAssertEqual(ReportReason.groupReasons(hasMoney: false),
                        [ReportReason.fakeGroup, ReportReason.wrongInfo, ReportReason.other])
         XCTAssertEqual(ReportReason.personReasons(hasMoney: false), [ReportReason.other])
+        // 31 Dec: in a Lammah a member can report a stranger; the host removes them without us.
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false, module: .lammah), [ReportReason.stranger, ReportReason.other])
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false, byHost: true, module: .lammah), [ReportReason.other])
         XCTAssertFalse(ReportReason.personReasons(hasMoney: true).contains(ReportReason.behaviour),
                        "No chat in Benah: behaviour can't be checked, so it isn't offered")
         XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.notPaying))

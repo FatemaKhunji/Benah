@@ -16,6 +16,8 @@ enum ReportReason {
     static let fakeProof = "Scam or fake proof"
     // About the group itself
     static let fakeGroup = "Fake or scam group"
+    /// Lammah: a stranger or a fake name. The admin can remove them (31 Dec, Sarah).
+    static let stranger = "Someone who shouldn't be here"
     // Everything else
     /// No longer offered (30 Dec, Sarah): Benah has no chat, so an admin can't check it.
     /// Kept so older reports still show and sort correctly.
@@ -39,12 +41,12 @@ enum ReportReason {
 
     /// Reports that are about one member: "Report a problem" asks who.
     static func isAboutPerson(_ reason: String) -> Bool {
-        [paidNotConfirmed, saidNotReceived, notPaying, fakeProof, behaviour].contains(reason)
+        [paidNotConfirmed, saidNotReceived, notPaying, fakeProof, stranger, behaviour].contains(reason)
     }
 
     /// Reports that can't be sent without choosing the member.
     static func needsPerson(_ reason: String) -> Bool {
-        [notPaying, behaviour].contains(reason)
+        [notPaying, stranger, behaviour].contains(reason)
     }
 
     /// Only the host can fix these, so "Remind the host" is offered (29 Dec, Sarah): the amount
@@ -62,7 +64,9 @@ enum ReportReason {
     /// explains in "Something else".
     /// A member can also say "I paid but it isn't confirmed" about the person they paid
     /// (31 Dec, Sarah); the host is the one who receives, so they don't get it.
-    static func personReasons(hasMoney: Bool, byHost: Bool = false) -> [String] {
+    /// A Lammah's host can remove people themselves, so only the members get `stranger`.
+    static func personReasons(hasMoney: Bool, byHost: Bool = false, module: Module? = nil) -> [String] {
+        if module == .lammah { return byHost ? [other] : [stranger, other] }
         guard hasMoney else { return [other] }
         return byHost ? [fakeProof, notPaying, other] : [paidNotConfirmed, fakeProof, notPaying, other]
     }

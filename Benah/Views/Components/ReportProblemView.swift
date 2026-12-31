@@ -102,7 +102,7 @@ struct ReportProblemView: View {
         if fromPayment { return ReportReason.choices(for: module) }
         switch target {
         case .group: return ReportReason.groupReasons(hasMoney: hasMoney)
-        case .person: return ReportReason.personReasons(hasMoney: hasMoney, byHost: iAmHost)
+        case .person: return ReportReason.personReasons(hasMoney: hasMoney, byHost: iAmHost, module: module)
         case nil: return []
         }
     }
@@ -452,7 +452,7 @@ struct ReasonLook {
             (icon, color, tint) = ("banknote", Color.benah.warning, Color.benah.warningTint)
         case ReportReason.wrongInfo:
             (icon, color, tint) = ("info.circle", Color.benah.info, Color.benah.infoTint)
-        case ReportReason.behaviour:
+        case ReportReason.stranger, ReportReason.behaviour:
             (icon, color, tint) = ("person.crop.circle.badge.exclamationmark", Color.benah.jamiya, Color.benah.jamiyaTint)
         default:
             (icon, color, tint) = ("ellipsis.bubble", Color.benah.textSecondary, Color.benah.bgSunken)

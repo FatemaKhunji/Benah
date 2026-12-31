@@ -228,8 +228,8 @@ struct JamiyaHomeView: View {
                             onFrame: { wallet?.note($0.id, $1) }) { open($0, from: items) }
                 .animation(reduceMotion ? nil : Self.reorder, value: items.map(\.id))
         }
-        // Always there, also with 0.
-        if hasLoaded && loadError == nil {
+        // Only when something is in it: a new account never sees "Completed 0".
+        if hasLoaded && loadError == nil && !finished.isEmpty {
             completedRow
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wallet?.noteFooter($0) }
                 .padding(.top, items.isEmpty ? 0 : Space.s4)
@@ -246,7 +246,7 @@ struct JamiyaHomeView: View {
         guard let wallet else { return openJamiyaId = jamiya.id }
         wallet.open(jamiya, in: items, myId: myId ?? "", swaps: swaps, pull: pull, reduceMotion: reduceMotion,
                     header: AnyView(header), banners: AnyView(banners),
-                    footer: AnyView(completedRow)) {
+                    footer: finished.isEmpty ? nil : AnyView(completedRow)) {
             openJamiyaId = jamiya.id
         }
     }

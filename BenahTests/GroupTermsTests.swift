@@ -42,6 +42,14 @@ final class GroupTermsTests: XCTestCase {
         XCTAssertTrue(user.needsTerms(for: .jamiya))
     }
 
+    /// Saving an older copy of the profile (another phone) doesn't bring the rules back.
+    func testUsedModulesSurviveAnOlderCopy() {
+        var newest = person
+        newest.markUsed([.qattah])
+        XCTAssertFalse(person.keepingAgreements(of: newest).needsTerms(for: .qattah))
+        XCTAssertNil(person.keepingAgreements(of: person).usedModules)
+    }
+
     func testOnlyGroupsTheyReallyJoinedCountAsUsed() async {
         let store = MemoryStore()
         var jamiya = Jamiya(id: "j", name: "Family", hostId: "b", memberIds: ["b", "a"], memberCount: 3,

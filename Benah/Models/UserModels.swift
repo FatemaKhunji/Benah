@@ -67,10 +67,14 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     var fullName: String { "\(firstName) \(surname)" }
 
     func hasAcceptedTerms(for module: Module) -> Bool {
+        termsDate(for: module) != nil
+    }
+
+    func termsDate(for module: Module) -> Date? {
         switch module {
-        case .jamiya: termsAcceptedAt != nil
-        case .lammah: lammahTermsAcceptedAt != nil
-        case .qattah: qattahTermsAcceptedAt != nil
+        case .jamiya: termsAcceptedAt
+        case .lammah: lammahTermsAcceptedAt
+        case .qattah: qattahTermsAcceptedAt
         }
     }
 
@@ -81,6 +85,18 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
 
     mutating func markUsed(_ modules: Set<Module>) {
         usedModules = Set((usedModules ?? []) + modules.map(\.rawValue)).sorted()
+    }
+
+    /// This profile, with the agreements that only `other` has.
+    func keepingAgreements(of other: AppUser) -> AppUser {
+        var user = self
+        for module in Module.allCases where !hasAcceptedTerms(for: module) {
+            if let date = other.termsDate(for: module) { user.acceptTerms(for: module, at: date) }
+        }
+        // And the modules only `other` knows were used.
+        let used = Set(other.usedModules ?? []).subtracting(usedModules ?? [])
+        if !used.isEmpty { user.usedModules = used.union(usedModules ?? []).sorted() }
+        return user
     }
 
     mutating func acceptTerms(for module: Module, at date: Date = .now) {

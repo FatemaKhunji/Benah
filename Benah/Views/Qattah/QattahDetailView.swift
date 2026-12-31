@@ -202,7 +202,7 @@ private struct QattahDetailContent: View {
                 if qattah.mustAnswerClose(viewModel.uid) { closeRequestCard }
                 summaryCard
                 if let code = viewModel.joinCode {
-                    JoinCodeRow(code: code, color: Color.benah.qattah, shareText: shareText(code))
+                    JoinCodeRow(code: code, color: Color.benah.qattah, shareText: qattah.joinMessage(code))
                 }
                 if !viewModel.paymentsToCheck.isEmpty { paymentsToCheckCard }
                 if viewModel.myWaitingPayment != nil || viewModel.myRefusedPayment != nil { myPaymentCard }
@@ -355,10 +355,6 @@ private struct QattahDetailContent: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
-    }
-
-    private func shareText(_ code: String) -> String {
-        "Join my Qattah \"\(qattah.title)\" on Benah: download the app, open the Qattah tab, tap + then Join with a code, and enter \(code)"
     }
 
     // MARK: Close / end wording

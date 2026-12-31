@@ -8,7 +8,8 @@
 //   • a new report, appeal or question from a member (they're in Needs you)
 //   • for the super admin: another admin asks for a longer or wider pause
 // What's only information (another admin resolved something, a pause or an announcement
-// ended, another admin paused something) goes to the bell without a banner.
+// ended, another admin paused something) goes to the bell without a banner,
+// unless it's switched off in Profile → Preferences.
 //
 // The app icon shows the same number as the bell on the Overview (AppIconBadge).
 //
@@ -152,6 +153,7 @@ final class AdminNotifier {
     private func announce() async {
         let bell = AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me,
                                          features: FeatureFlags.shared.status, superAdmin: superAdmin)
+            .filter { AdminNoticePrefs.wants($0.kind) }
         if hasReports, isSignedIn(), !Task.isCancelled {
             AppIconBadge.set(AdminNeedsYou.unseenCount(bell, seenAt: AdminNoticesSeen.get(me)))
         }

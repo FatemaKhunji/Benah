@@ -437,6 +437,20 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertFalse(pops(.announcementEnded))
     }
 
+    /// Profile → Preferences: a switched-off kind isn't in the bell; new work always comes through.
+    func testPreferencesSwitchesChooseWhatTheBellShows() throws {
+        let name = "AdminNoticePrefsTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertTrue(AdminNoticePrefs.wants(.resolved, in: defaults), "everything is on at first")
+        defaults.set(false, forKey: AdminNoticePrefs.resolvedKey)
+        XCTAssertFalse(AdminNoticePrefs.wants(.resolved, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.pauseEnded, in: defaults), "each switch is on its own")
+        XCTAssertTrue(AdminNoticePrefs.wants(.announcementEnded, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.newReport, in: defaults))
+    }
+
     @MainActor
     func testTappingAnAdminBannerRemembersItsReport() {
         let router = NotificationRouter.shared

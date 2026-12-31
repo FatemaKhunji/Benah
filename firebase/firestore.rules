@@ -100,6 +100,19 @@ service cloud.firestore {
         && report.status == 'open' && report.get('handlerId', null) == uid();
     }
 
+    // An admin changes or deletes a group: any admin while nobody has reported it. While a report
+    // about it is open (groupHolds), only the admin who took one; the group names that report
+    // in adminReportId, because a rule can't search (31 Dec, Sarah).
+    function adminMayAct(module, groupId, group) {
+      return isAdmin() && (notHeld(groupId) || tookGroupReport(module, groupId, group.get('adminReportId', null)));
+    }
+    function tookGroupReport(module, groupId, reportId) {
+      let report = get(/databases/$(database)/documents/reports/$(reportId));
+      return report != null && report.data.status == 'open'
+        && report.data.get('module', '') == module && report.data.get('groupId', null) == groupId
+        && report.data.get('handlerId', null) == uid();
+    }
+
     // Notifications only between people in the same group: the notification names its group
     // (module + groupId), and both the sender and the person receiving it must be its host
     // or in it (Jam'iya memberIds includes invited people; Lammah/Qattah participantIds).
@@ -253,7 +266,7 @@ service cloud.firestore {
       // Payment edits are checked on their own: Firestore stops a check after 1,000 steps,
       // and going through every other kind of edit first would use them up.
       allow update: if signedIn() && (
-        changesPayments() ? (editsOnePayment() || adminAnswersPayment()) : (editsJamiya() || isAdmin()));
+        changesPayments() ? (editsOnePayment() || adminAnswersPayment()) : (editsJamiya() || adminMayAct('jamiya', jamiyaId, data())));
 
       function changesPayments() { return changed().hasAny(['payments', 'paymentEdited']); }
       function editsJamiya() {
@@ -509,7 +522,8 @@ service cloud.firestore {
       }
 
       // The host before the start; an admin any time (fake or test groups, X3).
-      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || isAdmin());
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId))
+                                      || adminMayAct('jamiya', jamiyaId, resource.data));
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -667,22 +681,11 @@ service cloud.firestore {
                                        && ((!acceptsLammahInvite() && addsNobody('participantIds')) || notUnderReview(lammahId)))
                                       || adminChangesLammah() || joinsLammahWithCode());
       allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId))
-                                      || (isAdmin() && adminMayAct(resource.data)));
+                                      || adminMayAct('lammah', lammahId, resource.data));
       // An admin removes someone or cancels it, but never rewrites what it is or who hosts it.
       function adminChangesLammah() {
-        return isAdmin() && adminMayAct(request.resource.data)
+        return adminMayAct('lammah', lammahId, request.resource.data)
           && !changed().hasAny(['title', 'description', 'hostId', 'joinCode', 'approach', 'linkedQattahId']);
-      }
-      // While a report about it is open (groupHolds), only the admin who took a report about
-      // this Lammah acts; the Lammah names that report (31 Dec, Sarah).
-      function adminMayAct(lammah) {
-        return notHeld(lammahId) || tookLammahReport(lammah.get('adminReportId', null));
-      }
-      function tookLammahReport(reportId) {
-        let report = get(/databases/$(database)/documents/reports/$(reportId));
-        return report != null && report.data.status == 'open'
-          && report.data.get('module', '') == 'lammah' && report.data.get('groupId', null) == lammahId
-          && report.data.get('handlerId', null) == uid();
       }
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
       // account can't (declining removes me from participantIds too, so it still works).
@@ -1141,11 +1144,12 @@ service cloud.firestore {
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
                                             || hostEditsPeople(qattahId) || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
                                       || joinsQattahWithCode(qattahId)
-                                      || (isAdmin() && (adminManagesQattah() || adminDecidesQattah(qattahId))));
+                                      || (isAdmin() && ((adminManagesQattah() && adminMayAct('qattah', qattahId, request.resource.data)) || adminDecidesQattah(qattahId))));
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
-        && resource.data.get('paid', {}).keys().hasOnly([uid()])) || isAdmin());
+        && resource.data.get('paid', {}).keys().hasOnly([uid()]))
+        || adminMayAct('qattah', qattahId, resource.data));
 
       // Reminders to pay a split: one stamp per person, server time only, at most one an hour.
       // Only the host sends and sees them. Collections are voluntary, so they have none.

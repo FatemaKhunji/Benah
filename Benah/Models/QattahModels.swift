@@ -66,6 +66,8 @@ struct Qattah: Codable, Identifiable, Hashable, Sendable {
     /// The receipt (payments/{id}) saved with the latest payment. The rules use it to check
     /// that a member's `paid` only goes up together with a receipt for exactly that amount.
     var lastPaymentId: String?
+    /// The report an admin last changed this Qattah from (the security rules check it).
+    var adminReportId: String?
     /// Payments members recorded for the host to check (equal, custom, target, flexible).
     /// A payment only counts, and raises `paid`, once the host confirms it. nil on older Qattahs.
     var payments: [String: QattahPayment]? = nil

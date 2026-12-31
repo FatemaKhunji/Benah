@@ -321,7 +321,9 @@ enum ReceiptParser {
             } else if saysTotal || (isBareTotal && !isBelowItems) {
                 // Several amounts under the total: the last row of the VAT table.
                 if row.unitPrice != nil, isBelowItems, !totals.isEmpty { continue }
-                totals.append(Total(amount: amount, isFinal: false, row: index))
+                // The total above, rounded: this is what was charged.
+                let isRounded = rounding != .zero && totals.last.map { abs($0.amount.fils - amount.fils) == abs(rounding.fils) } == true
+                totals.append(Total(amount: amount, isFinal: isRounded, row: index))
                 isBelowItems = true
             } else if hasWord(serviceWords, in: words) {
                 if !hasWord(freeWords, in: words) { services.append(amount) }
@@ -353,6 +355,13 @@ enum ReceiptParser {
                 continue // the first row of a VAT table
             } else {
                 let hasOwnName = hasLetters(row.label)
+                // "1 KO NABE INANIWA  24.00" with "UDON @ 24.00" under it: still the same item.
+                if hasOwnName, row.hasQuantitySign, row.numbers.isEmpty, row.unitPrice == nil, wordsAbove.isEmpty,
+                   let last = result.items.last, let lastRow = itemRows.last, lastRow == index - 1, row.price == last.unitPrice,
+                   startsWithQuantity(clean(rows[lastRow])), !startsWithQuantity(clean(raw)) {
+                    result.items[result.items.count - 1].name = tidyName(joined([last.name, row.label]))
+                    continue
+                }
                 if hasOwnName, let ahead = quantityAhead { row.numbers = [ahead.count]; row.unitPrice = ahead.price }
                 quantityAhead = nil
                 if !hasOwnName, row.hasQuantitySign, row.unitPrice == nil, let count = row.numbers.last, count > 1,
@@ -458,9 +467,22 @@ enum ReceiptParser {
             // It agrees with a total in the middle ("Basket total"), but another one follows.
             let row = totals.last { $0.amount == usual.total }?.row ?? 0
             let later = (totals + paidTotals).filter { $0.row > row && $0.amount != usual.total && $0.amount != subtotal }
-            return later.isEmpty ? usual : solved(result, unknown: unknown, totals: later) ?? usual
+            if later.isEmpty { return usual }
+            if let receipt = solved(result, unknown: unknown, totals: later) { return receipt }
+            // A higher one printed twice is what was charged: a line above was misread.
+            let isRepeated = later.contains { total in
+                total.amount > (usual.total ?? .zero) && later.contains { $0.row != total.row && $0.amount == total.amount }
+            }
+            return isRepeated ? settled(result, services: services, totals: later) : usual
         }
         if let receipt = solved(result, unknown: unknown, totals: totals) { return receipt }
+        /// The lines after a sum are fees. "1 GYOZA  15.000" can't be one.
+        func fees(from index: Int) -> [Amount]? {
+            // Rows without a name are a VAT table.
+            let rest = result.items.indices[index...].filter { result.items[$0].name != noName }
+            guard !rest.contains(where: { startsWithQuantity(clean(rows[itemRows[$0]])) }) else { return nil }
+            return rest.map { Amount(amount: result.items[$0].total, row: itemRows[$0]) }
+        }
         // A subtotal under a name this app doesn't know was taken for an item: it is as much as
         // all the lines above it. What follows it isn't an item either.
         // (From the bottom: "Karak 3.000" may by chance cost as much as the lines above it.)
@@ -468,8 +490,7 @@ enum ReceiptParser {
         where result.items[..<index].reduce(.zero, { $0 + $1.total }) == result.items[index].total {
             var shorter = result
             shorter.items = Array(result.items[..<index])
-            // Rows without a name are a VAT table.
-            let rest = result.items.indices[(index + 1)...].filter { result.items[$0].name != noName }.map { Amount(amount: result.items[$0].total, row: itemRows[$0]) }
+            guard let rest = fees(from: index + 1) else { continue }
             if let receipt = solved(shorter, unknown: rest + unknown, totals: totals) { return receipt }
             // Nothing was added to it: it is the total itself. Only when it is printed again,
             // or an item that costs as much as the ones above it would be lost.
@@ -490,8 +511,7 @@ enum ReceiptParser {
                 guard sum == items, end > start else { continue }
                 var shorter = result
                 shorter.items = Array(result.items[..<start])
-                let rest = result.items.indices[(end + 1)...].filter { result.items[$0].name != noName }.map { Amount(amount: result.items[$0].total, row: itemRows[$0]) }
-                if let receipt = solved(shorter, unknown: rest + unknown, totals: totals) { return receipt }
+                if let rest = fees(from: end + 1), let receipt = solved(shorter, unknown: rest + unknown, totals: totals) { return receipt }
             }
         }
         // A price was misread, so the sums can't show it: then the words have to.

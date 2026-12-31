@@ -612,6 +612,22 @@ final class ReceiptTests: XCTestCase {
         XCTAssertTrue(parsed.addsUp)
     }
 
+    func testItemsAreNeverTakenForFees() {
+        let parsed = ReceiptParser.parse(["1 Ko nabe inaniwa   24.00", "Udon @ 24.00", "1 Green tea @ 1.00   1.00", "1 Gyoza 5pcs @ 15.00   15.00",
+                                          "1 Garlic chahan   6.00", "4 Total :   46.00", "Service chg 10% :   4.00", "GST :   3.00", "Net total :   53.00"])
+        XCTAssertEqual(parsed.items.map(\.name), ["Ko nabe inaniwa Udon", "Green tea", "Gyoza 5pcs", "Garlic chahan"])
+        XCTAssertEqual(parsed.service, Money(fils: 4000))
+        XCTAssertEqual(parsed.total, Money(fils: 53_000))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    /// The items agree with a sum in the middle, but another total is printed twice: ask to check.
+    func testASumInTheMiddleIsNotTrusted() {
+        let parsed = ReceiptParser.parse(["Tower   75.470", "Latte   8.580", "84.050", "Total sales (incl. VAT 10%)   98.000", "Total   98.000"])
+        XCTAssertEqual(parsed.total, Money(fils: 98_000))
+        XCTAssertFalse(parsed.addsUp)
+    }
+
     func testVatTableUnderTheTotalIsNotTheTotal() {
         let parsed = ReceiptParser.parse(["Glue   11.00", "Total inclusive GST:   11.00", "GST summary", "SR 10%   10.00   1.00   11.00", "Total   20.00   2.00   22.00"])
         XCTAssertEqual(parsed.total, Money(fils: 11_000))

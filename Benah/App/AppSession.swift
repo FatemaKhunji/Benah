@@ -200,6 +200,22 @@ final class AppSession {
         currentUser = fresh
     }
 
+    /// Follows an administrator restricting or restoring this account while the app is open, so
+    /// the buttons grey out (or come back) straight away and not only after opening Benah again.
+    /// Only those two fields are taken, so nothing this person is editing is replaced.
+    func followRestriction() async {
+        guard let uid = userId else { return }
+        do {
+            for try await saved in store.listen(AppUser.self, at: FirestorePath.user(uid)) {
+                guard let saved, var user = currentUser, user.id == saved.id,
+                      user.status != saved.status || user.restrictedUntil != saved.restrictedUntil else { continue }
+                user.status = saved.status
+                user.restrictedUntil = saved.restrictedUntil
+                currentUser = user
+            }
+        } catch {} // signed out, or the account was deleted
+    }
+
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))

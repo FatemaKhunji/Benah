@@ -94,6 +94,24 @@ final class AdminAccountsViewModel {
             .sorted { $0.fullName.localizedCaseInsensitiveCompare($1.fullName) == .orderedAscending }
     }
 
+    /// The deleted accounts that weren't made again since: someone who deleted their account
+    /// and signed up again shows only as their new, active account (31 Dec).
+    /// Only the name and date of a deleted account are kept, and signing up again gives a new
+    /// id, so it's matched by the full name on an account made after the deletion.
+    nonisolated static func stillDeleted(_ deleted: [DeletedAccount], users: [AppUser]) -> [DeletedAccount] {
+        func key(_ name: String) -> String {
+            name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        let newest = Dictionary(users.map { (key($0.fullName), $0.createdAt) }, uniquingKeysWith: max)
+        let ids = Set(users.map(\.id))
+        return deleted.filter { gone in
+            if ids.contains(gone.id) { return false }
+            guard let joined = newest[key(gone.name)] else { return true }
+            return joined <= gone.deletedAt
+        }
+    }
+
     /// "Admin", "Restricted", "Active": the badge on each row.
     nonisolated static func statusText(for user: AppUser, now: Date = .now) -> String {
         if user.role == .admin { return "Admin" }

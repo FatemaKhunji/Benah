@@ -54,7 +54,8 @@ struct QattahHomeView: View {
                                        secondary: ("Join with a code", {
                                            if !cantJoin { openJoinWithCode() }
                                        }),
-                                       primaryDisabled: cantCreate)
+                                       primaryDisabled: cantCreate,
+                                       secondaryDisabled: cantJoin)
                     } loading: {
                         QattahHomeSkeleton()
                     }

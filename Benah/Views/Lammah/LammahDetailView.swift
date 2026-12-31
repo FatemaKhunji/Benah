@@ -229,9 +229,14 @@ private struct LammahInvitationView: View {
         }
         .safeAreaInset(edge: .bottom) {
             BottomActionBar {
+                if session.isLimited {
+                    Text("Your account is restricted, so you can't accept invitations for now.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
+                }
                 Button("Accept invitation") { Task { await accept() } }
                     .buttonStyle(.benah(.primary))
-                    .disabled(busy)
+                    .disabled(busy || session.isLimited)
                 Button("Decline") { Task { await decline() } }
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)

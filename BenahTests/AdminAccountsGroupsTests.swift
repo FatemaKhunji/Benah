@@ -22,6 +22,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
 
     // MARK: - Accounts
 
+    /// Deleted, then signed up again: only the active account shows. Everyone else stays.
+    func testDeletedAccountMadeAgainShowsOnce() {
+        let gone = [DeletedAccount(id: "old", name: "Noor Ali", deletedAt: now),
+                    DeletedAccount(id: "x", name: "Khalid Ali", deletedAt: now),
+                    DeletedAccount(id: "y", name: "Sara Hasan", deletedAt: now)]
+        var noor = person("new", " noor")
+        noor.createdAt = now.addingTimeInterval(3600)
+        var khalid = person("k", "Khalid") // someone else, here before the deletion
+        khalid.createdAt = now.addingTimeInterval(-3600)
+        XCTAssertEqual(AdminAccountsViewModel.stillDeleted(gone, users: [noor, khalid]).map(\.id), ["x", "y"])
+        XCTAssertEqual(AdminAccountsViewModel.stillDeleted(gone, users: []).count, 3)
+        XCTAssertEqual(AdminAccountsViewModel.stillDeleted(gone, users: [person("y", "Renamed")]).map(\.id),
+                       ["old", "x"], "the same login signed up again under another name")
+    }
+
     func testSearchByNameNumberOrEmail() {
         var noor = person("n", "Noor", phone: "36001122")
         noor.email = "noor@example.com"

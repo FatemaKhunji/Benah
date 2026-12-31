@@ -22,7 +22,12 @@ struct AdminAccountsView: View {
     enum AccountSort: String, CaseIterable { case name = "Name A–Z", newest = "Newest joined", oldest = "Oldest joined" }
     /// Users tab: accounts deleted in the last 30 days (29 Dec, Sarah). The filter only shows
     /// when there are some.
-    @State private var deleted: [DeletedAccount] = []
+    @State private var allDeleted: [DeletedAccount] = []
+    /// Without the ones who signed up again: they're in the normal list (31 Dec).
+    private var deleted: [DeletedAccount] {
+        guard let model, !model.isLoading else { return [] }
+        return AdminAccountsViewModel.stillDeleted(allDeleted, users: model.users)
+    }
     @State private var onlyDeleted = false
     private var showsDeletedFilter: Bool { filter == .all && !deleted.isEmpty }
 
@@ -168,12 +173,12 @@ struct AdminAccountsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             await model?.load(isSuperAdmin: isSuperAdmin)
-            deleted = await session.adminService?.recentlyDeleted() ?? []
+            allDeleted = await session.adminService?.recentlyDeleted() ?? []
         }
         .task(id: isSuperAdmin) {
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
-            deleted = await session.adminService?.recentlyDeleted() ?? []
+            allDeleted = await session.adminService?.recentlyDeleted() ?? []
             if let model { await model.load(isSuperAdmin: isSuperAdmin); return }
             let model = AdminAccountsViewModel(store: session.store)
             self.model = model

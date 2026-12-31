@@ -325,6 +325,12 @@ struct JoinWithCodeFlow: View {
                     Button("Open") { openFound() }
                         .buttonStyle(.benah(.primary))
                 } else {
+                    // Restricted while this sheet was open.
+                    if session.isLimited {
+                        Text("Your account is restricted, so you can't join groups for now.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.danger)
+                    }
                     Button {
                         // The rules are accepted once per account. Lammah has none.
                         if case .jamiya = found, !session.hasAcceptedTerms { showAgreement = true }
@@ -333,7 +339,7 @@ struct JoinWithCodeFlow: View {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(isWorking || !canJoin)
+                    .disabled(isWorking || !canJoin || session.isLimited)
                 }
             case .sent:
                 Button("Open") { openFound() }

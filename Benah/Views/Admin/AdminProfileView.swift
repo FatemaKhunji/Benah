@@ -8,7 +8,7 @@
 //   Sign-in & lock  · App lock, Benah PIN, Change password, right here
 //   Sign out
 //
-// The icon at the top right opens Preferences (appearance and which pop-ups to get).
+// The icon at the top right opens Preferences (appearance).
 // No groups, money or phone number, and no "What Benah keeps": that's about members.
 //
 // 📘 Learning note: who can read which lines

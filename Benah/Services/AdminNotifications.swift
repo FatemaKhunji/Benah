@@ -4,12 +4,11 @@
 // Members get their banners from LocalNotifier, which listens to users/{uid}/notifications.
 // An administrator has no such list: their bell and "Needs you" are worked out from the
 // reports, the announcements and the pauses. So this listens to the same data and shows the
-// same iOS banner for each new line:
+// same iOS banner for what an admin has to act on:
 //   • a new report, appeal or question from a member (they're in Needs you)
-//   • everything new in the bell (what another admin resolved, a pause that started or ended,
-//     an announcement that ended)
-// An admin can switch each kind of banner off in Profile → Preferences. That stops only the
-// banner: Needs you, the bell and the number on the app icon stay the same.
+//   • for the super admin: another admin asks for a longer or wider pause
+// What's only information (another admin resolved something, a pause or an announcement
+// ended, another admin paused something) goes to the bell without a banner.
 //
 // The app icon shows the same number as the bell on the Overview (AppIconBadge).
 //
@@ -67,9 +66,13 @@ struct AdminAlert: Identifiable, Equatable, Sendable {
             .sorted { $0.date > $1.date }
     }
 
-    /// Without the kinds this admin switched off.
-    static func wanted(_ notices: [AdminNotice], off: Set<AdminNotice.Kind>) -> [AdminNotice] {
-        notices.filter { !off.contains($0.kind) }
+    /// Someone is waiting for an admin, so it pops up. The rest is only in the bell.
+    static func needsAnAdmin(_ notice: AdminNotice) -> Bool {
+        switch notice.kind {
+        case .newReport, .newAppeal, .newQuestion: true
+        case .pauseByAdmin: notice.asks
+        case .resolved, .pauseEnded, .announcementEnded: false
+        }
     }
 
     /// One banner for each kind, so several reports at once don't flood the screen.
@@ -99,20 +102,16 @@ final class AdminNotifier {
     private let superAdmin: Bool
     /// False once this admin has signed out, so their number never comes back on the icon.
     private let isSignedIn: @MainActor () -> Bool
-    /// The banners this admin switched off, as they are now.
-    private let popUpsOff: @MainActor () -> Set<AdminNotice.Kind>
     private var reports: [Report] = []
     /// Until the reports have loaded, the bell's number isn't known.
     private var hasReports = false
     private var announcements: [Announcement] = []
 
-    init(store: DataStore, me: String, superAdmin: Bool, isSignedIn: @escaping @MainActor () -> Bool,
-         popUpsOff: @escaping @MainActor () -> Set<AdminNotice.Kind>) {
+    init(store: DataStore, me: String, superAdmin: Bool, isSignedIn: @escaping @MainActor () -> Bool) {
         self.store = store
         self.me = me
         self.superAdmin = superAdmin
         self.isSignedIn = isSignedIn
-        self.popUpsOff = popUpsOff
     }
 
     func run() async {
@@ -156,13 +155,13 @@ final class AdminNotifier {
         if hasReports, isSignedIn(), !Task.isCancelled {
             AppIconBadge.set(AdminNeedsYou.unseenCount(bell, seenAt: AdminNoticesSeen.get(me)))
         }
-        let fresh = AdminAlert.toAnnounce(AdminAlert.newItems(reports, me: me) + bell, seen: Self.seen(for: me))
+        let fresh = AdminAlert.toAnnounce(AdminAlert.newItems(reports, me: me) + bell.filter(AdminAlert.needsAnAdmin),
+                                          seen: Self.seen(for: me))
         guard !fresh.isEmpty else { return }
         // Remembered before anything waits, so two updates close together never say it twice.
-        // Also the switched-off ones, so switching a kind on doesn't bring old banners.
         Self.remember(fresh.map(AdminAlert.key), for: me)
         guard await NotificationPermission.isAllowed(), !Task.isCancelled else { return }
-        for alert in AdminAlert.alerts(for: AdminAlert.wanted(fresh, off: popUpsOff())) {
+        for alert in AdminAlert.alerts(for: fresh) {
             let content = UNMutableNotificationContent()
             content.title = alert.title
             content.body = alert.body

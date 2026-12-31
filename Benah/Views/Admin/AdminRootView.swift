@@ -95,15 +95,14 @@ struct AdminRootView: View {
             openTappedBanner()   // the tap may have opened the app, before this screen existed
         }
         .onChange(of: NotificationRouter.shared.pendingAdmin) { openTappedBanner() }
-        // Banners for new reports and everything new in the bell. Starts once we know this is
+        // Banners for what needs an admin (new reports, appeals, questions…). Starts once we know this is
         // an active admin, and stops by itself on sign out.
         .task(id: notifierID) {
             guard notifierID != nil, let me = session.currentUser?.id else { return }
             // Staff skip the members' permissions screen, so this phone may never have asked.
             await NotificationPermission.requestIfNeeded()
             await AdminNotifier(store: session.store, me: me, superAdmin: staff?.isSuperAdmin ?? false,
-                                isSignedIn: { [session] in session.state == .signedIn && session.userId == me },
-                                popUpsOff: { [session] in session.currentUser?.popUpsOff ?? [] }).run()
+                                isSignedIn: { [session] in session.state == .signedIn && session.userId == me }).run()
         }
         // Runs again for each admin who logs in (not only the first one on this phone).
         .task(id: session.currentUser?.id) {

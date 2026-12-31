@@ -1,10 +1,11 @@
 // ConfirmPINSheet.swift
-// Asks for the Benah PIN before a sensitive change: removing the PIN or turning App lock
-// off. A wrong PIN is counted like on the lock screen, and 5 wrong tries pause it for a minute.
+// Asks for the Benah PIN before App lock is turned on again or turned off. A wrong PIN is
+// counted like on the lock screen, and 5 wrong tries pause it for a minute. It opens as a
+// full page, like setting or changing the PIN; the back button cancels.
 //
 // 📘 Learning note: reusing one screen
-// Removing the PIN and turning the lock off both need the same check, so they share this
-// sheet and only differ in the title and in what happens once the PIN is right.
+// Turning the lock on again and turning it off both need the same check, so they share this
+// screen and only differ in the title and in what happens once the PIN is right.
 
 import SwiftUI
 
@@ -21,21 +22,17 @@ struct ConfirmPINSheet: View {
     private var uid: String { session.userId ?? "" }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Space.s24) {
-                PINPadView(length: BenahPIN.length(for: uid), title: title,
-                           message: problem ?? note, isError: problem != nil) { check($0) }
-                Button("Cancel") { dismiss() }
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            .padding(Space.s20)
-            .padding(.top, Space.s24)
-            .frame(maxWidth: .infinity)
+        VStack(spacing: Space.s24) {
+            PINPadView(length: BenahPIN.length(for: uid), title: title,
+                       message: problem ?? note, isError: problem != nil) { check($0) }
+            Spacer()
         }
-        .setsSheetHeight()
+        .padding(Space.s20)
+        .padding(.top, Space.s24)
+        .frame(maxWidth: .infinity)
         .benahScreenBackground()
-        .fittedSheet()
+        .navigationTitle("Benah PIN")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func check(_ pin: String) {

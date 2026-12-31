@@ -1,9 +1,11 @@
 // TermsView.swift
 // Profile → Terms of use: the rules of using Benah in plain words. Also in the admin's profile.
-// The text is a list of (title, paragraphs) in `sections`: edit the words there.
+// Four parts: the whole app, Jam'iya, Qattah and Lammah. In Profile each one opens with a tap,
+// like Q&A; at sign-up they are all open. Edit the words in `wholeApp`, `qattah` and `lammah`;
+// the Jam'iya words come from `JamiyaTerms`.
 //
 // 📘 Learning note: data-driven screens
-// The screen draws whatever is in `sections`, so changing the terms never means changing the layout.
+// The screen draws whatever is in `parts`, so changing the terms never means changing the layout.
 
 import SwiftUI
 
@@ -18,7 +20,21 @@ struct TermsView: View {
         var id: String { title }
     }
 
-    private static let sections: [Section] = [
+    /// One row of the page, opened like a question in Q&A.
+    private struct Part: Identifiable {
+        let title: String
+        let sections: [Section]
+        var id: String { title }
+    }
+
+    private static let parts: [Part] = [
+        Part(title: "The whole app", sections: wholeApp),
+        Part(title: "Jam'iya", sections: jamiya),
+        Part(title: "Qattah", sections: qattah),
+        Part(title: "Lammah", sections: lammah)
+    ]
+
+    private static let wholeApp: [Section] = [
         Section(title: "About these terms", paragraphs: [
             "These terms explain how Benah works and what we expect from everyone who uses it. By creating an account and using Benah, you agree to them.",
         ]),
@@ -65,22 +81,70 @@ struct TermsView: View {
         ])
     ]
 
+    /// The same words as the rules shown before joining a Jam'iya (`JamiyaTerms`), so the two
+    /// can't say different things. Left out: what "The whole app" already says.
+    private static let jamiya: [Section] = {
+        let alreadySaid = ["What Benah does", "Using Benah fairly", "Changes", "Questions or problems"]
+        return JamiyaTerms.rules.map { Section(title: $0.title, paragraphs: $0.rules) }
+            + JamiyaTerms.sections.filter { !alreadySaid.contains($0.title) }
+                .map { Section(title: $0.title, paragraphs: [$0.text]) }
+    }()
+
+    private static let qattah: [Section] = [
+        Section(title: "Sharing a cost", paragraphs: [
+            "The host starts a Qattah to split a bill or to collect money for something. In a split, each person owes a share. In a collection, people give towards it.",
+            "Check your share or your items before you pay. If something looks wrong, talk to the host first."
+        ]),
+        Section(title: "Paying", paragraphs: [
+            "You pay the host outside Benah, then record it here. It only counts once the host confirms that they received it."
+        ]),
+        Section(title: "Leaving", paragraphs: [
+            "You can leave a collection. What you already gave stays in it, and so do its payment records. If a payment is waiting for the host, wait for their answer first.",
+            "You can't leave a split, because everyone in it owes a share."
+        ]),
+        Section(title: "Closing a Qattah", paragraphs: [
+            "A Qattah closes by itself once everything is paid. To close it earlier, the host needs everyone who paid to agree.",
+            "A collection with no target has nothing to reach, so the host can close it at any time."
+        ])
+    ]
+
+    private static let lammah: [Section] = [
+        Section(title: "Planning together", paragraphs: [
+            "The host invites people, and the group chooses the day and the place by sharing free days and voting. On a tie, the host can decide.",
+            "Answer honestly and on time, because the others plan around your answers."
+        ]),
+        Section(title: "The host", paragraphs: [
+            "The host can remove people, and can delete the Lammah. Everyone in it is told if it is cancelled."
+        ]),
+        Section(title: "Leaving", paragraphs: [
+            "You can decline an invitation or leave, and your answers are removed. A host who leaves hands the Lammah to someone else who has joined."
+        ]),
+        Section(title: "Costs", paragraphs: [
+            "Shared costs are split between everyone coming. A child under 12 counts as half a share. Some extras are paid only by the people who choose them.",
+            "When costs are collected, it happens in a Qattah, and the Qattah terms apply. Benah doesn't book or pay for places."
+        ])
+    ]
+
+    /// The part that is open now; opening another one closes it.
+    @State private var openPart: String?
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s24) {
                 Text("Last updated: December 2026")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                ForEach(Array(Self.sections.enumerated()), id: \.element.id) { index, section in
-                    VStack(alignment: .leading, spacing: Space.s8) {
-                        Text("\(index + 1). \(section.title)")
-                            .benahFont(.title3)
-                            .foregroundStyle(Color.benah.textPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(section.paragraphs, id: \.self) { paragraph in
-                            Text(paragraph)
-                                .benahFont(.bodyM)
-                                .foregroundStyle(Color.benah.textSecondary)
+                if agreed == nil {
+                    foldedParts
+                } else {
+                    // Sign-up: everything is open, so nobody agrees to terms they weren't shown.
+                    ForEach(Self.parts) { part in
+                        VStack(alignment: .leading, spacing: Space.s16) {
+                            Text(part.title)
+                                .benahFont(.title2)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                .accessibilityAddTraits(.isHeader)
+                            sectionList(part.sections)
                         }
                     }
                 }
@@ -114,5 +178,48 @@ struct TermsView: View {
         .navigationTitle("Terms of use")
         .navigationBarTitleDisplayMode(.inline)
         .trackScreen("Terms of use")
+    }
+
+    /// Profile: one card with a row for each part, like Q&A.
+    private var foldedParts: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(Self.parts.enumerated()), id: \.element.id) { index, part in
+                if index > 0 { Divider() }
+                DisclosureGroup(isExpanded: Binding(
+                    get: { openPart == part.id },
+                    set: { open in openPart = open ? part.id : nil })) {
+                    sectionList(part.sections)
+                        .padding(.bottom, Space.s12)
+                } label: {
+                    Text(part.title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .padding(.vertical, Space.s12)
+                }
+                .tint(Color.benah.brandNavy)
+            }
+        }
+        .padding(.horizontal, Space.s16)
+        .background(Color.benah.bgSurface,
+                    in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+    }
+
+    private func sectionList(_ sections: [Section]) -> some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text("\(index + 1). \(section.title)")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(section.paragraphs, id: \.self) { paragraph in
+                        Text(paragraph)
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

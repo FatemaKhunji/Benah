@@ -13,7 +13,7 @@ struct PrivacySecurityView: View {
     /// Staff accounts turn this off: only member accounts can be deleted from the app.
     var showsDelete = true
     @State private var hasPIN = false
-    @State private var askPINToRemove = false
+    @State private var askPINToTurnOn = false
     @State private var askPINToTurnOff = false
     @State private var showSetPIN = false
 
@@ -39,16 +39,12 @@ struct PrivacySecurityView: View {
         .trackScreen("Privacy & security")
         .onAppear { hasPIN = BenahPIN.hasPIN(for: uid) }
         .navigationDestination(isPresented: $showSetPIN) { SetPINView(turnsOnLock: true) }
-        .sheet(isPresented: $askPINToRemove) {
-            ConfirmPINSheet(title: "Enter your PIN to remove it", note: "App lock will turn off too.") {
-                Task {
-                    await session.setAppLock(false)
-                    BenahPIN.remove(for: uid)
-                    hasPIN = false
-                }
+        .navigationDestination(isPresented: $askPINToTurnOn) {
+            ConfirmPINSheet(title: "Enter your PIN to turn on App lock", note: nil) {
+                Task { await session.setAppLock(true) }
             }
         }
-        .sheet(isPresented: $askPINToTurnOff) {
+        .navigationDestination(isPresented: $askPINToTurnOff) {
             ConfirmPINSheet(title: "Enter your PIN to turn off App lock", note: "Your Benah PIN is removed too.") {
                 Task {
                     await session.setAppLock(false)
@@ -61,6 +57,7 @@ struct PrivacySecurityView: View {
 
     // MARK: Sections
 
+    /// One card for the lock and its PIN: turning it on sets the PIN, turning it off removes it.
     private var lockSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("App lock")
@@ -78,7 +75,7 @@ struct PrivacySecurityView: View {
                             Text("App lock")
                                 .benahFont(.bodyMStrong)
                                 .foregroundStyle(Color.benah.textPrimary)
-                            Text("Ask for \(unlockName) to open Benah")
+                            Text("Open Benah with \(unlockName)")
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
@@ -86,56 +83,35 @@ struct PrivacySecurityView: View {
                 }
                 .tint(Color.benah.brandNavy)
                 .padding(.vertical, Space.s12)
-                .disabled(!BiometricService.canLock)
-            }
-            card {
-                // A new PIN turns App lock on too. Changing an existing PIN leaves the lock as it is.
-                NavigationLink { SetPINView(turnsOnLock: !hasPIN) } label: {
-                    row(icon: "number.circle",
-                        title: hasPIN ? "Change Benah PIN" : "Set a Benah PIN",
-                        subtitle: hasPIN ? "\(BenahPIN.length(for: uid)) digits. Used when App lock is on."
-                                         : "Open Benah with your own code")
-                }
-                .buttonStyle(.plain)
-                if hasPIN {
+                if appLockEnabled && hasPIN {
                     Divider()
-                    Button(role: .destructive) { askPINToRemove = true } label: {
-                        Text("Remove PIN")
-                            .benahFont(.bodyMStrong)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, Space.s12)
+                    NavigationLink { SetPINView() } label: {
+                        row(icon: "number.circle", title: "Change PIN",
+                            subtitle: "\(BenahPIN.length(for: uid)) digits")
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            Text(BiometricService.canLock
-                 ? "When it's on, Benah asks every time you open it or come back to it."
-                 : "Set a passcode on your iPhone to use App lock.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
         }
     }
 
     private var unlockName: String {
-        if hasPIN { return BiometricService.isAvailable ? "\(BiometricService.available.name) or your PIN" : "your PIN" }
-        return BiometricService.isAvailable ? "\(BiometricService.available.name) or your passcode" : "your passcode"
+        BiometricService.isAvailable ? "\(BiometricService.available.name) or your Benah PIN" : "your Benah PIN"
     }
 
-    /// App lock needs a Benah PIN first: turning it on opens the PIN screen, and the lock
-    /// turns on when the PIN is saved. Turning it off asks for the PIN (or, with no PIN,
-    /// Face ID / the iPhone passcode).
+    /// Turning it on opens the PIN screen, and the lock turns on when the PIN is saved.
+    /// Turning it off asks for the PIN and removes it. If this phone still has a PIN while the
+    /// lock is off (turned off on another phone), that PIN turns it on again.
     private func setLock(_ on: Bool) async {
-        if on && !hasPIN {
+        if hasPIN {
+            if on { askPINToTurnOn = true } else { askPINToTurnOff = true }
+        } else if on {
             showSetPIN = true
-            return
+        } else if await BiometricService.unlock(reason: "Turn off App lock.") {
+            await session.setAppLock(false)
         }
-        if !on && hasPIN {
-            askPINToTurnOff = true
-            return
-        }
-        let ok = await BiometricService.unlock(reason: on ? "Turn on App lock." : "Turn off App lock.")
-        if ok { await session.setAppLock(on) }
     }
-    
+
     private var signInSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("Sign in")
@@ -151,13 +127,10 @@ struct PrivacySecurityView: View {
     private var keepsSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             sectionTitle("What Benah keeps")
-            card {
-                Text("Your name, mobile number and email (if you added one), your groups and your payment records. Calendar access is add-only: Benah adds events and never reads yours.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, Space.s12)
-            }
+            Text("Your name, mobile number and email (if you added one), your groups and your payment records. Calendar access is add-only: Benah adds events and never reads yours.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

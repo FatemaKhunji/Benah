@@ -24,6 +24,8 @@ struct PaymentHistoryView: View {
                 PaymentHistorySkeleton()
             }
         }
+        // Fill the whole screen, also when there is only the empty or error message.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .benahScreenBackground()
         .navigationTitle("Payment history")
         .navigationBarTitleDisplayMode(.inline)

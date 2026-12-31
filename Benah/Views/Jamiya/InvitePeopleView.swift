@@ -209,7 +209,9 @@ struct PeoplePicker: View {
             searchBar
             accessNote
             if isLoading {
-                ProgressView().frame(maxWidth: .infinity)
+                VStack(spacing: Space.s16) {
+                    ForEach(0..<5, id: \.self) { _ in SkeletonRow() }
+                }
             } else if filtered.isEmpty {
                 // Nothing typed and no contacts yet: show nothing (not 'No contacts match ""').
                 if !search.isEmpty { numberResult }

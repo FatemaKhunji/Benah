@@ -503,7 +503,9 @@ struct PaymentDetailsView: View {
                         Button("Couldn't load the reference. Try again") { Task { await loadProof() } }
                             .buttonStyle(.benah(.secondary))
                     } else {
-                        ProgressView().frame(maxWidth: .infinity)
+                        SkeletonBlock(height: 120, cornerRadius: Radius.md)
+                            .accessibilityElement()
+                            .accessibilityLabel("Loading")
                     }
                 }
                 if payment.isOnlyOnThisPhone {

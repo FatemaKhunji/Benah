@@ -26,7 +26,10 @@ struct MutedGroupsView: View {
     var body: some View {
         Group {
             if !hasLoaded {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                List {
+                    ForEach(0..<3, id: \.self) { _ in SkeletonRow(iconSize: 32, iconRadius: 9) }
+                }
+                .scrollContentBackground(.hidden)
             } else if groups.isEmpty {
                 EmptyStateView(icon: .mute, title: "No muted groups", message: "")
             } else {

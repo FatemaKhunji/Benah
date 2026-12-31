@@ -27,8 +27,8 @@ struct JamiyaDetailView: View {
             if let jamiya {
                 switch jamiya.status {
                 case .waiting: WaitingRoomView(jamiya: jamiya)
-                case .active: ActiveJamiyaView(jamiya: jamiya)
-                case .completed: CompletedJamiyaView(jamiya: jamiya)
+                case .active: ActiveJamiyaView(jamiya: jamiya.withMarkedCash)
+                case .completed: CompletedJamiyaView(jamiya: jamiya.withMarkedCash)
                 }
             } else if isGone {
                 gone

@@ -50,6 +50,8 @@ struct CreateJamiyaFlow: View {
     @State private var confirmLostTurns = false
 
     private var isEditing: Bool { editing != nil }
+    /// Others are in or invited: only the start date can move.
+    private var isDateOnly: Bool { editing.map { !$0.canEditDetails } ?? false }
     /// Creating: name, amounts, invite. Editing: name, amounts.
     private var lastStep: Int { isEditing ? 3 : 4 }
     private var minMembers: Int { editing?.minimumMemberCount ?? JamiyaRules.minMembers }
@@ -178,11 +180,11 @@ struct CreateJamiyaFlow: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .benahScreenBackground()
-            .navigationTitle(isEditing ? "Edit Jam'iya" : "New Jam'iya")
+            .navigationTitle(isDateOnly ? "New start date" : isEditing ? "Edit Jam'iya" : "New Jam'iya")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    if step == 1 {
+                    if step == 1 || isDateOnly {
                         Button { dismiss() } label: { BenahIconView(.close, size: 18) }
                             .accessibilityLabel("Close")
                     } else {
@@ -497,7 +499,7 @@ struct CreateJamiyaFlow: View {
     private func loadEditing() {
         guard let editing, !didLoad else { return }
         didLoad = true
-        step = startStep
+        step = isDateOnly ? 3 : startStep
         name = editing.name
         details = editing.description
         memberCount = editing.memberCount
@@ -558,8 +560,10 @@ struct CreateJamiyaFlow: View {
         let cleanDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             if let editing {
-                try await service.updateDetails(editing.id, name: cleanName, description: cleanDetails,
-                                                memberCount: memberCount, monthly: monthly, startDate: startDay)
+                try await service.updateDetails(editing.id, name: isDateOnly ? editing.name : cleanName,
+                                                description: isDateOnly ? editing.description : cleanDetails,
+                                                memberCount: memberCount, monthly: isDateOnly ? editing.monthlyContribution : monthly,
+                                                startDate: startDay)
                 toasts.show("Changes saved", tone: .success, reduceMotion: reduceMotion)
             } else {
                 let jamiya = try await service.create(name: cleanName, description: cleanDetails,

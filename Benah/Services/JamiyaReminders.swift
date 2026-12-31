@@ -260,12 +260,12 @@ enum JamiyaReminders {
         let id = "jamiya-\(jamiya.id)-start-check"
         center.removePendingNotificationRequests(withIdentifiers: [id])
         guard jamiya.status == .waiting, !jamiya.everyoneJoined, let start = jamiya.startDate else { return }
-        let fireDate = BenahTime.startOfDay(start).addingTimeInterval(9 * 3600)
+        let fireDate = BenahTime.startOfDay(start).addingTimeInterval(33 * 3600) // 9 am the day after
         guard fireDate > .now, await NotificationPermission.isAllowed() else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "\(jamiya.name) is still waiting for members"
-        content.body = "It starts today only if everyone joins. Tap to pick a later date."
+        content.title = "\(jamiya.name) didn't start"
+        content.body = "Not everyone joined in time. Tap to pick a new start date."
         content.sound = .default
         content.userInfo = ["groupId": jamiya.id, "module": Module.jamiya.rawValue]
 

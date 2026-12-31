@@ -66,12 +66,14 @@ struct ChooseTurnView: View {
         .alert(chooseTitle, isPresented: Binding(get: { chooseOwner != nil }, set: { if !$0 { chooseOwner = nil } })) {
             // Read the member now: closing the alert clears chooseOwner before the Task runs.
             Button("Swap") { let owner = chooseOwner; Task { await completeChosen(owner) } }
+                .needsConnection()
             Button("Cancel", role: .cancel) { chooseOwner = nil }
         } message: {
             Text(chooseMessage)
         }
         .alert("Cancel your swap request?", isPresented: $confirmCancel) {
             Button("Cancel request", role: .destructive) { Task { await cancelMyRequest() } }
+                .needsConnection()
             Button("Keep it", role: .cancel) {}
         } message: {
             Text("Nobody will be able to accept it any more.")
@@ -194,9 +196,11 @@ struct ChooseTurnView: View {
                 action = takenBy == nil && canPickFreeTurn(turn, in: jamiya) ? { selectedTurn = turn } : nil
             }
         }
+        // Asking, choosing and cancelling a swap need a connection.
+        let isOff = swap != .none && !Connectivity.shared.isOnline
         return TurnTile(turn: turn, month: jamiya.shortMonth(ofRound: turn), takenBy: takenBy,
                         isSelected: canPick && selectedTurn == turn, isMine: isMine, lockedNote: lockedNote(turn, in: jamiya),
-                        isOver: jamiya.isOver(round: turn), swapState: swap, action: action)
+                        isOver: jamiya.isOver(round: turn), swapState: swap, action: isOff ? nil : action)
     }
 
     private func pickBar(_ jamiya: Jamiya) -> some View {
@@ -219,8 +223,9 @@ struct ChooseTurnView: View {
                 } label: {
                     if isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Confirm my turn") }
                 }
-                .buttonStyle(SoftDisabledButtonStyle(isActive: selectedTurn != nil))
+                .buttonStyle(SoftDisabledButtonStyle(isActive: selectedTurn != nil && Connectivity.shared.isOnline))
                 .disabled(isSaving)
+                .needsConnection()
             }
     }
 
@@ -271,6 +276,7 @@ struct ChooseTurnView: View {
                 }
                 .buttonStyle(.benah(.primary))
                 .disabled(isSaving)
+                .needsConnection()
                 Button("Cancel") { swapTarget = nil }
                     .buttonStyle(.benah(.tertiary))
             }

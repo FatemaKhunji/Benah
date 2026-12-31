@@ -75,7 +75,7 @@ struct PersonActionsMenu: View {
 }
 
 /// A person's row that slides left to show their •••, with the same slide as Jam'iya's
-/// RemindSwipeRow. Sliding does nothing else: every action is in the menu.
+/// SwipeButtonsRow. Sliding does nothing else: every action is in the menu.
 struct PersonActionsRow<Content: View>: View {
     let id: String
     let name: String

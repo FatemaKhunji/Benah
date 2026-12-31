@@ -28,6 +28,8 @@ struct ActiveJamiyaView: View {
     @State private var showSchedule = false
     /// The member whose row is slid open.
     @State private var swiped: String?
+    /// "Cover their payment?"
+    @State private var covering: JamiyaShare?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -49,18 +51,16 @@ struct ActiveJamiyaView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s16) {
-                JamiyaPageCard(jamiya: jamiya, myId: myId).jamiyaPageCard(jamiya.id)
+                JamiyaPageCard(jamiya: jamiya, myId: myId) { showEarlierRounds = true }.jamiyaPageCard(jamiya.id)
                 VStack(alignment: .leading, spacing: Space.s16) { belowCard }
                     .walletPageDetails(jamiya.id)
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
-            // A tap anywhere closes the open row, and still does what it does there.
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { closeSwiped() })
+            .closesOpenRow($swiped)
         }
-        .onScrollPhaseChange { _, phase in if phase == .interacting { closeSwiped() } }
+        .closesOpenRowOnScroll($swiped)
         .navigationDestination(isPresented: $showSchedule) {
             ChooseTurnView(jamiyaId: jamiya.id)
         }
@@ -81,7 +81,8 @@ struct ActiveJamiyaView: View {
         }
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
         .opensNotifiedPayment(in: jamiya, myId: myId, sheet: $sheet)
-        .debtSheet($openDebt, in: [jamiya], myId: myId)
+        .debtSheet($openDebt, in: [jamiya])
+        .asksToCover($covering, in: jamiya) { sheet = .cover($0) }
         .toolbar {
             JamiyaBarTitle(jamiya: jamiya, myId: myId)
             ToolbarItem(placement: .topBarTrailing) {
@@ -191,18 +192,8 @@ struct ActiveJamiyaView: View {
 
     private var mayRemind: Bool { isHost || jamiya.isReceiving(myId ?? "") }
 
-    /// Members who still have to pay. The receiver reminds only once the server keeps the times
-    /// they share with the host.
-    private func canRemind(_ share: JamiyaShare) -> Bool {
-        (isHost || mayRemind && JamiyaRemindLimit.shared.isShared(jamiya.id)) && share.memberId != myId && share.needsPayment && share.coveredBy == nil
-    }
-
     /// Who can be reminded now. Each member once an hour at most, whoever sends it.
-    private var toRemind: [JamiyaShare] { shares.filter { canRemind($0) && nextReminder($0) == nil } }
-
-    private func closeSwiped() {
-        if swiped != nil { withAnimation(.snappy) { swiped = nil } }
-    }
+    private var toRemind: [JamiyaShare] { shares.filter { jamiya.canRemind($0, by: myId) && nextReminder($0) == nil } }
 
     /// Members with a problem are listed first. More than three push the payments waiting for my answer
     /// off the screen: then this says so above them.
@@ -244,23 +235,15 @@ struct ActiveJamiyaView: View {
         }
     }
 
-    /// Tap: the payment, my debt, or covering theirs. Slide left or press and hold, for the host and the receiver: Remind.
-    @ViewBuilder private func memberRow(_ share: JamiyaShare, _ mark: MemberPaymentMark, opens: Bool) -> some View {
+    /// Tap: the payment, or a debt of mine. Slide left or press and hold: Remind, Paid cash, Cover.
+    private func memberRow(_ share: JamiyaShare, _ mark: MemberPaymentMark, opens: Bool) -> some View {
         let line = ShareLine(share, in: jamiya, me: myId, isPast: false, name: names.name)
         let action = jamiya.action(for: share, by: myId)
-        let row = MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId),
-                                   mark: mark, spoken: "\(line.spoken ?? line.badge), \(line.detail)",
-                                   keepsArrowSpace: opens, hint: action?.opensHint ?? "",
-                                   open: action.map { action in { open(action, share) } })
-        if canRemind(share) {
-            RemindSwipeRow(id: share.memberId, name: names.firstName(share.memberId), isReady: nextReminder(share) == nil && !busy,
-                           openId: $swiped, remind: { Task { await remind([share]) } }) {
-                row.contextMenu {
-                    Button { Task { await remind([share]) } } label: { Label("Remind", systemImage: "bell") }
-                }
-            }
-        } else {
-            row
+        return MemberActionsRow(jamiya: jamiya, share: share, myId: myId, openId: $swiped, cover: { covering = share }) {
+            MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId),
+                             mark: mark, spoken: "\(line.spoken ?? line.badge), \(line.detail)",
+                             keepsArrowSpace: opens, hint: action?.opensHint ?? "",
+                             open: action.map { action in { open(action, share) } })
         }
     }
 
@@ -275,11 +258,11 @@ struct ActiveJamiyaView: View {
         }
     }
 
-    /// What a row opens: the payment waiting for an answer, my own debt, or covering theirs.
+    /// What a row opens: a payment, or a debt of mine.
     private func open(_ action: JamiyaShare.Action?, _ share: JamiyaShare) {
         switch action {
         case .payment(let payment): sheet = .payment(payment)
-        case .debt, .cover, .receive: openDebt = JamiyaDebt(share, in: jamiya)
+        case .debt: openDebt = JamiyaDebt(share, in: jamiya)
         case nil: break
         }
     }

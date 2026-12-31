@@ -30,6 +30,22 @@ struct ReportedPaymentSection: View {
         if case .jamiya(let jamiya) = group?.source { jamiya } else { nil }
     }
 
+    /// Why "received / didn't receive" isn't offered (the admin decides only a payment nobody
+    /// answered yet, through its first report).
+    static func whyNoDecision(_ payment: JamiyaPayment, report: Report, receiver: String, payer: String,
+                              handledByMe: Bool) -> String {
+        if !handledByMe { return "Take the report to decide this payment." }
+        switch payment.status {
+        case .rejected:
+            return "\(receiver) already said it wasn't received, so there's nothing for you to decide:"
+                + " \(payer) was asked to record it again. Wait for that, or send a warning below."
+        case .confirmed:
+            return "\(receiver) already confirmed it, so it counts as paid. You can close the report with No action needed."
+        case .sent:
+            return "This is a second report about the same payment. Decide it from the first report about it."
+        }
+    }
+
     /// Only through the payment's own report, and never by an admin who is part of it.
     static func canDecide(_ report: Report, in group: AdminGroup?, admin: String?) -> Bool {
         guard let admin, report.handlerId == admin, report.status == .open, report.isLinkedToPayment,
@@ -129,6 +145,10 @@ struct ReportedPaymentSection: View {
                 }
         } else if payment.status == .sent, report.isLinkedToPayment {
             quiet("You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back.")
+        } else if report.status == .open {
+            // Says why there are no buttons, every time (31 Dec, Sarah).
+            quiet(Self.whyNoDecision(payment, report: report, receiver: receiver, payer: names.name(payment.payerId),
+                                     handledByMe: report.handlerId == myId))
         }
     }
 

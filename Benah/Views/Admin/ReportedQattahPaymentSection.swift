@@ -95,8 +95,15 @@ struct ReportedQattahPaymentSection: View {
                 } message: {
                     Text("\(names.name(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
                 }
-        } else if payment.status == .sent, report.handlerId == mine {
+        } else if payment.status == .sent, report.handlerId == mine, report.isLinkedToPayment {
             quiet("You're part of this payment or host this Qattah, so another admin has to decide. Give the report back.")
+        } else if report.status == .open {
+            // Says why there are no buttons, every time (31 Dec, Sarah).
+            let payer = names.name(payment.payerId)
+            quiet(report.handlerId != mine ? "Take the report to decide this payment."
+                  : payment.status == .rejected ? "\(host) already said it wasn't received, so there's nothing for you to decide: \(payer) was asked to record it again."
+                  : payment.status == .confirmed ? "\(host) already confirmed it, so it counts as paid. You can close the report with No action needed."
+                  : "This is a second report about the same payment. Decide it from the first report about it.")
         }
     }
 

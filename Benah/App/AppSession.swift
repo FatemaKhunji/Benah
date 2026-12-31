@@ -216,6 +216,17 @@ final class AppSession {
         } catch {} // signed out, or the account was deleted
     }
 
+    /// Waits for a timed restriction to end, then tells the screens to look again. Nothing is
+    /// saved at that moment (the end date just passes), so an open app would stay greyed out.
+    func waitForRestrictionEnd() async {
+        guard let user = currentUser, user.isLimited, let end = user.restrictedUntil else { return }
+        while end > .now {
+            do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 0.5)) } catch { return }
+        }
+        // The profile itself stays as it is saved; only the screens that read it redraw.
+        withMutation(keyPath: \.currentUser) {}
+    }
+
     private func loadProfile(uid: String) async {
         do {
             currentUser = try await store.get(AppUser.self, at: FirestorePath.user(uid))

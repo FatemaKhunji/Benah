@@ -68,6 +68,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertNil(RestrictionLength.untilLifted.end(from: now))
     }
 
+    /// 7 and 30 days end by themselves exactly on time; "Until lifted" never does.
+    func testTimedRestrictionEndsByItself() throws {
+        for length in [RestrictionLength.week, .month] {
+            var user = person("a", "Ali")
+            let end = try XCTUnwrap(length.end(from: now))
+            AdminService.restricting(&user, until: end)
+            XCTAssertTrue(user.isLimited(at: now), "restricted straight away")
+            XCTAssertTrue(user.isLimited(at: end.addingTimeInterval(-1)), "still restricted a second before")
+            XCTAssertFalse(user.isLimited(at: end), "active again at the end time")
+        }
+        var user = person("a", "Ali")
+        AdminService.restricting(&user, until: RestrictionLength.untilLifted.end(from: now))
+        XCTAssertTrue(user.isLimited(at: now.addingTimeInterval(10 * 365 * 86_400)), "ten years later, still restricted")
+    }
+
     func testRestrictThenLift() {
         var user = person("a", "Ali")
         user.restrictionNote = "Old reason saved on the profile"

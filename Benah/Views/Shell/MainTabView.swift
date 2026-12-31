@@ -67,6 +67,8 @@ struct MainTabView: View {
         }
         // Restricted or restored by an admin while the app is open: the buttons follow (31 Dec).
         .task(id: session.userId) { await session.followRestriction() }
+        // A timed restriction that ends while the app is open: the buttons come back by themselves.
+        .task(id: session.currentUser?.restrictedUntil) { await session.waitForRestrictionEnd() }
         // A tapped notification: show the group's tab (that tab's home screen opens the group).
         // `initial`: the tap may have opened the app, before this screen existed.
         .onChange(of: router.pendingJamiyaId, initial: true) { _, id in

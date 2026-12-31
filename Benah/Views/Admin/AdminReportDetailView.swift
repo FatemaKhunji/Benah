@@ -724,7 +724,10 @@ struct AdminReportDetailView: View {
 
     private var myId: String? { session.currentUser?.id }
     /// The reported payment has no answer yet, and it's mine to decide.
-    private var waitsForDecision: Bool { ReportedPaymentSection.canDecide(report, in: group, admin: myId) }
+    private var waitsForDecision: Bool {
+        ReportedPaymentSection.canDecide(report, in: group, admin: myId)
+            || ReportedQattahPaymentSection.canDecide(report, in: group, admin: myId)
+    }
 
     private func take() async {
         guard let service = session.adminService else { return }

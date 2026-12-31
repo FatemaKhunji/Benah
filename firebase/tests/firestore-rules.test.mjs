@@ -805,6 +805,94 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
   await t('Bob finishes it while a payment waits', 'allow', () => updateDoc(doc(B, 'jamiyas/rjLast'), { status: 'completed' }));
 }
 
+// An admin and a reported Qattah payment (31 Dec): only from a report, only the admin who took it
+{
+  const G = db('gina'), at = Timestamp.now();
+  const P = (id, o = {}) => ({ id, payerId: 'bob', amount: 10000, method: 'cash', status: 'sent', sentAt: past, hasProof: false, ...o });
+  const Q = (o = {}) => ({ title: 'Dinner', kind: 'equal', hostId: 'alice', participantIds: ['alice', 'bob', 'carol'], invitedIds: [], status: 'open', total: 30000,
+    shares: { alice: 10000, bob: 10000, carol: 10000 }, paid: { alice: 10000 }, createdAt: past, ...o });
+  const byHost = (status) => ({ status, answeredBy: 'alice', answeredAt: past });
+  const rc = (qid, o = {}) => ({ payerId: 'bob', amount: 10000, method: 'cash', module: 'qattah', groupId: qid, status: 'succeeded', recordedBy: 'alice', createdAt: past, ...o });
+  // One Qattah per case: the payment `x${n}`, who reported it, and who took the report.
+  const make = async (qid, q, report, receipt) => env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await setDoc(doc(f, `qattahs/${qid}`), Q(q));
+    if (receipt) await setDoc(doc(f, `payments/${qid}p`), rc(qid, receipt));
+    if (report) {
+      const { by, second, ...o } = report;
+      const id = `${qid}p_${by}${second ? '_2' : ''}`;
+      await setDoc(doc(f, `reports/${id}`), { id, reporterId: by, reporterName: by, module: 'qattah', groupId: qid, paymentId: `${qid}p`, reason: 'x', status: 'open', handlerId: 'gina', ...o });
+    }
+  });
+  const one = (qid, o) => ({ payments: { [`${qid}p`]: P(`${qid}p`, o) } });
+  const ans = (qid, status, by = 'gina') => ({ [`payments.${qid}p.status`]: status, [`payments.${qid}p.answeredBy`]: by, [`payments.${qid}p.answeredAt`]: at, paymentEdited: `${qid}p` });
+  const receive = (ctx, qid, by = 'gina', o = {}, more = {}) => { const b = writeBatch(ctx);
+    b.update(doc(ctx, `qattahs/${qid}`), { ...ans(qid, 'confirmed', by), 'paid.bob': 10000, lastPaymentId: `${qid}p`, ...more });
+    b.set(doc(ctx, `payments/${qid}p`), rc(qid, { createdAt: serverTimestamp(), ...o })); return b.commit(); };
+  const refuse = (ctx, qid, by = 'gina') => updateDoc(doc(ctx, `qattahs/${qid}`), ans(qid, 'rejected', by));
+  const back = (ctx, qid, { by = 'gina', payment = true, left = deleteField(), receipt = true, more = {} } = {}) => { const b = writeBatch(ctx);
+    b.update(doc(ctx, `qattahs/${qid}`), { ...(payment ? ans(qid, 'rejected', by) : { paymentEdited: `${qid}p` }), 'paid.bob': left, ...more });
+    if (receipt) b.update(doc(ctx, `payments/${qid}p`), { status: 'failed' }); return b.commit(); };
+  const paid = { alice: 10000, bob: 10000 };
+
+  await make('qa1', one('qa1'), { by: 'bob' });
+  await t('Qattah report: Dave decides one Gina took', 'deny', () => receive(D, 'qa1', 'dave'));
+  await t('Qattah report: Gina names herself on the receipt', 'deny', () => receive(G, 'qa1', 'gina', { recordedBy: 'gina' }));
+  await t('Qattah report: Gina receives more than the payment', 'deny', () => receive(G, 'qa1', 'gina', { amount: 20000 }));
+  await t('Qattah report: Gina says received', 'allow', () => receive(G, 'qa1'));
+  await t('Qattah report: Alice (host) sees that receipt', 'allow', () => getDoc(doc(A, 'payments/qa1p')));
+  await make('qa2', one('qa2'), { by: 'alice' });
+  await t('Qattah report: Gina says not received, from the host\'s report', 'allow', () => refuse(G, 'qa2'));
+  await t('Qattah report: Gina changes her own answer', 'deny', () => receive(G, 'qa2'));
+  await make('qa3', one('qa3'));
+  await t('Qattah, no report: Gina says received', 'deny', () => receive(G, 'qa3'));
+  await t('Qattah, no report: Gina says not received', 'deny', () => refuse(G, 'qa3'));
+  await t('Qattah, no report: Gina marks Bob as paid', 'deny', () => updateDoc(doc(G, 'qattahs/qa3'), { 'paid.bob': 10000 }));
+  await make('qa4', one('qa4'), { by: 'bob', handlerId: null });
+  await t('Qattah report given back: Gina says received', 'deny', () => receive(G, 'qa4'));
+  await make('qa5', one('qa5'), { by: 'bob', status: 'resolved' });
+  await t('Qattah report resolved: Gina says received', 'deny', () => receive(G, 'qa5'));
+
+  await make('qb1', one('qb1', byHost('rejected')), { by: 'bob' });
+  await t('Host said it didn\'t arrive: Bob makes it received', 'deny', () => receive(B, 'qb1', 'bob'));
+  await t('Host said it didn\'t arrive: Gina changes it to received', 'allow', () => receive(G, 'qb1'));
+  await make('qb2', one('qb2', byHost('rejected')));
+  await t('Host said it didn\'t arrive, no report: Gina changes it', 'deny', () => receive(G, 'qb2'));
+  await make('qb3', one('qb3', byHost('rejected')), { by: 'bob', second: true });
+  await t('Host said it didn\'t arrive: Gina decides from Bob\'s second report', 'allow', () => receive(G, 'qb3'));
+  await make('qb4', one('qb4', { ...byHost('rejected'), answeredBy: 'dave' }), { by: 'bob' });
+  await t('Gina changes what another admin decided', 'deny', () => receive(G, 'qb4'));
+  await make('qb5', { ...one('qb5', byHost('rejected')), status: 'closed' }, { by: 'bob' });
+  await t('Closed Qattah: Gina changes it to received', 'allow', () => receive(G, 'qb5'));
+
+  await make('qc1', { ...one('qc1', byHost('confirmed')), paid, status: 'closed', closeRequestedAt: past, closeApprovals: ['bob'], hiddenFor: ['bob'] }, { by: 'alice' }, {});
+  const clear = { status: 'open', closeRequestedAt: deleteField(), closeApprovals: [], hiddenFor: [] };
+  await t('Confirmed by mistake: Alice takes it back herself', 'deny', () => back(A, 'qc1', { by: 'alice', more: clear }));
+  await t('Confirmed by mistake: Dave does it on Gina\'s report', 'deny', () => back(D, 'qc1', { by: 'dave', more: clear }));
+  await t('Confirmed by mistake: Gina forgets the receipt', 'deny', () => back(G, 'qc1', { receipt: false, more: clear }));
+  await t('Confirmed by mistake: Gina changes only the receipt', 'deny', () => updateDoc(doc(G, 'payments/qc1p'), { status: 'failed' }));
+  await t('Confirmed by mistake: Gina takes back only a part', 'deny', () => back(G, 'qc1', { left: 5000, more: clear }));
+  await t('Confirmed by mistake: Gina also changes the total', 'deny', () => back(G, 'qc1', { more: { ...clear, total: 1 } }));
+  await t('Confirmed by mistake: Gina changes it to not paid and it opens again', 'allow', () => back(G, 'qc1', { more: clear }));
+  await t('Confirmed by mistake: Bob records it again', 'allow', () => updateDoc(doc(B, 'qattahs/qc1'), { 'payments.again': P('again', { sentAt: at }), paymentEdited: 'again' }));
+  await t('Confirmed by mistake: Gina makes the receipt paid again', 'deny', () => updateDoc(doc(G, 'payments/qc1p'), { status: 'succeeded' }));
+  await make('qc2', { ...one('qc2', byHost('confirmed')), paid }, { by: 'bob' }, {});
+  await t('Confirmed, only Bob reported it: Gina changes it to not paid', 'deny', () => back(G, 'qc2'));
+
+  await make('qd1', { paid }, { by: 'alice' }, {});
+  await t('Marked as paid by mistake: Dave does it on Gina\'s report', 'deny', () => back(D, 'qd1', { payment: false }));
+  await t('Marked as paid by mistake: Gina changes it to not paid', 'allow', () => back(G, 'qd1', { payment: false }));
+  await t('Marked as paid by mistake: Gina does it twice', 'deny', () => back(G, 'qd1', { payment: false }));
+  await make('qd2', { paid }, null, {});
+  await t('Marked as paid, no report: Gina changes it to not paid', 'deny', () => back(G, 'qd2', { payment: false }));
+  await make('qd3', { paid: { ...paid, carol: 10000 } }, { by: 'alice' }, {});
+  await t('Marked as paid by mistake: Gina lowers Carol too', 'deny', () => back(G, 'qd3', { payment: false, more: { 'paid.carol': deleteField() } }));
+
+  await make('qe1', { shares: { alice: 10000, bob: 0, carol: 20000 }, paid: { alice: 10000, bob: 0 } });
+  await t('No report needed: Gina removes someone who owes nothing', 'allow', () => updateDoc(doc(G, 'qattahs/qe1'), { participantIds: arrayRemove('bob'), 'shares.bob': deleteField(), 'paid.bob': deleteField() }));
+  await t('No report needed: Gina closes a Qattah', 'allow', () => updateDoc(doc(G, 'qattahs/qe1'), { status: 'closed' }));
+}
+
 await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), 'reports/rp1'), { reporterId: 'alice', reporterName: 'Alice', reason: 'Late', status: 'open' }));
 await t('Dave (admin) resolves a report', 'allow', () => updateDoc(doc(D, 'reports/rp1'), { status: 'resolved', outcome: 'warning', adminNote: 'Talked to them', handlerId: 'dave', handlerName: 'Dave' }));
 await t('Alice edits her own report after it was resolved', 'deny', () => updateDoc(doc(A, 'reports/rp1'), { status: 'open' }));

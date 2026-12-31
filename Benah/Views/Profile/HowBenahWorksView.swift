@@ -13,7 +13,7 @@ struct HowBenahWorksView: View {
         ("How do I join a group?",
          "Ask the group's host for the join code. In the Jam'iya or Lammah tab, tap +, choose Join with a code and type it. You'll see a preview of the group first. For a Jam'iya you also agree to the terms, and then you're in. The host doesn't need to approve."),
         ("How do I pay my share?",
-         "Pay outside Benah first, by BenefitPay, bank transfer or cash. Then open your Jam'iya, tap Record payment and choose how you paid. The person you paid confirms it, and gets reminders. If they don't confirm it, or say it didn't arrive, open the payment and tap Report a problem. Benah's team checks your screenshot and decides. Marked someone as paid by mistake? Report that payment too."),
+         "Pay outside Benah first, by BenefitPay, bank transfer or cash. Then open your Jam'iya, tap Record payment and choose how you paid. The person you paid confirms it, and gets reminders. If they don't confirm it, or say it didn't arrive, open the payment and tap Report a problem. Benah's team checks your screenshot and decides. Marked someone as paid by mistake? Report that payment too. In a Qattah, swipe left on the person and choose Paid by mistake."),
         ("Where can I see what I have paid?",
          "Open Profile, then Payment history. Pick a month to see what you paid in it. The circle chart shows how it splits between Jam'iya, Lammah and Qattah, the bars show your last 6 months, and below them is the list of each payment."),
         ("Can I change my turn in Jam'iya?",

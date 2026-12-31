@@ -218,6 +218,37 @@ final class QattahDetailViewModel {
     /// The undo bar went away: the mark stays, and its cash receipt is saved now.
     func clearUndo() { finishPendingCash() }
 
+    // MARK: Marked as paid by mistake (once Undo is over)
+
+    /// Host: someone counts as paid, so I can report that it was a mistake. Not while Undo is
+    /// still offered: its receipt isn't saved yet.
+    func canReportPaid(_ userId: String) -> Bool {
+        guard let qattah, isHost, userId != uid, lastMarked?.userId != userId else { return false }
+        return (qattah.paid[userId] ?? .zero) > .zero
+    }
+
+    /// Their payments I confirmed or marked as paid, newest first. An admin's decision is final, so
+    /// those aren't in it. nil (with an error message) when there's nothing to report.
+    func paidReceipts(of userId: String) async -> [PaymentRecord]? {
+        guard let qattah else { return nil }
+        do {
+            let mine = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
+                                                    whereField: "recordedBy", equals: uid)
+            let found = mine.filter { receipt in
+                receipt.groupId == qattah.id && receipt.payerId == userId && receipt.status == .succeeded
+                    && !(qattah.payments?[receipt.id].map(qattah.decidedByBenah) ?? false)
+            }
+            if found.isEmpty {
+                errorMessage = "There's no payment here you can report. You can still use Report a problem in the menu at the top."
+                return nil
+            }
+            return found.sorted { $0.createdAt > $1.createdAt }
+        } catch {
+            errorMessage = "Couldn't load their payments. Check your connection and try again."
+            return nil
+        }
+    }
+
     // MARK: Reminders (splits only: a collection is voluntary)
 
     /// userId → when I last reminded them.

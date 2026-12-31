@@ -145,7 +145,7 @@ struct PaymentRecord: Codable, Identifiable, Hashable, Sendable {
     var round: Int?
     var status: Status = .processing
     var createdAt: Date = .now
-    /// Cash only: the host who recorded it (the payer is the member who paid them).
+    /// A Qattah payment: the host who got it (the payer is the member who paid them).
     var recordedBy: String? = nil
     /// Paid outside Benah: the BenefitPay or bank reference the payer typed.
     var reference: String? = nil

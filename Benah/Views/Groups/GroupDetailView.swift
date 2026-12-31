@@ -67,8 +67,29 @@ struct GroupDetailView: View {
             EmptyStateView(icon: .users, title: "List not found",
                            message: "It may have been deleted on another device.")
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            loadingList
         }
+    }
+
+    /// Grey shapes in the same places as `details`.
+    private var loadingList: some View {
+        List {
+            Section {
+                VStack(spacing: Space.s8) {
+                    SkeletonBlock(width: 56, height: 56, cornerRadius: 28)
+                    SkeletonBlock(width: 140, height: 20)
+                    SkeletonBlock(width: 70, height: 14)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityHidden(true) // the rows below say "Loading"
+            }
+            Section("People") {
+                ForEach(0..<4, id: \.self) { _ in SkeletonRow() }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .scrollDisabled(true)
     }
 
     private func details(_ group: SavedGroup, model: YourGroupsViewModel) -> some View {

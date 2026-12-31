@@ -48,7 +48,7 @@ struct ChooseTurnView: View {
             if let jamiya {
                 content(jamiya)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                TurnsSkeleton(columns: typeSize.isAccessibilitySize ? 1 : 3)
             }
         }
         .benahScreenBackground()
@@ -408,6 +408,32 @@ struct ChooseTurnView: View {
         guard let owner = jamiya.recipient(ofRound: turn), owner != myId else { return nil }
         // The full name, so two people with the same first name aren't mixed up (29 Dec, Sarah).
         return names.name(owner)
+    }
+}
+
+// MARK: - Loading
+
+/// The title and a grid of grey months, where the real ones will be.
+private struct TurnsSkeleton: View {
+    let columns: Int
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                SkeletonBlock(width: 190, height: 28)
+                SkeletonBlock(width: 230, height: 14)
+                    .padding(.bottom, Space.s4)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.s8), count: columns),
+                          spacing: Space.s8) {
+                    ForEach(0..<9, id: \.self) { _ in SkeletonBlock(height: 90, cornerRadius: Radius.md) }
+                }
+            }
+            .padding(.horizontal, Space.s20)
+            .padding(.top, Space.s8)
+        }
+        .scrollDisabled(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }
 

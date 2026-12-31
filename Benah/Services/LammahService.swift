@@ -114,6 +114,7 @@ struct LammahService {
         guard let before = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         let new = Set(userIds).subtracting(before.participantIds).sorted()
         guard !new.isEmpty else { throw LammahError.invalid("Choose someone who isn't in this Lammah yet") }
+        try await GroupReview.ensureOpen(lammahId, store: store)
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability else {

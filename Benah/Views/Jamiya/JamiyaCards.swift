@@ -261,8 +261,11 @@ struct CardAmount: View {
     }
 }
 
-/// Next to the name of a Jam'iya I host: a person with a small star, always purple.
+/// Next to the name of a group I host: a person with a small star. Purple on every Jam'iya,
+/// red on a Lammah.
 struct HostMark: View {
+    var color: Color = JamiyaCardColor.host
+
     /// Inside a name on two lines.
     static var text: Text {
         // Smaller, so the second line isn't taller than the first.
@@ -275,7 +278,7 @@ struct HostMark: View {
 
     var body: some View {
         Image("HostMark")
-            .foregroundStyle(JamiyaCardColor.host)
+            .foregroundStyle(color)
             .accessibilityLabel("You're the host")
     }
 }

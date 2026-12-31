@@ -11,7 +11,7 @@ enum LammahTerms {
             (.vote, "Everyone helps decide", "People share the days they're free, and vote when there's more than one choice. If it's a tie, you choose."),
         ],
         join: [
-            (.calendar, "Say when you're free", "The group waits for your answer. Mark your days, and vote when there's a vote."),
+            (.calendar, "Say when you're free", "Mark your days, and vote when there's a vote. The host can go on without people who haven't answered."),
         ],
         mustKnow: [
             "When you join, you're counted as coming. If you can't make it, leave the Lammah.",
@@ -23,7 +23,8 @@ enum LammahTerms {
             (.calendar, "Choosing the day", [
                 "The host offers days. You mark the ones you're free, or say none work or you're not sure yet.",
                 "If you're not sure yet, nobody waits for you and you don't vote.",
-                "One day that suits everyone is chosen by itself. Several days can go to a vote.",
+                "The host can move on without people who haven't answered. You can still take part in the next step.",
+                "One day that suits everyone who answered is chosen by itself. Several days can go to a vote.",
                 "If the votes are tied, the host chooses. That choice is final, even if it doesn't suit everyone.",
             ]),
             (.pin, "Choosing the place", [

@@ -308,7 +308,45 @@ struct LammahSplitPicker: View {
     }
 }
 
+// MARK: - List of people
+
+/// Names in a white card, for the "See who" lists.
+struct LammahPeopleCard: View {
+    let people: [String]
+    let myId: String?
+
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(Array(people.enumerated()), id: \.element) { index, id in
+                HStack(spacing: Space.s12) {
+                    AvatarView(initials: MemberNames.shared.name(id).initials)
+                    Text(MemberNames.shared.display(id, me: myId))
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, Space.s12)
+                .accessibilityElement(children: .combine)
+                .overlay(alignment: .bottom) { if index < people.count - 1 { Divider() } }
+            }
+        }
+        .padding(.horizontal, Space.s16)
+        .padding(.vertical, Space.s4)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .elevation(.card)
+    }
+}
+
 // MARK: - Calendar
+
+/// The short line under today's number, on every Lammah calendar.
+struct LammahTodayUnderline: View {
+    var color: Color = Color.benah.brandNavy
+
+    var body: some View {
+        Capsule().fill(color).frame(width: 16, height: 2)
+    }
+}
 
 /// A month of days to tap. The screen decides which days can be tapped, which are picked
 /// and what happens on a tap, so the same grid works for every Lammah calendar.
@@ -453,6 +491,7 @@ struct LammahCalendar: View {
                 }
             }
             .foregroundStyle(selected ? Color.benah.textOnBrand
+                             : isToday ? Color.benah.brandNavy
                              : (enabled ? Color.benah.textPrimary : Color.benah.textTertiary))
             .frame(maxWidth: .infinity, minHeight: 44)
             .background {
@@ -462,11 +501,11 @@ struct LammahCalendar: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.benah.bgSunken)
                 }
             }
-            // Today is ringed, whether or not it can be picked.
-            .overlay {
+            // Today is underlined, whether or not it can be picked.
+            .overlay(alignment: .bottom) {
                 if isToday {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.benah.brandNavy, lineWidth: 2)
+                    LammahTodayUnderline(color: selected ? Color.benah.textOnBrand : Color.benah.brandNavy)
+                        .padding(.bottom, 3)
                 }
             }
             .contentShape(Rectangle())
@@ -484,8 +523,7 @@ struct LammahCalendar: View {
             if highlightsEnabled { legendItem(Color.benah.bgSunken, availableLegend) }
             if showsWeekBoxes { legendItem(Color.benah.brandNavySolid, "Whole week") }
             HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 3).strokeBorder(Color.benah.brandNavy, lineWidth: 2)
-                    .frame(width: 12, height: 12)
+                LammahTodayUnderline().frame(height: 12, alignment: .bottom)
                 Text("Today").benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
             }
         }

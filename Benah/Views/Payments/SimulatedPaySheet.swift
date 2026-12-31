@@ -83,12 +83,10 @@ struct SimulatedPaySheet: View {
         }
     }
 
-    /// A file from the Files app (a screenshot saved there, a photo).
+    /// A file from the Files app (the bank's PDF, a screenshot saved there, a photo).
     private func loadFile(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
-        let opened = url.startAccessingSecurityScopedResource()
-        defer { if opened { url.stopAccessingSecurityScopedResource() } }
-        if let data = try? Data(contentsOf: url), let image = UIImage(data: data) { use(image) }
+        if let image = PaymentScreenshot.image(fromFile: url) { use(image) }
     }
 
     /// Keeps the picture (made small enough to save) and reads its reference.
@@ -303,7 +301,7 @@ struct SimulatedPaySheet: View {
             Button("Cancel", role: .cancel) {}
         }
         .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image], onCompletion: loadFile)
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .pdf], onCompletion: loadFile)
         .fullScreenCover(isPresented: $showCamera) {
             ReceiptCamera { pages in
                 showCamera = false

@@ -26,9 +26,14 @@ struct CompletedJamiyasView: View {
     var body: some View {
         let items = items
         ScrollView {
-            JamiyaCardStack(jamiyas: items, myId: myId, pull: pull, onFrame: { wallet?.note($0.id, $1) }, open: { open($0, from: items) },
-                            mayTighten: true)
-                .padding(Space.s20)
+            if items.isEmpty {
+                EmptyStateView(icon: .check, module: .jamiya, title: "Nothing completed yet",
+                               message: "Jam'iyas you finish will appear here.")
+            } else {
+                JamiyaCardStack(jamiyas: items, myId: myId, pull: pull, onFrame: { wallet?.note($0.id, $1) }, open: { open($0, from: items) },
+                                mayTighten: true)
+                    .padding(Space.s20)
+            }
         }
         // Too many for the screen: the front card is what shows first.
         .scrollPosition($position)

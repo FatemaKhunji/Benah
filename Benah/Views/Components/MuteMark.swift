@@ -1,13 +1,14 @@
 // MuteMark.swift
 // The crossed bell right after a group's name, while I have that group muted (its ⋯ menu → Mute).
 // The same in a Jam'iya, a Qattah and a Lammah: on their cards and on Home, not on the open page.
-// In a Jam'iya I host, it comes after the host mark.
+// On a group I host, it comes after the host mark.
 //
-// It takes its group's colour (`Module.muteMarkColor`) and stands as tall as the name's capitals.
+// It takes its group's colour (`Module.muteMarkColor`). On the cards of the three tabs it is as tall
+// as the host mark. On Home, where there is no host mark, it is as tall as the name's capitals.
 //
-// 📘 Learning note: why the bell has a smaller font than the name
-// An SF Symbol's bell is about as tall as its whole font size, but a capital letter is only about
-// three quarters of it. So the bell gets three quarters of the name's size to look equally tall.
+// 📘 Learning note: two icons that look the same size
+// The host mark's picture is 22 points, but its drawing leaves some of that empty: the person is
+// about 17 points tall. An SF Symbol's bell is about as tall as its font size, so 17 matches it.
 
 import SwiftUI
 
@@ -16,11 +17,10 @@ extension Module {
     var muteMarkColor: Color { self == .jamiya ? JamiyaCardColor.host : color }
 }
 
-/// For a name on one line: the bell keeps its place when a long name is cut.
 struct MuteMark: View {
     let groupId: String
-    /// The name's text style.
-    let style: BenahTextStyle
+    /// The name's text style, where the bell follows the name. nil: as tall as the host mark.
+    var style: BenahTextStyle? = nil
     let color: Color
 
     /// Optional: a card drawn without a signed-in account simply has no mark.
@@ -33,44 +33,30 @@ struct MuteMark: View {
 
 /// The bell itself, for a view that already knows the group is muted.
 struct MuteMarkIcon: View {
-    let style: BenahTextStyle
+    /// nil: as tall as the host mark.
+    var style: BenahTextStyle? = nil
     let color: Color
 
     var body: some View {
         Image(systemName: "bell.slash")
-            .font(Self.markFont(style))
+            .font(markFont)
             .imageScale(.medium)
             .foregroundStyle(color)
             .accessibilityLabel("Muted")
     }
 
-    /// Inside a name that can take two lines. The space doesn't break, so it stays with the last word.
-    static func text(style: BenahTextStyle, color: Color) -> Text {
+    private var markFont: Font {
+        // The host mark doesn't grow with the text size setting, so the bell next to it doesn't either.
+        guard let style else { return .system(size: 17, weight: .semibold) }
+        return .custom(style.fontName, size: style.size * 0.75, relativeTo: style.relativeTo).weight(.semibold)
+    }
+
+    /// Inside a name on two lines, as tall as the smaller `HostMark.text`. The space doesn't break,
+    /// so it stays with the last word.
+    static func text(color: Color) -> Text {
         Text("\u{00A0}") + Text(Image(systemName: "bell.slash"))
-            .font(markFont(style))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(color)
-            // Up a little, to the middle of the capitals.
-            .baselineOffset(style.size * 0.06)
             .accessibilityLabel(Text("Muted"))
-    }
-
-    private static func markFont(_ style: BenahTextStyle) -> Font {
-        .custom(style.fontName, size: style.size * 0.75, relativeTo: style.relativeTo).weight(.semibold)
-    }
-}
-
-/// A name that can take two lines, with the bell right after its last word.
-struct NameWithMuteMark: View {
-    let name: String
-    let groupId: String
-    let style: BenahTextStyle
-    let color: Color
-
-    @Environment(AppSession.self) private var session: AppSession?
-    private var isMuted: Bool { session?.currentUser?.hasMuted(groupId) ?? false }
-
-    var body: some View {
-        (isMuted ? Text(name) + MuteMarkIcon.text(style: style, color: color) : Text(name))
-            .benahFont(style)
     }
 }

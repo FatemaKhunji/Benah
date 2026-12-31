@@ -1,7 +1,8 @@
 // QattahInvitationViews.swift
 // An invitation to a collection, answered in two places like in Lammah and Jam'iya:
 //   • QattahInvitationCard: in the envelope sheet
-//   • QattahInvitationView: the whole page, when it's opened from a notification
+//   • QattahInvitationView: the whole page, when the card or a notification is tapped
+// The first time, the Qattah rules are agreed to before accepting.
 
 import SwiftUI
 
@@ -20,6 +21,7 @@ private final class QattahInvitationAnswer {
             let service = QattahInvitationService(session: session)
             if accept {
                 try await service.accept(qattah.id)
+                Task { await askForNotificationsAtMeaningfulMoment(session) }
                 toasts.show("You've joined \(qattah.title).", tone: .success, reduceMotion: reduceMotion)
             } else {
                 try await service.decline(qattah.id)
@@ -44,20 +46,34 @@ struct QattahInvitationCard: View {
     let qattah: Qattah
     let hostName: String
     let showsModule: Bool
+    let onOpen: () -> Void
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var answer = QattahInvitationAnswer()
     @State private var confirmDecline = false
+    @State private var showAgreement = false
 
     var body: some View {
         InvitationCardLayout(module: .qattah, title: qattah.title,
                              details: [qattah.goalText, "Hosted by \(hostName)"],
                              showsModule: showsModule,
                              busy: answer.isBusy,
+                             onOpen: onOpen,
                              onDecline: { confirmDecline = true },
-                             onAccept: { send(accept: true) })
+                             onAccept: {
+                                 // Paused for me? Say so now, not after the rule pages.
+                                 if let paused = FeatureFlags.shared.pausedMessage(.qattah, .join) {
+                                     toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
+                                     return
+                                 }
+                                 // The rules are accepted once per account.
+                                 if session.hasAcceptedTerms(for: .qattah) { send(accept: true) } else { showAgreement = true }
+                             })
+            .sheet(isPresented: $showAgreement) {
+                GroupTermsSheet(module: .qattah, purpose: .join) { send(accept: true) }
+            }
             .alert("Decline the invitation?", isPresented: $confirmDecline) {
                 Button("Decline", role: .destructive) { send(accept: false) }
                 Button("Cancel", role: .cancel) {}
@@ -82,6 +98,7 @@ struct QattahInvitationView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var answer = QattahInvitationAnswer()
+    @State private var showAgreement = false
 
     var body: some View {
         InvitationDetailLayout(module: .qattah, title: qattah.title, hostName: hostName, description: "",
@@ -92,7 +109,18 @@ struct QattahInvitationView: View {
                                ],
                                busy: answer.isBusy,
                                onDecline: { send(accept: false) },
-                               onAccept: { send(accept: true) })
+                               onAccept: {
+                                   if let paused = FeatureFlags.shared.pausedMessage(.qattah, .join) {
+                                       toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
+                                   } else if session.hasAcceptedTerms(for: .qattah) {
+                                       send(accept: true)
+                                   } else {
+                                       showAgreement = true
+                                   }
+                               })
+            .sheet(isPresented: $showAgreement) {
+                GroupTermsSheet(module: .qattah, purpose: .join) { send(accept: true) }
+            }
     }
 
     private func send(accept: Bool) {

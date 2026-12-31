@@ -145,6 +145,7 @@ enum JamiyaReminders {
             let center = UNUserNotificationCenter.current()
             let wanted = await NotificationPermission.isAllowed() ? JamiyaReminderPlan.reminders(for: jamiyas, user: user) : []
             if let store { await MemberNames.shared.load(Array(Set(wanted.compactMap(\.creditorId))), from: store) }
+            for jamiya in jamiyas where jamiya.isHost(user.id) { await scheduleStartCheck(for: jamiya) }
             let requests = wanted.map(request)
             let pending = await center.pendingNotificationRequests().filter { JamiyaReminder.isReminder($0.identifier) }
             guard !Task.isCancelled else { return }
@@ -254,7 +255,8 @@ enum JamiyaReminders {
 
     /// Host only: 9 am (Bahrain) on the start day, if places are still open then, tells the
     /// host it can't start and opens the Jam'iya (to pick a new date). Rescheduled whenever
-    /// the date or the members change; removed once everyone has joined.
+    /// the date or the members change; removed once everyone has joined, and while the host has
+    /// muted this Jam'iya or turned Jam'iya notifications off.
     static func scheduleStartCheck(for jamiya: Jamiya) async {
         let center = UNUserNotificationCenter.current()
         let id = "jamiya-\(jamiya.id)-start-check"
@@ -262,6 +264,7 @@ enum JamiyaReminders {
         guard jamiya.status == .waiting, !jamiya.everyoneJoined, let start = jamiya.startDate else { return }
         let fireDate = BenahTime.startOfDay(start).addingTimeInterval(33 * 3600) // 9 am the day after
         guard fireDate > .now, await NotificationPermission.isAllowed() else { return }
+        if let user, user.hasMuted(jamiya.id) || !user.wantsNotifications(about: .jamiyaUpdates) { return }
 
         let content = UNMutableNotificationContent()
         content.title = "\(jamiya.name) didn't start"

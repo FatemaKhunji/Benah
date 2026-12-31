@@ -44,17 +44,13 @@ struct QattahHomeView: View {
                     LoadStateView(viewModel.state) { sections in
                         list(sections.only(filter))
                     } empty: {
-                        EmptyStateView(icon: .qattah, module: .qattah,
-                                       title: "Nothing to split yet",
-                                       message: "Split a bill or collect money for a shared cost. You can scan the receipt too.",
-                                       primary: ("Start a Qattah", {
-                                           // Restricted or paused: the note above explains why nothing opens.
-                                           if !cantCreate { showNewQattah = true }
-                                       }),
-                                       secondary: ("Join with a code", {
-                                           if !cantJoin { openJoinWithCode() }
-                                       }),
-                                       primaryDisabled: cantCreate)
+                        ModuleStartView(module: .qattah,
+                                        title: "Start your first Qattah",
+                                        message: "Split a bill or collect money for a shared cost. You can scan the receipt too.",
+                                        createTitle: "Create a Qattah",
+                                        onCreate: { showNewQattah = true },
+                                        onJoin: { openJoinWithCode() })
+                            .padding(.top, Space.s12) // the same height as in the Jam'iya tab
                     } loading: {
                         QattahHomeSkeleton()
                     }
@@ -131,12 +127,6 @@ struct QattahHomeView: View {
         NotificationRouter.shared.pendingQattahId = nil
     }
 
-    /// The "+" shows once there are Qattahs to list (not while loading or empty).
-    private var showsPlus: Bool {
-        if case .loaded = viewModel?.state { return true }
-        return false
-    }
-
     /// Same header as the Lammah and Jam'iya tabs.
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
@@ -152,28 +142,25 @@ struct QattahHomeView: View {
                 // Same envelope as the Lammah and Jam'iya tabs.
                 InvitationsButton(count: viewModel?.invitations.count ?? 0,
                                   tint: Color.benah.qattah, fill: Color.benah.qattahTint) { showInvitations = true }
-                // Hidden while the empty screen shows its big "Start a Qattah" button.
-                if showsPlus {
-                    Menu {
-                        Button { showNewQattah = true } label: { Label("Create Qattah", systemImage: "plus") }
-                            .disabled(cantCreate)
-                        Button { openJoinWithCode() } label: { Label("Join with a code", systemImage: "person.badge.plus") }
-                            .disabled(cantJoin)
-                    } label: {
-                        BenahIconView(.plus, size: 18)
-                            .foregroundStyle(Color.benah.qattah)
-                            .frame(width: 36, height: 36)
-                            .background(Color.benah.qattahTint, in: Circle())
-                            .frame(width: 44, height: 44) // bigger tap area
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(cantCreate && cantJoin)
-                    .opacity(cantCreate && cantJoin ? 0.4 : 1)
-                    .accessibilityLabel("Create or join a Qattah")
+                Menu {
+                    Button { showNewQattah = true } label: { Label("Create Qattah", systemImage: "plus") }
+                        .disabled(cantCreate)
+                    Button { openJoinWithCode() } label: { Label("Join with a code", systemImage: "person.badge.plus") }
+                        .disabled(cantJoin)
+                } label: {
+                    BenahIconView(.plus, size: 18)
+                        .foregroundStyle(Color.benah.qattah)
+                        .frame(width: 36, height: 36)
+                        .background(Color.benah.qattahTint, in: Circle())
+                        .frame(width: 44, height: 44) // bigger tap area
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(cantCreate && cantJoin)
+                .opacity(cantCreate && cantJoin ? 0.4 : 1)
+                .accessibilityLabel("Create or join a Qattah")
             }
-            .frame(minHeight: 44) // the title stays put when the + appears
+            .frame(minHeight: 44)
         }
     }
 
@@ -351,7 +338,7 @@ struct QattahCard: View {
                     Text(qattah.title)
                         .benahFont(.title3)
                         .foregroundStyle(Color.benah.textPrimary)
-                    MuteMark(groupId: qattah.id, style: .title3,
+                    MuteMark(groupId: qattah.id,
                              color: isLinked ? Module.lammah.muteMarkColor : Module.qattah.muteMarkColor)
                 }
                 Text(qattah.kind.title)

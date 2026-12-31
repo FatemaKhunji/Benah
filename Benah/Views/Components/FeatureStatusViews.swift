@@ -33,6 +33,11 @@ final class FeatureFlags {
         status.blocks(module, action, accountCreatedAt: accountCreatedAt)
     }
 
+    /// Why this is stopped for me right now, to show before the rule pages. nil = it isn't.
+    func pausedMessage(_ module: Module, _ action: PauseAction) -> String? {
+        blocks(module, action) ? PauseCheck.message(status.pause(module), module: module, action: action) : nil
+    }
+
     /// Something in this feature is stopped for me.
     func anyBlocked(_ module: Module) -> Bool { blocks(module, .create) || blocks(module, .join) }
 

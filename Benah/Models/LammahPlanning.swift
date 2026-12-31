@@ -37,6 +37,7 @@ extension Lammah {
     var unavailable: [String] { unavailableIds ?? [] }
     var skipped: [String] { skippedIds ?? [] }
     var venueSkipped: [String] { venueSkippedIds ?? [] }
+    var passedOver: [String] { passedOverIds ?? [] }
     /// Members who take part in votes. "Not sure yet" people only wait to hear what was decided.
     var askedToVoteIds: [String] { memberIds.filter { !skipped.contains($0) } }
     /// Picked a place, or said they have no preference.
@@ -162,6 +163,8 @@ extension Lammah {
     var timeVoteTie: [DayPart] {
         guard timeVoteDay != nil, isDateVoteClosed else { return [] }
         let leaders = leadingTimes().parts
+        // Closed before anyone voted: every time is level.
+        if leaders.isEmpty { return timeOptions }
         return leaders.count > 1 ? leaders.sorted() : []
     }
 
@@ -215,6 +218,7 @@ extension Lammah {
         staleAvailabilityIds = again.isEmpty ? nil : again
         addedDays = Array(Set((addedDays ?? []) + newDays)).sorted()
         movedOnWithoutIds = nil
+        passedOverIds = nil
     }
 
     /// Takes days off the ones offered, along with anyone's pick of them. Someone left with no
@@ -238,6 +242,7 @@ extension Lammah {
         askedDates?.removeAll(where: isGone)
         addedDays?.removeAll(where: isGone)
         movedOnWithoutIds = nil
+        passedOverIds?.removeAll { affected.contains($0) }
         return affected
     }
 
@@ -268,6 +273,11 @@ extension Lammah {
         }
     }
 
+    /// The members who suggested any of these places, each once. People who have left aren't told.
+    func membersWhoSuggested(_ places: [Venue], except userId: String) -> [String] {
+        memberIds.filter { id in id != userId && places.contains { $0.suggestedBy == id } }
+    }
+
     /// Takes a place off the vote. Other votes stay; whoever had picked it has to vote again.
     /// Returns those people.
     @discardableResult
@@ -295,9 +305,56 @@ extension Lammah {
         revoteIds = nil
         revoteDays = nil
         revoteVenueIds = nil
+        passedOverIds = nil
+    }
+
+    // MARK: The host moves on without waiting
+
+    /// Goes on with the answers that are in. Whoever hasn't answered isn't waited for in this
+    /// step, but takes part in the next one. What follows is the same as when everyone has
+    /// answered: a clear result is selected, anything else is the host's decision.
+    mutating func moveOnWithoutWaiting() {
+        if !invitedIds.isEmpty { goingWithoutInvited = true }
+        var passed = passedOver
+        switch stage {
+        case .collectingAvailability:
+            let offered = Set(candidateDates.map(BenahTime.startOfDay))
+            for id in waitingForAvailability {
+                // Asked to look again after the days changed: what they said before still counts.
+                let earlier = (availability[id] ?? [])
+                    .map { DayTimes(day: BenahTime.startOfDay($0.day),
+                                    parts: Set($0.parts).intersection(offeredParts(on: $0.day)).sorted()) }
+                    .filter { offered.contains($0.day) && !$0.parts.isEmpty }
+                if earlier.isEmpty {
+                    passed.append(id)
+                } else {
+                    availability[id] = earlier
+                    staleAvailabilityIds?.removeAll { $0 == id }
+                }
+            }
+            passedOverIds = passed.isEmpty ? nil : passed
+            applyDatePlan()
+        case .dateVote:
+            passed += waitingForDateVote
+            if !pendingRevoteIds.isEmpty { revoteIds = [] }
+            passedOverIds = passed.isEmpty ? nil : passed
+            settleDateVote()
+        case .venueVote:
+            passed += waitingForVenueVote
+            if !pendingRevoteIds.isEmpty { revoteIds = [] }
+            passedOverIds = passed.isEmpty ? nil : passed
+            settleVenueVote()
+        case .confirmed, .completed:
+            break
+        }
     }
 
     // MARK: People
+
+    /// The text the host shares so someone can join with the code.
+    var joinShareText: String {
+        "Join my Lammah \"\(title)\" on Benah: open the Lammah tab, tap + then Join with a code, and enter \(joinCode)"
+    }
 
     /// Everyone who has accepted (the host included), in the order they were added.
     var memberIds: [String] { participantIds.filter { !invitedIds.contains($0) } }
@@ -312,7 +369,7 @@ extension Lammah {
 
     /// Members who haven't shared their days yet.
     var waitingForAvailability: [String] {
-        memberIds.filter { !hasSharedAvailability($0) && !unavailable.contains($0) }
+        memberIds.filter { !hasSharedAvailability($0) && !unavailable.contains($0) && !passedOver.contains($0) }
     }
 
     /// In Place first the host votes on a date draw like everyone else, but not on the time.
@@ -325,7 +382,9 @@ extension Lammah {
     var dateVoterIds: [String] { votingMemberIds.filter(votesOnDate) }
 
     /// Members who haven't voted on a date yet.
-    var waitingForDateVote: [String] { dateVoterIds.filter { !hasVotedOnDate($0) || needsRevote($0) } }
+    var waitingForDateVote: [String] {
+        dateVoterIds.filter { (!hasVotedOnDate($0) || needsRevote($0)) && !passedOver.contains($0) }
+    }
 
     /// Voted in the date vote, or in the vote on the time when that is the one running.
     func hasVotedOnDate(_ userId: String) -> Bool {
@@ -333,7 +392,9 @@ extension Lammah {
     }
 
     /// Members who haven't voted on a place yet.
-    var waitingForVenueVote: [String] { askedToVoteIds.filter { !hasVotedOnVenue($0) || needsRevote($0) } }
+    var waitingForVenueVote: [String] {
+        askedToVoteIds.filter { (!hasVotedOnVenue($0) || needsRevote($0)) && !passedOver.contains($0) }
+    }
 
     var everyoneVotedOnDate: Bool { !dateVoterIds.isEmpty && waitingForDateVote.isEmpty }
 
@@ -345,7 +406,7 @@ extension Lammah {
     /// Invited people who haven't joined yet are included: they haven't shared either.
     var waitingForAvailabilityIncludingInvited: [String] {
         participantIds.filter {
-            $0 != hostId && !hasSharedAvailability($0) && !unavailable.contains($0)
+            $0 != hostId && !hasSharedAvailability($0) && !unavailable.contains($0) && !passedOver.contains($0)
                 && !(goingWithoutInvited == true && invitedIds.contains($0))
         }
     }
@@ -384,6 +445,7 @@ extension Lammah {
         staleAvailabilityIds?.removeAll { $0 == userId }
         stayingIds?.removeAll { $0 == userId }
         movedOnWithoutIds?.removeAll { $0 == userId }
+        passedOverIds?.removeAll { $0 == userId }
         revoteIds?.removeAll { $0 == userId }
         for index in optionalCosts.indices { optionalCosts[index].optedIn.removeAll { $0 == userId } }
     }
@@ -550,7 +612,7 @@ extension Lammah {
     }
 
     /// The date that was set doesn't suit this member and they haven't seen that yet. They are
-    /// only told: leaving is up to them, from the Participants page. The host is never asked.
+    /// only told: leaving is up to them, from the ⋯ menu. The host is never asked.
     func needsDateFitAnswer(_ userId: String) -> Bool {
         guard stage != .collectingAvailability, !isOver, memberIds.contains(userId),
               !(stayingIds ?? []).contains(userId), attendance?[userId] == nil,
@@ -629,7 +691,7 @@ extension Lammah {
         }
         let names = timeOptions.map(\.name).joined(separator: " and ")
         return ("The times don't match",
-                "Everyone is free on \(day.lammahShortDay), but not at the same time: \(names).")
+                "\(passedOver.isEmpty ? "Everyone" : "Everyone who answered") is free on \(day.lammahShortDay), but not at the same time: \(names).")
     }
 
     /// The times shown for a day on the vote.
@@ -654,6 +716,7 @@ extension Lammah {
             let shared = sharedParts(on: day)
             confirmedParts = (shared.isEmpty ? offeredParts(on: day) : shared).sorted()
             dateVoteClosed = true
+            passedOverIds = nil
             stage = confirmedVenueId == nil ? .venueVote : .confirmed
         }
         return plan
@@ -674,7 +737,10 @@ extension Lammah {
     var dateVoteTieDays: [Date] {
         guard isDateVoteClosed else { return [] }
         let options = dateVoteOptions
-        guard let top = options.first?.votes, top > 0 else { return [] }
+        guard let top = options.first?.votes, top > 0 else {
+            // Closed before anyone voted: every day is level, so the host chooses.
+            return stage == .dateVote && timeVoteDay == nil ? options.map(\.day).sorted() : []
+        }
         let leaders = options.filter { $0.votes == top }
         return leaders.count > 1 ? leaders.map(\.day).sorted() : []
     }
@@ -811,6 +877,12 @@ extension Lammah {
         return stage == .completed
     }
 
+    /// The date and place are both set and this person has joined: it belongs on their week.
+    func isConfirmed(for userId: String?) -> Bool {
+        guard let userId, memberIds.contains(userId), confirmedDate != nil else { return false }
+        return stage == .confirmed || stage == .completed
+    }
+
     /// Everyone in the Lammah is counted as coming: someone who can't make it leaves.
     var attendingIds: [String] { memberIds }
 
@@ -824,8 +896,14 @@ extension Lammah {
         return optionalCosts.filter(\.isShared).reduce(venue) { $0 + $1.amount }
     }
 
+    /// Who counts as a child here: younger than this. The host sets it with a weighted split.
+    var childAgeLimit: Int {
+        guard let cost = confirmedVenue?.cost, cost.split == .weighted else { return VenueCost.defaultChildAgeLimit }
+        return cost.childAgeLimit ?? VenueCost.defaultChildAgeLimit
+    }
+
     /// What each person attending owes. Shared costs are split by weight (equal: one share
-    /// each; weighted: adult 1, child under 12 half). An extra that is not shared costs its
+    /// each; weighted: adult 1, child under `childAgeLimit` half). An extra that is not shared costs its
     /// `amount` to each person who opted in.
     func costShares() -> [String: Money] {
         let people = attendingIds

@@ -29,6 +29,7 @@ struct LammahAddPlaceSheet: View {
     @State private var depositText = ""
     @State private var insuranceText = ""
     @State private var split: VenueCost.Split = .equal
+    @State private var childAgeLimit = VenueCost.defaultChildAgeLimit
     @State private var showErrors = false
     @State private var isSaving = false
 
@@ -137,7 +138,7 @@ struct LammahAddPlaceSheet: View {
             moneyField("Insurance (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
-            LammahSplitPicker(split: $split)
+            LammahSplitPicker(split: $split, childAgeLimit: $childAgeLimit)
         }
     }
 
@@ -159,7 +160,8 @@ struct LammahAddPlaceSheet: View {
         if costsMoney {
             guard let price, depositError == nil, insuranceError == nil else { return }
             cost = VenueCost(price: price, deposit: deposit,
-                             insurance: insurance, split: split)
+                             insurance: insurance, split: split,
+                             childAgeLimit: split == .weighted ? childAgeLimit : nil)
         }
         guard let me = session.currentUser else { return }
         let venue = Venue(id: session.store.newId(), name: trimmed,

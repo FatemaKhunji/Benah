@@ -19,8 +19,8 @@ enum JamiyaCardColor {
     static let host     = Color(lightHex: 0x4A1F73, darkHex: 0xCDB4E6)
     /// A status that asks nothing of me.
     static let status = Color(lightHex: 0x2A1B38, darkHex: 0xFFFFFF, lightAlpha: 0.88, darkAlpha: 0.75)
-    static let dueText = Color(lightHex: 0x3B2600, darkHex: 0xFFD98A)
-    static let dueFill = Color(lightHex: 0xF5BE4F, darkHex: 0xF5B83D, lightAlpha: 1, darkAlpha: 0.2)
+    /// What I have to do, written on the card itself (a tag's softer yellow text is too light for that).
+    static let actionText = Color(lightHex: 0x3B2600, darkHex: 0xFFD98A)
     static let urgentText = Color(lightHex: 0xFFFFFF, darkHex: 0xFFB3AD)
     static let urgentFill = Color(lightHex: 0xB3261E, darkHex: 0xFF453A, lightAlpha: 1, darkAlpha: 0.22)
 
@@ -180,7 +180,8 @@ struct CardPillView: View {
     }
 }
 
-/// The status of a card in the stack: a red or yellow tag, or plain text.
+/// The status of a card in the stack: a red or yellow tag with a dot, or plain text.
+/// The yellow one looks like the badges on Home.
 struct CardStatusView: View {
     let status: Jamiya.CardStatus
 
@@ -188,16 +189,20 @@ struct CardStatusView: View {
         let text = Text(status.text).benahFont(.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
         switch status.tone {
         case .plain: text.foregroundStyle(JamiyaCardColor.status)
-        case .yellow: tag(text, JamiyaCardColor.dueText, JamiyaCardColor.dueFill)
+        case .yellow: tag(text, BadgeTone.warning.foreground, BadgeTone.warning.background)
         case .red: tag(text, JamiyaCardColor.urgentText, JamiyaCardColor.urgentFill)
         }
     }
 
     private func tag(_ text: some View, _ color: Color, _ fill: Color) -> some View {
-        text.foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .background(fill, in: Capsule())
+        HStack(spacing: 6) {
+            Circle().frame(width: 6, height: 6).accessibilityHidden(true)
+            text
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 28)
+        .background(fill, in: Capsule())
     }
 }
 
@@ -243,14 +248,14 @@ struct JamiyaNameLabel: View {
     }
 
     private var muteText: Text {
-        isMuted ? MuteMarkIcon.text(style: .button, color: Module.jamiya.muteMarkColor) : Text("")
+        isMuted ? MuteMarkIcon.text(color: Module.jamiya.muteMarkColor) : Text("")
     }
 
     private func line(_ font: BenahTextStyle) -> some View {
         HStack(spacing: 6) {
             Text(name).benahFont(font).lineLimit(1).minimumScaleFactor(0.8)
             if isHost { HostMark() }
-            if isMuted { MuteMarkIcon(style: font, color: Module.jamiya.muteMarkColor) }
+            if isMuted { MuteMarkIcon(color: Module.jamiya.muteMarkColor) }
         }
     }
 }
@@ -271,8 +276,11 @@ struct CardAmount: View {
     }
 }
 
-/// Next to the name of a Jam'iya I host: a person with a small star, always purple.
+/// Next to the name of a group I host: a person with a small star. Purple on every Jam'iya,
+/// red on a Lammah.
 struct HostMark: View {
+    var color: Color = JamiyaCardColor.host
+
     /// Inside a name on two lines.
     static var text: Text {
         // Smaller, so the second line isn't taller than the first.
@@ -285,7 +293,7 @@ struct HostMark: View {
 
     var body: some View {
         Image("HostMark")
-            .foregroundStyle(JamiyaCardColor.host)
+            .foregroundStyle(color)
             .accessibilityLabel("You're the host")
     }
 }
@@ -330,7 +338,7 @@ struct CardProgress: View {
                 Spacer(minLength: Space.s8)
                 if let right {
                     Text(right)
-                        .foregroundStyle(isAction ? JamiyaCardColor.dueText : JamiyaCardColor.text)
+                        .foregroundStyle(isAction ? JamiyaCardColor.actionText : JamiyaCardColor.text)
                         .multilineTextAlignment(.trailing)
                 }
             }

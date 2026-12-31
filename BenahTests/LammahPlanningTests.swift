@@ -896,7 +896,7 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertNotEqual(l.homeStatus(for: "a"), "Your vote is needed")
     }
 
-    func testTheCardShowsOnlyTheDayOnceEverythingIsSet() {
+    func testTheCardShowsTheDayAndPlaceOnceEverythingIsSet() {
         var l = lammah(candidates: [1], answers: ["a": times([1])])
         l.stage = .confirmed
         l.confirmedDate = day(1)
@@ -904,6 +904,9 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertTrue(l.homeStatus(for: "a").hasSuffix("0 of 1 answered about children"))
         l.finalisedAt = .now
         XCTAssertEqual(l.homeStatus(for: "a"), l.confirmedWhenText)
+        l.venues = [Venue(id: "v1", name: "Family house", suggestedBy: "a")]
+        l.confirmedVenueId = "v1"
+        XCTAssertEqual(l.homeStatus(for: "a"), (l.confirmedWhenText ?? "") + " · Family house")
     }
 
     // MARK: - Invite limits

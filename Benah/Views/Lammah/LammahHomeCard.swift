@@ -2,19 +2,23 @@
 // Task: L1 · Lammah list
 //
 // The list on the Lammah tab, drawn as a timeline: a thin line down the side with a dot at
-// each section (the chosen day, Upcoming, Planning, Completed), and one card per Lammah.
+// each section (the chosen day, Planning, Upcoming, Completed), and one card per Lammah.
 
 import SwiftUI
 
 // MARK: - What the card says
 
 extension Lammah {
-    /// The grey line under the name: the day once everything is set, what is happening before that.
+    /// The grey line under the name: the day and place once everything is set, what is happening
+    /// before that.
     func homeStatus(for userId: String?) -> String {
-        // The day is on its own once nothing is left to answer.
-        if let when = confirmedWhenText, isFinalised || isOver || stage == .completed { return when }
+        // Only the day and place once nothing is left to answer.
+        if let when = confirmedWhenText, isFinalised || isOver || stage == .completed {
+            return [when, confirmedVenue?.name].compactMap { $0 }.joined(separator: " · ")
+        }
         // The day may be set while the place or the children question is still open.
-        return [confirmedDate?.lammahShortDay, stepText(for: userId)].compactMap { $0 }.joined(separator: " · ")
+        let place = confirmedDate == nil ? nil : confirmedVenue?.name
+        return [confirmedDate?.lammahShortDay, place, stepText(for: userId)].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func stepText(for userId: String?) -> String {
@@ -57,9 +61,12 @@ struct LammahHomeCard: View {
                         .accessibilityHidden(true) // the day is written next to it
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(lammah.title)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
+                    HStack(spacing: 6) {
+                        Text(lammah.title)
+                            .benahFont(.title3)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        if lammah.isHost(myId) { HostMark(color: Color.benah.lammah) }
+                    }
                     Text(lammah.homeStatus(for: myId))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)

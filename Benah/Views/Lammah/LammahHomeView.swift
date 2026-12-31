@@ -3,7 +3,7 @@
 // Task: L1 · Lammah list
 //
 // The Lammah tab, built the same way as the Jam'iya tab (JamiyaHomeView): title with a +
-// to create, the days of this week, then my Lammahs on a timeline: the chosen day, Upcoming, Planning
+// to create, the days of this week, then my Lammahs on a timeline: the chosen day, Planning, Upcoming
 // and Completed.
 // "Join with a code" is in the + menu (any module's code works there).
 
@@ -11,7 +11,7 @@ import SwiftUI
 
 /// The list button: which group of my Lammahs is shown.
 private enum LammahHomeFilter: String, CaseIterable, Identifiable {
-    case all = "All", upcoming = "Upcoming", planning = "Planning", completed = "Completed"
+    case all = "All", planning = "Planning", upcoming = "Upcoming", completed = "Completed"
     var id: Self { self }
 }
 
@@ -239,13 +239,13 @@ struct LammahHomeView: View {
 
     /// The sections the list button leaves in, without the empty ones.
     private var shownGroups: [LammahHomeFilter] {
-        [.upcoming, .planning, .completed].filter { (filter == .all || filter == $0) && !lammahs(in: $0).isEmpty }
+        [.planning, .upcoming, .completed].filter { (filter == .all || filter == $0) && !lammahs(in: $0).isEmpty }
     }
 
     /// Without the ones already shown under the chosen day, so no Lammah is listed twice.
     private func lammahs(in group: LammahHomeFilter) -> [Lammah] {
         let all = switch group {
-        case .all: upcoming + planning + completed
+        case .all: planning + upcoming + completed
         case .planning: planning
         case .upcoming: upcoming
         case .completed: completed

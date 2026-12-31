@@ -19,6 +19,11 @@ struct LammahAddDatesView: View {
         var id: Date { day }
     }
 
+    private struct PickedDay: Identifiable {
+        let day: Date
+        var id: Date { day }
+    }
+
     private struct Removal {
         let day: Date
         let pickers: [String]
@@ -33,6 +38,8 @@ struct LammahAddDatesView: View {
     @State private var removed: Set<Date> = []
     /// A picked day, waiting for me to confirm.
     @State private var removal: Removal?
+    /// The day whose list of members is open.
+    @State private var listDay: PickedDay?
     @State private var month: Date = BenahTime.today
     @State private var editing: Editing?
     @State private var isSaving = false
@@ -158,22 +165,61 @@ struct LammahAddDatesView: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(pickedByMembers, id: \.self) { day in
+                let count = pickers(on: day).count
                 HStack(spacing: Space.s12) {
                     LammahDayTile(day: day, isMine: lammah.availableMembers(on: day).contains(lammah.hostId))
                         .accessibilityHidden(true)
-                    Text(day.lammahShortDay)
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textPrimary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(day.lammahShortDay)
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        Text("\(count) picked")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
                     Spacer(minLength: Space.s8)
-                    Text(names.list(pickers(on: day), firstNamesOnly: true))
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                        .multilineTextAlignment(.trailing)
+                    Button("See who") { listDay = PickedDay(day: day) }
+                        .buttonStyle(.benah(.secondary, size: .small))
+                        .fixedSize()
+                        .accessibilityLabel("See who picked \(day.lammahShortDay)")
                 }
-                .accessibilityElement(children: .combine)
+                .frame(minHeight: 44)
             }
         }
         .benahCard()
+        .sheet(item: $listDay) { item in pickersList(item.day) }
+    }
+
+    private func pickersList(_ day: Date) -> some View {
+        let people = pickers(on: day)
+        return NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(people, id: \.self) { id in
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: names.name(id).initials)
+                            Text(names.display(id, me: session.currentUser?.id))
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, Space.s8)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.horizontal, Space.s20)
+            }
+            .benahScreenBackground()
+            .navigationTitle("\(people.count) picked · \(day.lammahShortDay)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { listDay = nil } label: { BenahIconView(.close, size: 18) }
+                        .accessibilityLabel("Close")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     private func isOffered(_ day: Date) -> Bool {

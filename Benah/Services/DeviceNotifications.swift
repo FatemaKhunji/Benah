@@ -34,7 +34,40 @@ enum NotificationPermission {
         guard await center.notificationSettings().authorizationStatus == .notDetermined else {
             return await isAllowed()
         }
-        return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        // The bell may have been counted while the question was on screen.
+        if allowed { await AppIconBadge.refresh() }
+        return allowed
+    }
+}
+
+// MARK: - The number on the app icon
+
+/// The red number on Benah's icon: the same count as the bell inside the app (31 Dec).
+/// It stays there after leaving Benah. A closed app runs no code, so it can't go up until
+/// Benah is opened again.
+@MainActor
+enum AppIconBadge {
+    /// What the bell says now; nil until it has been counted once since Benah opened.
+    private(set) static var number: Int?
+    /// Gives the number to iOS (it does nothing when notifications are off). Tests replace it.
+    static var show: (Int) -> Void = { UNUserNotificationCenter.current().setBadgeCount($0) }
+
+    static func set(_ unread: Int) {
+        guard unread != number else { return }
+        number = unread
+        show(unread)
+    }
+
+    /// Shows it again: notifications were just allowed, or Benah came back on screen.
+    static func refresh() {
+        if let number { show(number) }
+    }
+
+    /// Signed out: the next person on this phone never sees this account's number.
+    static func clear() {
+        number = nil
+        show(0)
     }
 }
 
@@ -199,7 +232,7 @@ final class LocalNotifier {
         waiting = []
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
-        center.setBadgeCount(0)
+        AppIconBadge.clear()
     }
 
     /// Which notifications to announce. Pure, so it can be tested: unread, not announced
@@ -302,14 +335,13 @@ final class LocalNotifier {
     }
 
     private func handle(_ items: [AppNotification], userId: String, isFirstSnapshot: Bool) async {
-        let center = UNUserNotificationCenter.current()
         let unread = items.filter { !$0.isRead }.count
         let seen = Self.seen(for: userId)
         let announce = Self.toAnnounce(items, seen: seen, isFirstSnapshot: isFirstSnapshot)
             .filter { !isMuted($0.groupId ?? "") }   // no alerts from muted groups
         Self.remember(items.map(\.id), for: userId)
-        guard await NotificationPermission.isAllowed() else { return }
-        try? await center.setBadgeCount(unread)
+        AppIconBadge.set(unread)
+        guard await NotificationPermission.isAllowed(), self.userId == userId else { return } // signed out meanwhile
         gather(announce.filter { $0.jamiyaEvent != nil })
         for notification in announce where notification.jamiyaEvent == nil {
             await show(Alert(notification: notification), badge: unread)

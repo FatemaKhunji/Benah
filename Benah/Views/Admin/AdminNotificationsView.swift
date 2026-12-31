@@ -78,6 +78,7 @@ struct AdminNotificationsView: View {
             guard let me = session.currentUser?.id else { return }
             if seenBefore == nil { seenBefore = AdminNoticesSeen.get(me) ?? .distantPast }
             AdminNoticesSeen.markSeen(me)
+            AppIconBadge.set(0)   // the app icon follows the bell at once
         }
         // Opened before the Overview had its reports: opening this page stopped it, so finish
         // loading here.

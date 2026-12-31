@@ -17,7 +17,6 @@
 // Face ID is offered on the log-in screen only (after Sign out), see LogInView.
 
 import SwiftUI
-import UserNotifications
 
 struct RootView: View {
     @Environment(AppSession.self) private var session
@@ -71,9 +70,6 @@ struct RootView: View {
                     // (their tab, their super admin status).
                     AdminRootView()
                         .id(session.userId)
-                        // Admins have no member notifications list, so no number on the app
-                        // icon either (29 Dec, Sarah).
-                        .task { try? await UNUserNotificationCenter.current().setBadgeCount(0) }
                 case .signedIn where session.isNewSignUp && !permissionsAsked:
                     PermissionsView {
                         permissionsAsked = true
@@ -114,12 +110,16 @@ struct RootView: View {
         .onChange(of: session.currentUser, initial: true) { _, user in JamiyaReminders.userChanged(user) }
         // Today's Dynamic Island countdown can only start while the app is on screen.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { UpNextSync.appBecameActive() }
+            if phase == .active {
+                UpNextSync.appBecameActive()
+                AppIconBadge.refresh() // notifications may have been allowed in Settings
+            }
             if phase == .background, lockReady { isLocked = true }
         }
         // Signed out: nothing to lock (logging in is the check).
         .onChange(of: session.state) { _, state in
             if state != .signedIn { isLocked = false }
+            if state == .signedOut { AppIconBadge.clear() }
         }
         // The lock is saved with the account: when the profile loads, lock or unlock to match it.
         .onChange(of: session.currentUser?.id, initial: true) { _, id in

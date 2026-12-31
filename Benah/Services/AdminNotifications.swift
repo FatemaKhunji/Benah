@@ -9,6 +9,8 @@
 //   • everything new in the bell (what another admin resolved, a pause that started or ended,
 //     an announcement that ended), except what's switched off in Profile → Preferences
 //
+// The app icon shows the same number as the bell on the Overview (AppIconBadge).
+//
 // Like the members' banners: only while Benah is running (see DeviceNotifications.swift).
 // Lock-screen safe: no amounts, no member names, and never what a question says.
 
@@ -88,13 +90,18 @@ final class AdminNotifier {
     private let store: DataStore
     private let me: String
     private let superAdmin: Bool
+    /// False once this admin has signed out, so their number never comes back on the icon.
+    private let isSignedIn: @MainActor () -> Bool
     private var reports: [Report] = []
+    /// Until the reports have loaded, the bell's number isn't known.
+    private var hasReports = false
     private var announcements: [Announcement] = []
 
-    init(store: DataStore, me: String, superAdmin: Bool) {
+    init(store: DataStore, me: String, superAdmin: Bool, isSignedIn: @escaping @MainActor () -> Bool) {
         self.store = store
         self.me = me
         self.superAdmin = superAdmin
+        self.isSignedIn = isSignedIn
     }
 
     func run() async {
@@ -108,6 +115,7 @@ final class AdminNotifier {
         do {
             for try await items in store.listen(Report.self, in: FirestorePath.reports) {
                 reports = items
+                hasReports = true
                 await announce()
             }
         } catch {}
@@ -135,6 +143,9 @@ final class AdminNotifier {
         let bell = AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me,
                                          features: FeatureFlags.shared.status, superAdmin: superAdmin)
             .filter { AdminNoticePrefs.wants($0.kind) }
+        if hasReports, isSignedIn(), !Task.isCancelled {
+            AppIconBadge.set(AdminNeedsYou.unseenCount(bell, seenAt: AdminNoticesSeen.get(me)))
+        }
         let fresh = AdminAlert.toAnnounce(AdminAlert.newItems(reports, me: me) + bell, seen: Self.seen(for: me))
         guard !fresh.isEmpty else { return }
         // Remembered before anything waits, so two updates close together never say it twice.

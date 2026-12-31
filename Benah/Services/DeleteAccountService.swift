@@ -5,9 +5,11 @@
 // Steps of `delete(password:)`:
 //   1. sign in again with the password (a fresh sign-in, which Firebase needs for this)
 //   2. check again that nothing is running
-//   3. remove this person's notifications, saved lists and device, their number lookups
+//   3. leave every Jam'iya that hasn't started, so the place and the turn are free again
+//      and the host can add someone else (it can't start without them)
+//   4. remove this person's notifications, saved lists and device, their number lookups
 //      and their profile
-//   4. remove the login, then sign out of the app
+//   5. remove the login, then sign out of the app
 // Payment receipts stay: they are the records of the people who were paid.
 //
 // 📘 Learning note: order matters
@@ -42,13 +44,7 @@ struct DeleteAccountService {
         }
 
         let jamiyas = try await store.list(Jamiya.self, in: FirestorePath.jamiyas, whereArray: "memberIds", contains: uid)
-        for jamiya in jamiyas where jamiya.status != .completed {
-            if jamiya.hostId == uid {
-                reasons.append("You host the Jam'iya \(jamiya.name). Finish it first.")
-            } else if jamiya.status == .active {
-                reasons.append("You are in the Jam'iya \(jamiya.name), which is running.")
-            }
-        }
+        reasons += Self.jamiyaReasons(jamiyas, uid: uid)
 
         let lammahs = try await store.list(Lammah.self, in: FirestorePath.lammahs, whereArray: "participantIds", contains: uid)
         for lammah in lammahs where lammah.hostId == uid && lammah.stage != .completed {
@@ -66,6 +62,38 @@ struct DeleteAccountService {
         return reasons
     }
 
+    static func jamiyaReasons(_ jamiyas: [Jamiya], uid: String) -> [String] {
+        jamiyas.compactMap { jamiya in
+            guard jamiya.status != .completed, jamiya.memberIds.contains(uid) else { return nil }
+            if jamiya.hostId == uid { return "You host the Jam'iya \(jamiya.name). Finish it first." }
+            return jamiya.status == .active ? "You are in the Jam'iya \(jamiya.name), which is running." : nil
+        }
+    }
+
+    /// Takes this person out of every Jam'iya that hasn't started, like Leave does: the place and
+    /// the turn are free and the host is told. Throws if one couldn't be left, or started meanwhile.
+    static func leaveWaitingJamiyas(me: AppUser, store: DataStore) async throws {
+        func mine() async throws -> [Jamiya] {
+            try await store.list(Jamiya.self, in: FirestorePath.jamiyas, whereArray: "memberIds", contains: me.id)
+                .filter { $0.memberIds.contains(me.id) }
+        }
+        let service = JamiyaService(store: store, me: me)
+        for jamiya in try await mine() where jamiya.status == .waiting && jamiya.hostId != me.id {
+            if jamiya.invited.contains(me.id) {
+                try await service.declineInvitation(jamiya.id)
+                continue
+            }
+            // Their open swap requests close too. Not a reason to stop: without them in it, nobody can accept one.
+            let swaps = (try? await store.list(SwapRequest.self, in: FirestorePath.swapRequests(of: jamiya.id))) ?? []
+            for request in swaps where request.fromUserId == me.id && request.status == .pending {
+                try? await service.cancel(request, in: jamiya.id)
+            }
+            try await service.leave(jamiya.id)
+        }
+        // It may have started in that moment (leaving then does nothing): the account stays.
+        if let reason = jamiyaReasons(try await mine(), uid: me.id).first { throw DeleteAccountError.blocked(reason) }
+    }
+
     /// Deletes the account. Throws the sign-in error when the password is wrong.
     func delete(password: String) async throws {
         guard let user = session.currentUser, user.role == .member else { throw DataStoreError.notFound }
@@ -79,7 +107,10 @@ struct DeleteAccountService {
         let reasons = try await blockers()
         if let first = reasons.first { throw DeleteAccountError.blocked(first) }
 
-        // 3. This person's own data. A failure here stops before the login is removed.
+        // 3. Out of the Jam'iyas that haven't started, while the login and the name still exist.
+        try await Self.leaveWaitingJamiyas(me: user, store: store)
+
+        // 4. This person's own data. A failure here stops before the login is removed.
         for note in try await store.list(AppNotification.self, in: FirestorePath.notifications(of: uid)) {
             try await store.delete(at: "\(FirestorePath.notifications(of: uid))/\(note.id)")
         }
@@ -100,7 +131,7 @@ struct DeleteAccountService {
         try? await store.set(DeletedAccount(id: uid, name: user.fullName), at: FirestorePath.deletedAccount(uid))
         try await store.delete(at: FirestorePath.user(uid))
 
-        // 4. The login last, then back to the start of the app.
+        // 5. The login last, then back to the start of the app.
         BenahPIN.remove(for: uid)
         UserDefaults.standard.set(false, forKey: "appLockEnabled")
         try await session.auth.deleteCurrentUser()

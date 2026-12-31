@@ -1,7 +1,8 @@
 // ForgotPINView.swift
 // "Forgot PIN?": the person types their Benah password instead of the PIN. Shown inside the
 // lock screen, the PIN check for App lock, and Change PIN; each decides what happens next.
-// Forgot the password too? They sign out, and get back in with "Forgot your password?".
+// Forgot the password too? "Reset your password" opens on top: a code to their number, then
+// a new password (ResetPasswordFlow). That also proves who they are, so they carry on from here.
 //
 // 📘 Learning note: why the password
 // The PIN can't be read back or sent to anyone (see BenahPIN.swift), so it can only be
@@ -22,7 +23,8 @@ struct ForgotPINView: View {
     @State private var busy = false
     /// Saved, so closing this screen or the app doesn't give new tries.
     @AppStorage("forgotPINWrongTries") private var wrongTries = 0
-    @State private var confirmSignOut = false
+    @State private var resettingPassword = false
+    @State private var passwordWasReset = false
 
     private static let maxTries = 5
     private static let pauseKey = "forgotPINPausedUntil"
@@ -51,7 +53,7 @@ struct ForgotPINView: View {
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
                     .disabled(busy)
-                Button("Forgot your password too?") { confirmSignOut = true }
+                Button("Forgot your password too?") { resettingPassword = true }
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                     .disabled(busy)
@@ -62,11 +64,18 @@ struct ForgotPINView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .alert("Sign out to reset your password?", isPresented: $confirmSignOut) {
-            Button("Sign out", role: .destructive) { Task { await signOut() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("On the log in screen, tap \"Forgot your password?\". Once you're back in, you'll choose a new PIN.")
+        .fullScreenCover(isPresented: $resettingPassword, onDismiss: {
+            // Only once the page has closed, so the next screen doesn't change underneath it.
+            if passwordWasReset { onVerified() }
+        }) {
+            ResetPasswordFlow(phone: session.auth.currentPhoneNumber ?? "") {
+                password = ""
+                problem = nil
+                wrongTries = 0
+                UserDefaults.standard.removeObject(forKey: Self.pauseKey)
+                passwordWasReset = true
+                resettingPassword = false
+            }
         }
     }
 
@@ -114,13 +123,5 @@ struct ForgotPINView: View {
     private func pausedMessage() -> String? {
         guard let until = UserDefaults.standard.object(forKey: Self.pauseKey) as? Date, until > .now else { return nil }
         return "Too many tries. Try again in \(Int(until.timeIntervalSinceNow.rounded(.up))) seconds."
-    }
-
-    /// The PIN is removed only once the account is really signed out, so getting back in
-    /// always needs the full log in.
-    private func signOut() async {
-        guard let uid = session.userId else { return }
-        await session.signOut()
-        if session.userId == nil { BenahPIN.remove(for: uid) }
     }
 }

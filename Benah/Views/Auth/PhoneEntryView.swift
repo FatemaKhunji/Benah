@@ -8,13 +8,16 @@ import SwiftUI
 
 struct PhoneEntryView: View {
     let onNext: (AuthRoute) -> Void
+    /// The number can't be edited: a signed-in person resets the password of their own account only.
+    private let fixedNumber: Bool
 
     @State private var model: PhoneEntryViewModel
     @FocusState private var isFocused: Bool
 
     init(purpose: CodePurpose, prefill: String? = nil, auth: AuthService, store: DataStore? = nil,
-         onNext: @escaping (AuthRoute) -> Void) {
+         fixedNumber: Bool = false, onNext: @escaping (AuthRoute) -> Void) {
         self.onNext = onNext
+        self.fixedNumber = fixedNumber
         _model = State(initialValue: PhoneEntryViewModel(purpose: purpose, prefill: prefill,
                                                          auth: auth, store: store))
     }
@@ -40,6 +43,7 @@ struct PhoneEntryView: View {
                         .keyboardType(.phonePad)
                         .textContentType(.telephoneNumber)
                         .focused($isFocused)
+                        .disabled(fixedNumber)
                         .accessibilityLabel("Mobile number")
                 }
             }
@@ -51,7 +55,7 @@ struct PhoneEntryView: View {
             .buttonStyle(.benah(.primary))
             .disabled(model.isSending)
         })
-        .onAppear { isFocused = true }
+        .onAppear { isFocused = !fixedNumber }
     }
 
 

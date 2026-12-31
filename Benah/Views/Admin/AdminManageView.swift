@@ -55,19 +55,11 @@ struct AdminManageView: View {
             }
             announcementsSection
             groupsSection
-            // Other admins have their own actions in Profile.
-            if isSuperAdmin {
-                Section {
-                    NavigationLink { AdminActionLogView() } label: {
-                        ProfileRow(icon: .clock, title: "Action log",
-                                   subtitle: "Every admin action: who, what, when")
-                    }
-                }
-            }
             // Last on the page on purpose: it's the last thing to reach for.
             features
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()
@@ -128,7 +120,7 @@ struct AdminManageView: View {
         }
     }
 
-    // MARK: Groups
+    // MARK: Groups and action log
 
     /// Every group, to put one Under review or close it; the super admin can also delete a fake one (people are in Accounts,
     /// reports in Reports, so they aren't repeated here).
@@ -138,6 +130,13 @@ struct AdminManageView: View {
                 ProfileRow(icon: .users, title: "Groups",
                            subtitle: isSuperAdmin ? "Review, close or delete a group"
                                                   : "Review or close a group")
+            }
+            // In the same card. Other admins have their own actions in Profile.
+            if isSuperAdmin {
+                NavigationLink { AdminActionLogView() } label: {
+                    ProfileRow(icon: .clock, title: "Action log",
+                               subtitle: "Every admin action: who, what, when")
+                }
             }
         }
     }
@@ -222,9 +221,9 @@ struct AdminManageView: View {
                 AdminSkeletonRows(count: 1, style: .log)
             } else if active.isEmpty {
                 HStack(spacing: Space.s12) {
-                    announcementIcon(.bell, color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                    announcementIcon
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(announcementsLoad == .failed ? "Couldn't load announcements" : "Nothing showing now")
+                        Text(announcementsLoad == .failed ? "Couldn't load announcements" : "No announcement showing")
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
                         if announcementsLoad != .failed {
@@ -242,6 +241,8 @@ struct AdminManageView: View {
             // A small button beside the title, not a big one under the card.
             HStack {
                 Text("Announcements")
+                    .benahFont(.title2)
+                    .foregroundStyle(Color.benah.textPrimary)
                 Spacer()
                 Button { showCompose = true } label: {
                     Label("New", systemImage: "plus")
@@ -259,13 +260,11 @@ struct AdminManageView: View {
         }
     }
 
-    /// One that's showing: its icon (amber when Important), the words, End and the Important switch.
+    /// One that's showing: the words, End and the Important switch.
     private func announcementRow(_ item: Announcement) -> some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .top, spacing: Space.s12) {
-                announcementIcon(item.isImportant ? .alert : .bell,
-                                 color: item.isImportant ? Color.benah.warning : Color.benah.brandNavy,
-                                 tint: item.isImportant ? Color.benah.warningTint : Color.benah.brandNavyTint)
+                announcementIcon
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
                         .benahFont(.bodyMStrong)
@@ -301,11 +300,13 @@ struct AdminManageView: View {
         .padding(.vertical, Space.s4)
     }
 
-    private func announcementIcon(_ icon: BenahIcon, color: Color, tint: Color) -> some View {
-        BenahIconView(icon, size: 18)
-            .foregroundStyle(color)
+    /// The amber megaphone, like announcements in the action log.
+    private var announcementIcon: some View {
+        Image(systemName: "megaphone")
+            .foregroundStyle(Color.benah.warning)
             .frame(width: 36, height: 36)
-            .background(tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(Color.benah.warningTint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     // MARK: Actions

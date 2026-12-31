@@ -851,7 +851,7 @@ struct AdminActionLogView: View {
             } footer: {
                 Text(isSuperAdmin
                      ? "Lines can't be changed or deleted, not even by an admin."
-                     : "Lines can't be changed or deleted. Only the super admin sees every admin's actions.")
+                     : "Only you and the super admin can see these. Lines can't be changed or deleted.")
             }
         }
         .listStyle(.insetGrouped)

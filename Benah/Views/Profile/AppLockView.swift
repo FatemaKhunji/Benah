@@ -22,7 +22,8 @@ struct AppLockView: View {
     @State private var showPad = false
     @State private var counting = false
 
-    private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
+    /// Never for an admin: they have no Benah PIN, also if one was made before (31 Dec).
+    private var hasPIN: Bool { !session.isAdmin && BenahPIN.hasPIN(for: userId) }
 
     private var status: String {
         if failed { return "Couldn't unlock. Try again." }

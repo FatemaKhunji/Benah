@@ -35,9 +35,13 @@ struct RootView: View {
     /// Set once the person has made a PIN on this phone (or turned the lock off).
     @State private var pinGateDone = false
 
-    private var lockReady: Bool { appLockEnabled && BenahPIN.hasPIN(for: session.userId ?? "") }
+    /// Members open the lock with their Benah PIN. Admins have no PIN (31 Dec): theirs opens with
+    /// Face ID or the phone's passcode, so it needs a phone that has one.
+    private var lockReady: Bool {
+        appLockEnabled && (session.isAdmin ? BiometricService.canLock : BenahPIN.hasPIN(for: session.userId ?? ""))
+    }
     private var needsPINHere: Bool {
-        appLockEnabled && !pinGateDone && !BenahPIN.hasPIN(for: session.userId ?? "")
+        appLockEnabled && !session.isAdmin && !pinGateDone && !BenahPIN.hasPIN(for: session.userId ?? "")
     }
 
     /// The account the widget shows, or nil when nobody is signed in.
@@ -123,7 +127,9 @@ struct RootView: View {
         }
         // The lock is saved with the account: when the profile loads, lock or unlock to match it.
         .onChange(of: session.currentUser?.id, initial: true) { _, id in
-            guard id != nil else { return }
+            guard let id else { return }
+            // A PIN an admin made before admins stopped having one.
+            if session.isAdmin { BenahPIN.remove(for: id) }
             UserDefaults.standard.set(appLockEnabled, forKey: "appLockEnabled")
             pinGateDone = false
             isLocked = lockReady

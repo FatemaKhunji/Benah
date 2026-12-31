@@ -177,14 +177,8 @@ final class HomeViewModel {
         (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) && !$0.invitedIds.contains(session.userId ?? "") }
     }
 
-    /// The next three dates, soonest first.
+    /// Every date ahead, soonest first. Home shows the ones in the chosen range.
     var comingUp: [HomeComingUp] {
-        guard let uid = session.userId else { return [] }
-        return HomeComingUp.next(jamiyas: jamiyas ?? [], lammahs: lammahs ?? [], me: uid)
-    }
-
-    /// Every date ahead, for the "See all" page.
-    var allComingUp: [HomeComingUp] {
         guard let uid = session.userId else { return [] }
         return HomeComingUp.all(jamiyas: jamiyas ?? [], lammahs: lammahs ?? [], me: uid)
     }

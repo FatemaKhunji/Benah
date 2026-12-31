@@ -221,7 +221,30 @@ struct ActivityCard: View {
     }
 }
 
-// MARK: - Coming up row
+// MARK: - Coming up
+
+/// "Next 14 days ⌄" beside the title: where the other sections have "See all".
+struct ComingUpRangeMenu: View {
+    @Binding var selection: ComingUpRange
+
+    var body: some View {
+        Menu {
+            Picker("Show", selection: $selection) {
+                ForEach(ComingUpRange.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            HStack(spacing: Space.s4) {
+                Text(selection.rawValue).benahFont(.labelM)
+                Image(systemName: "chevron.down").font(.caption2.bold())
+            }
+            .foregroundStyle(Color.benah.brandNavy)
+            .fixedSize()
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Dates to show")
+        .accessibilityValue(selection.rawValue)
+    }
+}
 
 struct ComingUpRow: View {
     let item: HomeComingUp

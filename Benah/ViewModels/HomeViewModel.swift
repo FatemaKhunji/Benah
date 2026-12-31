@@ -2,13 +2,13 @@
 // Task H1 – Home screen (Fatima Alrafaei).
 //
 // The Home screen is a summary of everything the signed-in user is part of:
-//   • "Your activities": one tile per module with a count (2 in progress, 1 planning, 2 open)
-//   • "Your Groups":     the user's saved groups from users/{uid}/savedGroups
-//   • "In progress":     one row per Jam'iya / Lammah / Qattah that is still running
+//   • "Your Lists":  the user's saved groups from users/{uid}/savedGroups
+//   • "Activity":    one card per Jam'iya / Lammah / Qattah that is still running, most urgent first
+//   • "Coming up":   the next dates from all of them (HomeComingUp.swift)
 //   • the bell:          how many notifications are unread
 //
 // Everything comes from the signed-in user's real data. Right after sign-up there is
-// none, so the tiles say "Start new" and the Your Groups / In progress sections stay hidden.
+// none, so Home says so and offers "Start something new".
 //
 // 📘 Learning note: how the screen stays live
 // `start()` opens five Firestore listeners at the same time with `async let`.
@@ -177,17 +177,16 @@ final class HomeViewModel {
         (qattahs ?? []).filter { !$0.isFinished && ($0.status == .open || $0.status == .voting) && !$0.invitedIds.contains(session.userId ?? "") }
     }
 
-    /// The small grey line under each module tile: a count, or "Start new" when there is none.
-    func tileSubtitle(for module: Module) -> String {
-        switch module {
-        // One word for all three tiles.
-        case .jamiya:
-            runningJamiyas.isEmpty ? "Start new" : "\(runningJamiyas.count) active"
-        case .lammah:
-            runningLammahs.isEmpty ? "Start new" : "\(runningLammahs.count) active"
-        case .qattah:
-            openQattahs.isEmpty ? "Start new" : "\(openQattahs.count) active"
-        }
+    /// The next three dates, soonest first.
+    var comingUp: [HomeComingUp] {
+        guard let uid = session.userId else { return [] }
+        return HomeComingUp.next(jamiyas: jamiyas ?? [], lammahs: lammahs ?? [], me: uid)
+    }
+
+    /// Every date ahead, for the "See all" page.
+    var allComingUp: [HomeComingUp] {
+        guard let uid = session.userId else { return [] }
+        return HomeComingUp.all(jamiyas: jamiyas ?? [], lammahs: lammahs ?? [], me: uid)
     }
 
     /// Every running group, newest first, turned into a row.
@@ -219,7 +218,7 @@ final class HomeViewModel {
         return (jamiyaRows + lammahRows + qattahRows).sorted { $0.createdAt > $1.createdAt }
     }
 
-    /// "Needs you": Jam'iya money first, so it's never past the 3 rows Home shows, then invitations,
+    /// "Needs you": Jam'iya money first, so it's on the first cards, then invitations,
     /// then groups waiting for me to do something (pay, vote, share my days).
     var needsYou: [HomeActivity] {
         let finished = Self.finishedNeedingMe(jamiyas ?? [], me: session.userId)
@@ -241,7 +240,7 @@ final class HomeViewModel {
     /// "In progress": everything else that's running.
     var activities: [HomeActivity] { allActivities.filter { !$0.needsAction } }
 
-    /// Every running group (Needs you first), for the "See all" screen.
+    /// Every running group, what needs me first: the Activity cards.
     var allRunning: [HomeActivity] { needsYou + activities }
 
     /// Finished groups, newest first (only on the "See all" screen).

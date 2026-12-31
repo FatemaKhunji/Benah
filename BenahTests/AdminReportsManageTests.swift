@@ -321,11 +321,48 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(PauseLength.choices(superAdmin: true), [.hour, .day, .untilEnded])
     }
 
-    func testManyReportsInAnHourAskToLookNeverPause() {
-        let five = (0..<5).map { report("s\($0)", hoursAgo: 0.1) }
-        let todos = AdminNeedsYou.todos(reports: five, announcements: [], me: "sarah", now: base)
-        XCTAssertEqual(todos.first?.kind, .spike)
-        XCTAssertTrue(todos.first?.detail.contains("consider looking") ?? false)
+    /// A report sent a few minutes ago, by its own member, in its own group.
+    private func recent(_ i: Int, group: String? = nil, from: String? = nil, about: String? = nil) -> Report {
+        var r = report("s\(i)", hoursAgo: 0.1 + Double(i) / 100)
+        r.reporterId = from ?? "r\(i)"; r.reporterName = from ?? "Member \(i)"
+        r.groupId = group ?? "g\(i)"; r.groupName = group ?? "Group \(i)"
+        r.aboutUserId = about; r.aboutName = about
+        return r
+    }
+
+    func testManyReportsInAnHourOpenTheirOwnPage() {
+        let seven = (0..<7).map { recent($0, group: $0 < 5 ? "Family circle" : "Work") }
+        let todo = AdminNeedsYou.todos(reports: seven, announcements: [], me: "sarah", now: base).first
+        XCTAssertEqual(todo?.kind, .spike)
+        XCTAssertEqual(todo?.detail, "5 of 7 about Family circle · 7 not taken yet")
+        XCTAssertEqual(todo?.goal, .spike(.jamiya, since: seven[6].createdAt), "From the oldest one it counted")
+    }
+
+    func testTheSpikeGoesAwayOnceEveryReportIsTaken() {
+        var five = (0..<5).map { recent($0) }
+        for i in 0..<4 { five[i].handlerId = "fatima" }
+        XCTAssertEqual(AdminReportSpike.current(.jamiya, in: five, now: base)?.waiting.count, 1)
+        five[4].status = .resolved
+        XCTAssertNil(AdminReportSpike.current(.jamiya, in: five, now: base))
+        XCTAssertNil(AdminReportSpike.current(.jamiya, in: (0..<4).map { recent($0) }, now: base), "4 isn't many")
+    }
+
+    func testASpikeSaysWhatTheReportsHaveInCommon() {
+        func pattern(_ reports: [Report]) -> AdminReportSpike.Pattern {
+            AdminReportSpike(.jamiya, in: reports, since: base.addingTimeInterval(-3600)).pattern
+        }
+        XCTAssertEqual(pattern((0..<5).map { recent($0) }), .spread)
+        XCTAssertEqual(pattern((0..<5).map { recent($0, group: "Work", from: "Maryam") }), .oneSender("Maryam", count: 5),
+                       "One member sending many isn't the group's fault")
+        XCTAssertEqual(pattern((0..<5).map { recent($0, about: $0 < 3 ? "Ali" : nil) }), .onePerson("Ali", count: 3))
+        XCTAssertEqual(pattern((0..<6).map { recent($0, group: $0 < 3 ? "A" : "B") }), .spread, "Half isn't most")
+    }
+
+    func testASpikeListsTheMostReportedGroupFirst() {
+        let spike = AdminReportSpike(.jamiya, in: (0..<5).map { recent($0, group: $0 == 0 ? "A" : "B") },
+                                     since: base.addingTimeInterval(-3600))
+        XCTAssertEqual(spike.groups.map(\.name), ["B", "A"])
+        XCTAssertEqual(spike.groups.map(\.reports.count), [4, 1])
     }
 
     func testNeedsYouWatchesAfterAPauseEnds() {

@@ -1,6 +1,7 @@
 // PaymentDecision.swift
 // The admin's answer about a reported payment, the same in Jam'iya and Qattah (31 Dec, Sarah):
-// a question with two clear buttons, "Received" and "Didn't receive", then what was decided.
+// a question with two clear buttons, "Received" and "Didn't receive". The answer closes the report,
+// unless the admin also wants to warn someone.
 // (ReportedPaymentSection and ReportedQattahPaymentSection decide when it's shown.)
 
 import SwiftUI
@@ -19,7 +20,8 @@ struct PaymentDecisionButtons: View {
     let isWorking: Bool
     /// Why the last try wasn't saved.
     let problem: String?
-    let decide: (Bool) -> Void
+    /// Received or not, and whether a warning comes next (then the report stays open for it).
+    let decide: (_ received: Bool, _ warns: Bool) -> Void
 
     @State private var asksReceived = false
     @State private var asksRefused = false
@@ -63,18 +65,22 @@ struct PaymentDecisionButtons: View {
         }
         .padding(.vertical, Space.s8)
         .alert("Mark it as received?", isPresented: $asksReceived) {
-            Button("Received") { decide(true) }
+            Button("Received") { decide(true, false) }
+            Button("Received, and send a warning") { decide(true, true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The payment will count as paid. Both of them are told. You can't undo this.")
+            Text("The payment will count as paid. Both of them are told, and this report closes unless you send a warning too. You can't undo this.")
         }
         .background {
             // On its own view: one view shows only one alert.
             Color.clear.alert(undoesPaid ? "Change to not paid?" : "Mark it as not received?", isPresented: $asksRefused) {
-                Button(undoesPaid ? "Not paid" : "Didn't receive", role: .destructive) { decide(false) }
+                Button(undoesPaid ? "Not paid" : "Didn't receive", role: .destructive) { decide(false, false) }
+                if !undoesPaid {
+                    Button("Didn't receive, and send a warning", role: .destructive) { decide(false, true) }
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("\(refuseMessage) Both of them are told. You can't undo this.")
+                Text("\(refuseMessage) Both of them are told, and this report closes\(undoesPaid ? "" : " unless you send a warning too"). You can't undo this.")
             }
         }
     }

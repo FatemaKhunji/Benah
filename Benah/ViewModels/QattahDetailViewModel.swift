@@ -220,27 +220,11 @@ final class QattahDetailViewModel {
 
     // MARK: Marked as paid by mistake (once Undo is over)
 
-    /// Host: someone counts as paid, so I can report that it was a mistake. Not while Undo is
+    /// Host: someone counts as paid, so I can open their payment and report a mistake. Not while Undo is
     /// still offered: its receipt isn't saved yet.
     func canReportPaid(_ userId: String) -> Bool {
         guard let qattah, isHost, userId != uid, lastMarked?.userId != userId else { return false }
         return (qattah.paid[userId] ?? .zero) > .zero
-    }
-
-    /// Their payments I confirmed or marked as paid, newest first. An admin's decision is final, so
-    /// those aren't in it. nil (with an error message) when there's nothing to report.
-    func paidReceipts(of userId: String) async -> [PaymentRecord]? {
-        do {
-            let found = try await receipts(of: userId).filter { canReport($0) }
-            if found.isEmpty {
-                errorMessage = "There's no payment here you can report. You can still use Report a problem in the menu at the top."
-                return nil
-            }
-            return found
-        } catch {
-            errorMessage = "Couldn't load their payments. Check your connection and try again."
-            return nil
-        }
     }
 
     /// Everything I got from them here, newest first.

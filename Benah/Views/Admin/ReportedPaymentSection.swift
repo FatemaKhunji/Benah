@@ -11,6 +11,8 @@ import SwiftUI
 struct ReportedPaymentSection: View {
     let report: Report
     @Binding var group: AdminGroup?
+    /// The decision is saved: (received, a warning comes next).
+    let onDecided: @MainActor (Bool, Bool) async -> Void
 
     @Environment(AppSession.self) private var session
     @State private var proof: JamiyaPaymentProof?
@@ -145,7 +147,7 @@ struct ReportedPaymentSection: View {
                 hint: Self.hint(payment, receiver),
                 canReceive: canReceive, canRefuse: canRefuse, undoesPaid: undoesPaid,
                 refuseMessage: undoesPaid ? "\(payer) will have to pay and record it again." : "\(payer) will be asked to check it and record it again.",
-                isWorking: isWorking, problem: problem) { received in Task { await decide(received) } }
+                isWorking: isWorking, problem: problem) { received, warns in Task { await decide(received, warns: warns) } }
         } else if jamiya.decidedByBenah(payment) {
             PaymentDecisionResult(received: payment.status == .confirmed, isOpen: report.status == .open)
         } else if report.status == .open {
@@ -199,13 +201,16 @@ struct ReportedPaymentSection: View {
         }
     }
 
-    private func decide(_ received: Bool) async {
+    private func decide(_ received: Bool, warns: Bool) async {
         guard !isWorking, let service = session.adminService else { return }
         isWorking = true
         problem = nil
         defer { isWorking = false }
         do {
-            group = AdminGroup(source: .jamiya(try await service.decide(report, received: received)))
+            let saved = AdminGroup(source: .jamiya(try await service.decide(report, received: received)))
+            // Closes the report, or opens the warning. Then the payment shows its new answer.
+            await onDecided(received, warns)
+            group = saved
         } catch {
             problem = PaymentDecisionButtons.problemText(error)
             if let latest = await service.group(for: report) { group = latest }

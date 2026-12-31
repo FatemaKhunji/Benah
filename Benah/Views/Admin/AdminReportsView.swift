@@ -251,7 +251,7 @@ struct AdminReportRow: View {
                         .lineLimit(1)
                 }
                 if let outcome = report.outcome, report.status == .resolved {
-                    Text((report.isAsk ? "Answered" : outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
+                    Text((report.isAsk ? "Answered" : report.outcomeTitle ?? outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.brandNavy)
                 } else if let handler = report.handlerName {

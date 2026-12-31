@@ -109,6 +109,21 @@ enum ReportReason {
     }
 }
 
+extension ReportReason {
+    /// The admin's note on a report that a payment decision closed.
+    static func decision(received: Bool) -> String { received ? "Payment decided: received" : "Payment decided: not received" }
+}
+
+extension Report {
+    /// Closed by deciding its payment, with nothing else to do.
+    var paymentDecision: String? {
+        guard outcome == .noAction, paymentId != nil else { return nil }
+        return [true, false].map(ReportReason.decision).first { $0 == adminNote }
+    }
+    /// How it was resolved, for admins.
+    var outcomeTitle: String? { paymentDecision ?? outcome?.title }
+}
+
 /// My own reports about one group: what can still be sent (31 Dec, Sarah).
 extension Array where Element == Report {
     /// Still open and sent from the group's menu. A payment's reports have their own limit.

@@ -53,9 +53,11 @@ struct ReportProblemView: View {
         mine.contains { $0.status == .open && $0.paymentId == nil && $0.aboutUserId == nil }
     }
     /// Open reports first, then the newest done ones (3 rows at least).
+    /// From a payment, only the reports about it: older ones about other things pushed the reasons down.
     private var shownReports: [Report] {
-        let open = mine.filter { $0.status == .open }
-        let done = mine.filter { $0.status != .open }
+        let listed = fromPayment ? mine.filter { $0.paymentId == paymentId } : mine
+        let open = listed.filter { $0.status == .open }
+        let done = listed.filter { $0.status != .open }
         return open + done.prefix(max(0, 3 - open.count))
     }
 
@@ -123,7 +125,7 @@ struct ReportProblemView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if !mine.isEmpty {
+                if !shownReports.isEmpty {
                     Section {
                         ForEach(shownReports) { ReportProgressRow(report: $0) }
                     } header: {

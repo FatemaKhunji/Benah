@@ -99,6 +99,35 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertThrowsError(try AdminService.taking(&done, by: "sarah", name: "Sarah"))
     }
 
+    /// 31 Dec, Sarah: deciding a payment closes its report, and it says what was decided.
+    func testAReportClosedByAPaymentDecisionSaysTheDecision() {
+        var r = Report(id: "p1_bob", reporterId: "bob", reporterName: "Bob", module: .qattah, groupId: "q", paymentId: "p1",
+                       reason: ReportReason.markedByMistake)
+        XCTAssertNil(r.outcomeTitle, "still open")
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: ReportReason.decision(received: false), at: .now, by: "a", name: "A")
+        XCTAssertEqual(r.status, .resolved)
+        XCTAssertEqual(r.outcomeTitle, "Payment decided: not received")
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: "Sorted out", at: .now, by: "a", name: "A")
+        XCTAssertNil(r.paymentDecision)
+        XCTAssertEqual(r.outcomeTitle, Report.Outcome.noAction.title)
+        AdminService.resolving(&r, outcome: .warning, person: nil, note: ReportReason.decision(received: true), at: .now, by: "a", name: "A")
+        XCTAssertEqual(r.outcomeTitle, Report.Outcome.warning.title)
+    }
+
+    /// Only whoever got the money, on a payment that counts as paid.
+    func testMarkedByMistakeIsOnlyForAPaidPaymentsReceiver() {
+        let mistake = ReportReason.markedByMistake
+        for hasMoney in [true, false] {
+            XCTAssertFalse(ReportReason.groupReasons(hasMoney: hasMoney).contains(mistake))
+            for byHost in [true, false] { XCTAssertFalse(ReportReason.personReasons(hasMoney: hasMoney, byHost: byHost).contains(mistake)) }
+        }
+        for status in [QattahPayment.Status.sent, .rejected] {
+            XCTAssertFalse(ReportReason.forQattahPayment(status, byHost: true).contains(mistake))
+        }
+        XCTAssertTrue(ReportReason.forQattahPayment(.confirmed, byHost: true).contains(mistake))
+        XCTAssertFalse(ReportReason.forQattahPayment(.confirmed, byHost: false).contains(mistake))
+    }
+
     func testResolvingSavesWhoResolvedIt() {
         var r = report("a")
         AdminService.resolving(&r, outcome: .noAction, person: nil, note: nil, at: base, by: "sarah", name: "Sarah A")

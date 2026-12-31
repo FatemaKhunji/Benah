@@ -421,7 +421,8 @@ final class AdminService {
         // Fewer repeated notifications, and no reason to send the same report again.
         await log(report.isAppeal ? .decideAppeal : .resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
-                  note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
+                  note: outcome == .noAction && [true, false].map(ReportReason.decision).contains(cleanNote ?? "")
+                    ? cleanNote : [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
     
     /// Only the admin who took it acts on it (checked on the newest copy, before anything happens).
@@ -438,7 +439,7 @@ final class AdminService {
     // MARK: - A reported Jam'iya payment
 
     /// Answers a payment its receiver didn't, or changes a wrong answer (see Jamiya.canMark), from the
-    /// report about it. The report stays open.
+    /// report about it. The page then closes the report.
     /// Returns the Jam'iya as saved.
     func decide(_ report: Report, received: Bool, now: Date = .now) async throws -> Jamiya {
         guard report.module == .jamiya, let jamiyaId = report.groupId, let paymentId = report.paymentId else {

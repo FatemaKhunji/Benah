@@ -298,8 +298,17 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// What putting it under review does, in one line.
     var reviewEffect: String {
         // No payments in a Lammah, or in a Jam'iya that hasn't started: then they aren't mentioned.
-        takesNewPeople ? "Nobody new can join while you look at it. Members see a banner\(hasMoney ? "; payments carry on" : "")."
+        takesNewPeople ? "Nobody new can join\(hostCanDelete ? ", and the host can't delete it," : "") while you look at it. Members see a banner\(hasMoney ? "; payments carry on" : "")."
             : "Members see a banner while you look at it.\(hasMoney ? " Payments and turns carry on." : "")"
+    }
+
+    /// The app gives the host a Delete: a Jam'iya until it starts, a Lammah always, never a Qattah.
+    private var hostCanDelete: Bool {
+        switch source {
+        case .jamiya(let j): j.status == .waiting
+        case .lammah: true
+        case .qattah: false
+        }
     }
 
     /// One plain sentence above the actions, only when something can't be done:
@@ -836,16 +845,24 @@ struct ReportHold: Codable, Identifiable, Hashable, Sendable {
 /// A group with an open report (30 Dec, Sarah): its host can't delete it until Benah's team
 /// is done, so a fake group can't be deleted to hide it. Id = the group's id. It names one of
 /// the open reports (never who sent it); admins remove it when the last one is closed.
+/// "Put under review" saves one too, without a report, kept until the review ends (31 Dec).
 struct GroupHold: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var reportId: String
     var createdAt: Date = .now
+
+    /// In `reportId` when it's held by a review and nobody reported it.
+    static let review = "review"
 
     static let message = "This group can't be deleted right now. Benah's team is looking at something in it. You can delete it once that's done."
 
     /// Before a host deletes a group. If it can't be read, the delete goes on and the rules decide.
     static func ensureCanDelete(_ groupId: String, store: DataStore) async throws {
         if (try? await store.get(GroupHold.self, at: FirestorePath.groupHold(groupId))) != nil {
+            throw GroupHoldError.held
+        }
+        // A review that started before reviews saved a hold.
+        if (try? await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId))) != nil {
             throw GroupHoldError.held
         }
     }

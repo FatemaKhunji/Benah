@@ -259,7 +259,10 @@ final class AdminService {
             if let code = q.joinCode { try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(code))) }
         }
         await log(.deleteGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
+        // Its review ends with it, so that doesn't keep a hold on a group that's gone.
+        try? await store.delete(at: FirestorePath.groupReview(group.id))
         await closeReports(about: group, keeping: keptReportId)
+        await updateGroupHold(group.id)
     }
 
     /// A group with an open report: only the admin who took that report changes it (31 Dec, Sarah).
@@ -718,14 +721,27 @@ final class AdminService {
     /// The report is closed, so the person it was about can delete their account again.
     func releaseHold(_ reportId: String, groupId: String? = nil) async {
         try? await store.delete(at: FirestorePath.reportHold(reportId))
-        // The group's hold: kept while another report about it is still open (30 Dec, Sarah).
         guard let groupId, !groupId.isEmpty else { return }
+        await updateGroupHold(groupId, closed: reportId)
+    }
+
+    /// The group's hold: kept while another report about it is still open (30 Dec, Sarah) or
+    /// while it's under review (31 Dec), then removed so its host can delete it again.
+    private func updateGroupHold(_ groupId: String, closed reportId: String? = nil) async {
         let reports = (try? await store.list(Report.self, in: FirestorePath.reports,
                                              whereField: "groupId", equals: groupId)) ?? []
         if let next = reports.first(where: { $0.status == .open && $0.id != reportId && !$0.isAsk && !$0.isAppeal }) {
             try? await store.set(GroupHold(id: groupId, reportId: next.id), at: FirestorePath.groupHold(groupId))
-        } else {
-            try? await store.delete(at: FirestorePath.groupHold(groupId))
+            return
+        }
+        do {
+            if try await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId)) != nil {
+                try await store.set(GroupHold(id: groupId, reportId: GroupHold.review), at: FirestorePath.groupHold(groupId))
+            } else {
+                try await store.delete(at: FirestorePath.groupHold(groupId))
+            }
+        } catch {
+            // Couldn't check the review: the hold stays as it is.
         }
     }
 
@@ -980,12 +996,20 @@ final class AdminService {
 
     /// A group with a problem: nobody new can join while an admin looks at it. The
     /// members are told, and see a banner in the group. Payments carry on.
+    /// Its host can't delete it either, until the review ends (31 Dec).
     /// Only while someone new could get in: otherwise there's nothing to stop.
     func startReview(of group: AdminGroup) async throws {
         _ = try await reportToChange(group)
         guard group.takesNewPeople else { throw AdminError.blocked(Self.reviewNotNeeded) }
-        try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
-                            at: FirestorePath.groupReview(group.id))
+        // The hold first: a review never starts without it.
+        try await store.set(GroupHold(id: group.id, reportId: GroupHold.review), at: FirestorePath.groupHold(group.id))
+        do {
+            try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
+                                at: FirestorePath.groupReview(group.id))
+        } catch {
+            await updateGroupHold(group.id)   // no review, so no hold (unless it's reported)
+            throw error
+        }
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is under review",
                                       body: "A Benah administrator is looking at this group."
@@ -1000,6 +1024,7 @@ final class AdminService {
     func endReview(of group: AdminGroup) async throws {
         _ = try await reportToChange(group)
         try await store.delete(at: FirestorePath.groupReview(group.id))
+        await updateGroupHold(group.id)
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is back to normal",
                                       body: "The Benah team finished looking at this group."

@@ -65,6 +65,12 @@ service cloud.firestore {
     // A group with an open report can't be deleted by its host (groupHolds, 30 Dec, Sarah).
     function notHeld(groupId) { return !exists(/databases/$(database)/documents/groupHolds/$(groupId)); }
     // The reminder stamp for this member is written in the same batch, at this moment.
+    // Under review (groupReviews): an admin is looking at the group, so nobody new gets in.
+    function notUnderReview(groupId) { return !exists(/databases/$(database)/documents/groupReviews/$(groupId)); }
+    // Nobody is in the list who wasn't before (removing people is fine).
+    function addsNobody(field) {
+      return request.resource.data.get(field, []).toSet().difference(resource.data.get(field, []).toSet()).size() == 0;
+    }
     function reminderStampedNow(jamiyaId, memberId) {
       return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/inviteReminders/$(memberId))
         .data.lastSentAt == request.time;
@@ -266,7 +272,8 @@ service cloud.firestore {
         return isHost() && unchanged('hostId') && unchanged('joinCode') && uniqueTurns()
           && !changed().hasAny(['payments', 'paymentEdited', 'rulesAccepted'])
           && (old().status == 'waiting' || old().get('ledgerStart', null) == null
-              || changed().hasOnly(['name', 'description', 'startDate']));
+              || changed().hasOnly(['name', 'description', 'startDate']))
+          && (addsNobody('memberIds') || notUnderReview(jamiyaId));
       }
 
       // Accepting the rules is saved with joining, only for yourself.
@@ -282,7 +289,8 @@ service cloud.firestore {
           && old().memberIds.size() < old().memberCount
           && changed().hasOnly(['memberIds', 'rulesAccepted']) && acceptsOwnRules()
           && data().memberIds.toSet().difference(old().memberIds.toSet()) == [uid()].toSet()
-          && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
+          && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0
+          && notUnderReview(jamiyaId);
       }
 
       // Any member who has joined adds people before the start, while there are places. They're
@@ -297,14 +305,15 @@ service cloud.firestore {
           && now.size() > was.size() && now.size() <= old().memberCount
           && now.toSet().size() == now.size() && now.hasAll(was)
           && data().invitedIds.toSet().size() == data().invitedIds.size() && data().invitedIds.hasAll(wasInvited)
-          && data().invitedIds.toSet().difference(wasInvited.toSet()) == now.toSet().difference(was.toSet());
+          && data().invitedIds.toSet().difference(wasInvited.toSet()) == now.toSet().difference(was.toSet())
+          && notUnderReview(jamiyaId);
       }
 
       // Invited member accepts: removes only themselves from invitedIds. A restricted
       // account can't (it would be joining a new group); declining still works.
       function acceptsInvitation() {
         return isMember() && notLimited() && !paused('jamiya') && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
-          && removesOnlyMe('invitedIds');
+          && removesOnlyMe('invitedIds') && notUnderReview(jamiyaId);
       }
 
       // Decline an invitation or leave before the start: remove only yourself (and your turn).
@@ -612,7 +621,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
           && request.resource.data.participantIds.toSet().difference(resource.data.participantIds.toSet()) == [uid()].toSet()
           && resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet()).size() == 0
-          && request.resource.data.participantIds.size() <= 51;
+          && request.resource.data.participantIds.size() <= 51
+          && notUnderReview(lammahId);
       }
       // Create (L2): the host is me; everyone else in it is only invited (they accept or
       // decline themselves); nobody has voted yet; the only availability is mine; a
@@ -634,7 +644,8 @@ service cloud.firestore {
         && ((request.resource.data.approach in ['dateFirst', 'placeFirst']
               && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
+      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah')))
+                                       && ((!acceptsLammahInvite() && addsNobody('participantIds')) || notUnderReview(lammahId)))
                                       || isAdmin() || joinsLammahWithCode());
       allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId)) || isAdmin());
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
@@ -677,13 +688,14 @@ service cloud.firestore {
       return q.status == 'open' && q.get('joinCode', null) != null && supportsCode(q);
     }
     // Only my own id is added: nobody's items, shares or payments change.
-    function joinsQattahWithCode() {
+    function joinsQattahWithCode(qattahId) {
       let before = resource.data.participantIds;
       let after = request.resource.data.participantIds;
       return notLimited() && !paused('qattah') && openToCode(resource.data)
         && changed().hasOnly(['participantIds']) && after is list
         && !(uid() in before) && uid() in after
-        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before);
+        && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before)
+        && notUnderReview(qattahId);
     }
 
     // Amounts are whole fils. Payments are simulated, but the records must stay honest:
@@ -747,7 +759,7 @@ service cloud.firestore {
     // Until anyone else has paid, the host can add and remove people. An equal or custom
     // split gets new shares; people added to a collection are invited, and only they
     // themselves can accept. (That the shares add up to the total stays an app check.)
-    function hostEditsPeople() {
+    function hostEditsPeople(qattahId) {
       let before = resource.data;
       let after = request.resource.data;
       return uid() == before.hostId && before.status == 'open'
@@ -759,7 +771,10 @@ service cloud.firestore {
         && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
         && after.participantIds.toSet().size() == after.participantIds.size()
         && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
-        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')));
+        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')))
+        // Under review: people can be taken out, but nobody added (or added again after leaving).
+        && ((addsNobody('participantIds') && after.get('leftIds', []).toSet().hasAll(before.get('leftIds', []).toSet()))
+            || notUnderReview(qattahId));
     }
     function newSharesOK() {
       let after = request.resource.data;
@@ -782,10 +797,11 @@ service cloud.firestore {
 
     // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
     // account can't (it would be joining a new group); declining still works.
-    function acceptsQattahInvite() {
+    function acceptsQattahInvite(qattahId) {
       return resource.data.status == 'open' && notLimited() && !paused('qattah')
         && changed().hasOnly(['invitedIds'])
-        && onlyILeave('invitedIds');
+        && onlyILeave('invitedIds')
+        && notUnderReview(qattahId);
     }
     // Decline: I leave both lists.
     function declinesQattahInvite() {
@@ -1030,8 +1046,8 @@ service cloud.firestore {
                                             || reservesItems()
                                             || memberLeaves() || memberHidesAmount()
                                             || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
-                                            || hostEditsPeople() || acceptsQattahInvite() || declinesQattahInvite()))
-                                      || joinsQattahWithCode() || isAdmin());
+                                            || hostEditsPeople(qattahId) || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
+                                      || joinsQattahWithCode(qattahId) || isAdmin());
       // Only while nobody but the host has paid: the payment history must stay.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()

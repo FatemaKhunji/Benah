@@ -28,7 +28,7 @@ struct AdminGroupDetailView: View {
     @State private var isWorking = false
     @State private var error: String?
     @State private var done: String?
-    /// Under review: nobody new can join while an admin looks at it (running groups too).
+    /// Under review: nobody new can join while an admin looks at it.
     @State private var review: GroupReview?
 
     private var current: AdminGroup { model?.group ?? group }
@@ -219,17 +219,19 @@ struct AdminGroupDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .adminCardRow()
-                // Works on running groups too: it doesn't touch members, turns or payments.
-                Button { Task { await toggleReview() } } label: {
-                    AdminControlCard(title: review == nil ? "Put under review" : "End the review",
-                                     detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). People can join again after." }
-                                        ?? "Nobody new can join while you look at it. Members see a banner; payments carry on.",
-                                     icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
-                                     isWorking: isWorking)
+                // Only while someone new could get in (or to end a review that's still on).
+                if review != nil || current.canGetNewPeople {
+                    Button { Task { await toggleReview() } } label: {
+                        AdminControlCard(title: review == nil ? "Put under review" : "End the review",
+                                         detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))).\(current.canGetNewPeople ? " People can join again after." : "")" }
+                                            ?? "Nobody new can join while you look at it. Members see a banner; payments carry on.",
+                                         icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
+                                         isWorking: isWorking)
+                    }
+                    .buttonStyle(.plain)
+                    .adminCardRow()
+                    .disabled(isWorking)
                 }
-                .buttonStyle(.plain)
-                .adminCardRow()
-                .disabled(isWorking)
 
                 Button { error = nil; showRemove = true } label: {
                     AdminControlCard(title: "Remove a member",
@@ -320,7 +322,7 @@ struct AdminGroupDetailView: View {
                 try await service.startReview(of: group)
             }
         } else {
-            _ = await run("End the review of \(group.name)", success: "The review ended. People can join again.") { service in
+            _ = await run("End the review of \(group.name)", success: AdminGroupReviewView.endedText(group)) { service in
                 try await service.endReview(of: group)
             }
         }

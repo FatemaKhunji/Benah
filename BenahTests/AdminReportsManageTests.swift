@@ -292,6 +292,26 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertTrue(GroupReview.blockedMessage.contains("under review"))
     }
 
+    func testReviewIsOnlyOfferedWhileNewPeopleCanGetIn() {
+        func jamiya(_ status: Jamiya.Status) -> AdminGroup {
+            var j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 3,
+                           monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+            j.status = status
+            return AdminGroup(source: .jamiya(j))
+        }
+        XCTAssertTrue(jamiya(.waiting).canGetNewPeople)
+        XCTAssertFalse(jamiya(.active).canGetNewPeople, "nobody can join once it has started")
+        XCTAssertFalse(jamiya(.completed).canGetNewPeople)
+
+        var split = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h", "a"])
+        split.total = Money(dinars: 10)
+        split.shares = ["h": Money(dinars: 5), "a": Money(dinars: 5)]
+        split.paid = ["h": Money(dinars: 5)]
+        XCTAssertTrue(AdminGroup(source: .qattah(split)).canGetNewPeople, "the host can still add people")
+        split.paid["a"] = Money(dinars: 1)
+        XCTAssertFalse(AdminGroup(source: .qattah(split)).canGetNewPeople, "someone paid, so the people are fixed")
+    }
+
     // MARK: Emergency controls (28 Dec)
 
     func testSecurityPauseStopsOnlyNewAccountsAndEndsByItself() {

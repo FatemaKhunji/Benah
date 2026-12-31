@@ -227,9 +227,12 @@ struct AdminReportDetailView: View {
                                              names: Dictionary(members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
                     } label: { EmptyView() }
                     .opacity(0)
-                    AdminControlCard(title: review == nil ? "Put the group under review" : "Under review",
+                    AdminControlCard(title: review != nil ? "Under review"
+                                        : group.canGetNewPeople ? "Put the group under review" : "Group activity",
                                      detail: review.map { "Since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))). See what's happening, or end it." }
-                                        ?? "See what's happening in the group, and stop new people joining while you look.",
+                                        ?? (group.canGetNewPeople
+                                            ? "See what's happening in the group, and stop new people joining while you look."
+                                            : "See what's happening in the group. Nobody new can join it any more."),
                                      icon: .shield, color: Color.benah.info, tint: Color.benah.infoTint,
                                      showsChevron: true)
                         .allowsHitTesting(false)

@@ -437,6 +437,10 @@ final class QattahDetailViewModel {
             guard let before = try await session.store.get(Qattah.self, at: path) else { throw DataStoreError.notFound }
             var after = before
             try after.setPeople(others, customShares: shares, known: known)
+            // Under review: the host can still take people out, but not add anyone.
+            if !Set(after.currentIds).isSubset(of: before.currentIds) {
+                try await GroupReview.ensureOpen(qattahId, store: session.store)
+            }
             let removed = before.currentIds.filter { !after.currentIds.contains($0) }
             // Those removed are told first, while they're still in it (the rules only allow
             // notifications inside a group).
@@ -484,6 +488,8 @@ final class QattahDetailViewModel {
 
     /// Host: put back who was just removed, with the same shares, unless it changed since.
     func undo(_ change: PeopleChange) async throws {
+        // Putting someone back is adding them, so not while it's under review.
+        try await GroupReview.ensureOpen(qattahId, store: session.store)
         _ = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattahId)") {
             try $0.undoPeople(change.before, change.after)
         }

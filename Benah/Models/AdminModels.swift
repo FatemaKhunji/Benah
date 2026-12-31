@@ -181,6 +181,19 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
 
     var isFinished: Bool { phase == .finished }
 
+    /// Someone new can still get in (a code, an invitation, or the host adding them), so
+    /// "Under review" has something to stop:
+    ///   Jam'iya · until it starts      Lammah · until it's completed
+    ///   Qattah  · while its code works, an invitation waits, or the host can still add people
+    var canGetNewPeople: Bool {
+        switch source {
+        case .jamiya(let j): j.status == .waiting
+        case .lammah(let l): l.stage != .completed
+        case .qattah(let q):
+            q.openJoinCode != nil || q.canEditPeople || q.currentIds.contains(where: q.isInvited)
+        }
+    }
+
     /// The second line of a row: money and progress, in a few words.
     var summary: String {
         switch source {
@@ -644,8 +657,9 @@ struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
 
 // MARK: - Group under review
 
-/// groupReviews/{groupId}: an administrator is looking at this group (a running group with a
-/// problem). Nobody new can join it or accept an invitation, and its members see a banner.
+/// groupReviews/{groupId}: an administrator is looking at this group. Nobody new can be added,
+/// join or accept an invitation (the rules check it too), and its members see a banner.
+/// Only offered while new people can still get in (AdminGroup.canGetNewPeople).
 /// Existing members, payments and history carry on as usual. Deleted when the review ends.
 struct GroupReview: Codable, Identifiable, Hashable, Sendable {
     /// The group's id (same as the document id).
@@ -655,9 +669,10 @@ struct GroupReview: Codable, Identifiable, Hashable, Sendable {
     var adminId: String
     var createdAt: Date = .now
 
-    static let blockedMessage = "This group is under review by the Benah team, so nobody can join it right now."
+    static let blockedMessage = "This group is under review by the Benah team, so nobody new can be added or join right now."
 
-    /// Throws if the group is under review (used before joining or accepting an invitation).
+    /// Throws if the group is under review (used before adding people, joining
+    /// or accepting an invitation).
     static func ensureOpen(_ groupId: String, store: DataStore) async throws {
         if (try? await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId))) != nil {
             throw GroupReviewError.underReview

@@ -1141,6 +1141,45 @@ await t('Give my month: with 24 members', 'allow', () => give(db('p9'), 'g24', {
   await t('Join: Hala tells Alice she joined', 'allow', () => setDoc(doc(H, 'users/alice/notifications/joined1'), { title: 'Hala joined', isRead: false, kind: 'general', module: 'qattah', groupId: 'j2', fromUserId: 'hala', createdAt: serverTimestamp() }));
 }
 
+// Under review: nobody new gets in, everything else carries on
+{
+  const R = db('rana');
+  const inv2 = { ...inv, participantIds: ['alice', 'rana', 'bob'], invitedIds: ['rana'] };
+  const split = { ...qat, participantIds: ['alice', 'bob'], shares: { alice: 15000, bob: 15000 }, paid: { alice: 15000 } };
+  const three = { participantIds: ['alice', 'bob', 'erin'], shares: { alice: 10000, bob: 10000, erin: 10000 }, paid: { alice: 10000 } };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const f = ctx.firestore();
+    await deleteDoc(doc(f, 'appConfig/features'));
+    await setDoc(doc(f, 'users/rana'), { role: 'member', status: 'active' });
+    for (const k of ['rv', 'ok']) {
+      await setDoc(doc(f, `jamiyas/${k}J`), { ...jam, memberCount: 6, memberIds: ['alice', 'bob', 'rana'], invitedIds: ['rana'] });
+      await setDoc(doc(f, `lammahs/${k}L`), { ...lam, participantIds: ['alice', 'bob', 'rana'], invitedIds: ['rana'] });
+      await setDoc(doc(f, `qattahs/${k}C`), { ...inv2, joinCode: 'Q-7K2Q9' });
+      await setDoc(doc(f, `qattahs/${k}S`), split);
+    }
+    for (const id of ['rvJ', 'rvL', 'rvC', 'rvS']) await setDoc(doc(f, `groupReviews/${id}`), { id, adminId: 'gina' });
+  });
+  // The same edits: denied under review, allowed in the twin group without a review.
+  for (const [k, want] of [['rv', 'deny'], ['ok', 'allow']]) {
+    const n = (what) => `Review (${k === 'rv' ? 'on' : 'off'}): ${what}`;
+    await t(n('Carol joins the Jamiya with the code'), want, () => updateDoc(doc(C, `jamiyas/${k}J`), { memberIds: arrayUnion('carol') }));
+    await t(n('Bob invites Erin to the Jamiya'), want, () => updateDoc(doc(B, `jamiyas/${k}J`), { memberIds: arrayUnion('erin'), invitedIds: arrayUnion('erin') }));
+    await t(n('Alice (host) invites Hala to the Jamiya'), want, () => updateDoc(doc(A, `jamiyas/${k}J`), { memberIds: arrayUnion('hala'), invitedIds: arrayUnion('hala') }));
+    await t(n('Rana accepts the Jamiya'), want, () => updateDoc(doc(R, `jamiyas/${k}J`), { invitedIds: arrayRemove('rana') }));
+    await t(n('Carol joins the Lammah with the code'), want, () => updateDoc(doc(C, `lammahs/${k}L`), { participantIds: arrayUnion('carol') }));
+    await t(n('Alice (host) invites Erin to the Lammah'), want, () => updateDoc(doc(A, `lammahs/${k}L`), { participantIds: arrayUnion('erin'), invitedIds: arrayUnion('erin') }));
+    await t(n('Rana accepts the Lammah'), want, () => updateDoc(doc(R, `lammahs/${k}L`), { invitedIds: arrayRemove('rana') }));
+    await t(n('Carol joins the collection with the code'), want, () => updateDoc(doc(C, `qattahs/${k}C`), { participantIds: arrayUnion('carol') }));
+    await t(n('Rana accepts the collection'), want, () => updateDoc(doc(R, `qattahs/${k}C`), { invitedIds: arrayRemove('rana') }));
+    await t(n('Alice (host) adds Erin to a split'), want, () => updateDoc(doc(A, `qattahs/${k}S`), three));
+  }
+  await t('Review (on): Alice renames the Jamiya', 'allow', () => updateDoc(doc(A, 'jamiyas/rvJ'), { name: 'New name' }));
+  await t('Review (on): Rana declines the Jamiya', 'allow', () => updateDoc(doc(R, 'jamiyas/rvJ'), { memberIds: arrayRemove('rana'), invitedIds: arrayRemove('rana') }));
+  await t('Review (on): Bob edits the Lammah as before', 'allow', () => updateDoc(doc(B, 'lammahs/rvL'), { 'availability.bob': [] }));
+  await t('Review (on): Rana declines the Lammah', 'allow', () => updateDoc(doc(R, 'lammahs/rvL'), { participantIds: arrayRemove('rana'), invitedIds: arrayRemove('rana') }));
+  await t('Review (on): Alice takes Rana out of the collection', 'allow', () => updateDoc(doc(A, 'qattahs/rvC'), { participantIds: ['alice', 'bob'], invitedIds: [] }));
+}
+
 const failed = results.filter(r => !r.pass);
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  expect ${r.expect.padEnd(5)} got ${r.got.padEnd(5)}  ${r.name}`);
 console.log(`\n${results.length - failed.length} of ${results.length} passed`);

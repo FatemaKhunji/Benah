@@ -181,6 +181,7 @@ struct JamiyaService {
             guard !me.isLimited else { throw AccountLimitError.restricted }
             try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         }
+        try await GroupReview.ensureOpen(jamiyaId, store: store)
         let added = Captured<[String]>([])
         let jamiya = try await change(jamiyaId) { jamiya in
             guard jamiya.joinedIds.contains(myId) else { throw JamiyaError.joinFirst }

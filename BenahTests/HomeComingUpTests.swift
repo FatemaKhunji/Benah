@@ -74,10 +74,8 @@ final class HomeComingUpTests: XCTestCase {
     }
 
     func testActivityFilters() {
-        let row = HomeActivity(jamiya: jamiya(), me: "sara")
-        XCTAssertEqual(ActivityFilter.allCases.filter { $0.keeps(row, in: .needsYou) }, [.all, .jamiya, .needsYou])
-        XCTAssertEqual(ActivityFilter.allCases.map(\.rawValue),
-                       ["All", "Jam'iya", "Qattah", "Lammah", "Needs you", "In progress", "Completed"])
+        XCTAssertEqual(ActivityFilter.allCases.filter { $0.shows(.needsYou) }, [.all, .needsYou])
+        XCTAssertEqual(ActivityFilter.allCases.map(\.rawValue), ["All", "Needs you", "In progress", "Completed"])
     }
 
     func testNothingWithoutDatesAhead() {

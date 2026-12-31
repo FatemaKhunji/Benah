@@ -4,6 +4,7 @@
 //   2–3. Contacts permission states, limited access, duplicate contacts
 //   4. Pending invitations counted as "In progress" on Home
 
+import UIKit
 import XCTest
 import Contacts
 @testable import Benah
@@ -203,5 +204,41 @@ final class InviteListDedupeTests: XCTestCase {
         XCTAssertEqual(initials(.paymentReceived, "Huda Kamal paid for Dinner", from: nil, names: [:]), "HK")
         XCTAssertEqual(initials(.paymentReceived, "Huda Kamal marked you as paid in Dinner", from: "x", names: [:]), "HK")
         XCTAssertNil(initials(.reminder, "Fatima covered your payment", from: "f", names: names), "not about a person before either")
+    }
+
+    // MARK: - A bank's PDF receipt (31 Dec)
+
+    func testAPDFReceiptBecomesAPicture() throws {
+        let page = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let pdf = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            context.beginPage()
+            UIColor.black.setFill()
+            context.fill(CGRect(x: 200, y: 300, width: 200, height: 200))
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        try pdf.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let picture = try XCTUnwrap(PaymentScreenshot.image(fromFile: url))
+        XCTAssertGreaterThan(picture.size.height, 1400, "large enough to read")
+        XCTAssertEqual(picture.size.width / picture.size.height, page.width / page.height, accuracy: 0.01)
+        XCTAssertNotNil(PaymentScreenshot.jpeg(from: picture))
+        XCTAssertGreaterThan(try brightness(of: picture, x: 0.05, y: 0.05), 240, "white, not black")
+        XCTAssertLessThan(try brightness(of: picture, x: 0.5, y: 0.47), 15, "what's on the page is drawn")
+    }
+
+    func testAFileThatIsNoPictureIsRefused() {
+        XCTAssertNil(PaymentScreenshot.firstPage(ofPDF: Data("not a pdf".utf8)))
+    }
+
+    private func brightness(of image: UIImage, x: CGFloat, y: CGFloat) throws -> UInt8 {
+        let cg = try XCTUnwrap(image.cgImage)
+        let spot = CGRect(x: CGFloat(cg.width) * x, y: CGFloat(cg.height) * y, width: 1, height: 1).integral
+        let one = try XCTUnwrap(cg.cropping(to: spot))
+        var value: UInt8 = 0
+        let context = CGContext(data: &value, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        try XCTUnwrap(context).draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return value
     }
 }

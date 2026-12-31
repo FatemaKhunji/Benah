@@ -126,7 +126,7 @@ struct GroupTermsSheet: View {
                 Text("\(pageCount) of \(pageCount)")
                     .benahFont(.captionStrong)
                     .foregroundStyle(module.color)
-                Text("Do you accept the rules?")
+                Text("The main rules")
                     .benahFont(.title2)
                     .foregroundStyle(Color.benah.textPrimary)
                 RuleList(rules: terms.mustKnow, color: module.color)

@@ -22,6 +22,7 @@ enum QattahTerms {
         ],
         rules: [
             (.card, "Paying", [
+                "Check your share or your items before you pay. If something looks wrong, talk to the host first.",
                 "Pay the host outside Benah, then record it in the Qattah.",
                 "BenefitPay and bank transfers need a reference and a screenshot or PDF. For cash, both are optional.",
                 "The host checks that the money arrived. Your payment counts once they confirm it.",

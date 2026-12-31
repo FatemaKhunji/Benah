@@ -1,8 +1,8 @@
 // TermsView.swift
 // Profile → Terms of use: the rules of using Benah in plain words. Also in the admin's profile.
 // Four parts: the whole app, Jam'iya, Qattah and Lammah. In Profile each one opens with a tap,
-// like Q&A; at sign-up they are all open. Edit the words in `wholeApp`, `qattah` and `lammah`;
-// the Jam'iya words come from `JamiyaTerms`.
+// like Q&A; at sign-up they are all open. Edit the words in `wholeApp`; the others come from
+// `JamiyaTerms`, `QattahTerms` and `LammahTerms`.
 //
 // 📘 Learning note: data-driven screens
 // The screen draws whatever is in `parts`, so changing the terms never means changing the layout.
@@ -14,24 +14,22 @@ struct TermsView: View {
     /// in Profile, where there is nothing to agree to and no tick box.
     var agreed: Binding<Bool>? = nil
 
-    private struct Section: Identifiable {
+    struct Section: Identifiable {
         let title: String
         let paragraphs: [String]
         var id: String { title }
     }
 
     /// One row of the page, opened like a question in Q&A.
-    private struct Part: Identifiable {
+    struct Part: Identifiable {
         let title: String
         let sections: [Section]
         var id: String { title }
     }
 
-    private static let parts: [Part] = [
+    static let parts: [Part] = [
         Part(title: "The whole app", sections: wholeApp),
-        Part(title: "Jam'iya", sections: jamiya),
-        Part(title: "Qattah", sections: qattah),
-        Part(title: "Lammah", sections: lammah)
+        module(.jamiya), module(.qattah), module(.lammah)
     ]
 
     private static let wholeApp: [Section] = [
@@ -117,49 +115,16 @@ struct TermsView: View {
         ])
     ]
 
-    /// The same words as the rules shown before joining a Jam'iya (`JamiyaTerms`), so the two
-    /// can't say different things. Left out: what "The whole app" already says.
-    private static let jamiya: [Section] = {
+    /// The same words as the rules shown inside each module (`JamiyaTerms`, `QattahTerms`,
+    /// `LammahTerms`), so the two can't say different things. Left out: what "The whole app" already says.
+    private static func module(_ module: Module) -> Part {
         let alreadySaid = ["What Benah does", "Using Benah fairly", "Changes", "Questions or problems"]
-        return JamiyaTerms.rules.map { Section(title: $0.title, paragraphs: $0.rules) }
-            + JamiyaTerms.sections.filter { !alreadySaid.contains($0.title) }
-                .map { Section(title: $0.title, paragraphs: [$0.text]) }
-    }()
-
-    private static let qattah: [Section] = [
-        Section(title: "Sharing a cost", paragraphs: [
-            "The host starts a Qattah to split a bill or to collect money for something. In a split, each person owes a share. In a collection, people give towards it.",
-            "Check your share or your items before you pay. If something looks wrong, talk to the host first."
-        ]),
-        Section(title: "Paying", paragraphs: [
-            "You pay the host outside Benah, then record it here. It only counts once the host confirms that they received it."
-        ]),
-        Section(title: "Leaving", paragraphs: [
-            "You can leave a collection. What you already gave stays in it, and so do its payment records. If a payment is waiting for the host, wait for their answer first.",
-            "You can't leave a split, because everyone in it owes a share."
-        ]),
-        Section(title: "Closing a Qattah", paragraphs: [
-            "A Qattah closes by itself once everything is paid. To close it earlier, the host needs everyone who paid to agree.",
-            "A collection with no target has nothing to reach, so the host can close it at any time."
-        ])
-    ]
-
-    private static let lammah: [Section] = [
-        Section(title: "Planning together", paragraphs: [
-            "The host invites people, and the group chooses the day and the place by sharing free days and voting. On a tie, the host can decide.",
-            "Answer honestly and on time, because the others plan around your answers."
-        ]),
-        Section(title: "The host", paragraphs: [
-            "The host can remove people, and can delete the Lammah. Everyone in it is told if it is cancelled."
-        ]),
-        Section(title: "Leaving", paragraphs: [
-            "You can decline an invitation or leave, and your answers are removed. A host who leaves hands the Lammah to someone else who has joined."
-        ]),
-        Section(title: "Costs", paragraphs: [
-            "Shared costs are split between everyone coming. A child under 12 counts as half a share. Some extras are paid only by the people who choose them.",
-            "When costs are collected, it happens in a Qattah, and the Qattah terms apply. Benah doesn't book or pay for places."
-        ])
-    ]
+        let terms = GroupTerms.of(module)
+        return Part(title: module.displayName,
+                    sections: terms.rules.map { Section(title: $0.title, paragraphs: $0.rules) }
+                        + terms.sections.filter { !alreadySaid.contains($0.title) }
+                            .map { Section(title: $0.title, paragraphs: [$0.text]) })
+    }
 
     /// The part that is open now; opening another one closes it.
     @State private var openPart: String?

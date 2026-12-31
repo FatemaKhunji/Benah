@@ -65,6 +65,17 @@ final class GroupTermsTests: XCTestCase {
         XCTAssertEqual(joined, [.jamiya])
     }
 
+    /// Profile → Terms of use and Create account show every rule of every module.
+    @MainActor
+    func testTheGeneralTermsHaveAllTheModuleRules() throws {
+        for module in Module.allCases {
+            let part = try XCTUnwrap(TermsView.parts.first { $0.title == module.displayName }, module.rawValue)
+            let shown = Set(part.sections.flatMap(\.paragraphs))
+            XCTAssertTrue(GroupTerms.of(module).rules.flatMap(\.rules).allSatisfy(shown.contains), module.rawValue)
+            XCTAssertEqual(Set(part.sections.map(\.id)).count, part.sections.count, "\(module.rawValue): titles are ids")
+        }
+    }
+
     func testEveryModuleHasItsWords() {
         for module in Module.allCases {
             let terms = GroupTerms.of(module)

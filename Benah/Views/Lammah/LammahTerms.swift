@@ -39,11 +39,13 @@ enum LammahTerms {
                 "The host can collect the money in a Qattah. You pay outside Benah and record it there.",
             ]),
             (.users, "The host", [
+                "The host can change the days or places, and a vote may start again.",
                 "The host can remove someone until the Lammah is over. Their days and votes are removed, and they're told.",
                 "The host can delete the Lammah, unless Benah is checking a report about it. Everyone who joined is told.",
             ]),
             (.logout, "Leaving", [
-                "You can leave until it's over. Your days and votes are removed.",
+                "You can decline an invitation. When you join, you're counted as coming.",
+                "If you can't make it, you can leave until it's over. Your days and votes are removed.",
                 "A host who leaves hands the Lammah to another member first.",
                 "If only one person is left, the Lammah closes by itself.",
                 "Leaving a Lammah doesn't change what you owe in a Qattah.",

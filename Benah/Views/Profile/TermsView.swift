@@ -21,12 +21,11 @@ struct TermsView: View {
     private static let sections: [Section] = [
         Section(title: "About these terms", paragraphs: [
             "These terms explain how Benah works and what we expect from everyone who uses it. By creating an account and using Benah, you agree to them.",
-            "Benah is made by the Benah Team."
         ]),
         Section(title: "What Benah is", paragraphs: [
             "Benah helps friends and family keep track of shared money: Jam'iya (savings circles), Lammah (get-togethers) and Qattah (splitting bills and collecting money).",
             "Benah does not hold, send or receive money. It is not a bank or a payment service. People pay each other outside Benah, for example with BenefitPay, a bank transfer or cash, and then record it in the app.",
-            "Benah can't refund money paid to another member, but your payment history in Benah is a record you can use if something goes wrong. If you lose money to fraud, contact your bank straight away and report it to the Anti-Economic Crimes Directorate on 992."
+            "Benah can't refund money paid to another member, but your payment history in Benah is a record you can use if something goes wrong. If you lose money to fraud, contact your bank straight away and report it to the Anti-Corruption and Economic and Electronic Security Directorate on 992."
         ]),
         Section(title: "Recording and confirming payments", paragraphs: [
             "When you record a payment, the person who should receive it is asked to check it. A payment only counts once they confirm that they received it.",
@@ -45,7 +44,7 @@ struct TermsView: View {
             "Do not record false payments, confirm payments you did not receive, harass other members, or use Benah for anything illegal."
         ]),
         Section(title: "Reports", paragraphs: [
-            "You can report a person or a group from inside the group. A Benah administrator looks at every report and may take no action, send a warning, restrict the account, or act on the group. You're told when your report has been dealt with, and the person you reported isn't told who reported them."
+            "You can report a person or a group from inside the group. A Benah administrator looks at every report and makes the right decision by taking no action, sending a warning, restricting the account, or acting on the group. You're told when your report has been dealt with, and the person you reported isn't told who reported them."
         ]),
         Section(title: "Restrictions", paragraphs: [
             "A restricted account can't create or join groups, or accept invitations, for 7 days, 30 days, or until the restriction is lifted. You can still see your groups and record your payments. You can make one appeal for each restriction if you think it's wrong."

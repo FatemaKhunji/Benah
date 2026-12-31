@@ -72,6 +72,8 @@ Used only to test the Firestore security rules, and not part of the app: `fireba
 
 ## Project setup
 
+These instructions use the `dev` branch, which contains the coursework version of the application.
+
 ### Requirements
 
 - A Mac with **Xcode 26 or newer** and an iOS 26 simulator
@@ -143,7 +145,7 @@ The Cloudinary settings are not in the repository. Photo uploads require these s
    npx firebase-tools deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID
    ```
 
-6. Create the admin account by following [docs/ADMIN_SETUP.md](docs/ADMIN_SETUP.md). Admins can't sign up in the app.
+6. Create the admin account by following [docs/ADMIN_SETUP.md](https://github.com/FatemaKhunji/Benah/blob/dev/docs/ADMIN_SETUP.md). Admins can't sign up in the app.
 
 </details>
 
@@ -190,7 +192,7 @@ On the **Log in** screen, tap **Log in with email instead**, then enter the supp
 | Fatema Husain | Admin |
 | Fatima Alrafaei | Admin |
 
-The super admin can also view administrator actions and deactivate other administrators. For account creation in a separate Firebase test project, follow [Administrator setup](docs/ADMIN_SETUP.md).
+The super admin can also view administrator actions and deactivate other administrators. For account creation in a separate Firebase test project, follow [Administrator setup](https://github.com/FatemaKhunji/Benah/blob/dev/docs/ADMIN_SETUP.md).
 
 ### Suggested assessment checks
 
@@ -211,10 +213,10 @@ The super admin can also view administrator actions and deactivate other adminis
   npm test
   ```
 
-  See [Firestore rules tests](firebase/tests/README.md) for the emulator requirements and instructions.
+  See [Firestore rules tests](https://github.com/FatemaKhunji/Benah/blob/dev/firebase/tests/README.md) for the emulator requirements and instructions.
 
 ## More documentation
 
-- [Architecture](docs/ARCHITECTURE.md): folders, data model and security
-- [Admin setup](docs/ADMIN_SETUP.md): creating staff accounts and what admins can do
-- [Firestore rules tests](firebase/tests/README.md): running the security rules tests
+- [Architecture](https://github.com/FatemaKhunji/Benah/blob/dev/docs/ARCHITECTURE.md): folders, data model and security
+- [Admin setup](https://github.com/FatemaKhunji/Benah/blob/dev/docs/ADMIN_SETUP.md): creating staff accounts and what admins can do
+- [Firestore rules tests](https://github.com/FatemaKhunji/Benah/blob/dev/firebase/tests/README.md): running the security rules tests

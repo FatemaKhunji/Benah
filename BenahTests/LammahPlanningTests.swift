@@ -966,6 +966,16 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(BenahTime.dayAfter(lastEvening), day(1))
     }
 
+    // MARK: - Name limit
+
+    func testALammahNameHasUpToThirtyCharacters() {
+        XCTAssertFalse(LammahRules.isNameTooLong(String(repeating: "a", count: 30)))
+        XCTAssertTrue(LammahRules.isNameTooLong(String(repeating: "a", count: 31)))
+        XCTAssertFalse(LammahRules.isNameTooLong(String(repeating: "a", count: 30) + " "))
+        // The rules count an emoji as two, so the app does too.
+        XCTAssertTrue(LammahRules.isNameTooLong(String(repeating: "a", count: 29) + "🎉"))
+    }
+
     // MARK: - Invite limits
 
     func testALammahIsForThreeToFiftyPeopleWithTheHost() {

@@ -151,7 +151,9 @@ struct CreateLammahFlow: View {
     // MARK: - Step · Basics
 
     private var nameError: String? {
-        showErrors && name.trimmingCharacters(in: .whitespaces).isEmpty ? "Give your Lammah a name" : nil
+        guard showErrors else { return nil }
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "Give your Lammah a name" }
+        return LammahRules.isNameTooLong(name) ? "Use a shorter name. Emoji count as more than one character." : nil
     }
 
     private var basics: some View {
@@ -510,7 +512,10 @@ struct CreateLammahFlow: View {
     private func validate(_ current: Step) -> Bool {
         switch current {
         case .basics:
-            guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { showErrors = true; return false }
+            guard !name.trimmingCharacters(in: .whitespaces).isEmpty, !LammahRules.isNameTooLong(name) else {
+                showErrors = true
+                return false
+            }
         case .pickDates:
             guard !pickedDays.isEmpty else { return fail("Pick at least one day that could work") }
         case .place:

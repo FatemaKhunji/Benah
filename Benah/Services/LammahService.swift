@@ -25,7 +25,11 @@ enum LammahError: LocalizedError, Equatable {
 
 /// Limits for creating a Lammah, in one place so the screens and the rules agree.
 enum LammahRules {
-    static let nameLimit = 40
+    static let nameLimit = 30
+    /// Counted the way the database rules count, where one emoji is two or more characters.
+    static func isNameTooLong(_ name: String) -> Bool {
+        name.trimmingCharacters(in: .whitespaces).utf16.count > nameLimit
+    }
     static let descriptionLimit = 120
     static let placeNameLimit = 60
     static let areaLimit = 40

@@ -109,6 +109,22 @@ enum ReportReason {
     }
 }
 
+/// My own reports about one group: what can still be sent (31 Dec, Sarah).
+extension Array where Element == Report {
+    /// Still open and sent from the group's menu. A payment's reports have their own limit.
+    func openReports(about personId: String) -> [Report] {
+        filter { $0.status == .open && $0.paymentId == nil && $0.aboutUserId == personId }
+    }
+    /// The same problem about the same person is already open. "Something else" can be anything,
+    /// so it only counts as the same when the words are the same too.
+    func hasOpenReport(about personId: String, reason: String, details: String = "") -> Bool {
+        func plain(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        return openReports(about: personId).contains {
+            $0.reason == reason && (reason != ReportReason.other || plain($0.details) == plain(details))
+        }
+    }
+}
+
 /// Reports tab: whose reports.
 enum ReportTab: String, CaseIterable, Identifiable, Sendable {
     /// Open and nobody has taken it yet.

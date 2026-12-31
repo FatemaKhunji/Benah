@@ -613,4 +613,23 @@ final class SavedRepliesTests: XCTestCase {
         XCTAssertEqual(AdminNoteTemplates.afterColon("Wrong date or time"), "wrong date or time")
         XCTAssertFalse(AdminNoteTemplates.behaviour.contains { $0.contains("Rude") })
     }
+
+    /// The same person again for a different problem, never the same problem twice while it's open.
+    func testReportingTheSamePersonAgain() {
+        func sent(_ reason: String, about: String = "zainab", details: String = "", payment: String? = nil,
+                  status: Report.Status = .open) -> Report {
+            Report(id: UUID().uuidString, reporterId: "me", reporterName: "Me", aboutUserId: about,
+                   paymentId: payment, reason: reason, details: details, status: status)
+        }
+        let mine = [sent(ReportReason.notPaying), sent(ReportReason.other, details: "Uses a fake name")]
+        XCTAssertTrue(mine.hasOpenReport(about: "zainab", reason: ReportReason.notPaying))
+        XCTAssertFalse(mine.hasOpenReport(about: "zainab", reason: ReportReason.fakeProof), "A different problem")
+        XCTAssertFalse(mine.hasOpenReport(about: "ali", reason: ReportReason.notPaying), "A different person")
+        XCTAssertFalse(mine.hasOpenReport(about: "zainab", reason: ReportReason.other, details: "Left the group"))
+        XCTAssertTrue(mine.hasOpenReport(about: "zainab", reason: ReportReason.other, details: " uses a fake name "))
+        XCTAssertEqual(mine.openReports(about: "zainab").count, 2)
+        XCTAssertFalse([sent(ReportReason.notPaying, status: .resolved)].hasOpenReport(about: "zainab", reason: ReportReason.notPaying))
+        XCTAssertFalse([sent(ReportReason.fakeProof, payment: "p1")].hasOpenReport(about: "zainab", reason: ReportReason.fakeProof),
+                       "A payment's report has its own limit")
+    }
 }

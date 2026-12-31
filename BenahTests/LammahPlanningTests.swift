@@ -556,6 +556,74 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.waitingForAvailabilityIncludingInvited, ["d"])
     }
 
+    // MARK: - The host moves on without waiting
+
+    func testMovingOnSelectsTheDayTheOthersAgreeOn() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([2]), "b": times([2])])
+        l.participantIds = ["a", "b", "c", "d"]
+        l.invitedIds = ["d"]
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.confirmedDate, day(2))
+        XCTAssertEqual(l.stage, .venueVote)
+        XCTAssertNil(l.passedOverIds, "c votes on the place like everyone else")
+        XCTAssertTrue(l.askedToVoteIds.contains("c"))
+    }
+
+    func testMovingOnLeavesADrawToTheHost() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2])])
+        l.participantIds = ["a", "b", "c"]
+        XCTAssertFalse(l.needsHostDayDecision)
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.availabilityDrawDays, [day(1), day(2)])
+        XCTAssertEqual(l.stage, .collectingAvailability)
+    }
+
+    func testMovingOnKeepsWhatSomeoneSaidBeforeDaysWereAdded() {
+        var l = lammah(candidates: [1], answers: ["a": times([1]), "b": times([1])])
+        l.addDays(times([2]))
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.availability["b"], times([1]))
+        XCTAssertEqual(l.confirmedDate, day(1))
+    }
+
+    func testAddingDaysWaitsForEveryoneAgain() {
+        var l = lammah(candidates: [1, 2], answers: ["a": times([1, 2]), "b": times([1, 2])])
+        l.participantIds = ["a", "b", "c"]
+        l.moveOnWithoutWaiting()
+        l.addDays(times([3]))
+        XCTAssertTrue(l.waitingForAvailability.contains("c"))
+    }
+
+    func testMovingOnClosesTheDateVoteWithTheVotesThatAreIn() {
+        var l = dateVote(votes: ["a": 2])
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.confirmedDate, day(2))
+        var tied = dateVote(votes: ["a": 1, "b": 2])
+        tied.moveOnWithoutWaiting()
+        XCTAssertEqual(tied.stage, .dateVote)
+        XCTAssertEqual(tied.dateVoteTieDays, [day(1), day(2)])
+        var empty = dateVote(votes: [:])
+        empty.moveOnWithoutWaiting()
+        XCTAssertEqual(empty.dateVoteTieDays, [day(1), day(2), day(3)], "nobody voted: the host chooses")
+    }
+
+    func testMovingOnClosesThePlaceVoteWithTheVotesThatAreIn() {
+        var l = venueVote(votes: ["a": "v1"])
+        l.moveOnWithoutWaiting()
+        XCTAssertEqual(l.confirmedVenueId, "v1")
+        XCTAssertEqual(l.stage, .confirmed)
+        var tied = venueVote(votes: ["a": "v1", "b": "v2"])
+        tied.moveOnWithoutWaiting()
+        XCTAssertEqual(Set(tied.venueTie.map(\.id)), ["v1", "v2"])
+    }
+
+    func testTheNewHostGetsABanner() {
+        let note = AppNotification(id: "n", kind: .general, module: .lammah, title: "You're now the host of Farm",
+                                   body: "", groupId: "l1", referenceId: DeviceNotificationContent.newLammahHost,
+                                   fromUserId: "a", event: nil)
+        XCTAssertEqual(DeviceNotificationContent.make(for: note)?.body, "You're now the host of Farm")
+    }
+
     // MARK: - Place vote tie
 
     private func venueVote(votes: [String: String]) -> Lammah {

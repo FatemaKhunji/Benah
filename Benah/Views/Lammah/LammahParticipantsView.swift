@@ -4,6 +4,7 @@
 //
 // Everyone in the Lammah: the host first, then members, then people who haven't accepted yet.
 // The host adds people at the top and removes someone by swiping left on their row.
+// Leaving is in the ⋯ menu of the Lammah (LammahDetailView).
 
 import SwiftUI
 
@@ -15,16 +16,13 @@ struct LammahParticipantsView: View {
 
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var live: Lammah?
     @State private var personToRemove: String?
-    @State private var showLeave = false
     @State private var showInvite = false
 
     private var lammah: Lammah { live ?? opened }
-    private var iAmIn: Bool { myId.map(lammah.participantIds.contains) ?? false }
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -68,11 +66,6 @@ struct LammahParticipantsView: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-
-                if iAmIn && !lammah.isOver {
-                    Button("Leave the Lammah") { showLeave = true }
-                        .buttonStyle(.benah(.destructive))
-                }
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, Space.s32)
@@ -83,9 +76,6 @@ struct LammahParticipantsView: View {
         .task(id: lammah.participantIds) { await names.load(lammah.participantIds, from: session.store) }
         .task { await listen() }
         .sheet(isPresented: $showInvite) { LammahInviteSheet(lammah: lammah) }
-        .sheet(isPresented: $showLeave) {
-            LammahLeaveSheet(lammah: lammah) { dismiss() }
-        }
         .alert("Remove \(personToRemove.map { names.firstName($0) } ?? "member")?",
                isPresented: Binding(get: { personToRemove != nil }, set: { if !$0 { personToRemove = nil } }),
                presenting: personToRemove) { id in

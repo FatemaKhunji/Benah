@@ -46,6 +46,10 @@ struct LammahDateVoteView: View {
     private var myTime: DayPart? { myId.flatMap { lammah.timeVotes?[$0] }.flatMap(DayPart.init(rawValue:)) }
     private var pendingTime: DayPart? { selectedTime ?? myTime }
     private var isHost: Bool { lammah.isHost(myId) }
+    /// The host hasn't voted yet, so can't move on.
+    private var iStillVote: Bool { myId.map(lammah.waitingForDateVote.contains) ?? false }
+    /// The vote closed before anyone voted.
+    private var nobodyVoted: Bool { isTimeVote ? (lammah.timeVotes ?? [:]).isEmpty : lammah.dateVotes.isEmpty }
     private var iVote: Bool { myId.map(lammah.votesOnDate) ?? false }
     private var names: MemberNames { MemberNames.shared }
     private var myVote: Date? { myId.flatMap { lammah.dateVotes[$0] } }
@@ -182,12 +186,22 @@ struct LammahDateVoteView: View {
     /// Host only: who has voted, and a reminder for the ones who haven't.
     private var progressCard: some View {
         let voters = lammah.dateVoterIds
-        let done = voters.count - lammah.waitingForDateVote.count
+        let done = voters.filter { lammah.hasVotedOnDate($0) && !lammah.needsRevote($0) }.count
         let waitingOthers = lammah.waitingForDateVote.filter { $0 != myId }
+        let awaited = waitingOthers + lammah.awaitedInvitedIds
         return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("\(done) of \(voters.count) voted")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
+            HStack(spacing: Space.s12) {
+                Text("\(done) of \(voters.count) voted")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer(minLength: 0)
+                if !awaited.isEmpty && !lammah.isDateVoteClosed {
+                    LammahMoveOnButton(waiting: awaited, action: "voted",
+                                       outcome: "The vote will close with the votes you have. If there's a tie, you choose.",
+                                       blockedBy: iStillVote ? "Add your vote first" : nil,
+                                       isBusy: isWorking) { await moveOn() }
+                }
+            }
             ProgressView(value: Double(done), total: Double(max(voters.count, 1)))
                 .tint(Color.benah.lammahSolid)
                 .accessibilityHidden(true)
@@ -202,11 +216,6 @@ struct LammahDateVoteView: View {
                 Button("Send a reminder") { showReminder = true }
                     .buttonStyle(.benah(.secondary))
             }
-            if !lammah.awaitedInvitedIds.isEmpty && !lammah.isDateVoteClosed {
-                Button("Decide without those who haven't joined") { Task { await goAheadWithoutInvited() } }
-                    .buttonStyle(.benah(.secondary))
-                    .disabled(isWorking)
-            }
         }
         .benahCard()
     }
@@ -215,9 +224,11 @@ struct LammahDateVoteView: View {
         let isUnavailable = lammah.unavailable.contains(id)
         let voted = lammah.hasVotedOnDate(id) && !lammah.needsRevote(id)
         let isSkipping = lammah.skipped.contains(id)
-        let badge = isUnavailable ? "Can't make it" : (isSkipping ? "Not voting" : (voted ? "Voted" : "Waiting"))
+        let isPassedOver = !voted && lammah.passedOver.contains(id)
+        let badge = isUnavailable ? "Can't make it" : (isSkipping ? "Not voting"
+            : (voted ? "Voted" : (isPassedOver ? "No vote" : "Waiting")))
         return LammahPlanMemberRow(userId: id, myId: myId, badge: badge,
-                                   tone: isUnavailable || isSkipping ? .neutral : (voted ? .success : .warning))
+                                   tone: isUnavailable || isSkipping || isPassedOver ? .neutral : (voted ? .success : .warning))
             .padding(.vertical, Space.s8)
     }
 
@@ -227,7 +238,7 @@ struct LammahDateVoteView: View {
         let options = lammah.dateVoteOptions
         let maxVotes = options.first?.votes ?? 0
         return VStack(alignment: .leading, spacing: Space.s16) {
-            heading("It's a tie")
+            heading(nobodyVoted ? "Nobody voted" : "It's a tie")
             LammahChosenPlaceCard(lammah: lammah)
             if !isHost {
                 LammahPlanBanner(title: "\(names.name(lammah.hostId)) is deciding")
@@ -260,9 +271,9 @@ struct LammahDateVoteView: View {
 
     private var timeVote: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
-            heading(lammah.isDateVoteClosed ? "It's a tie" : "Vote on a time")
+            heading(!lammah.isDateVoteClosed ? "Vote on a time" : nobodyVoted ? "Nobody voted" : "It's a tie")
             if let day = lammah.timeVoteDay {
-                Text("Everyone is free on \(day.lammahLongDay). Which time is best?")
+                Text("The day is \(day.lammahLongDay). Which time is best?")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
             }
@@ -316,7 +327,7 @@ struct LammahDateVoteView: View {
 
     @ViewBuilder
     private var timeTiePopup: some View {
-        LammahPopupHeader(title: "It's a tie", message: "Choose one of the tied times.")
+        LammahPopupHeader(title: nobodyVoted ? "Nobody voted" : "It's a tie", message: "Choose one of these times.")
         ForEach(lammah.timeVoteTie, id: \.self) { part in
             Button(part.name) { askToChoose(part) }
                 .buttonStyle(.benah(.secondary))
@@ -348,7 +359,7 @@ struct LammahDateVoteView: View {
 
     @ViewBuilder
     private var tiePopup: some View {
-        LammahPopupHeader(title: "It's a tie", message: "Choose one of these days, or edit the free days.")
+        LammahPopupHeader(title: nobodyVoted ? "Nobody voted" : "It's a tie", message: "Choose one of these days, or edit the free days.")
         ForEach(tiedDays, id: \.self) { day in
             let out = lammah.membersMissing(on: day)
             Button { tiePick = day } label: {
@@ -535,12 +546,12 @@ struct LammahDateVoteView: View {
         }
     }
 
-    private func goAheadWithoutInvited() async {
+    private func moveOn() async {
         guard let service = makeService() else { return }
         isWorking = true
         defer { isWorking = false }
         do {
-            try await service.goAheadWithoutInvited(lammah.id)
+            try await service.moveOnWithoutWaiting(lammah.id, from: .dateVote)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

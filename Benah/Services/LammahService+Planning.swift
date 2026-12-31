@@ -79,13 +79,13 @@ extension LammahService {
 
     /// A failed notification never undoes the change itself, so errors are ignored.
     func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String, lammah: Lammah,
-                reminder: LammahReminderTopic? = nil) async {
+                reminder: LammahReminderTopic? = nil, reference: String? = nil) async {
         // Nothing but the invitation itself reaches someone who hasn't accepted it.
         let others = userIds.filter { $0 != me.id && !lammah.invitedIds.contains($0) }
         guard !others.isEmpty else { return }
         try? await NotificationService(store: store)
             .send(to: others, kind: kind, module: .lammah, title: title, body: body,
-                  groupId: lammah.id, referenceId: reminder?.rawValue, from: me.id)
+                  groupId: lammah.id, referenceId: reminder?.rawValue ?? reference, from: me.id)
     }
 
     // MARK: - Invitations (invited member)
@@ -168,7 +168,8 @@ extension LammahService {
         try? await store.set(code, at: FirestorePath.joinCode(code.id))
         // Sent while I'm still in it (the rules only allow notifications in a group).
         await notify([newHost], kind: .general, title: "You're now the host of \(lammah.title)",
-                     body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah)
+                     body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah,
+                     reference: DeviceNotificationContent.newLammahHost)
         await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             lammah.removePerson(myId)
@@ -312,8 +313,9 @@ extension LammahService {
 
     private func notifyAgreedDate(_ day: Date, lammah: Lammah) async {
         let next = lammah.stage == .venueVote ? " Next: choose where to meet." : ""
+        let suitsAll = Set(lammah.memberIds).isSubset(of: lammah.availableMembers(on: day))
         await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is on \(day.lammahShortDay)",
-                     body: "Everyone is free that day, so it's selected.\(next)", lammah: lammah)
+                     body: "Everyone \(suitsAll ? "" : "who shared days ")is free that day, so it's selected.\(next)", lammah: lammah)
     }
 
     // MARK: - Remind people who haven't shared their days
@@ -438,7 +440,7 @@ extension LammahService {
             lammah.stage = .dateVote
         }
         await notify(lammah.askedToVoteIds, kind: .voteOpen, title: "Vote on a time for \(lammah.title)",
-                     body: "The day works for everyone. Pick the time you prefer.", lammah: lammah)
+                     body: "The day is chosen. Pick the time you prefer.", lammah: lammah)
     }
 
     func voteTime(_ lammahId: String, part: DayPart) async throws {
@@ -487,21 +489,40 @@ extension LammahService {
         if let day = lammah.confirmedDate { await notifyDateSet(day, lammah: lammah) }
     }
 
-    // MARK: - People who haven't joined
+    // MARK: - Moving on without waiting
 
-    /// Host: decides without waiting for invited people. They can still join later.
-    func goAheadWithoutInvited(_ lammahId: String) async throws {
+    /// Host: goes on with the answers that are in, without the members who haven't answered and
+    /// the people who haven't joined (they can still join later). `stage` is the step the host
+    /// was looking at, so a tap that arrives late never skips people in the next step.
+    func moveOnWithoutWaiting(_ lammahId: String, from stage: Lammah.Stage) async throws {
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
-            guard lammah.stage == .collectingAvailability || lammah.stage == .dateVote
-                    || lammah.stage == .venueVote else { throw LammahError.wrongStage }
-            lammah.goingWithoutInvited = true
-            lammah.applyDatePlan()
-            lammah.settleDateVote()
-            lammah.settleVenueVote()
+            guard lammah.stage == stage else { throw LammahError.wrongStage }
+            switch stage {
+            case .collectingAvailability:
+                guard !lammah.waitingForAvailability.contains(myId) else {
+                    throw LammahError.invalid("Share your free days first")
+                }
+            case .dateVote:
+                guard !lammah.isDateVoteClosed else { throw LammahError.wrongStage }
+                guard !lammah.waitingForDateVote.contains(myId) else { throw LammahError.invalid("Add your vote first") }
+            case .venueVote:
+                guard lammah.isVenueVoteOpen else { throw LammahError.wrongStage }
+                guard !lammah.waitingForVenueVote.contains(myId) else { throw LammahError.invalid("Add your vote first") }
+            case .confirmed, .completed:
+                throw LammahError.wrongStage
+            }
+            lammah.moveOnWithoutWaiting()
         }
-        if let day = lammah.confirmedDate, lammah.stage != .dateVote { await notifyDateSet(day, lammah: lammah) }
+        // Nothing settled (a tie, or no day that works): the host is asked on the page.
+        guard lammah.stage != stage else { return }
+        if stage == .venueVote, let place = lammah.confirmedVenue {
+            await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is confirmed",
+                         body: "\(lammah.confirmedWhenText ?? "Date set") at \(place.name).", lammah: lammah)
+        } else if let day = lammah.confirmedDate {
+            await notifyDateSet(day, lammah: lammah)
+        }
     }
 
     // MARK: - The host adds days
@@ -927,16 +948,17 @@ extension LammahService {
 
     // MARK: - L9 · Confirm everything
 
-    /// Host: everyone has answered about children, so the plan is fully confirmed. Attendance is
-    /// fixed from here and each person sees their share of the costs. (The Lammah only counts
-    /// as completed once its date and time are over: see Lammah.isOver.)
-    func confirmEverything(_ lammahId: String) async throws {
+    /// Host: everyone has answered about children, so the plan is fully confirmed. With
+    /// `withoutWaiting` the host goes on although some haven't (they count as no children, and
+    /// can still answer later). Attendance is fixed from here and each person sees their share of
+    /// the costs. (The Lammah only counts as completed once its date and time are over: see Lammah.isOver.)
+    func confirmEverything(_ lammahId: String, withoutWaiting: Bool = false) async throws {
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .confirmed, !lammah.isOver else { throw LammahError.wrongStage }
             guard !lammah.isFinalised else { return }
-            guard lammah.everyoneAnsweredAttendance else {
+            guard withoutWaiting || lammah.everyoneAnsweredAttendance else {
                 throw LammahError.invalid("Wait until everyone has answered about children")
             }
             lammah.finalisedAt = .now

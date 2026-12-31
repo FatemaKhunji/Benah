@@ -7,17 +7,13 @@ import SwiftUI
 // MARK: - Activity
 
 enum ActivityFilter: String, FilterChoice {
-    case all = "All", jamiya = "Jam'iya", qattah = "Qattah", lammah = "Lammah"
-    case needsYou = "Needs you", inProgress = "In progress", completed = "Completed"
+    case all = "All", needsYou = "Needs you", inProgress = "In progress", completed = "Completed"
     var id: Self { self }
 
     /// Shown when nothing matches.
     var emptyText: String {
         switch self {
         case .all: "Nothing here yet"
-        case .jamiya: "No Jam'iyas"
-        case .qattah: "No Qattahs"
-        case .lammah: "No Lammahs"
         case .needsYou: "Nothing for you to do"
         case .inProgress: "Nothing in progress"
         case .completed: "Nothing completed"
@@ -25,15 +21,7 @@ enum ActivityFilter: String, FilterChoice {
     }
 
     /// `part`: the heading the rows are under (.needsYou, .inProgress or .completed).
-    func keeps(_ activity: HomeActivity, in part: ActivityFilter) -> Bool {
-        switch self {
-        case .all: true
-        case .jamiya: activity.module == .jamiya
-        case .qattah: activity.module == .qattah
-        case .lammah: activity.module == .lammah
-        case .needsYou, .inProgress, .completed: self == part
-        }
-    }
+    func shows(_ part: ActivityFilter) -> Bool { self == .all || self == part }
 }
 
 /// Every group: what needs me, the other running ones, then the finished ones.
@@ -46,7 +34,7 @@ struct AllActivitiesView: View {
 
     var body: some View {
         let parts = [(ActivityFilter.needsYou, needsYou), (.inProgress, inProgress), (.completed, completed)]
-            .map { part, rows in SeeAllSection(title: part.rawValue, rows: rows.filter { filter.keeps($0, in: part) }) }
+            .map { part, rows in SeeAllSection(title: part.rawValue, rows: filter.shows(part) ? rows : []) }
         SeeAllPage(title: "Activity", sections: parts, filter: $filter, emptyText: filter.emptyText) { activity in
             ActivityRow(activity: activity) { onOpen(activity) }
         }

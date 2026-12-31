@@ -197,6 +197,11 @@ final class InviteListDedupeTests: XCTestCase {
         XCTAssertEqual(initials(.paymentReceived, "Fatima recorded a payment", from: "f", names: names), "FA")
         XCTAssertNil(initials(.paymentReceived, "Fatima recorded a payment", from: "f", names: [:]), "loading: the icon")
         XCTAssertNil(initials(.paymentReceived, "Fatima recorded a payment", from: nil, names: names), "old: the icon")
+        // Benah's team decided: the icon, never the admin who sent it (31 Dec, Sarah).
+        for title in ["Fatima's payment was changed to not paid", "Your payment was changed to not paid",
+                      "Benah's team decided you received Fatima's payment"] {
+            XCTAssertNil(initials(.paymentReceived, title, from: "f", names: names), title)
+        }
         XCTAssertNil(initials(.paymentReceived, "Benah's team decided you received Ali's payment", from: "admin", names: names))
         XCTAssertNil(initials(.paymentReceived, "Hello", from: "admin", reference: AdminService.adminMessageReference, names: names))
         XCTAssertEqual(initials(.joinRequest, "Huda Kamal wants to join Familia", from: nil, names: [:]), "HK")

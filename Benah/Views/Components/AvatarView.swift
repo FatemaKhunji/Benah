@@ -8,13 +8,11 @@ import SwiftUI
 
 struct AvatarView: View {
     enum Tone: CaseIterable { case navy, saffron, coral, teal, blue, sand }
-    enum Size { case small, medium, large }
+    enum Size { case small, medium, large, extraLarge }
 
     let initials: String
     var tone: Tone? = nil
     var size: Size = .medium
-    /// Home's stronger colours.
-    var strong = false
 
     /// If no tone is given, choose one from the initials so the same person
     /// always gets the same colour on every screen.
@@ -26,23 +24,13 @@ struct AvatarView: View {
 
     private var colors: (bg: Color, fg: Color) {
         let c = Color.benah
-        if strong {
-            switch resolvedTone {
-            case .navy: return (c.navyHomeTint, c.brandNavy)
-            case .saffron: return (c.saffronHomeTint, c.warningHomeText)
-            case .coral: return (c.lammahHomeTint, c.lammahHomeText)
-            case .teal: return (c.qattahHomeTint, c.qattahHomeText)
-            case .blue: return (c.infoHomeTint, c.infoHomeText)
-            case .sand: return (c.sandHomeTint, c.sandHomeText)
-            }
-        }
         switch resolvedTone {
-        case .navy: return (c.brandNavyTint, c.brandNavy)
-        case .saffron: return (c.brandSaffronTint, c.warning)
-        case .coral: return (c.lammahTint, c.lammah)
-        case .teal: return (c.qattahTint, c.qattah)
-        case .blue: return (c.infoTint, c.info)
-        case .sand: return (c.bgSunken, c.textSecondary)
+        case .navy: return (c.navyHomeTint, c.brandNavy)
+        case .saffron: return (c.saffronHomeTint, c.warningHomeText)
+        case .coral: return (c.lammahHomeTint, c.lammahHomeText)
+        case .teal: return (c.qattahHomeTint, c.qattahHomeText)
+        case .blue: return (c.infoHomeTint, c.infoHomeText)
+        case .sand: return (c.sandHomeTint, c.sandHomeText)
         }
     }
 
@@ -51,6 +39,7 @@ struct AvatarView: View {
         case .small: 24
         case .medium: 40
         case .large: 56
+        case .extraLarge: 84
         }
     }
 
@@ -59,6 +48,7 @@ struct AvatarView: View {
         case .small: 10
         case .medium: 15
         case .large: 20
+        case .extraLarge: 30
         }
     }
 

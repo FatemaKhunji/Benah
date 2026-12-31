@@ -22,8 +22,9 @@ extension Lammah {
         if let uid, invitedIds.contains(uid) { return .invitation }
         switch stage {
         case .collectingAvailability, .dateVote, .venueVote: return .planning
-        // Still planning until the host confirms everything; then "upcoming" until it is over.
-        case .confirmed, .completed: return isOver ? .completed : (isFinalised || stage == .completed ? .upcoming : .planning)
+        // The date and place are both decided: "upcoming" until it is over, also while the host
+        // still has to add costs or confirm everything.
+        case .confirmed, .completed: return isOver ? .completed : .upcoming
         }
     }
 
@@ -261,6 +262,8 @@ struct LammahAnswerStatus: View {
 /// so the choice can be made at a glance with one tap.
 struct LammahSplitPicker: View {
     @Binding var split: VenueCost.Split
+    /// Weighted: children younger than this pay half.
+    @Binding var childAgeLimit: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -270,10 +273,37 @@ struct LammahSplitPicker: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .top, spacing: Space.s12) {
                 option(.equal, icon: .users, title: "Equal", text: "Everyone pays the same")
-                option(.weighted, icon: .child, title: "Weighted", text: "Children under 12 pay half")
+                option(.weighted, icon: .child, title: "Weighted", text: "Children under \(childAgeLimit) pay half")
             }
             .fixedSize(horizontal: false, vertical: true)
+            if split == .weighted { ageCard }
         }
+        .animation(.snappy(duration: 0.2), value: split)
+    }
+
+    /// Only with a weighted split: who counts as a child.
+    private var ageCard: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            HStack(spacing: Space.s12) {
+                LammahIconTile(icon: .childFace, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Child age limit")
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text("Half-price eligibility")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                CompactStepper(value: $childAgeLimit, range: VenueCost.childAgeRange, label: "Child age limit")
+            }
+            Text("Children younger than \(childAgeLimit) pay half a share.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+        .padding(Space.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 
     private func option(_ value: VenueCost.Split, icon: BenahIcon, title: String, text: String) -> some View {

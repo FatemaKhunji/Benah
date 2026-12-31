@@ -180,7 +180,7 @@ struct VenueCost: Codable, Hashable, Sendable {
     enum Split: String, Codable, CaseIterable, Sendable {
         /// Everyone attending pays the same.
         case equal
-        /// Adult 1 share, child under 12 half a share.
+        /// Adult 1 share, child under the age limit half a share.
         case weighted
     }
 
@@ -190,6 +190,17 @@ struct VenueCost: Codable, Hashable, Sendable {
     /// Held for damage and returned after the Lammah.
     var insurance: Money?
     var split: Split = .equal
+    /// Weighted: children younger than this pay half. nil = 12 (also places saved before the
+    /// host could choose it).
+    var childAgeLimit: Int?
+
+    static let defaultChildAgeLimit = 12
+    static let childAgeRange = 1...17
+
+    /// "Equal shares" or "Children under 12 pay half".
+    var splitText: String {
+        split == .equal ? "Equal shares" : "Children under \(childAgeLimit ?? Self.defaultChildAgeLimit) pay half"
+    }
 }
 
 struct CostItem: Codable, Identifiable, Hashable, Sendable {

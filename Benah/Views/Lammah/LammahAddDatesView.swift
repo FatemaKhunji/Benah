@@ -40,7 +40,7 @@ struct LammahAddDatesView: View {
     @State private var removal: Removal?
     /// The day whose list of members is open.
     @State private var listDay: PickedDay?
-    @State private var month: Date = BenahTime.today
+    @State private var month: Date = BenahTime.tomorrow // today can't be picked
     @State private var editing: Editing?
     @State private var isSaving = false
 

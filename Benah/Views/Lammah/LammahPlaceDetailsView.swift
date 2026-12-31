@@ -126,7 +126,7 @@ struct LammahPlaceDetailsView: View {
                 if let insurance = cost.insurance {
                     InfoRow(label: "Insurance (returned)", value: insurance.formatted())
                 }
-                InfoRow(label: "Split", value: cost.split == .equal ? "Equal shares" : "Adult 1.0 · Child 0.5")
+                InfoRow(label: "Split", value: cost.splitText)
             } else {
                 Text("No shared cost").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             }

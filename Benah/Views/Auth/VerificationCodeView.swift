@@ -14,6 +14,8 @@ import SwiftUI
 
 struct VerificationCodeView: View {
     let onNext: (AuthRoute) -> Void
+    /// false hides "Change mobile number" (the number belongs to the signed-in account).
+    private let canChangeNumber: Bool
 
     @State private var model: VerificationCodeViewModel
     @State private var showHelp = false
@@ -22,8 +24,10 @@ struct VerificationCodeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
-    init(request: VerificationRequest, session: AppSession, onNext: @escaping (AuthRoute) -> Void) {
+    init(request: VerificationRequest, session: AppSession, canChangeNumber: Bool = true,
+         onNext: @escaping (AuthRoute) -> Void) {
         self.onNext = onNext
+        self.canChangeNumber = canChangeNumber
         _model = State(initialValue: VerificationCodeViewModel(request: request, session: session))
     }
 
@@ -76,7 +80,7 @@ struct VerificationCodeView: View {
                                                           : "Available in \(model.countdownText.replacingOccurrences(of: "Resend code in ", with: ""))",
                               canResend: model.canResend,
                               onResend: { showHelp = false; resend() },
-                              onChangeNumber: { showHelp = false; dismiss() })
+                              onChangeNumber: canChangeNumber ? { showHelp = false; dismiss() } : nil)
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
@@ -200,7 +204,8 @@ private struct DidntGetCodeSheet: View {
     let resendText: String
     let canResend: Bool
     let onResend: () -> Void
-    let onChangeNumber: () -> Void
+    /// nil = no "Change mobile number" row.
+    let onChangeNumber: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
 
@@ -231,9 +236,11 @@ private struct DidntGetCodeSheet: View {
                 HelpRow(icon: .refresh, tint: Color.benah.brandNavy, title: "Resend by SMS",
                         subtitle: resendText, action: onResend)
                     .disabled(!canResend)
-                Divider()
-                HelpRow(icon: .edit, tint: Color.benah.brandNavy, title: "Change mobile number",
-                        subtitle: "Go back and edit your details", action: onChangeNumber)
+                if let onChangeNumber {
+                    Divider()
+                    HelpRow(icon: .edit, tint: Color.benah.brandNavy, title: "Change mobile number",
+                            subtitle: "Go back and edit your details", action: onChangeNumber)
+                }
             }
             Spacer(minLength: 0)
         }

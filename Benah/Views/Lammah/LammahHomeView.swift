@@ -8,6 +8,12 @@
 
 import SwiftUI
 
+/// The list button: which group of my Lammahs is shown.
+private enum LammahHomeFilter: String, CaseIterable, Identifiable {
+    case all = "All", planning = "Planning", upcoming = "Upcoming", completed = "Completed"
+    var id: Self { self }
+}
+
 struct LammahHomeView: View {
     @Environment(AppSession.self) private var session
     @Environment(ToastCenter.self) private var toasts
@@ -36,6 +42,7 @@ struct LammahHomeView: View {
     /// A Lammah tapped in Invitations: kept until the sheet has closed, then opened.
     @State private var tappedLammahId: String?
     @State private var showJoinWithCode = false
+    @State private var filter = LammahHomeFilter.all
 
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
@@ -65,9 +72,21 @@ struct LammahHomeView: View {
                 }
 
                 // Invitations: the envelope in the header.
-                section("Planning", planning)
-                section("Upcoming", upcoming)
-                section("Completed", completed)
+                let groups = shownGroups
+                // The list button sits on the first section, like the Qattah tab.
+                ForEach(groups, id: \.title) { group in
+                    section(group.title, group.items, showsFilter: group.title == groups.first?.title)
+                }
+                if groups.isEmpty && !(planning.isEmpty && upcoming.isEmpty && completed.isEmpty) {
+                    HStack {
+                        Text("No \(filter.rawValue.lowercased()) Lammahs")
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textSecondary)
+                        Spacer()
+                        filterMenu
+                    }
+                    .padding(.top, Space.s8)
+                }
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
@@ -177,14 +196,53 @@ struct LammahHomeView: View {
 
     // MARK: - Sections
 
+    /// The sections the list button leaves in, without the empty ones.
+    private var shownGroups: [(title: String, items: [Lammah])] {
+        let all: [(LammahHomeFilter, [Lammah])] = [(.planning, planning), (.upcoming, upcoming), (.completed, completed)]
+        return all.filter { (filter == .all || filter == $0.0) && !$0.1.isEmpty }
+            .map { (title: $0.0.rawValue, items: $0.1) }
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Picker("Show", selection: $filter) {
+                ForEach(LammahHomeFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+        } label: {
+            BenahIconView(.sliders, size: 18)
+                .foregroundStyle(Color.benah.lammah)
+                .frame(width: 36, height: 36)
+                // Tinted, with a dot, only while some Lammahs are filtered out.
+                .background(filter == .all ? Color.clear : Color.benah.lammahTint, in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if filter != .all {
+                        Circle().fill(Color.benah.lammah)
+                            .frame(width: 10, height: 10)
+                            .padding(2)
+                            .background(Color.benah.bgCanvas, in: Circle())
+                            .offset(x: 2, y: -2)
+                    }
+                }
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter.rawValue)
+    }
+
     @ViewBuilder
-    private func section(_ title: String, _ items: [Lammah]) -> some View {
+    private func section(_ title: String, _ items: [Lammah], showsFilter: Bool) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Space.s12) {
-                Text(title)
-                    .benahFont(.overline)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text(title)
+                        .benahFont(.overline)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if showsFilter { filterMenu }
+                }
+                .frame(minHeight: 36)
                 ForEach(items) { lammah in swipeableCard(lammah) }
             }
             .padding(.top, Space.s8)

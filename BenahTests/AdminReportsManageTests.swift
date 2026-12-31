@@ -433,7 +433,7 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertTrue(pops(.pauseByAdmin, asks: true), "the super admin has to answer")
         XCTAssertFalse(pops(.pauseByAdmin), "only information: it's in the bell")
         XCTAssertFalse(pops(.resolved))
-        XCTAssertFalse(pops(.pauseEnded))
+        XCTAssertTrue(pops(.pauseEnded), "check that it really works again")
         XCTAssertFalse(pops(.announcementEnded))
     }
 
@@ -446,8 +446,11 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertTrue(AdminNoticePrefs.wants(.resolved, in: defaults), "everything is on at first")
         defaults.set(false, forKey: AdminNoticePrefs.resolvedKey)
         XCTAssertFalse(AdminNoticePrefs.wants(.resolved, in: defaults))
-        XCTAssertTrue(AdminNoticePrefs.wants(.pauseEnded, in: defaults), "each switch is on its own")
-        XCTAssertTrue(AdminNoticePrefs.wants(.announcementEnded, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.announcementEnded, in: defaults), "each switch is on its own")
+        // Saved when pauses still had a switch: it doesn't hide them any more.
+        defaults.set(false, forKey: "benah.admin.notice.pauses")
+        XCTAssertTrue(AdminNoticePrefs.wants(.pauseEnded, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.pauseByAdmin, in: defaults))
         XCTAssertTrue(AdminNoticePrefs.wants(.newReport, in: defaults))
     }
 

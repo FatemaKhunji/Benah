@@ -15,7 +15,6 @@ struct PreferencesView: View {
     /// they get their own switches instead (what the bell on the Overview shows).
     var showsMemberNotifications = true
     @AppStorage(AdminNoticePrefs.resolvedKey) private var noticeResolved = true
-    @AppStorage(AdminNoticePrefs.pausesKey) private var noticePauses = true
     @AppStorage(AdminNoticePrefs.announcementsKey) private var noticeAnnouncements = true
 
     var body: some View {
@@ -70,15 +69,11 @@ struct PreferencesView: View {
                           subtitle: "When another admin resolves a report or answers a question",
                           isOn: $noticeResolved)
                 Divider()
-                toggleRow(icon: "pause.circle", title: "Pauses that ended",
-                          subtitle: "When a paused feature is working again",
-                          isOn: $noticePauses)
-                Divider()
                 toggleRow(icon: "megaphone", title: "Announcements that ended",
                           subtitle: "When an announcement ends by itself",
                           isOn: $noticeAnnouncements)
             }
-            Text("New reports, appeals and questions are always in Needs you.")
+            Text("New reports, appeals and questions are always in Needs you. You're always told when a pause ends.")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
         }

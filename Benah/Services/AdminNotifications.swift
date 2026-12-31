@@ -7,9 +7,10 @@
 // same iOS banner for what an admin has to act on:
 //   • a new report, appeal or question from a member (they're in Needs you)
 //   • for the super admin: another admin asks for a longer or wider pause
-// What's only information (another admin resolved something, a pause or an announcement
-// ended, another admin paused something) goes to the bell without a banner,
-// unless it's switched off in Profile → Preferences.
+//   • a pause that ended, to check that the feature really works again
+// What's only information goes to the bell without a banner: another admin paused something,
+// and, unless switched off in Profile → Preferences, another admin resolved something or an
+// announcement ended.
 //
 // The app icon shows the same number as the bell on the Overview (AppIconBadge).
 //
@@ -72,7 +73,8 @@ struct AdminAlert: Identifiable, Equatable, Sendable {
         switch notice.kind {
         case .newReport, .newAppeal, .newQuestion: true
         case .pauseByAdmin: notice.asks
-        case .resolved, .pauseEnded, .announcementEnded: false
+        case .pauseEnded: true   // someone should check that the feature really works again
+        case .resolved, .announcementEnded: false
         }
     }
 

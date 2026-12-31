@@ -61,7 +61,7 @@ with the time now. An admin can never make someone an admin from the app.
   (the rules check `appConfig/features` too); existing groups keep working.
 - **Announcements:** Manage → New announcement. Shows on every member's Home until ended.
   Switch **Important** on (when posting, or later on its row) and members can't close it.
-- **Action log:** Manage → Action log. Every admin action, can't be edited or deleted.
+- **Action log:** the super admin: Manage → Action log (every admin's actions). Other admins: Profile → Your actions (only their own). Lines can't be edited or deleted.
 
 ## Backups
 - Forgot password: "Forgot your password?" on Log in (with email) sends a reset link.

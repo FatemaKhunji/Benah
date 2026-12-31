@@ -278,4 +278,28 @@ final class AdminAccountsGroupsTests: XCTestCase {
                                                        deactivated: ["g", "m"]).map(\.id), ["g"])
         XCTAssertFalse(AccountFilter.tabs.contains(.deactivated), "A filter inside Admins, not a tab")
     }
+
+    // MARK: Profile · Admins (super admin)
+
+    func testTeamCountsEachAdminsActions() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func action(_ id: String, by admin: String, daysAgo: Double) -> AdminAction {
+            AdminAction(id: id, kind: .warn, adminId: admin, adminName: admin, target: .user,
+                        targetId: "m", targetName: "Maryam", createdAt: now.addingTimeInterval(-daysAgo * 86_400))
+        }
+        let users = [person("s", "Sarah", role: .admin), person("f", "Fatima", role: .admin),
+                     person("g", "Ghufran", role: .admin), person("z", "Zainab", role: .admin),
+                     person("m", "Maryam")]
+        let log = [action("1", by: "f", daysAgo: 1), action("2", by: "f", daysAgo: 9),
+                   action("3", by: "s", daysAgo: 8), action("4", by: "g", daysAgo: 0)]
+        let team = AdminTeamMember.team(users: users, log: log,
+                                        staff: [StaffRecord(id: "g", active: false), StaffRecord(id: "f")],
+                                        me: "s", now: now)
+        XCTAssertEqual(team.map(\.id), ["f", "s", "z", "g"], "Newest action first, deactivated last, no members")
+        XCTAssertEqual(team.map(\.recentCount), [1, 0, 0, 1])
+        XCTAssertEqual(team.map(\.isMe), [false, true, false, false])
+        XCTAssertEqual(team.map(\.isDeactivated), [false, false, false, true])
+        XCTAssertEqual(team[2].summary, "No actions yet")
+        XCTAssertTrue(team[1].summary.hasPrefix("None in the last 7 days"))
+    }
 }

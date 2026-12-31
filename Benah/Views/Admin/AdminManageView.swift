@@ -11,7 +11,8 @@
 //                    Existing groups and payments always work; members see why.
 //   Announcements  · one short message at the top of every member's Home, until you end it.
 //                    Important ones can't be closed by members; the switch is on each row.
-//   Action log     · every admin action: who did what, to whom, when (append-only).
+//   Action log     · every admin action: who did what, to whom, when (append-only). Only the
+//                    super admin has it here; the others see their own in Profile.
 
 import SwiftUI
 
@@ -52,11 +53,13 @@ struct AdminManageView: View {
             }
             groupsSection
             announcementsSection
-            Section {
-                NavigationLink { AdminActionLogView() } label: {
-                    ProfileRow(icon: .clock, title: "Action log",
-                               subtitle: isSuperAdmin ? "Every admin action: who, what, when"
-                                                      : "Your admin actions: what, when")
+            // Other admins have their own actions in Profile.
+            if isSuperAdmin {
+                Section {
+                    NavigationLink { AdminActionLogView() } label: {
+                        ProfileRow(icon: .clock, title: "Action log",
+                                   subtitle: "Every admin action: who, what, when")
+                    }
                 }
             }
             // Last on the page on purpose: it's the last thing to reach for.

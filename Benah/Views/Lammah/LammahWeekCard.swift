@@ -40,10 +40,13 @@ struct LammahWeekCard: View {
                 .benahFont(.title3)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            HStack(spacing: Space.s4) {
+            HStack(spacing: 0) {
                 ForEach(week, id: \.self) { day in dayButton(day) }
             }
+            // The columns start a little outside the text, so "Sun" lines up with the title.
+            .padding(.horizontal, -Space.s4)
             Divider()
+                .padding(.bottom, -Space.s4) // the row below has its own height
             if shown.isEmpty {
                 Text(selectedDay == today ? "No confirmed Lammahs today"
                                           : "No confirmed Lammahs on \(selectedDay.lammahShortDay)")
@@ -51,7 +54,7 @@ struct LammahWeekCard: View {
                     .foregroundStyle(Color.benah.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             } else {
-                VStack(spacing: 0) {
+                VStack(spacing: Space.s4) {
                     ForEach(shown) { lammah in
                         row(lammah)
                         if lammah.id != shown.last?.id { Divider() }
@@ -59,7 +62,10 @@ struct LammahWeekCard: View {
                 }
             }
         }
-        .benahCard()
+        .padding([.horizontal, .top], Space.s16)
+        .padding(.bottom, Space.s12)
+        // No shadow, like the Lammah cards below it.
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
     private func dayButton(_ day: Date) -> some View {
@@ -69,7 +75,7 @@ struct LammahWeekCard: View {
         return Button {
             withAnimation(.snappy(duration: 0.2)) { selection = day }
         } label: {
-            VStack(spacing: Space.s4) {
+            VStack(spacing: 1) {
                 Text(day.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).inBahrain))
                     .benahFont(.labelS)
                     .foregroundStyle(isSelected ? Color.benah.textOnBrand : Color.benah.textSecondary)
@@ -80,20 +86,22 @@ struct LammahWeekCard: View {
                     .overlay(alignment: .bottom) {
                         if isToday {
                             LammahTodayUnderline(color: isSelected ? Color.benah.textOnBrand : Color.benah.brandNavy)
-                                .offset(y: 2)
+                                .offset(y: 1)
                         }
                     }
                 Circle()
                     .fill(isSelected ? Color.benah.textOnBrand : Color.benah.lammah)
-                    .frame(width: 5, height: 5)
+                    .frame(width: 4, height: 4)
+                    .padding(.top, 2)
                     .opacity(count > 0 ? 1 : 0)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.vertical, Space.s8)
-            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 46) // close to square, however wide the phone is
             .background(isSelected ? Color.benah.brandNavySolid : Color.clear,
                         in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .frame(maxWidth: .infinity) // the whole column can be tapped
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -106,7 +114,7 @@ struct LammahWeekCard: View {
     private func row(_ lammah: Lammah) -> some View {
         Button { onOpen(lammah.id) } label: {
             HStack(spacing: Space.s12) {
-                LammahIconTile(icon: lammah.isOver ? .check : .calendar, size: 40)
+                LammahIconTile(icon: lammah.isOver ? .check : .calendar, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lammah.title)
                         .benahFont(.bodyMStrong)
@@ -120,7 +128,7 @@ struct LammahWeekCard: View {
                 BenahIconView(.chevron, size: 14)
                     .foregroundStyle(Color.benah.textTertiary)
             }
-            .padding(.vertical, Space.s8)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -1,0 +1,138 @@
+// LammahHomeCard.swift
+// Task: L1 · Lammah list
+//
+// The list on the Lammah tab, drawn as a timeline: a thin line down the side with a dot at
+// each section (the chosen day, Upcoming, Planning, Completed), and one card per Lammah.
+
+import SwiftUI
+
+// MARK: - What the card says
+
+extension Lammah {
+    /// The grey line under the name: the day once everything is set, what is happening before that.
+    func homeStatus(for userId: String?) -> String {
+        // The day is on its own once nothing is left to answer.
+        if let when = confirmedWhenText, isFinalised || isOver || stage == .completed { return when }
+        // The day may be set while the place or the children question is still open.
+        return [confirmedDate?.lammahShortDay, stepText(for: userId)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func stepText(for userId: String?) -> String {
+        switch stage {
+        case .collectingAvailability:
+            return "\(answeredAvailabilityCount) of \(memberCount) shared free days"
+        case .dateVote:
+            if !isDateVoteClosed, let userId, waitingForDateVote.contains(userId) { return "Your vote is needed" }
+            let voters = memberIds.filter(votesOnDate)
+            return "\(voters.filter { hasVotedOnDate($0) }.count) of \(voters.count) voted"
+        case .venueVote:
+            guard isVenueVoteOpen else {
+                return isHost(userId) ? "Add places to vote on" : "Waiting for places to vote on"
+            }
+            if let userId, waitingForVenueVote.contains(userId) { return "Your vote is needed" }
+            return "\(askedToVoteIds.filter { hasVotedOnVenue($0) }.count) of \(askedToVoteIds.count) voted on a place"
+        case .confirmed, .completed:
+            let answered = memberIds.filter { attendance?[$0] != nil }.count
+            return "\(answered) of \(memberCount) answered about children"
+        }
+    }
+}
+
+// MARK: - Card
+
+/// The day (once everything is set), the name, where it stands and who is in it.
+struct LammahHomeCard: View {
+    let lammah: Lammah
+    let myId: String?
+    /// Off while planning, when the day can still change or isn't there yet.
+    let showsDay: Bool
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.lg, style: .continuous) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(spacing: Space.s12) {
+                if showsDay, let day = lammah.confirmedDate {
+                    LammahDayTile(day: day, isMine: true)
+                        .accessibilityHidden(true) // the day is written next to it
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(lammah.title)
+                        .benahFont(.title3)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(lammah.homeStatus(for: myId))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: Space.s8)
+                BenahIconView(.chevron, size: 14)
+                    .foregroundStyle(Color.benah.textTertiary)
+            }
+            PeopleCircles(ids: lammah.memberIds)
+                .padding(.leading, -2) // the ring around the first circle
+        }
+        .padding(Space.s16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.benah.bgSurface, in: shape)
+        .overlay { shape.strokeBorder(Color.benah.borderDefault, lineWidth: 1) }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Timeline
+
+/// The line down the side and the dots on it. Both sit in the screen's margin, so the cards
+/// keep the full width and line up with the week strip above.
+enum LammahTimeline {
+    /// The middle of the line, measured from the cards' left edge.
+    static let x: CGFloat = -10
+    static let headerHeight: CGFloat = 24
+}
+
+/// "● Planning            3"
+struct LammahTimelineHeader: View {
+    let title: String
+    /// nil = no number at the end.
+    let count: Int?
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .benahFont(.title3)
+                .foregroundStyle(Color.benah.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(count.map { "\(title), \($0)" } ?? title)
+            Spacer(minLength: Space.s8)
+            if let count {
+                Text("\(count)")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minHeight: LammahTimeline.headerHeight)
+        .overlay(alignment: .leading) {
+            Circle()
+                .fill(Color.benah.lammah)
+                .frame(width: 8, height: 8)
+                .offset(x: LammahTimeline.x - 4)
+        }
+    }
+}
+
+extension View {
+    /// Draws the line behind a stack of sections, starting at the first dot.
+    func lammahTimelineLine(isShown: Bool) -> some View {
+        background(alignment: .leading) {
+            Rectangle()
+                .fill(Color.benah.borderDefault)
+                .frame(width: 2)
+                .padding(.top, LammahTimeline.headerHeight / 2)
+                .offset(x: LammahTimeline.x - 1)
+                .opacity(isShown ? 1 : 0)
+                .accessibilityHidden(true)
+        }
+    }
+}

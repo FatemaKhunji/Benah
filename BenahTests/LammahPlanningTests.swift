@@ -870,6 +870,42 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertFalse(l.isConfirmed(for: nil))
     }
 
+    func testADaysLammahsAreListedEarliestFirst() {
+        func set(_ id: String, on number: Int, _ parts: [DayPart]) -> Lammah {
+            var l = lammah(candidates: [number], answers: ["a": times([number])])
+            l.id = id
+            l.confirmedDate = day(number)
+            l.confirmedParts = parts
+            return l
+        }
+        let all = [set("noTime", on: 1, DayPart.allCases), set("night", on: 1, [.isha]),
+                   set("other", on: 2, [.asr]), set("noon", on: 1, [.dhuhr])]
+        XCTAssertEqual(all.on(day(1)).map(\.id), ["noon", "night", "noTime"])
+        XCTAssertTrue(all.on(day(3)).isEmpty)
+    }
+
+    // MARK: - The line under a Lammah's name on the Lammah tab
+
+    func testTheCardSaysWhereALammahStands() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.participantIds.append("b")
+        XCTAssertEqual(l.homeStatus(for: "a"), "1 of 2 shared free days")
+
+        l = dateVote(votes: ["a": 1])
+        XCTAssertEqual(l.homeStatus(for: "b"), "Your vote is needed")
+        XCTAssertNotEqual(l.homeStatus(for: "a"), "Your vote is needed")
+    }
+
+    func testTheCardShowsOnlyTheDayOnceEverythingIsSet() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        l.stage = .confirmed
+        l.confirmedDate = day(1)
+        l.confirmedParts = [.maghrib, .isha]
+        XCTAssertTrue(l.homeStatus(for: "a").hasSuffix("0 of 1 answered about children"))
+        l.finalisedAt = .now
+        XCTAssertEqual(l.homeStatus(for: "a"), l.confirmedWhenText)
+    }
+
     // MARK: - Invite limits
 
     func testThereIsAnInviteMaximumButNoMinimum() {

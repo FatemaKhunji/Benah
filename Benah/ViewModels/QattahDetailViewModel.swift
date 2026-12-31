@@ -174,7 +174,9 @@ final class QattahDetailViewModel {
 
     /// Host: record that a member paid outside the app (cash, transfer).
     func markPaid(_ userId: String) async {
-        await saveCash() // the one before: its Undo is gone
+        // The one before: its Undo is gone. Again if another tap got in while we waited,
+        // or that mark would never be saved.
+        repeat { await saveCash() } while lastMarked != nil
         guard let qattah, isHost, let share = qattah.shares[userId] else { return }
         let amount = share - (qattah.paid[userId] ?? .zero)
         var check = qattah

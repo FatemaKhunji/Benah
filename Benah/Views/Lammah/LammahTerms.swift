@@ -39,7 +39,7 @@ enum LammahTerms {
             ]),
             (.users, "The host", [
                 "The host can remove someone until the Lammah is over. Their days and votes are removed, and they're told.",
-                "The host can delete the Lammah at any time. Everyone is told.",
+                "The host can delete the Lammah, unless Benah is checking a report about it. Everyone who joined is told.",
             ]),
             (.logout, "Leaving", [
                 "You can leave until it's over. Your days and votes are removed.",

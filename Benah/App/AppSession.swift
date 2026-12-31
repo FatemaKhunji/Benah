@@ -257,9 +257,12 @@ final class AppSession {
     /// Saves the agreement on the profile (Firestore), so it survives a reinstall. If saving
     /// fails, `currentUser` stays as it was and the rules are shown again next time.
     func recordTermsAccepted(for module: Module) async {
-        guard var user = currentUser, !user.hasAcceptedTerms(for: module) else { return }
-        user.acceptTerms(for: module)
-        try? await saveProfile(user)
+        guard let user = currentUser, !user.hasAcceptedTerms(for: module) else { return }
+        // Only this date, on the newest copy: another save at the same moment isn't undone.
+        guard (try? await store.update(AppUser.self, at: FirestorePath.user(user.id), {
+            $0.acceptTerms(for: module)
+        })) != nil else { return }
+        currentUser?.acceptTerms(for: module)
     }
 
     /// Admins see the separate administrator view (tasks X1–X3).

@@ -421,6 +421,9 @@ struct CreateLammahFlow: View {
                     .foregroundStyle(invitees.isEmpty ? Color.benah.textSecondary : Color.benah.lammah)
                     .accessibilityLabel("\(invitees.count) of up to \(LammahRules.maxInvites) people invited")
             }
+            Text("Pick at least \(LammahRules.minInvites) people. A Lammah is for \(LammahRules.minPeople) to \(LammahRules.maxPeople) people, including you.")
+                .benahFont(.bodyM)
+                .foregroundStyle(Color.benah.textSecondary)
             PeoplePicker(selected: $invitees, placesLeft: LammahRules.maxInvites, showsMe: true,
                          groupPicks: $groupPicks)
         }
@@ -520,6 +523,9 @@ struct CreateLammahFlow: View {
         case .placeTimes:
             guard (2...10).contains(placeTimes.count) else { return fail("Pick 2 to 10 days") }
         case .invite:
+            guard invitees.count >= LammahRules.minInvites else {
+                return fail("Invite at least \(LammahRules.minInvites) people")
+            }
             guard invitees.count <= LammahRules.maxInvites else {
                 return fail("You can invite up to \(LammahRules.maxInvites) people")
             }

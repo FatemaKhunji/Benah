@@ -949,7 +949,10 @@ final class LammahPlanningTests: XCTestCase {
 
     // MARK: - Invite limits
 
-    func testThereIsAnInviteMaximumButNoMinimum() {
-        XCTAssertEqual(LammahRules.maxInvites, 50)
+    func testALammahIsForThreeToFiftyPeopleWithTheHost() {
+        XCTAssertEqual(LammahRules.minPeople, 3)
+        XCTAssertEqual(LammahRules.maxPeople, 50)
+        XCTAssertEqual(LammahRules.minInvites, 2)
+        XCTAssertEqual(LammahRules.maxInvites, 49)
     }
 }

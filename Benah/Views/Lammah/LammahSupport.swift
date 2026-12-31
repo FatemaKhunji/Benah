@@ -511,12 +511,9 @@ struct DayTimesSheet: View {
     /// (a day offered only at Asr never lists Isha).
     var allowed: [DayPart] = DayPart.allCases
     let onSave: ([DayPart]) -> Void
-    let onRemove: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var parts: Set<DayPart> = []
-    /// The time was picked from the lower row (Morning, Afternoon or Night), not the prayer times.
-    @State private var isGeneral = false
 
     private var allowedSet: Set<DayPart> { Set(allowed) }
     var body: some View {
@@ -554,37 +551,18 @@ struct DayTimesSheet: View {
             .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .accessibilityElement(children: .combine)
 
-            if !prayerParts.isEmpty {
-                ChipFlow(spacing: Space.s8) {
-                    ForEach(prayerParts, id: \.self) { part in
-                        prayerChip(part)
-                    }
+            ChipFlow(spacing: Space.s8) {
+                ForEach(allowed.sorted(), id: \.self) { part in
+                    timeChip(part)
                 }
             }
 
-            // Morning, Afternoon and Night sit on their own row, apart from the prayer times.
-            if hasMorning || hasAfternoon || hasNight {
-                if !prayerParts.isEmpty { orDivider }
-                ChipFlow(spacing: Space.s8) {
-                    if hasMorning { generalChip(DayPart.morning.name, parts: [.morning]) }
-                    if hasAfternoon { generalChip("Afternoon", parts: DayPart.afternoon) }
-                    if hasNight { generalChip("Night", parts: DayPart.night) }
-                }
+            Button("Save") {
+                // Nothing picked = no change to what was offered.
+                onSave((parts.isEmpty ? allowedSet : parts).sorted())
+                dismiss()
             }
-
-            HStack(spacing: Space.s12) {
-                Button("Remove day") {
-                    onRemove()
-                    dismiss()
-                }
-                .buttonStyle(.benah(.destructive))
-                Button("Save") {
-                    // Nothing picked = no change to what was offered.
-                    onSave((parts.isEmpty ? allowedSet : parts).sorted())
-                    dismiss()
-                }
-                .buttonStyle(.benah(.primary))
-            }
+            .buttonStyle(.benah(.primary))
         }
         .padding(Space.s20)
         .presentationDetents([.medium, .large])
@@ -593,25 +571,11 @@ struct DayTimesSheet: View {
             // Only a time that was actually chosen starts selected.
             let chosen = Set(initial).intersection(allowedSet)
             parts = chosen == allowedSet ? [] : chosen
-            isGeneral = parts == [.morning] || parts == DayPart.afternoon || parts == DayPart.night
         }
     }
 
-    private var prayerParts: [DayPart] { allowed.filter { $0 != .morning }.sorted() }
-    private var hasMorning: Bool { allowedSet.contains(.morning) }
-    /// Afternoon and Night are two prayer times each, so both of them must be offered.
-    private var hasAfternoon: Bool { DayPart.afternoon.isSubset(of: allowedSet) }
-    private var hasNight: Bool { DayPart.night.isSubset(of: allowedSet) }
-
-    // The two rows never mix: picking from one clears the other.
-
-    /// Prayer times can be combined with each other.
-    private func prayerChip(_ part: DayPart) -> some View {
-        BenahChip(part.name, isSelected: !isGeneral && parts.contains(part)) {
-            if isGeneral {
-                parts = []
-                isGeneral = false
-            }
+    private func timeChip(_ part: DayPart) -> some View {
+        BenahChip(part.name, isSelected: parts.contains(part)) {
             if parts.contains(part) {
                 parts.remove(part)
             } else {
@@ -621,38 +585,15 @@ struct DayTimesSheet: View {
         }
     }
 
-    /// Morning, Afternoon or Night: one at a time.
-    private func generalChip(_ title: String, parts chipParts: Set<DayPart>) -> some View {
-        let isOn = isGeneral && parts == chipParts
-        return BenahChip(title, isSelected: isOn) {
-            parts = isOn ? [] : chipParts
-            isGeneral = !isOn
-            return
-        }
-    }
-
-    private var orDivider: some View {
-        HStack(spacing: Space.s8) {
-            Rectangle().fill(Color.benah.borderDefault).frame(height: 1)
-            Text("or")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-            Rectangle().fill(Color.benah.borderDefault).frame(height: 1)
-        }
-        .accessibilityHidden(true)
-    }
-
     /// Some times were offered for this day (so picking nothing keeps those).
     private var hasOfferedTimes: Bool { allowed.isTimeSet }
     private var noPickTitle: String { hasOfferedTimes ? "Offered time" : "Time" }
     private var noPickText: String { hasOfferedTimes ? allowed.summary : "No time set" }
 
-    /// "Night", or "Maghrib + Isha" when they were picked from the top row.
+    /// "Maghrib + Isha".
     private var selectedText: String {
-        let sorted = Array(parts).sorted()
         if parts == Set(DayPart.allCases) { return "Any time" }
-        if isGeneral { return sorted.summary }
-        return sorted.map(\.name).joined(separator: " + ")
+        return Array(parts).sorted().map(\.name).joined(separator: " + ")
     }
 }
 

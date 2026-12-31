@@ -133,8 +133,7 @@ struct LammahAddDatesView: View {
             .sheet(item: $editing) { item in
                 DayTimesSheet(day: item.day,
                               initial: picked[item.day] ?? [],
-                              onSave: { picked[item.day] = $0 },
-                              onRemove: { picked[item.day] = nil })
+                              onSave: { picked[item.day] = $0 })
             }
             .alert("Remove \(removal?.day.lammahShortDay ?? "this day")?",
                    isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),

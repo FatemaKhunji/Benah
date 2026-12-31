@@ -98,8 +98,7 @@ struct LammahAvailabilityView: View {
             DayTimesSheet(day: editing.day,
                           initial: days[editing.day] ?? [],
                           allowed: lammah.offeredParts(on: editing.day),
-                          onSave: { parts in setParts(parts, for: editing.day) },
-                          onRemove: { days[editing.day] = nil })
+                          onSave: { parts in setParts(parts, for: editing.day) })
         }
         .sheet(isPresented: $showReminder) {
             LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited) { await sendReminder() }

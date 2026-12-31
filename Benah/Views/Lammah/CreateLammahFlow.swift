@@ -435,8 +435,7 @@ struct CreateLammahFlow: View {
         DayTimesSheet(day: day,
                       initial: times(in: list)[day] ?? [],
                       allowed: list == .mine ? offeredParts(on: day) : DayPart.allCases,
-                      onSave: { parts in setTimes(parts, for: day, in: list) },
-                      onRemove: { setTimes(nil, for: day, in: list) })
+                      onSave: { parts in setTimes(parts, for: day, in: list) })
     }
 
     private enum TimesList { case picked, mine, place }

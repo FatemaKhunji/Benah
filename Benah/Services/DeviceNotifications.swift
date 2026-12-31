@@ -85,7 +85,9 @@ enum DeviceNotificationContent {
             return ("Benah", safe(notification.title))
         }
         if notification.module == .qattah {
-            guard let headline = qattahHeadline(notification.kind) else { return nil }
+            // "Payment due" is also a payment that didn't arrive or was taken back, not only a new Qattah.
+            let isAboutAPayment = JamiyaService.paymentId(in: notification.referenceId) != nil
+            guard let headline = isAboutAPayment ? "Qattah payment" : qattahHeadline(notification.kind) else { return nil }
             // Moderation (warnings, answers to reports) is private: only in the in-app list.
             if ["A warning from Benah", "We looked at your report"].contains(notification.title) { return nil }
             // An update's body can hold an administrator's reason, so only its title shows.
@@ -93,6 +95,11 @@ enum DeviceNotificationContent {
             // What happened, then what to do. A part that mentions an amount is left out.
             let parts = [notification.title, body].filter { !$0.isEmpty && safe($0) == $0 }
             return (headline, parts.isEmpty ? hidden : parts.joined(separator: ". "))
+        }
+        // An administrator closed, cancelled or deleted the group, or removed someone.
+        // Only the title: the body can hold the administrator's reason.
+        if notification.referenceId == AdminService.adminActionReference, let module = notification.module {
+            return ("\(module.displayName) update", safe(notification.title))
         }
         if let event = notification.jamiyaEvent { return (event.headline, safe(notification.title)) }
         // Sent by an app version without `event`. (Its "payment due" ones stay in the list: they
@@ -346,6 +353,8 @@ final class NotificationRouter {
     var pendingTurnsJamiyaId: String?
     /// A "Benah Team replied" notification: open Profile → Your questions.
     var pendingQuestions = false
+    /// A tapped administrator banner: AdminRootView opens what it's about.
+    var pendingAdmin: AdminLink?
     /// A debt notification: once that Jam'iya is open, go straight to Money owed.
     var pendingMoneyOwedJamiyaId: String?
     /// A payment to check: once that Jam'iya is open, open the payment. Forgotten after a minute.
@@ -370,6 +379,12 @@ final class NotificationRouter {
     }
 
     func open(userInfo: [AnyHashable: Any]) {
+        // An administrator's banner isn't about a group of theirs.
+        if let kind = (userInfo["adminKind"] as? String).flatMap(AdminNotice.Kind.init(rawValue:)) {
+            let reportId = userInfo["reportId"] as? String ?? ""
+            pendingAdmin = AdminLink(kind: kind, reportId: reportId.isEmpty ? nil : reportId)
+            return
+        }
         guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty else { return }
         let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
         let kind = (userInfo["kind"] as? String).flatMap(AppNotification.Kind.init(rawValue:))

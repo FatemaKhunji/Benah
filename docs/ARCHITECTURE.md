@@ -114,7 +114,7 @@ Money is stored as **fils** (an integer): BHD 10.000 → `10000`. See `Models/Mo
 | `lammahs/{id}` | `Lammah` | candidate dates, availability, votes, venues |
 | `qattahs/{id}` | `Qattah` | kind, shares, paid, receipt items |
 | `joinRequests/{id}` | `JoinRequest` | joining any group with a code |
-| `payments/{id}` | `PaymentRecord` | **simulated** payments |
+| `payments/{id}` | `PaymentRecord` | **recorded** payments |
 | `reports/{id}` | `Report` | "Report a problem", resolved by an admin |
 | `admins/{uid}` | (empty doc) | exists = staff account; added by hand in the console |
 

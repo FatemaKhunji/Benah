@@ -8,6 +8,7 @@ import XCTest
 final class MemoryStore: DataStore, @unchecked Sendable {
     var docs: [String: Any] = [:]
     var refusesCreating = false
+    var refusesUpdating = false
     /// Runs just before the next update: someone else was faster.
     var beforeUpdate: (() -> Void)?
     struct Offline: Error {}
@@ -30,6 +31,7 @@ final class MemoryStore: DataStore, @unchecked Sendable {
         docs[path] = value
     }
     func update<T: Codable & Sendable>(_ type: T.Type, at path: String, _ change: @escaping @Sendable (inout T) throws -> Void) async throws -> T {
+        if refusesUpdating { throw Offline() }
         beforeUpdate?()
         beforeUpdate = nil
         guard var value = docs[path] as? T else { throw DataStoreError.notFound }

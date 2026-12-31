@@ -62,11 +62,24 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     var fullName: String { "\(firstName) \(surname)" }
 
     func hasAcceptedTerms(for module: Module) -> Bool {
+        termsDate(for: module) != nil
+    }
+
+    func termsDate(for module: Module) -> Date? {
         switch module {
-        case .jamiya: termsAcceptedAt != nil
-        case .lammah: lammahTermsAcceptedAt != nil
-        case .qattah: qattahTermsAcceptedAt != nil
+        case .jamiya: termsAcceptedAt
+        case .lammah: lammahTermsAcceptedAt
+        case .qattah: qattahTermsAcceptedAt
         }
+    }
+
+    /// This profile, with the agreements that only `other` has.
+    func keepingAgreements(of other: AppUser) -> AppUser {
+        var user = self
+        for module in Module.allCases where !hasAcceptedTerms(for: module) {
+            if let date = other.termsDate(for: module) { user.acceptTerms(for: module, at: date) }
+        }
+        return user
     }
 
     mutating func acceptTerms(for module: Module, at date: Date = .now) {

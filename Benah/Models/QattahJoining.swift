@@ -13,6 +13,11 @@ extension Qattah {
     /// The code to show the host: only while people can still join with it.
     var openJoinCode: String? { supportsJoinCode && status == .open && !isFinished ? joinCode : nil }
 
+    /// What is sent to someone with the code.
+    func joinMessage(_ code: String) -> String {
+        "Join my Qattah \"\(title)\" on Benah: download the app, open the Qattah tab, tap + then Join with a code, and enter \(code)"
+    }
+
     enum JoinError: LocalizedError, Equatable {
         case notSupported, closed, alreadyIn, full
         var errorDescription: String? {

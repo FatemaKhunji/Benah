@@ -36,6 +36,15 @@ enum Module: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// Filled, with white on top: ticks and buttons.
+    var solid: Color {
+        switch self {
+        case .jamiya: Color.benah.jamiyaSolid
+        case .lammah: Color.benah.lammahSolid
+        case .qattah: Color.benah.qattahSolid
+        }
+    }
+
     var tint: Color {
         switch self {
         case .jamiya: Color.benah.jamiyaTint

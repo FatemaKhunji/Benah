@@ -505,6 +505,23 @@ extension Qattah {
         }
     }
 
+    /// Payments of theirs that count as paid, as receipts, when the host can't find the saved one
+    /// (an admin's older answer saved it in the admin's name).
+    func confirmedPayments(of userId: String, notIn receipts: [PaymentRecord]) -> [PaymentRecord] {
+        (payments ?? [:]).values
+            .filter { p in p.payerId == userId && p.status == .confirmed && !receipts.contains { $0.id == p.id } }
+            .map { PaymentRecord(id: $0.id, payerId: userId, amount: $0.amount, method: $0.method, module: .qattah, groupId: id,
+                                 status: .succeeded, createdAt: $0.answeredAt ?? $0.sentAt, recordedBy: hostId) }
+    }
+
+    /// The part of what they've paid that no receipt explains: marked as paid, but its receipt was
+    /// never saved (31 Dec, Sarah).
+    func paidWithoutReceipt(_ userId: String, receipts: [PaymentRecord]) -> Money {
+        let known = receipts.reduce(Money.zero) { $0 + $1.amount }
+        let total = paid[userId] ?? .zero
+        return total > known ? total - known : .zero
+    }
+
     /// "Mark as paid" has no payment to check, only the cash receipt the host saved with it.
     func isMarkedByHost(_ receipt: PaymentRecord) -> Bool {
         receipt.module == .qattah && receipt.groupId == id && receipt.recordedBy == hostId
@@ -528,5 +545,44 @@ extension Qattah {
         closeApprovals = []
         hiddenFor.removeAll { $0 == userId || $0 == hostId } // back on their list
         if status == .closed, wasSettled, !isSettled { status = .open }
+    }
+}
+
+/// "Mark as paid" whose cash receipt isn't saved yet. Kept on the host's phone, so closing the app
+/// before Undo is over doesn't lose the receipt (31 Dec, Sarah).
+struct UnsavedCash: Codable, Equatable, Sendable {
+    /// Also the receipt's id, so saving it twice can't make two.
+    let id: String
+    let hostId: String
+    let qattahId: String
+    let userId: String
+    let amount: Money
+
+    var receipt: PaymentRecord {
+        PaymentRecord(id: id, payerId: userId, amount: amount, method: .cash, module: .qattah, groupId: qattahId,
+                      status: .succeeded, recordedBy: hostId)
+    }
+
+    /// Those this run of the app is already taking care of.
+    @MainActor static var waiting: Set<String> = []
+
+    private static func key(_ hostId: String) -> String { "unsavedCash.\(hostId)" }
+
+    static func all(hostId: String, defaults: UserDefaults = .standard) -> [UnsavedCash] {
+        defaults.data(forKey: key(hostId)).flatMap { try? JSONDecoder().decode([UnsavedCash].self, from: $0) } ?? []
+    }
+
+    @MainActor static func keep(_ cash: UnsavedCash, defaults: UserDefaults = .standard) {
+        waiting.insert(cash.id)
+        save(all(hostId: cash.hostId, defaults: defaults).filter { $0.id != cash.id } + [cash], hostId: cash.hostId, defaults)
+    }
+
+    @MainActor static func forget(_ cash: UnsavedCash, defaults: UserDefaults = .standard) {
+        waiting.remove(cash.id)
+        save(all(hostId: cash.hostId, defaults: defaults).filter { $0.id != cash.id }, hostId: cash.hostId, defaults)
+    }
+
+    private static func save(_ list: [UnsavedCash], hostId: String, _ defaults: UserDefaults) {
+        defaults.set(list.isEmpty ? nil : try? JSONEncoder().encode(list), forKey: key(hostId))
     }
 }

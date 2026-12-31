@@ -216,6 +216,44 @@ final class QattahAdminDecisionTests: XCTestCase {
         XCTAssertThrowsError(try AdminService.markingNotPaid(&receipt, by: "admin", reporter: "host", in: &q))
     }
 
+    /// 31 Dec, Sarah: marked as paid, reported, changed to not paid, marked again, several times. The last
+    /// receipt was never saved, and it can still be reported and taken back.
+    func testAPaidMarkWithoutAReceiptCanStillBeTakenBack() throws {
+        var q = fullyPaid()
+        q.payments = nil
+        var saved: [PaymentRecord] = []
+        for i in 1...3 {
+            var receipt = UnsavedCash(id: "r\(i)", hostId: "host", qattahId: "q", userId: "bob", amount: Money(dinars: 10)).receipt
+            XCTAssertEqual(q.paidWithoutReceipt("bob", receipts: saved.filter { $0.status == .succeeded }), Money(dinars: 10))
+            XCTAssertEqual(q.paidWithoutReceipt("bob", receipts: [receipt]), .zero)
+            try AdminService.markingNotPaid(&receipt, by: "admin", reporter: "host", in: &q)
+            saved.append(receipt)
+            XCTAssertEqual(q.paidWithoutReceipt("bob", receipts: []), .zero, "not paid, nothing to report")
+            q.paid["bob"] = Money(dinars: 10)
+            q.status = .closed
+        }
+    }
+
+    func testAConfirmedPaymentShowsEvenIfItsReceiptIsNotFound() {
+        let q = fullyPaid()
+        let shown = q.confirmedPayments(of: "bob", notIn: [])
+        XCTAssertEqual(shown.map(\.id), ["p1"])
+        XCTAssertEqual(q.paidWithoutReceipt("bob", receipts: shown), .zero)
+        XCTAssertTrue(q.confirmedPayments(of: "bob", notIn: shown).isEmpty)
+    }
+
+    @MainActor func testAnUnsavedReceiptWaitsOnThePhone() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "unsavedCashTests"))
+        defaults.removePersistentDomain(forName: "unsavedCashTests")
+        let cash = UnsavedCash(id: "r1", hostId: "host", qattahId: "q", userId: "bob", amount: Money(dinars: 10))
+        UnsavedCash.keep(cash, defaults: defaults)
+        UnsavedCash.keep(cash, defaults: defaults)
+        XCTAssertEqual(UnsavedCash.all(hostId: "host", defaults: defaults), [cash])
+        XCTAssertTrue(UnsavedCash.all(hostId: "someone", defaults: defaults).isEmpty)
+        UnsavedCash.forget(cash, defaults: defaults)
+        XCTAssertTrue(UnsavedCash.all(hostId: "host", defaults: defaults).isEmpty)
+    }
+
     func testReasonsFitThePayment() {
         XCTAssertEqual(ReportReason.forQattahPayment(.sent, byHost: false).first, ReportReason.paidNotConfirmed)
         XCTAssertEqual(ReportReason.forQattahPayment(.rejected, byHost: false).first, ReportReason.saidNotReceived)

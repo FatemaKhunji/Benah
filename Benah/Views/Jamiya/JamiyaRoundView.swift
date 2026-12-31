@@ -133,7 +133,7 @@ extension View {
         alert("No payment to open", isPresented: isShown) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("This was marked as paid in an older version of Benah, so no payment was saved. If it's a mistake, open ••• on the Jam'iya's page and choose Report a problem.")
+            Text("This was marked as paid in an older version of Benah, so no payment was saved. If it's a mistake, open ••• on the Jam'iya's page and choose Report a problem. Benah's team can look into it, but can't change this one to not paid.")
         }
     }
 

@@ -14,10 +14,15 @@ struct QattahPaidPersonView: View {
     @State private var receipts: [PaymentRecord]?
     @State private var proofs: [String: QattahPaymentProof] = [:]
     @State private var failed = false
+    @State private var isPreparing = false
+    @State private var couldntPrepare = false
 
     private var name: String { viewModel.name(for: personId) }
     /// Loads again when what they've paid changes (an admin can take a payment back).
     private var paid: Money { viewModel.qattah?.paid[personId] ?? .zero }
+    /// Just marked as paid: its receipt is on its way.
+    private var isSaving: Bool { viewModel.isSavingReceipt(for: personId) }
+    private struct Reload: Equatable { let paid: Money; let isSaving: Bool }
 
     var body: some View {
         NavigationStack {
@@ -43,8 +48,9 @@ struct QattahPaidPersonView: View {
 
                     if let receipts {
                         ForEach(receipts) { payment($0) }
-                        if receipts.isEmpty {
-                            note("There's no payment to show here. If you just marked them as paid, close this and open it again in a moment.")
+                        let missing = viewModel.qattah?.paidWithoutReceipt(personId, receipts: receipts) ?? .zero
+                        if missing > .zero {
+                            if isSaving { SkeletonBlock(height: 120, cornerRadius: Radius.lg) } else { withoutReceipt(missing) }
                         }
                     } else if failed {
                         Button("Couldn't load their payments. Try again") { Task { await load() } }
@@ -65,7 +71,7 @@ struct QattahPaidPersonView: View {
                         .accessibilityLabel("Close")
                 }
             }
-            .task(id: paid) { await load() }
+            .task(id: Reload(paid: paid, isSaving: isSaving)) { await load() }
         }
         .fittedSheet()
     }
@@ -89,8 +95,37 @@ struct QattahPaidPersonView: View {
                 .buttonStyle(.benah(.tertiary))
                 .needsConnection()
         } else {
-            note("Benah's team decided this payment, so it can't be changed again.")
+            note("Benah's team decided this payment, so it can't be changed again. If something is still wrong, ask in Profile, under Q&A.")
         }
+    }
+
+    /// They count as paid, but the receipt was never saved: it can still be reported (31 Dec, Sarah).
+    @ViewBuilder private func withoutReceipt(_ amount: Money) -> some View {
+        VStack(spacing: Space.s12) {
+            InfoRow(label: "Amount", value: amount.formatted())
+            InfoRow(label: "Paid by", value: "Marked as paid")
+        }
+        .benahCard()
+        note("This one has no saved receipt. Marked it as paid by mistake? You can still report it: its receipt is saved first, so Benah's team can change it to not paid.")
+        if couldntPrepare {
+            Text("Couldn't open the report. Check your connection and try again. If it keeps happening, use the ⋯ menu, then Report a problem.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.danger)
+        }
+        Button {
+            Task {
+                isPreparing = true
+                couldntPrepare = false
+                let receipt = await viewModel.receiptToReport(for: personId)
+                isPreparing = false
+                if let receipt { onReport(receipt) } else { couldntPrepare = true }
+            }
+        } label: {
+            if isPreparing { ProgressView() } else { Text("Report a problem") }
+        }
+        .buttonStyle(.benah(.tertiary))
+        .disabled(isPreparing)
+        .needsConnection()
     }
 
     private func note(_ text: String) -> some View {

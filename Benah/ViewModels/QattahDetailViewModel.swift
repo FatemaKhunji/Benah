@@ -78,7 +78,9 @@ final class QattahDetailViewModel {
                     continue
                 }
                 await loadNames(qattah.participantIds)
+                let isFirst = state.value == nil
                 state = .loaded(qattah)
+                if isFirst { saveLeftoverCash(in: qattah) }
                 noticeConfirmedPayments(in: qattah)
             }
         } catch {
@@ -145,7 +147,9 @@ final class QattahDetailViewModel {
     static let undoTime: Duration = .seconds(8)
     /// Saves the cash receipt once the undo time has passed (cancelled by Undo). It keeps
     /// running if the host leaves the page, so the receipt is still saved.
-    private var pendingCash: (task: Task<Void, Never>, save: () async -> Void)?
+    private var pendingCash: (task: Task<Void, Never>, cash: UnsavedCash)?
+    /// People whose cash receipt is being saved right now.
+    private var savingCash: Set<String> = []
 
     /// Host: record that a member paid outside the app (cash, transfer).
     func markPaid(_ userId: String) async {
@@ -158,17 +162,21 @@ final class QattahDetailViewModel {
         guard errorMessage == nil else { return }
         lastMarked = (userId, previous, share)
         let amount = share - (previous ?? .zero)
+        guard amount > .zero else { return }
+        // Kept on this phone until the receipt is saved: closing the app or logging out in these 8
+        // seconds used to lose it, and then there was no payment to report (31 Dec, Sarah).
+        let cash = UnsavedCash(id: session.store.newId(), hostId: uid, qattahId: qattah.id, userId: userId, amount: amount)
+        UnsavedCash.keep(cash)
         // Holds on to this view model until the receipt is saved (at most 8 seconds),
         // so leaving the page doesn't lose it.
-        let save: () async -> Void = { await self.saveCashReceipt(for: userId, amount: amount, in: qattah) }
-        let task = Task { [weak self] in
+        let task = Task {
             try? await Task.sleep(for: Self.undoTime)
             guard !Task.isCancelled else { return }
-            self?.lastMarked = nil
-            self?.pendingCash = nil
-            await save()
+            self.lastMarked = nil
+            self.pendingCash = nil
+            await self.saveCashReceipt(cash, title: qattah.title)
         }
-        pendingCash = (task, save)
+        pendingCash = (task, cash)
     }
 
     /// The undo time is over early (the bar closed, or another mark came): save now.
@@ -177,32 +185,53 @@ final class QattahDetailViewModel {
         pending.task.cancel()
         pendingCash = nil
         lastMarked = nil
-        Task { await pending.save() }
+        let title = qattah?.title ?? "Qattah"
+        savingCash.insert(pending.cash.userId)
+        Task { await saveCashReceipt(pending.cash, title: title) }
     }
 
     /// The member's cash receipt (shows in their Payment history) and a notification.
-    private func saveCashReceipt(for userId: String, amount: Money, in qattah: Qattah) async {
-        guard amount > .zero else { return }
-        let record = PaymentRecord(id: session.store.newId(), payerId: userId, amount: amount, method: .cash,
-                                   module: .qattah, groupId: qattah.id, status: .succeeded, recordedBy: uid)
+    private func saveCashReceipt(_ cash: UnsavedCash, title: String, isLeftover: Bool = false) async {
+        savingCash.insert(cash.userId)
+        defer { savingCash.remove(cash.userId); UnsavedCash.waiting.remove(cash.id) }
+        // Logged out, or into another account: it's saved the next time the host opens this Qattah.
+        guard session.userId == cash.hostId else { return }
         do {
-            try await session.store.create(record, at: "\(FirestorePath.payments)/\(record.id)")
+            try await session.store.create(cash.receipt, at: "\(FirestorePath.payments)/\(cash.id)")
+            UnsavedCash.forget(cash)
         } catch {
+            // Refused: it was saved already, or they don't count as paid any more. Trying again won't help.
+            if (error as NSError).isPermissionDenied { UnsavedCash.forget(cash) }
+            if isLeftover { return }
             errorMessage = "Marked as paid, but the cash receipt couldn't be saved: \(error.localizedDescription)"
             return
         }
         let host = session.currentUser?.fullName ?? "The host"
         try? await session.notifications.send(
-            to: [userId], kind: .paymentReceived, module: .qattah,
-            title: "\(host) marked you as paid in \(qattah.title)",
-            body: "You gave \(amount.formatted()) in cash.", groupId: qattah.id,
-            referenceId: record.id, from: uid)
+            to: [cash.userId], kind: .paymentReceived, module: .qattah,
+            title: "\(host) marked you as paid in \(title)",
+            body: "You gave \(cash.amount.formatted()) in cash.", groupId: cash.qattahId,
+            referenceId: cash.id, from: cash.hostId)
+    }
+
+    /// Host: saves the receipts an earlier visit couldn't.
+    private func saveLeftoverCash(in qattah: Qattah) {
+        guard isHost else { return }
+        for cash in UnsavedCash.all(hostId: uid) where cash.qattahId == qattah.id && !UnsavedCash.waiting.contains(cash.id) {
+            guard (qattah.paid[cash.userId] ?? .zero) >= cash.amount else { UnsavedCash.forget(cash); continue }
+            UnsavedCash.waiting.insert(cash.id)
+            savingCash.insert(cash.userId)
+            Task { await saveCashReceipt(cash, title: qattah.title, isLeftover: true) }
+        }
     }
 
     /// Host: undo the last "Mark paid": the member goes back to what they had paid before.
     func undoMarkPaid() async {
         guard isHost, let last = lastMarked else { return }
-        pendingCash?.task.cancel()
+        if let pending = pendingCash {
+            pending.task.cancel()
+            UnsavedCash.forget(pending.cash)
+        }
         pendingCash = nil
         lastMarked = nil
         // Only undo if nothing changed since: if the member paid in the app meanwhile,
@@ -227,11 +256,31 @@ final class QattahDetailViewModel {
         return (qattah.paid[userId] ?? .zero) > .zero
     }
 
+    /// Their receipt is still being saved: it's about to be there.
+    func isSavingReceipt(for userId: String) -> Bool { savingCash.contains(userId) }
+
     /// Everything I got from them here, newest first.
     func receipts(of userId: String) async throws -> [PaymentRecord] {
-        try await session.store.list(PaymentRecord.self, in: FirestorePath.payments, whereField: "recordedBy", equals: uid)
+        let saved = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments, whereField: "recordedBy", equals: uid)
             .filter { $0.groupId == qattahId && $0.payerId == userId && $0.status == .succeeded }
-            .sorted { $0.createdAt > $1.createdAt }
+        return (saved + (qattah?.confirmedPayments(of: userId, notIn: saved) ?? [])).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// They count as paid but no receipt says so (it was never saved). To report it, the receipt is
+    /// saved now: Benah's team can only change a payment that has one. Nil when it couldn't be saved.
+    func receiptToReport(for userId: String) async -> PaymentRecord? {
+        guard let qattah, isHost, !isWorking else { return nil }
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            // Looked up again first, so there are never two.
+            let found = try await receipts(of: userId)
+            let missing = qattah.paidWithoutReceipt(userId, receipts: found)
+            guard missing > .zero else { return found.first { canReport($0) } }
+            let cash = UnsavedCash(id: session.store.newId(), hostId: uid, qattahId: qattah.id, userId: userId, amount: missing)
+            try await session.store.create(cash.receipt, at: "\(FirestorePath.payments)/\(cash.id)")
+            return cash.receipt
+        } catch { return nil }
     }
 
     /// Not one Benah's team decided: that's final.

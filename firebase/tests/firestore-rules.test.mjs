@@ -983,6 +983,26 @@ await t('Hana (turned off) reads the reports', 'deny', () => getDocs(collection(
   await t('Marked as paid by mistake: Dave does it on Gina\'s report', 'deny', () => back(D, 'qd1', { payment: false }));
   await t('Marked as paid by mistake: Gina changes it to not paid', 'allow', () => back(G, 'qd1', { payment: false }));
   await t('Marked as paid by mistake: Gina does it twice', 'deny', () => back(G, 'qd1', { payment: false }));
+
+  // Marked as paid, closed, reported, changed to not paid, marked again, several times. The receipt is
+  // saved late (when the host reports it), after the Qattah closed.
+  await make('qr1', { ...one('qr1', { status: 'rejected', answeredBy: 'gina', answeredAt: at }), paymentEdited: 'qr1p',
+    participantIds: ['alice', 'bob'], total: 20000, shares: { alice: 10000, bob: 10000 } });
+  for (const n of [1, 2, 3]) {
+    const id = `qr1cash${n}`;
+    await t(`Again ${n}: Alice marks Bob as paid`, 'allow', () => updateDoc(doc(A, 'qattahs/qr1'), { 'paid.bob': 10000 }));
+    await t(`Again ${n}: Alice closes it`, 'allow', () => updateDoc(doc(A, 'qattahs/qr1'), { status: 'closed' }));
+    await t(`Again ${n}: Alice saves the missing receipt`, 'allow', () => setDoc(doc(A, `payments/${id}`),
+      { id, payerId: 'bob', amount: 10000, method: 'cash', module: 'qattah', groupId: 'qr1', status: 'succeeded', createdAt: serverTimestamp(), recordedBy: 'alice' }));
+    await t(`Again ${n}: Alice saves the same receipt twice`, 'deny', () => setDoc(doc(A, `payments/${id}`),
+      { id, payerId: 'bob', amount: 10000, method: 'cash', module: 'qattah', groupId: 'qr1', status: 'succeeded', createdAt: serverTimestamp(), recordedBy: 'alice' }));
+    await t(`Again ${n}: Alice reports it`, 'allow', () => setDoc(doc(A, `reports/${id}_alice`),
+      { id: `${id}_alice`, reporterId: 'alice', reporterName: 'alice', module: 'qattah', groupId: 'qr1', paymentId: id, reason: 'x', status: 'open' }));
+    await t(`Again ${n}: Gina takes the report`, 'allow', () => updateDoc(doc(G, `reports/${id}_alice`), { handlerId: 'gina' }));
+    await t(`Again ${n}: Gina changes it to not paid`, 'allow', () => { const b = writeBatch(G);
+      b.update(doc(G, 'qattahs/qr1'), { paymentEdited: id, 'paid.bob': deleteField(), status: 'open' });
+      b.update(doc(G, `payments/${id}`), { status: 'failed' }); return b.commit(); });
+  }
   await make('qd2', { paid }, null, {});
   await t('Marked as paid, no report: Gina changes it to not paid', 'deny', () => back(G, 'qd2', { payment: false }));
   await make('qd3', { paid: { ...paid, carol: 10000 } }, { by: 'alice' }, {});

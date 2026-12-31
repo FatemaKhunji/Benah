@@ -213,17 +213,13 @@ private struct LammahInvitationView: View {
                         infoRow(.calendar, lammah.stage == .dateVote ? "Dates to vote on: \(range)" : "Could happen \(range)")
                     }
                     if let venue = lammah.confirmedVenue {
-                        infoRow(.pin, "Place: \(venue.name)")
-                        // Place first: the place is the offer, so everything about it is here.
-                        if lammah.approach == .placeFirst {
-                            placeDetails(venue)
-                        }
+                        infoRow(.pin, "Place decided: \(venue.name)")
+                        LammahDecidedPlace(lammah: lammah, venue: venue)
+                            .padding(.leading, 24 + Space.s12) // under the text of the rows above
                     } else {
                         infoRow(.pin, "Place not decided yet")
                     }
-                    if let next = nextStepText {
-                        infoRow(.vote, next)
-                    }
+                    infoRow(.vote, lammah.nextStepAfterJoining)
                 }
                 .benahCard()
 
@@ -242,16 +238,6 @@ private struct LammahInvitationView: View {
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)
             }
-        }
-    }
-
-    /// What I'll be asked to do if I join. Nil once the date and place are both fixed.
-    private var nextStepText: String? {
-        switch lammah.stage {
-        case .collectingAvailability: "You'll pick the days you're free."
-        case .dateVote: lammah.timeVoteDay != nil ? "You'll vote on the time." : "You'll vote on a date."
-        case .venueVote: lammah.isVenueVoteOpen ? "You'll vote on the place." : "The place is being chosen."
-        case .confirmed, .completed: nil
         }
     }
 
@@ -275,44 +261,6 @@ private struct LammahInvitationView: View {
             }
         }
         .benahCard()
-    }
-
-    /// The area, map link, notes and costs, lined up under the place's name.
-    private func placeDetails(_ venue: Venue) -> some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            if !venue.area.isEmpty {
-                Text(venue.area).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            }
-            if let url = venue.lammahMapURL {
-                Link(destination: url) {
-                    Text("Open in maps")
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.brandNavy)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Open \(venue.name) in maps")
-            }
-            if !venue.notes.isEmpty {
-                Text(venue.notes)
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let cost = venue.cost {
-                InfoRow(label: "Price", value: cost.price.formatted())
-                if let deposit = cost.deposit {
-                    InfoRow(label: "Booking deposit", value: deposit.formatted())
-                }
-                if let insurance = cost.insurance {
-                    InfoRow(label: "Insurance (returned)", value: insurance.formatted())
-                }
-                InfoRow(label: "Split", value: cost.split == .equal ? "Equal shares" : "Adult 1.0 · Child 0.5")
-            } else {
-                Text("No shared cost").benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            }
-        }
-        .padding(.leading, 24 + Space.s12) // under the text of the rows above
     }
 
     private func infoRow(_ icon: BenahIcon, _ text: String) -> some View {

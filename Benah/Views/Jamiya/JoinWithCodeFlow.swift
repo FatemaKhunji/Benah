@@ -230,6 +230,11 @@ struct JoinWithCodeFlow: View {
                 InfoRow(label: "People in", value: "\(lammah.memberIds.count)")
                 InfoRow(label: "Date", value: lammah.confirmedWhenText ?? "Not picked yet")
                 InfoRow(label: "Place", value: lammah.confirmedVenue?.name ?? "Not picked yet")
+                // Decided without this person, so they see all of it before they join.
+                if let venue = lammah.confirmedVenue {
+                    Divider()
+                    LammahDecidedPlace(lammah: lammah, venue: venue)
+                }
             }
             .benahCard()
 
@@ -239,7 +244,7 @@ struct JoinWithCodeFlow: View {
                 NoticeCard(icon: .alert, title: "This Lammah has already happened", tone: .warning)
             } else {
                 NoticeCard(icon: .info, title: "You'll join straight away",
-                           message: "Then share the days you're free and vote.", tone: .info)
+                           message: lammah.nextStepAfterJoining, tone: .info)
             }
             if let sendError {
                 Text(sendError).benahFont(.caption).foregroundStyle(Color.benah.danger)

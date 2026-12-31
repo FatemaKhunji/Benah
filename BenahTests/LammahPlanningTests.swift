@@ -909,6 +909,18 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.homeStatus(for: "a"), (l.confirmedWhenText ?? "") + " · Family house")
     }
 
+    // MARK: - Joining after something was decided
+
+    func testSomeoneJoiningLateIsToldWhatIsLeftToDo() {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        XCTAssertEqual(l.nextStepAfterJoining, "You'll pick the days you're free.")
+        l.stage = .venueVote
+        l.venueVoteOpen = true
+        XCTAssertEqual(l.nextStepAfterJoining, "You'll vote on the place.")
+        l.stage = .confirmed
+        XCTAssertEqual(l.nextStepAfterJoining, "The date and place are set. You'll only say if you're bringing children.")
+    }
+
     // MARK: - Invite limits
 
     func testThereIsAnInviteMaximumButNoMinimum() {

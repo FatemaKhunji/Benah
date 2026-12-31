@@ -1,5 +1,5 @@
 // LammahDetailView.swift
-// Figma: LammahHome-* cards open here; Participants-HudaInvited (the people button)
+// Figma: LammahHome-* cards open here; Participants-HudaInvited (⋯ → Participants)
 // Task: L3+ · Open one Lammah
 //
 // Opens one Lammah and shows the right screen for its stage, like JamiyaDetailView:
@@ -9,7 +9,8 @@
 //   venueVote                   → LammahVenueView
 //   confirmed / completed       → LammahPlanView
 // It listens live, so when the host moves the Lammah on, everyone's screen switches by itself.
-// The top bar has the people button for every stage, and the host also gets Delete.
+// The ⋯ menu has Participants, Report a problem and Leave for every stage. The host also gets
+// the join code and Delete.
 
 import SwiftUI
 import UIKit
@@ -29,6 +30,11 @@ struct LammahDetailView: View {
     @State private var confirmDelete = false
     @State private var busy = false
     @State private var showReport = false
+    /// The Lammah as it was when Participants or Leave was tapped. Kept apart from the live copy,
+    /// which goes away the moment I leave, while those screens are still open.
+    @State private var openedParticipants: Lammah?
+    @State private var leaving: Lammah?
+    @State private var hasLeft = false
 
     private var myId: String? { session.currentUser?.id }
 
@@ -58,44 +64,14 @@ struct LammahDetailView: View {
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let lammah, !lammah.invitedIds.contains(myId ?? "") {
-                    NavigationLink {
-                        LammahParticipantsView(lammah: lammah)
-                    } label: {
-                        BenahIconView(.users, size: 18)
-                    }
-                    .accessibilityLabel("Participants")
-                }
-                if let lammah, lammah.isHost(myId) {
-                    Menu {
-                        // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
-                        if lammah.stage != .completed {
-                            ShareLink(item: "Join my Lammah \"\(lammah.title)\" on Benah: open the Lammah tab, tap + then Join with a code, and enter \(lammah.joinCode)") {
-                                Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
-                            }
-                            Button { UIPasteboard.general.string = lammah.joinCode } label: {
-                                Label("Copy join code", systemImage: "doc.on.doc")
-                            }
-                            Divider()
-                        }
-                        ReportProblemMenuItem(isPresented: $showReport)
-                        Button(role: .destructive) { confirmDelete = true } label: {
-                            Label("Delete Lammah", systemImage: "trash")
-                        }
-                    } label: {
-                        BenahIconView(.more, size: 18)
-                    }
-                    .accessibilityLabel("More options")
-                } else if let lammah, !lammah.invitedIds.contains(myId ?? "") {
-                    Menu {
-                        ReportProblemMenuItem(isPresented: $showReport)
-                    } label: {
-                        BenahIconView(.more, size: 18)
-                    }
-                    .accessibilityLabel("More options")
-                }
+            if let lammah, !lammah.invitedIds.contains(myId ?? "") {
+                ToolbarItem(placement: .topBarTrailing) { optionsMenu(lammah) }
             }
+        }
+        .navigationDestination(item: $openedParticipants) { LammahParticipantsView(lammah: $0) }
+        // The page closes once the pop-up is gone, so the two don't close at the same time.
+        .sheet(item: $leaving, onDismiss: { if hasLeft { dismiss() } }) { lammah in
+            LammahLeaveSheet(lammah: lammah) { hasLeft = true }
         }
         .alert("Delete \(lammah?.title ?? "this Lammah")?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { Task { await deleteLammah() } }
@@ -113,6 +89,40 @@ struct LammahDetailView: View {
             }
         }
         .task { await listen() }
+    }
+
+    /// The ⋯ menu. Only people who joined see it.
+    private func optionsMenu(_ lammah: Lammah) -> some View {
+        Menu {
+            // Anyone with the code joins straight away (Lammah tab → + → Join with a code).
+            if lammah.isHost(myId) && lammah.stage != .completed {
+                ShareLink(item: lammah.joinShareText) {
+                    Label("Share join code \(lammah.joinCode)", systemImage: "square.and.arrow.up")
+                }
+                Button { UIPasteboard.general.string = lammah.joinCode } label: {
+                    Label("Copy join code", systemImage: "doc.on.doc")
+                }
+                Divider()
+            }
+            Button { openedParticipants = lammah } label: {
+                Label("Participants", systemImage: "person.2")
+            }
+            Divider()
+            ReportProblemMenuItem(isPresented: $showReport)
+            if !lammah.isOver {
+                Button(role: .destructive) { leaving = lammah } label: {
+                    Label("Leave Lammah", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            }
+            if lammah.isHost(myId) {
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label("Delete Lammah", systemImage: "trash")
+                }
+            }
+        } label: {
+            BenahIconView(.more, size: 18)
+        }
+        .accessibilityLabel("More options")
     }
 
     @ViewBuilder

@@ -299,6 +299,11 @@ extension Lammah {
 
     // MARK: People
 
+    /// The text the host shares so someone can join with the code.
+    var joinShareText: String {
+        "Join my Lammah \"\(title)\" on Benah: open the Lammah tab, tap + then Join with a code, and enter \(joinCode)"
+    }
+
     /// Everyone who has accepted (the host included), in the order they were added.
     var memberIds: [String] { participantIds.filter { !invitedIds.contains($0) } }
 
@@ -550,7 +555,7 @@ extension Lammah {
     }
 
     /// The date that was set doesn't suit this member and they haven't seen that yet. They are
-    /// only told: leaving is up to them, from the Participants page. The host is never asked.
+    /// only told: leaving is up to them, from the ⋯ menu. The host is never asked.
     func needsDateFitAnswer(_ userId: String) -> Bool {
         guard stage != .collectingAvailability, !isOver, memberIds.contains(userId),
               !(stayingIds ?? []).contains(userId), attendance?[userId] == nil,

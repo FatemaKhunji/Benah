@@ -95,7 +95,9 @@ enum ReceiptParser {
     private static let headerWords = quantityWords + nameHeaderWords + priceHeaderWords
         + words("amount", "amt", "total", "المبلغ", "القيمة", "قيمة", "الاجمالي", "اجمالي", "الوحدة", "وحدة")
     /// Sold by the piece or by weight: "each 2", "kg 0.548". Not a name.
-    private static let unitWords = words("each", "ea", "kg", "g", "gm", "pc", "pcs", "piece", "pieces", "unit", "units", "nos", "pkt", "btl", "ltr", "حبة", "جرام", "كيلو", "كجم", "قطعة", "علبة")
+    private static let unitWords = words("each", "ea", "kg", "g", "gm", "pc", "pcs", "pac", "piece", "pieces", "unit", "units", "nos", "pkt", "btl", "ltr", "حبة", "جرام", "كيلو", "كجم", "قطعة", "علبة")
+    /// "Line Amt.  1  0.300  0.300" under the name: the numbers of the item above.
+    private static let lineAmountWords = words("line amt", "line amount", "line total")
     private static let summaryWords = subtotalWords + finalTotalWords + totalWords + vatWords + serviceWords
         + discountWords + roundingWords + paymentWords
 
@@ -236,6 +238,7 @@ enum ReceiptParser {
             }
             continuing = nil
             defer { wordsAbove = [] }
+            if lineAmountWords.contains(plain(row.label)) { row.label = "" }
             // "FINAL TOTAL" with the amount on the row under it.
             // (Two amounts beside each other are a row of a VAT table.)
             if !hasLetters(row.label), row.unitPrice == nil, let above = nameAbove, isSummary(above) { row.label = above }

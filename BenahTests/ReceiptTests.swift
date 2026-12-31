@@ -634,6 +634,48 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(parsed.items.count, 1)
     }
 
+    /// A supermarket: barcode, name with amount, then "Line Amt." with quantity, price and amount again.
+    func testSupermarketWithALineAmountUnderEachItem() {
+        let parsed = scanned([["Tax Invoice"], ["Slip:", "0000101202000122224", "POS:", "101202"], ["Date:", "30/12/26 21:55"],
+                              ["Item", "Qty", "Price", "Total"], ["80104230"], ["STRAWBERRY FRES EYGP pac", "0.300"], ["Line Amt.", "2", "0.150", "0.300", "A"],
+                              ["6281007035002"], ["2+1 MRAI YGR 150G BT pac", "1.100"], ["Line Amt.", "1", "1.100", "1.100", "B"],
+                              ["Total  BHD", "1.400"], ["NBB Online (EFT)", "1.400"], ["5538"], ["Number of Items:", "2"],
+                              ["VAT%", "Net.Amt", "VAT", "Amount"], ["A", "10", "0.273", "0.027", "0.300"], ["B", "0", "1.100", "0.000", "1.100"],
+                              ["Card:", "MASTER"], ["Amount: BHD", "1.400"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["STRAWBERRY FRES EYGP", "2+1 MRAI YGR 150G BT"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [2, 1])
+        XCTAssertEqual(parsed.items.map(\.total.fils), [300, 1100])
+        XCTAssertEqual(parsed.total, Money(fils: 1400))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    // MARK: Tips for a better photo
+
+    /// A grid of paper with the given share of it in a deep shadow.
+    private func squares(paper: Double = 0.75, inShadow: Double) -> [Double] {
+        let count = ReceiptPhotoTip.columns * ReceiptPhotoTip.rows, dark = Int(Double(count) * inShadow)
+        return Array(repeating: 0.1, count: dark) + Array(repeating: paper, count: count - dark)
+    }
+
+    func testAShadowOrADarkPhotoIsNoticed() {
+        XCTAssertEqual(ReceiptPhotoTip.light(squares(inShadow: 0.45)), .shadow)
+        XCTAssertEqual(ReceiptPhotoTip.light(squares(paper: 0.2, inShadow: 0)), .dark)
+        XCTAssertNil(ReceiptPhotoTip.light(squares(inShadow: 0.05)), "a logo or a barcode")
+        XCTAssertNil(ReceiptPhotoTip.light(squares(paper: 0.5, inShadow: 0)), "a dim room is fine")
+        XCTAssertNil(ReceiptPhotoTip.light([]))
+    }
+
+    func testATipIsShownOnlyWhenTheScanWentWrong() {
+        let good = ReceiptParser.parse(["Tea   0.500", "Total   0.500"])
+        let wrong = ReceiptParser.parse(["Tea   0.500", "Total   0.900"])
+        let nothing = ReceiptParser.parse(["Tax Invoice"])
+        XCTAssertNil(ReceiptPhotoTip.tip(for: good, light: .shadow), "it was read, so say nothing")
+        XCTAssertEqual(ReceiptPhotoTip.tip(for: wrong, light: .shadow), .shadow)
+        XCTAssertNil(ReceiptPhotoTip.tip(for: wrong, light: nil), "the lines already ask to be checked")
+        XCTAssertEqual(ReceiptPhotoTip.tip(for: nothing, light: nil), .unclear)
+        XCTAssertEqual(ReceiptPhotoTip.tip(for: nothing, light: .dark), .dark)
+    }
+
     // MARK: Choosing and paying
 
     private let one = ReceiptItem.partsPerPiece

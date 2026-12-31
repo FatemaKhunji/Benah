@@ -184,11 +184,20 @@ final class QattahSetupViewModel {
         return receiptTotal
     }
 
+    /// After a scan that didn't go well: how to take a better photo.
+    private(set) var photoTip: ReceiptPhotoTip?
+    /// Tips in a row. After the first one the screen offers typing instead.
+    private(set) var photoTipCount = 0
+
+    func dismissPhotoTip() { photoTip = nil }
+
     /// Fills the lines and the bill total from the text read on the photo (replaces what
-    /// was there). Returns false, changing nothing, when no price was found.
-    func applyScan(rows: [String]) -> Bool {
+    /// was there). Changes nothing but the tip when no price was found.
+    func applyScan(rows: [String], light: ReceiptPhotoTip? = nil) {
         let parsed = ReceiptParser.parse(rows)
-        guard !parsed.items.isEmpty || (parsed.total ?? .zero) > .zero else { return false }
+        photoTip = ReceiptPhotoTip.tip(for: parsed, light: light)
+        photoTipCount = photoTip == nil ? 0 : photoTipCount + 1
+        guard !parsed.items.isEmpty || (parsed.total ?? .zero) > .zero else { return }
         items = parsed.items.map {
             let priceText = $0.unitPrice.plainText
             return DraftItem(id: session.store.newId(), name: String($0.name.prefix(Self.longestItemName)), quantity: $0.quantity, priceText: priceText,
@@ -205,7 +214,6 @@ final class QattahSetupViewModel {
         amountText = (parsed.total ?? receiptTotal).plainText
         // An equal split stays equal. Different amounts: everyone picks what they had.
         byItems = kind == .custom && !items.isEmpty
-        return true
     }
 
     /// Everything a scan filled in, so removing it can be undone.
@@ -237,6 +245,7 @@ final class QattahSetupViewModel {
                               vatNeedsCheck: vatNeedsCheck, scannedTotal: scannedTotal, totalNotFound: totalNotFound)
         defer { showErrors = false } // the amount is empty because of this, not a mistake
         amountText = ""
+        photoTip = nil
         byItems = false
         items = []
         (vatText, serviceText, discountText) = ("", "", "")

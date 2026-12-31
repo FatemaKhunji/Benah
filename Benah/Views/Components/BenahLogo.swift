@@ -68,10 +68,10 @@ struct BenahLogo: View {
             let teal = LogoGeometry.tealPane()
             context.fill(coral, with: .color(c.logoCoral))
             context.fill(teal, with: .color(c.logoTeal))
-            // Where the two panes overlap, the colour mixes to amber ("clear pane" effect).
+            // Where the two panes overlap, the colour turns purple ("clear pane" effect).
             var overlap = context
             overlap.clip(to: coral)
-            overlap.fill(teal, with: .color(c.logoAmber))
+            overlap.fill(teal, with: .color(c.logoPurple))
             context.fill(LogoGeometry.stem(), with: .color(c.logoStem))
         }
         .frame(width: size, height: size)

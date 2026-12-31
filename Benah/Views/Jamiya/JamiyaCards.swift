@@ -206,20 +206,22 @@ struct CardStatusView: View {
     }
 }
 
-/// A Jam'iya's whole name, with the host mark right after it, then the crossed bell if I muted it:
-/// a little smaller when it's long, then on two lines. Never cut off.
-struct JamiyaNameLabel: View {
+/// A Jam'iya's, Qattah's or Lammah's whole name, with the host mark right after it, then the crossed
+/// bell if I muted it: a little smaller when it's long, then on two lines. Never cut off.
+struct GroupNameLabel: View {
     let name: String
     let isHost: Bool
     /// A card gives it, for the crossed bell. nil on the open page: no bell there.
-    var jamiyaId: String? = nil
+    var groupId: String? = nil
     var color = JamiyaCardColor.text
+    /// The host mark and the bell.
+    var markColor = JamiyaCardColor.host
     var isCentered = false
     /// No room for a second line: a long name gets smaller, then ends in "…".
     var isOneLine = false
 
     @Environment(AppSession.self) private var session: AppSession?
-    private var isMuted: Bool { jamiyaId.map { session?.currentUser?.hasMuted($0) ?? false } ?? false }
+    private var isMuted: Bool { groupId.map { session?.currentUser?.hasMuted($0) ?? false } ?? false }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -244,18 +246,18 @@ struct JamiyaNameLabel: View {
     }
 
     private var hostText: Text {
-        isHost ? Text("\u{00A0}") + HostMark.text : Text("")
+        isHost ? Text("\u{00A0}") + HostMark.text(color: markColor) : Text("")
     }
 
     private var muteText: Text {
-        isMuted ? MuteMarkIcon.text(color: Module.jamiya.muteMarkColor) : Text("")
+        isMuted ? MuteMarkIcon.text(color: markColor) : Text("")
     }
 
     private func line(_ font: BenahTextStyle) -> some View {
         HStack(spacing: 6) {
             Text(name).benahFont(font).lineLimit(1).minimumScaleFactor(0.8)
-            if isHost { HostMark() }
-            if isMuted { MuteMarkIcon(color: Module.jamiya.muteMarkColor) }
+            if isHost { HostMark(color: markColor) }
+            if isMuted { MuteMarkIcon(color: markColor) }
         }
     }
 }
@@ -282,13 +284,13 @@ struct HostMark: View {
     var color: Color = JamiyaCardColor.host
 
     /// Inside a name on two lines.
-    static var text: Text {
+    static func text(color: Color = JamiyaCardColor.host) -> Text {
         // Smaller, so the second line isn't taller than the first.
         let side: CGFloat = 17
         let small = Image(size: CGSize(width: side, height: side)) { context in
             context.draw(Image("HostMark"), in: CGRect(x: 0, y: 0, width: side, height: side))
         }
-        return Text(small.renderingMode(.template)).foregroundStyle(JamiyaCardColor.host).baselineOffset(-3)
+        return Text(small.renderingMode(.template)).foregroundStyle(color).baselineOffset(-3)
     }
 
     var body: some View {
@@ -305,7 +307,7 @@ struct JamiyaBarTitle: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), color: Color.benah.textPrimary, isCentered: true)
+            GroupNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), color: Color.benah.textPrimary, isCentered: true)
                 .accessibilityAddTraits(.isHeader)
         }
     }
@@ -429,7 +431,7 @@ struct JamiyaStackCard: View {
             : isFront && jamiya.status == .waiting && real.tone == .plain ? nil : real
         JamiyaCardFace(amount: jamiya.payout, caption: caption, progress: progress) {
             HStack(spacing: Space.s8) {
-                JamiyaNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), jamiyaId: jamiya.id, isOneLine: isTight)
+                GroupNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), groupId: jamiya.id, isOneLine: isTight)
                 Spacer(minLength: 0)
                 if let status { CardStatusView(status: status).layoutPriority(1) }
                 BenahIconView(.chevron, size: 13).foregroundStyle(JamiyaCardColor.muted)

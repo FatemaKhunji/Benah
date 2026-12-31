@@ -20,6 +20,8 @@ struct LammahParticipantsView: View {
 
     @State private var live: Lammah?
     @State private var personToRemove: String?
+    /// The one row that is slid open.
+    @State private var openRow: String?
     @State private var showInvite = false
 
     private var lammah: Lammah { live ?? opened }
@@ -50,11 +52,9 @@ struct LammahParticipantsView: View {
 
                 VStack(spacing: 0) {
                     ForEach(Array(ordered.enumerated()), id: \.element) { index, id in
-                        SwipeActionsRow(actions: removeActions(for: id), style: .square) {
-                            row(id)
-                                .padding(.horizontal, Space.s16)
-                                .padding(.vertical, Space.s12)
-                        }
+                        SwipeButtonsRow(id: id, actions: removeActions(for: id), openId: $openRow) { row(id) }
+                            .padding(.horizontal, Space.s16)
+                            .padding(.vertical, Space.s12)
                             .overlay(alignment: .bottom) { if index < ordered.count - 1 { Divider() } }
                     }
                 }
@@ -69,7 +69,9 @@ struct LammahParticipantsView: View {
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, Space.s32)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         .benahScreenBackground()
         .navigationTitle("Participants")
         .navigationBarTitleDisplayMode(.inline)
@@ -134,9 +136,9 @@ struct LammahParticipantsView: View {
     }
 
     /// The host swipes left on anyone else to remove them.
-    private func removeActions(for id: String) -> [SwipeAction] {
+    private func removeActions(for id: String) -> [SwipeButton] {
         guard lammah.isHost(myId), id != lammah.hostId, !lammah.isOver else { return [] }
-        return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { personToRemove = id }]
+        return [SwipeButton(.remove, spoken: "Remove \(names.name(id))") { personToRemove = id }]
     }
 
     private func row(_ id: String) -> some View {
@@ -156,7 +158,7 @@ struct LammahParticipantsView: View {
     }
 
     private func subtitle(for id: String) -> String {
-        if id == lammah.hostId { return "Organiser" }
+        if id == lammah.hostId { return "Host" }
         if lammah.invitedIds.contains(id) { return "Invited" }
         return "Member"
     }

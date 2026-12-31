@@ -87,8 +87,8 @@ struct LivelyBenahMark: View {
                             SpringKeyframe(0, duration: 0.5, spring: .bouncy)       // back in place
                         }
                     }
-                // The amber overlap only shows while the panes are together.
-                BenahLogoPart(part: .teal).fill(Color.benah.logoAmber)
+                // The purple overlap only shows while the panes are together.
+                BenahLogoPart(part: .teal).fill(Color.benah.logoPurple)
                     .mask(BenahLogoPart(part: .coral).fill(.black))
                     .keyframeAnimator(initialValue: 1.0, trigger: waveTrigger) { content, opacity in
                         content.opacity(opacity * (1 - 0.5 * lift))

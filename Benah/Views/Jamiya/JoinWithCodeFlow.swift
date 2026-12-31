@@ -150,19 +150,10 @@ struct JoinWithCodeFlow: View {
         let alreadyIn = myId.map { jamiya.memberIds.contains($0) } ?? false
 
         return VStack(alignment: .leading, spacing: Space.s16) {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: hostName.initials)
-                    Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                }
-                Text(jamiya.name).benahFont(.title1).foregroundStyle(Color.benah.jamiya)
-                if !jamiya.description.isEmpty {
-                    Text(jamiya.description).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-                }
+            InvitationHeading(module: .jamiya, overline: "Code \(jamiya.joinCode)", title: jamiya.name, hostName: hostName)
+            if !jamiya.description.isEmpty {
+                Text(jamiya.description).benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
             }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.benah.jamiyaTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
 
             VStack(spacing: Space.s12) {
                 InfoRow(label: "Monthly contribution", value: jamiya.monthlyContribution.formatted())
@@ -238,16 +229,7 @@ struct JoinWithCodeFlow: View {
         let hostName = names.name(qattah.hostId)
 
         return VStack(alignment: .leading, spacing: Space.s16) {
-            VStack(alignment: .leading, spacing: Space.s12) {
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: hostName.initials)
-                    Text("Hosted by \(hostName)").benahFont(.bodyMStrong).foregroundStyle(Color.benah.textPrimary)
-                }
-                Text(qattah.title).benahFont(.title1).foregroundStyle(Color.benah.qattah)
-            }
-            .padding(Space.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.benah.qattahTint, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            InvitationHeading(module: .qattah, overline: "Code \(qattah.joinCode ?? code)", title: qattah.title, hostName: hostName)
 
             VStack(spacing: Space.s12) {
                 InfoRow(label: "Type", value: qattah.kind.title)

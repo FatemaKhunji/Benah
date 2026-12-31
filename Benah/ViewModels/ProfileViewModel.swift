@@ -124,12 +124,20 @@ final class PersonalDetailsViewModel {
         phone = user.phone
     }
 
+    /// Where typing stops: a longer name from before the limit keeps its letters.
+    var firstNameLimit: Int { PersonName.typingLimit(original: original.firstName) }
+    var surnameLimit: Int { PersonName.typingLimit(original: original.surname) }
+
     var firstNameError: String? {
-        showErrors && trimmed(firstName).isEmpty ? "Enter your first name" : nil
+        guard showErrors else { return nil }
+        if trimmed(firstName).isEmpty { return "Enter your first name" }
+        return PersonName.isTooLong(firstName, original: original.firstName) ? PersonName.tooLongText : nil
     }
 
     var surnameError: String? {
-        showErrors && trimmed(surname).isEmpty ? "Enter your surname" : nil
+        guard showErrors else { return nil }
+        if trimmed(surname).isEmpty { return "Enter your surname" }
+        return PersonName.isTooLong(surname, original: original.surname) ? PersonName.tooLongText : nil
     }
 
     var emailError: String? {
@@ -263,11 +271,14 @@ final class PreferencesViewModel {
     private(set) var permission: Permission = .unknown
 
     func refreshPermission() async {
-        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        switch status {
-        case .notDetermined: permission = .notAsked
-        case .denied: permission = .denied
-        default: permission = .allowed
+        permission = await Self.phonePermission()
+    }
+
+    static func phonePermission() async -> Permission {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: .notAsked
+        case .denied: .denied
+        default: .allowed
         }
     }
 

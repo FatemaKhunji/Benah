@@ -27,7 +27,7 @@ enum LammahError: LocalizedError, Equatable {
 
 /// Limits for creating a Lammah, in one place so the screens and the rules agree.
 enum LammahRules {
-    static let nameLimit = 30
+    static let nameLimit = JamiyaRules.nameLimit
     static let descriptionLimit = 120
     static let placeNameLimit = 60
     static let areaLimit = 40

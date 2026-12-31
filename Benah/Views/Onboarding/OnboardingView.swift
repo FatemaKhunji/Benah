@@ -17,7 +17,7 @@
 //   4. Welcome:
 //
 //   ┌─────────────────────────────────────────────┐
-//   │  (soft coral / teal / amber clouds drift    │  ← WelcomeAmbientBackground
+//   │  (soft coral / teal / purple clouds drift   │  ← WelcomeAmbientBackground
 //   │   slowly behind everything)                 │
 //   │     (Jam'iya)  [ still B ]  (Lammah)        │  ← WelcomeOrbitLogo: the features
 //   │            (Qattah)                         │    circle the B, one lap / 18 s

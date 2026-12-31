@@ -62,6 +62,10 @@ final class NameViewModel {
                       : first.isEmpty ? "Enter your first name." : "Enter your surname."
             return false
         }
+        guard !PersonName.isTooLong(first), !PersonName.isTooLong(last) else {
+            nameError = "\(PersonName.tooLongText) for each name."
+            return false
+        }
         let typedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard typedEmail.isEmpty || EmailFormat.isValid(typedEmail) else {
             emailError = AuthError.invalidEmail.errorDescription

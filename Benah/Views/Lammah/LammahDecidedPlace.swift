@@ -14,19 +14,8 @@ struct LammahInvitationInfo: View {
     var showsNextStep = true
 
     var body: some View {
-        LammahIconTile(size: 56)
-        VStack(alignment: .leading, spacing: Space.s4) {
-            Text(overline)
-                .benahFont(.overline)
-                .foregroundStyle(Color.benah.lammah)
-            Text(lammah.title)
-                .benahFont(.title1)
-                .foregroundStyle(Color.benah.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("From \(MemberNames.shared.name(lammah.hostId))")
-                .benahFont(.bodyM)
-                .foregroundStyle(Color.benah.textSecondary)
-        }
+        InvitationHeading(module: .lammah, overline: overline, title: lammah.title,
+                          hostName: MemberNames.shared.name(lammah.hostId))
 
         VStack(alignment: .leading, spacing: Space.s12) {
             // The host's details sit with the rest of the information.

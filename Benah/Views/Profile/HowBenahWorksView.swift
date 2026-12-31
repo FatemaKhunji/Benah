@@ -11,17 +11,35 @@ import SwiftUI
 struct HowBenahWorksView: View {
     private let questions: [(question: String, answer: String)] = [
         ("How do I join a group?",
-         "Ask the group's host for the join code. In the Jam'iya or Lammah tab, tap +, choose Join with a code and type it. You'll see a preview of the group first. The first time, you also agree to the rules, and then you're in. The host doesn't need to approve."),
+         "Ask the group's host for the join code. Tap the key at the top of Home, or tap + in the Jam'iya, Qattah or Lammah tab and choose Join with a code. You'll see a preview of the group first. The first time, you also agree to the rules, and then you're in. The host doesn't need to approve."),
+        ("Where are my invitations?",
+         "On Home, tap the envelope at the top. You can accept or decline each one there."),
         ("How do I pay my share?",
-         "Pay outside Benah first, by BenefitPay, bank transfer or cash. Then open your Jam'iya, tap Record payment and choose how you paid. The person you paid confirms it, and gets reminders. If they don't confirm it, or say it didn't arrive, open the payment and tap Report a problem. Benah's team checks your screenshot and decides. Marked someone as paid by mistake? Report that payment too. In a Qattah, swipe left on the person and choose Paid by mistake."),
-        ("Where can I see what I have paid?",
-         "Open Profile, then Payment history. Pick a month to see what you paid in it. The circle chart shows how it splits between Jam'iya, Lammah and Qattah, the bars show your last 6 months, and below them is the list of each payment."),
+         "Pay outside Benah first, by BenefitPay, bank transfer or cash. Then open the group, tap Record payment and choose how you paid. For BenefitPay and bank transfers, add the reference number and a screenshot or PDF. It counts once the person you paid confirms it."),
+        ("What if my payment isn't confirmed?",
+         "They get reminders. If they still don't confirm it, or say it didn't arrive, open the payment and tap Report a problem. Benah's team checks your proof and decides."),
+        ("I marked someone as paid by mistake. What can I do?",
+         "In a Qattah you can tap Undo for a few seconds. After that, tap the person's name in the Qattah, or open the payment in your Jam'iya, and report it. Benah's team can change it to not paid."),
         ("Can I change my turn in Jam'iya?",
-         "Yes. Open your Jam'iya, tap the ⋯ menu, then Turns & swaps. Before the group starts you can pick or move to a free turn. If a turn is already taken, you can ask that member to swap with you."),
-        ("Can I add a due date to my calendar?",
-         "Yes. Tap the calendar icon at the top of the group screen. Benah only adds events to your calendar. It never reads what is in it."),
+         "Yes. Open your Jam'iya and tap the two arrows at the top to open Turns & swaps. Before it starts you can pick or move to a free turn. If a turn is already taken, you can ask that member to swap with you."),
+        ("How do I split a receipt?",
+         "In the Qattah tab, tap + and choose Custom split, then scan the receipt or add a photo or PDF. Check the items before you create it. Then everyone chooses what they had and pays only for that."),
+        ("What do the buttons do when I slide a row left?",
+         "They are shortcuts, such as Remind, Remove or Delete. You only see the ones you can use. You can also press and hold the row in most lists."),
+        ("Where did my finished groups go?",
+         "They're under Completed in the Jam'iya, Qattah or Lammah tab. Your payments stay in Payment history."),
+        ("Where can I see what I have paid?",
+         "Open Profile, then Payment history. Pick a month to see its total, how it splits between Jam'iya and Qattah, and each payment. Tap the chart at the top for your last 6 months. You can also set a monthly limit there."),
         ("How do I get reminders?",
-         "Benah sends reminders for payments, invitations and turn requests. You can switch each one on or off in Profile → Notifications.")
+         "Benah sends reminders for payments, invitations and turn requests. Choose which ones you get in Profile → Notifications."),
+        ("Can I mute one group?",
+         "Yes. Open the group, tap ⋯, then Mute. You won't get alerts from it, but its updates are still in your notifications. To turn it back on, tap Unmute, or open Profile → Muted groups."),
+        ("Can I add a date to my calendar?",
+         "Yes. In a Lammah, tap the calendar icon at the top. In a Jam'iya, tap ⋯, then Add to calendar. Benah only adds events to your calendar. It never reads what is in it."),
+        ("I forgot my PIN. What do I do?",
+         "On the lock screen, tap Forgot PIN? and enter your Benah password. Then choose a new PIN."),
+        ("Something is wrong in a group. Who can help?",
+         "Open the group, tap ⋯, then Report a problem. Choose the person or the group and say what happened. You can follow your report in the same place.")
     ]
 
     @State private var openIndex: Int?

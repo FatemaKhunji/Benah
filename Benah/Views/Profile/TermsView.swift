@@ -46,7 +46,7 @@ struct TermsView: View {
         Section(title: "Recording and confirming payments", paragraphs: [
             "When you record a payment, the person who should receive it is asked to check it. A payment only counts once they confirm that they received it.",
             "Only record a payment you really made. Only confirm a payment you really received. Check your bank or BenefitPay before you confirm, because you can't undo a confirmation yourself. If you confirmed one by mistake, report that payment.",
-            "For BenefitPay and bank transfers you add a reference number and a screenshot. They are shown only to you, the person you paid and the group host, and to a Benah admin only while they handle a report about that payment. For cash, no proof is needed.",
+            "For BenefitPay and bank transfers you add a reference number and a screenshot or PDF. They are shown only to you, the person you paid and the group host, and to a Benah admin only while they handle a report about that payment. For cash, no proof is needed.",
             "Keep your own proof of what you paid too. Benah may sometimes have a mistake or not be available."
         ]),
         Section(title: "Reported payments", paragraphs: [
@@ -67,7 +67,7 @@ struct TermsView: View {
         ]),
         Section(title: "What is not allowed", paragraphs: [
             "Do not record false payments, confirm payments you did not receive, harass other members, or use Benah for anything illegal.",
-            "Do not use fake screenshots, create fake accounts or groups, send false reports, or try to get into someone else's account."
+            "Do not use fake payment proof, create fake accounts or groups, send false reports, or try to get into someone else's account."
         ]),
         Section(title: "Reports", paragraphs: [
             "You can report a person or a group from inside the group. A Benah administrator looks at every report and may take no action, send a warning, restrict the account, or act on the group. You can follow your report under Report a problem in that group, and the person you reported isn't told who reported them.",
@@ -92,7 +92,7 @@ struct TermsView: View {
         ]),
         Section(title: "Your information", paragraphs: [
             "Benah keeps the information needed to run your groups: your name, phone number, email if you add one, your groups, the payments you record with their proof, and the reports and questions you send.",
-            "Your Benah PIN is stored on your phone only. You can change your name and email in Profile → Personal details, and you can choose which notifications you get in Preferences.",
+            "Your Benah PIN is stored on your phone only. You can change your name and email in Profile → Personal details, choose which notifications you get in Profile → Notifications, and mute a group from its ⋯ menu.",
             "If you allow it, Benah checks which of your contacts use the app. Your contacts aren't saved. Other people who have your number can also see that you use Benah.",
             "Your information is stored with Firebase, a service from Google, and may be kept outside Bahrain. Firebase also records which screens and features are used, so we can see how Benah is used. We don't add your name or number to that."
         ]),

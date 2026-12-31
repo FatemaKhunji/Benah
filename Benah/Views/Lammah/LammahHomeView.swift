@@ -28,6 +28,8 @@ struct LammahHomeView: View {
     @State private var showCreate = false
     /// The Lammah the host swiped to delete, while the confirmation is showing.
     @State private var lammahToDelete: Lammah?
+    /// The one card that is slid open.
+    @State private var openRow: String?
     /// The Lammah being opened (from a card, a new Lammah or a notification).
     @State private var openLammahId: String?
     /// Why a tapped reminder has nothing left to do.
@@ -93,7 +95,9 @@ struct LammahHomeView: View {
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, 110) // room for the floating tab bar
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         .scrollsToTopOnReselect()
         // Stays in place when the list is pulled or scrolled, like the Jam'iya and Qattah tabs.
         .fixedTabHeader { header }
@@ -292,18 +296,17 @@ struct LammahHomeView: View {
 
     /// The host swipes a card left to delete it; everyone else gets the plain card.
     private func swipeableCard(_ lammah: Lammah, showsDay: Bool) -> some View {
-        SwipeActionsRow(actions: swipeActions(for: lammah)) {
+        SwipeButtonsRow(id: lammah.id, actions: swipeActions(for: lammah), openId: $openRow) {
             Button { openLammahId = lammah.id } label: {
                 LammahHomeCard(lammah: lammah, myId: myId, showsDay: showsDay)
             }
                 .buttonStyle(.plain)
         }
-            .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
-    private func swipeActions(for lammah: Lammah) -> [SwipeAction] {
+    private func swipeActions(for lammah: Lammah) -> [SwipeButton] {
         guard lammah.isHost(myId), lammah.closedByAdminAt == nil else { return [] }
-        return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
+        return [SwipeButton(.delete, spoken: "Delete \(lammah.title)") {
             lammahToDelete = lammah
         }]
     }

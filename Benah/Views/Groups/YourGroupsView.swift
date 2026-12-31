@@ -17,6 +17,8 @@ struct YourGroupsView: View {
     @State private var model: YourGroupsViewModel?
     @State private var showNewGroup = false
     @State private var openGroupId: String?
+    /// The one list that is slid open.
+    @State private var openRow: String?
     @State private var reloadToken = 0
     @State private var live: [LammahLiveGroup] = []
     @State private var openLiveGroup: LammahLiveGroup?
@@ -94,16 +96,11 @@ struct YourGroupsView: View {
             }
             Section {
                 ForEach(model.groups) { group in
-                    Button { openGroupId = group.id } label: {
-                        GroupRow(group: group)
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions {
-                        Button(role: .destructive) {
-                            Task { try? await model.delete(group.id) }
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
+                    SwipeButtonsRow(id: group.id, actions: [
+                        SwipeButton(.delete, spoken: "Delete \(group.name)") { Task { try? await model.delete(group.id) } },
+                    ], openId: $openRow) {
+                        Button { openGroupId = group.id } label: { GroupRow(group: group) }
+                            .buttonStyle(.plain)
                     }
                 }
             } footer: {
@@ -111,6 +108,8 @@ struct YourGroupsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .closesOpenRow($openRow)
+        .closesOpenRowOnScroll($openRow)
         .scrollContentBackground(.hidden)
     }
 }

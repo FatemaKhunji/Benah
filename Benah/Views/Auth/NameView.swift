@@ -52,9 +52,9 @@ struct NameView: View {
 
             VStack(spacing: Space.s20) {
                 LineField(label: "First name", placeholder: "Your first name", text: $model.firstName,
-                          contentType: .givenName)
+                          contentType: .givenName, typingLimit: PersonName.limit)
                 LineField(label: "Surname", placeholder: "Your surname", text: $model.surname,
-                          error: model.nameError, contentType: .familyName)
+                          error: model.nameError, contentType: .familyName, typingLimit: PersonName.limit)
                 LineField(label: "Email (optional)", placeholder: "name@example.com", text: $model.email,
                           error: model.emailError,
                           helper: "Add it to log in with your email too. We'll send you a link to confirm it.",
@@ -132,10 +132,13 @@ struct LineField: View {
     var helper: String? = nil
     var contentType: UITextContentType? = nil
     var keyboard: UIKeyboardType = .default
+    /// Typing stops here.
+    var typingLimit: Int? = nil
 
     var body: some View {
         AuthBoxField(label: label, error: error, helper: helper) {
             TextField(placeholder, text: $text)
+                .stopsTyping(at: typingLimit, $text)
                 .benahFont(.bodyL)
                 .foregroundStyle(Color.benah.textPrimary)
                 .tint(Color.benah.brandNavy)

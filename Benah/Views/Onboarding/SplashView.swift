@@ -8,7 +8,7 @@
 //
 //   0.10 s  the coral and teal panes pop apart        ("ta": first small hit, Jam'iya)
 //   0.38 s  they snap back together, a little bigger  ("ta": second hit, Lammah + light tap)
-//   0.55 s  the overlap shines amber, coins pop out   (third note, Qattah)
+//   0.55 s  the overlap shines purple, coins pop out   (third note, Qattah)
 //   0.80 s  the mark rises and "Benah · بينّه" appears ("DUM": the big boom, all together)
 //   1.15 s  the coins drop away
 //
@@ -80,9 +80,9 @@ struct SplashView: View {
                 .fill(c.logoTeal)
                 .offset(x: travel * 0.5, y: travel)
                 .rotationEffect(.degrees(5 * panesApart))
-            // Amber = the part of the teal pane that sits on the coral pane.
+            // Purple = the part of the teal pane that sits on the coral pane.
             BenahLogoPart(part: .teal)
-                .fill(c.logoAmber)
+                .fill(c.logoPurple)
                 .mask(BenahLogoPart(part: .coral).fill(.black))
                 .opacity(overlapOpacity)
             BenahLogoPart(part: .stem)
@@ -187,7 +187,7 @@ private struct CoinShape: View {
 
     var body: some View {
         Circle()
-            .fill(Color.benah.logoAmber)
+            .fill(Color(lightHex: 0xF2A93B, darkHex: 0xF2A93B)) // gold, not a logo colour
             .overlay {
                 Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: size * 0.09)
             }

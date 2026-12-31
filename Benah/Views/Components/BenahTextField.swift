@@ -27,6 +27,8 @@ struct BenahTextField: View {
     var error: String? = nil
     var keyboard: UIKeyboardType = .default
     var textContentType: UITextContentType? = nil
+    /// Typing stops here.
+    var typingLimit: Int? = nil
 
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
@@ -66,6 +68,7 @@ struct BenahTextField: View {
                         .frame(width: 1, height: 24)
                 }
                 TextField(placeholder, text: $text)
+                    .stopsTyping(at: typingLimit, $text)
                     .benahFont(.bodyL)
                     .foregroundStyle(isEnabled ? Color.benah.textPrimary : Color.benah.textTertiary)
                     .tint(Color.benah.brandNavy) // caret colour
@@ -98,6 +101,15 @@ struct BenahTextField: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(isRequired ? "\(label), required" : label)
         .accessibilityHint(error ?? helper ?? "")
+    }
+}
+
+extension View {
+    /// On a text field: what is typed or pasted past `limit` characters isn't kept. nil: no limit.
+    func stopsTyping(at limit: Int?, _ text: Binding<String>) -> some View {
+        onChange(of: text.wrappedValue) { _, new in
+            if let limit, new.count > limit { text.wrappedValue = String(new.prefix(limit)) }
+        }
     }
 }
 

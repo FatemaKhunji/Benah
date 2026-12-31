@@ -336,8 +336,7 @@ struct PeoplePicker: View {
                     }
                 }
             Text(name).benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                .lineLimit(fullNames ? nil : 1)
-                .multilineTextAlignment(.center)
+                .nameUnderPicture()
         }
         .frame(width: fullNames ? 80 : 52)
     }

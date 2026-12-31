@@ -2,7 +2,7 @@
 // Task A2 (Welcome), owner: Sarah.
 //
 // The calm "living" background behind the Welcome screen. Soft clouds of the three logo
-// colours (coral, teal, amber) drift slowly behind a still Benah mark.
+// colours (coral, teal, purple) drift slowly behind a still Benah mark.
 //
 // Why so quiet: by the time people reach Welcome they have seen the splash, the puzzle,
 // the wave and three animated feature pages. Welcome is where they decide (Sign up or
@@ -14,7 +14,7 @@
 //   │        ·   (Benah B)   ·    │
 //   │ ·         Benah  بينّه     · │  ← the middle stays the plain canvas, so the
 //   │        Save, plan, split    │    title and buttons keep full contrast
-//   │ teal ·      ·      · amber  │
+//   │ teal ·      ·      · purple  │
 //   └─────────────────────────────┘
 //
 // 📘 Learning note: `MeshGradient` (iOS 18+) blends colours between the points of a grid.
@@ -80,13 +80,13 @@ struct WelcomeAmbientBackground: View {
         let canvas = WelcomePalette.background
         let coral = Color.benah.logoCoral.opacity(strength)
         let teal = Color.benah.logoTeal.opacity(strength)
-        let amber = Color.benah.logoAmber.opacity(strength * 0.8)
+        let purple = Color.benah.logoPurple.opacity(strength * 0.8)
         let faintCoral = Color.benah.logoCoral.opacity(strength * 0.45)
         let faintTeal = Color.benah.logoTeal.opacity(strength * 0.45)
         return [
             coral, canvas, teal,             // top: colour behind the logo area
             faintTeal, canvas, faintCoral,   // middle: clear behind the title
-            teal, canvas, amber,             // bottom: colour in the corners only
+            teal, canvas, purple,             // bottom: colour in the corners only
         ]
     }
 }

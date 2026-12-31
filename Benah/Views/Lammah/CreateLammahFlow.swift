@@ -163,7 +163,7 @@ struct CreateLammahFlow: View {
             title("What are you planning?")
             BenahTextArea(label: "Lammah name", text: $name,
                           isRequired: true, error: nameError, maxLength: LammahRules.nameLimit,
-                          showsCounter: false, singleLine: true)
+                          singleLine: true)
             BenahTextArea(label: "Description (optional)", text: $details,
                           maxLength: LammahRules.descriptionLimit, showsCounter: false)
             Text("How would you like to plan?")

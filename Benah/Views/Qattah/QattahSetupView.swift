@@ -57,9 +57,10 @@ struct QattahSetupForm: View {
         ScrollView {
             VStack(spacing: Space.s20) {
                 hero
-                BenahTextField(label: viewModel.isSplit ? "Name" : "Collection name", text: $viewModel.title,
-                               placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift",
-                               error: viewModel.titleError)
+                BenahTextArea(label: viewModel.isSplit ? "Name" : "Collection name", text: $viewModel.title,
+                              placeholder: viewModel.isSplit ? "e.g. Friday dinner" : "e.g. Sara's birthday gift",
+                              isRequired: true, error: viewModel.titleError,
+                              maxLength: QattahSetupViewModel.longestTitle, singleLine: true)
                     .id(QattahSetupViewModel.Part.name)
                 if viewModel.kind != .flexible { amountCard.id(QattahSetupViewModel.Part.amount) }
                 QattahParticipantsCard(viewModel: viewModel).id(QattahSetupViewModel.Part.people)

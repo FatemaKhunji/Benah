@@ -25,7 +25,7 @@ final class YourGroupsViewModel {
     private(set) var errorMessage: String?
 
     /// A group name can't be longer than this (it has to fit under a circle on Home).
-    nonisolated static let maxNameLength = 30
+    nonisolated static let maxNameLength = JamiyaRules.nameLimit
     /// The most people in one group (a Jam'iya has at most 20 members, so this is plenty).
     nonisolated static let maxMembers = 30
     /// The most lists one person can have (WhatsApp allows 20 too), so Home stays tidy.

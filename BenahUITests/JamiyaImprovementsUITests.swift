@@ -159,7 +159,7 @@ final class JamiyaImprovementsUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         banner.tap()
-        XCTAssertTrue(button("Accept invitation").waitForExistence(timeout: 15), "tapping opens the invitation")
+        XCTAssertTrue(button("Accept").waitForExistence(timeout: 15), "tapping opens the invitation")
         XCTAssertTrue(label(containing: "Book Club").exists)
         shot("Invitation opened from the notification")
     }

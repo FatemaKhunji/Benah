@@ -18,6 +18,8 @@ struct CompletedQattahsView: View {
     @State private var showPeopleOf: Qattah?
     /// About to be removed, while the confirmation is showing.
     @State private var toRemove: [Qattah] = []
+    /// The one card that is slid open.
+    @State private var openRow: String?
     /// Picking several to remove at once (Select, or press and hold a card).
     @State private var isSelecting = false
     @State private var selectedIds: Set<String> = []
@@ -39,7 +41,9 @@ struct CompletedQattahsView: View {
             .padding(Space.s20)
             .frame(maxWidth: 700) // stays readable on iPad
             .frame(maxWidth: .infinity)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         .benahScreenBackground()
         .navigationTitle("Completed")
         .navigationBarTitleDisplayMode(.inline)
@@ -113,9 +117,9 @@ struct CompletedQattahsView: View {
 
     private func card(_ row: QattahRow) -> some View {
         // (Plain gestures, like the Lammah tab: a NavigationLink took the drag.)
-        SwipeActionsRow(actions: isSelecting ? [] : [
-            SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { toRemove = [row.qattah] },
-        ], style: .square) {
+        SwipeButtonsRow(id: row.id, actions: isSelecting ? [] : [
+            SwipeButton(.remove, spoken: "Remove \(row.qattah.title)") { toRemove = [row.qattah] },
+        ], openId: $openRow, hasMenu: false) {
             QattahCard(row: row, selection: isSelecting ? selectedIds.contains(row.id) : nil) {
                 if isSelecting { tap(row) } else { showPeopleOf = row.qattah }
             }
@@ -126,7 +130,6 @@ struct CompletedQattahsView: View {
                 if !isSelecting { Button("Select") { startSelecting(row) } }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
     // MARK: - Removing

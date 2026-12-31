@@ -261,9 +261,10 @@ extension LammahService {
                 let body: String
                 switch lammah.datePlan {
                 case _ where lammah.hasNoWorkableTime:
-                    title = lammah.nobodyMatches ? "No date or time matches in \(lammah.title)"
+                    title = lammah.nobodyMatches ? "\(lammah.noMatchText.title) in \(lammah.title)"
                         : "No good time in \(lammah.title)"
-                    body = "Edit the free days to offer better options."
+                    body = lammah.nobodyMatches ? "\(lammah.noMatchText.message) Edit the free days."
+                        : "Edit the free days to offer better options."
                 case .draw:
                     title = "It's a draw in \(lammah.title)"
                     body = lammah.canVoteOnDraw ? "Choose a date or open a vote." : "Choose a date or edit the free days."

@@ -362,7 +362,7 @@ struct WaitingRoomView: View {
         if FeatureFlags.shared.blocks(.jamiya, .join) {
             toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya), module: .jamiya, action: .join),
                         tone: .danger, reduceMotion: reduceMotion)
-        } else if session.hasAcceptedTerms(for: .jamiya) {
+        } else if !session.needsTerms(for: .jamiya) {
             Task { await acceptInvitation() }
         } else {
             showAgreement = true // the rules are accepted once per account

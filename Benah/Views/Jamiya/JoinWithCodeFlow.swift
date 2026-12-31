@@ -301,7 +301,7 @@ struct JoinWithCodeFlow: View {
                         // Paused for me? Say so now, not after the rule pages.
                         if let found, let paused = FeatureFlags.shared.pausedMessage(found.module, .join) { sendError = paused }
                         // The rules are accepted once per account.
-                        else if let found, !session.hasAcceptedTerms(for: found.module) { showAgreement = true }
+                        else if let found, session.needsTerms(for: found.module) { showAgreement = true }
                         else { Task { await sendRequest() } }
                     } label: {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }

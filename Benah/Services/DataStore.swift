@@ -114,6 +114,44 @@ extension DataStore {
     }
 }
 
+/// Which modules someone has already used, worked out from the groups they are in.
+/// An invitation they haven't answered doesn't count, and neither does a split someone else
+/// added them to until they pay.
+enum ModuleUse {
+    static func used(by userId: String, among modules: Set<Module>, store: DataStore) async -> Set<Module> {
+        var used: Set<Module> = []
+        if modules.contains(.jamiya) {
+            let jamiyas = (try? await store.list(Jamiya.self, in: FirestorePath.jamiyas,
+                                                 whereArray: "memberIds", contains: userId)) ?? []
+            if jamiyas.contains(where: { isUsing($0, userId) }) { used.insert(.jamiya) }
+        }
+        if modules.contains(.lammah) {
+            let lammahs = (try? await store.list(Lammah.self, in: FirestorePath.lammahs,
+                                                 whereArray: "participantIds", contains: userId)) ?? []
+            if lammahs.contains(where: { isUsing($0, userId) }) { used.insert(.lammah) }
+        }
+        if modules.contains(.qattah) {
+            let qattahs = (try? await store.list(Qattah.self, in: FirestorePath.qattahs,
+                                                 whereArray: "participantIds", contains: userId)) ?? []
+            if qattahs.contains(where: { isUsing($0, userId) }) { used.insert(.qattah) }
+        }
+        return used
+    }
+
+    static func isUsing(_ jamiya: Jamiya, _ userId: String) -> Bool {
+        jamiya.memberIds.contains(userId) && !(jamiya.invitedIds ?? []).contains(userId)
+    }
+
+    static func isUsing(_ lammah: Lammah, _ userId: String) -> Bool {
+        lammah.memberIds.contains(userId)
+    }
+
+    static func isUsing(_ qattah: Qattah, _ userId: String) -> Bool {
+        if qattah.hostId == userId || (qattah.paid[userId] ?? .zero) > .zero { return true }
+        return qattah.isCollection && qattah.participantIds.contains(userId) && !qattah.invitedIds.contains(userId)
+    }
+}
+
 /// Every Firestore address in one place, so a typo can't create a stray collection.
 enum FirestorePath {
     static let users = "users"

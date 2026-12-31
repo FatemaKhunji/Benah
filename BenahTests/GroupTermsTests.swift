@@ -30,6 +30,33 @@ final class GroupTermsTests: XCTestCase {
         XCTAssertFalse(user.hasAcceptedTerms(for: .qattah))
     }
 
+    /// The rules are for people new to a module: agreeing or having used it is enough.
+    func testRulesAreOnlyForSomeoneNewToTheModule() {
+        var user = person
+        XCTAssertTrue(Module.allCases.allSatisfy { user.needsTerms(for: $0) })
+        user.acceptTerms(for: .qattah)
+        user.markUsed([.lammah])
+        XCTAssertFalse(user.needsTerms(for: .qattah))
+        XCTAssertFalse(user.needsTerms(for: .lammah))
+        XCTAssertFalse(user.hasAcceptedTerms(for: .lammah), "used isn't recorded as agreed")
+        XCTAssertTrue(user.needsTerms(for: .jamiya))
+    }
+
+    func testOnlyGroupsTheyReallyJoinedCountAsUsed() async {
+        let store = MemoryStore()
+        var jamiya = Jamiya(id: "j", name: "Family", hostId: "b", memberIds: ["b", "a"], memberCount: 3,
+                            monthlyContribution: Money(fils: 10_000), joinCode: "FAM482")
+        jamiya.invitedIds = ["a"]
+        store.docs["jamiyas/j"] = jamiya
+        let invited = await ModuleUse.used(by: "a", among: Set(Module.allCases), store: store)
+        XCTAssertEqual(invited, [], "an unanswered invitation doesn't count")
+
+        jamiya.invitedIds = []
+        store.docs["jamiyas/j"] = jamiya
+        let joined = await ModuleUse.used(by: "a", among: Set(Module.allCases), store: store)
+        XCTAssertEqual(joined, [.jamiya])
+    }
+
     func testEveryModuleHasItsWords() {
         for module in Module.allCases {
             let terms = GroupTerms.of(module)

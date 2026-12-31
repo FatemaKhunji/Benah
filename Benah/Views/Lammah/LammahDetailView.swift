@@ -215,10 +215,10 @@ private struct LammahInvitationView: View {
                                     // Paused for me? Say so now, not after the rule pages.
                                     if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
                                         toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
-                                    } else if session.hasAcceptedTerms(for: .lammah) {
+                                    } else if !session.needsTerms(for: .lammah) {
                                         Task { await accept() }
                                     } else {
-                                        showAgreement = true // the rules are accepted once per account
+                                        showAgreement = true // the rules, only the first time
                                     }
                                 })
         }

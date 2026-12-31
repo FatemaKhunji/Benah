@@ -147,7 +147,7 @@ struct QattahSetupForm: View {
                     return
                 }
                 if viewModel.isSplit { reviewing = true } // the review sheet asks about the rules
-                else if session.hasAcceptedTerms(for: .qattah) { send() }
+                else if !session.needsTerms(for: .qattah) { send() }
                 else { showAgreement = true } // the rules are accepted once per account
             }
             .buttonStyle(.benah(.primary))

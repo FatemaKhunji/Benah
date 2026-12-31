@@ -20,6 +20,7 @@ final class FeatureFlags {
     private(set) var announcements: [Announcement] = []
     private var listening: Task<Void, Never>?
     private var listeningAnnouncements: Task<Void, Never>?
+    private var waitingForEnd: Task<Void, Never>?
 
     /// When this member's account was made (a security pause only stops new accounts).
     var accountCreatedAt: Date?
@@ -48,6 +49,7 @@ final class FeatureFlags {
                 do {
                     for try await items in store.listen(Announcement.self, in: FirestorePath.announcements) {
                         self?.announcements = items
+                        self?.waitForNextEnd()
                     }
                 } catch {
                     self?.listeningAnnouncements = nil
@@ -59,10 +61,35 @@ final class FeatureFlags {
             do {
                 for try await saved in store.listen(FeatureStatus.self, at: FirestorePath.featureStatus) {
                     self?.status = saved ?? FeatureStatus()
+                    self?.waitForNextEnd()
                 }
             } catch {
                 self?.listening = nil   // try again next time a tab opens
             }
+        }
+    }
+
+    /// The next pause or announcement to end by itself (nil: none has an end time ahead).
+    nonisolated static func nextEnd(_ status: FeatureStatus, _ announcements: [Announcement], now: Date = .now) -> Date? {
+        let ends = Module.allCases.compactMap { module in
+            status.pause(module).flatMap { $0.isActive(at: now) ? $0.until : nil }
+        } + announcements.filter { $0.isShowing(at: now) }.compactMap(\.endsAt)
+        return ends.filter { $0 > now }.min()
+    }
+
+    /// Nothing is saved when an end time passes, so an open screen would keep the old box and
+    /// grey buttons. This waits for that moment and tells the screens to look again.
+    private func waitForNextEnd() {
+        waitingForEnd?.cancel()
+        guard let end = Self.nextEnd(status, announcements) else { return }
+        waitingForEnd = Task { [weak self] in
+            while end > .now {
+                do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 0.5)) } catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.withMutation(keyPath: \.status) {}
+            self.withMutation(keyPath: \.announcements) {}
+            self.waitForNextEnd()
         }
     }
 }

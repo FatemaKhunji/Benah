@@ -38,6 +38,8 @@ struct AdminManageView: View {
     }
 
     var body: some View {
+        // Looks again when a pause or an announcement ends by itself (FeatureFlags waits for it).
+        let _ = (FeatureFlags.shared.status, FeatureFlags.shared.announcements)
         List {
             Section {
                 AdminHeader(overline: "Keep Benah running", title: "Manage")

@@ -83,6 +83,25 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertTrue(user.isLimited(at: now.addingTimeInterval(10 * 365 * 86_400)), "ten years later, still restricted")
     }
 
+    /// The next pause or announcement to end is the one the open screens wait for.
+    func testNextEndOfPausesAndAnnouncements() {
+        func post(_ id: String, ends: TimeInterval?) -> Announcement {
+            Announcement(id: id, title: id, body: "", adminId: "s", adminName: "Sarah",
+                         endsAt: ends.map(now.addingTimeInterval))
+        }
+        func pause(_ until: TimeInterval) -> ModulePause {
+            ModulePause(create: true, join: true, until: now.addingTimeInterval(until), reason: .technical,
+                        note: nil, byName: nil, startedAt: now)
+        }
+        var status = FeatureStatus()
+        XCTAssertNil(FeatureFlags.nextEnd(status, [post("forever", ends: nil), post("over", ends: -60)], now: now))
+        status.setPause(.qattah, pause(3600))
+        XCTAssertEqual(FeatureFlags.nextEnd(status, [post("day", ends: 86_400)], now: now), now.addingTimeInterval(3600))
+        XCTAssertEqual(FeatureFlags.nextEnd(status, [post("soon", ends: 60)], now: now), now.addingTimeInterval(60))
+        status.setPause(.qattah, pause(-1))
+        XCTAssertEqual(FeatureFlags.nextEnd(status, [post("day", ends: 86_400)], now: now), now.addingTimeInterval(86_400))
+    }
+
     func testRestrictThenLift() {
         var user = person("a", "Ali")
         user.restrictionNote = "Old reason saved on the profile"

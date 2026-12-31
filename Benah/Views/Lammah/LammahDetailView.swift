@@ -194,6 +194,7 @@ private struct LammahInvitationView: View {
     @State private var busy = false
     @State private var confirmDecline = false
     @State private var showAgreement = false
+    private var names: MemberNames { MemberNames.shared }
 
     var body: some View {
         ScrollView {

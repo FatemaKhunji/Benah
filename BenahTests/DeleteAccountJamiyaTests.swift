@@ -49,6 +49,15 @@ final class DeleteAccountJamiyaTests: XCTestCase {
         XCTAssertEqual(saved.startDate, newDate)
     }
 
+    func testEachReasonOpensItsGroup() {
+        let host = DeleteAccountService.jamiyaReasons([saved], uid: "ali")
+        XCTAssertEqual(host.map(\.module), [.jamiya])
+        XCTAssertEqual(host.map(\.groupId), ["j"])
+        XCTAssertTrue(DeleteAccountService.jamiyaReasons([saved], uid: "sara").isEmpty) // hasn't started: she just leaves it
+        edit { $0.status = .active }
+        XCTAssertEqual(DeleteAccountService.jamiyaReasons([saved], uid: "sara").map(\.groupId), ["j"])
+    }
+
     func testAnInvitationIsDeclined() async throws {
         edit { $0.invitedIds = ["sara"]; $0.turns["sara"] = nil }
         try await leave()

@@ -139,7 +139,8 @@ struct PrivacySecurityView: View {
             sectionTitle("Account")
             card {
                 NavigationLink { DeleteAccountView() } label: {
-                    row(icon: "trash", title: "Delete account", subtitle: "Remove your login and your profile")
+                    row(icon: "trash", title: "Delete account", subtitle: "Remove your login and your profile",
+                        isDestructive: true)
                 }
                 .buttonStyle(.plain)
             }
@@ -162,18 +163,19 @@ struct PrivacySecurityView: View {
                         in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
     }
 
-    private func row(icon: String, title: String, subtitle: String) -> some View {
+    /// `isDestructive` shows the icon and title in red, for something that can't be undone.
+    private func row(icon: String, title: String, subtitle: String, isDestructive: Bool = false) -> some View {
         HStack(spacing: Space.s12) {
             Image(systemName: icon)
                 .font(.body)
-                .foregroundStyle(Color.benah.brandNavy)
+                .foregroundStyle(isDestructive ? Color.benah.danger : Color.benah.brandNavy)
                 .frame(width: 32, height: 32)
-                .background(Color.benah.brandNavyTint,
+                .background(isDestructive ? Color.benah.dangerTint : Color.benah.brandNavyTint,
                             in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                    .foregroundStyle(isDestructive ? Color.benah.danger : Color.benah.textPrimary)
                 Text(subtitle)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)

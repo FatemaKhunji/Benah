@@ -1,6 +1,7 @@
 // DeleteAccountView.swift
 // Privacy & security → Delete account. It first checks that nothing is still running (a group
 // you host, a running Jam'iya, an open Qattah with money in it) and says why if something is.
+// Tapping a reason opens that group; Back comes back here and checks again.
 // Otherwise the person types their password and the account is deleted.
 //
 // 📘 Learning note: @State and async work
@@ -13,8 +14,10 @@ import SwiftUI
 struct DeleteAccountView: View {
     @Environment(AppSession.self) private var session
 
-    private enum Check { case checking, failed(String), blocked([String]), allowed }
+    private enum Check { case checking, failed(String), blocked([DeleteBlocker]), allowed }
     @State private var check: Check = .checking
+    /// The group opened from the list of reasons.
+    @State private var opened: DeleteBlocker?
     @State private var password = ""
     @State private var problem: String?
     @State private var busy = false
@@ -58,11 +61,7 @@ struct DeleteAccountView: View {
                         Text("You can't delete your account yet")
                             .benahFont(.title3)
                             .foregroundStyle(Color.benah.textPrimary)
-                        ForEach(reasons, id: \.self) { reason in
-                            Label(reason, systemImage: "exclamationmark.circle")
-                                .benahFont(.bodyM)
-                                .foregroundStyle(Color.benah.textSecondary)
-                        }
+                        ForEach(reasons) { reasonRow($0) }
                         Text(reasons.count == 1 ? "Once this is sorted, come back here." : "Once these are sorted, come back here.")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
@@ -101,12 +100,55 @@ struct DeleteAccountView: View {
         .navigationTitle("Delete account")
         .navigationBarTitleDisplayMode(.inline)
         .trackScreen("Delete account")
-        .task { await runCheck() }
+        .task { await runCheck() } // also on the way back from a group
+        .navigationDestination(item: $opened) { groupPage($0) }
         .alert("Delete your account?", isPresented: $confirm) {
             Button("Delete", role: .destructive) { Task { await delete() } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("You'll be signed out and you won't be able to get this account back.")
+        }
+    }
+
+    /// Red, and a button when there is a group to open.
+    @ViewBuilder
+    private func reasonRow(_ reason: DeleteBlocker) -> some View {
+        if reason.groupId == nil {
+            reasonLabel(reason)
+        } else {
+            Button { opened = reason } label: {
+                HStack(spacing: Space.s8) {
+                    reasonLabel(reason)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color.benah.danger)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens it")
+        }
+    }
+
+    private func reasonLabel(_ reason: DeleteBlocker) -> some View {
+        Label(reason.text, systemImage: "exclamationmark.circle")
+            .benahFont(.bodyM)
+            .foregroundStyle(Color.benah.danger)
+            .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder
+    private func groupPage(_ reason: DeleteBlocker) -> some View {
+        if let id = reason.groupId {
+            switch reason.module {
+            case .jamiya: JamiyaDetailView(jamiyaId: id)
+            case .lammah: LammahDetailView(lammahId: id)
+            case .qattah: QattahDetailView(qattahId: id, title: "Qattah")
+            case nil: EmptyView()
+            }
         }
     }
 
@@ -117,7 +159,8 @@ struct DeleteAccountView: View {
     }
 
     private func runCheck() async {
-        check = .checking
+        // Back from a group: the list stays while it's checked again.
+        if case .blocked = check {} else { check = .checking }
         do {
             let reasons = try await DeleteAccountService(session: session).blockers()
             check = reasons.isEmpty ? .allowed : .blocked(reasons)

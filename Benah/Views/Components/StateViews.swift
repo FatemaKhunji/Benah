@@ -242,6 +242,28 @@ struct SkeletonList: View {
     }
 }
 
+/// One row that isn't loaded yet: a round picture (or a small icon square) and two lines.
+/// For lists of people or groups.
+struct SkeletonRow: View {
+    var iconSize: CGFloat = 40
+    /// nil = round, like an avatar.
+    var iconRadius: CGFloat? = nil
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            SkeletonBlock(width: iconSize, height: iconSize, cornerRadius: iconRadius ?? iconSize / 2)
+            VStack(alignment: .leading, spacing: 6) {
+                SkeletonBlock(width: 130, height: 14)
+                SkeletonBlock(width: 80, height: 12)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
+    }
+}
+
 // MARK: - All four states in one
 
 /// Shows the skeleton, the content, the empty state or the error, depending on `state`.

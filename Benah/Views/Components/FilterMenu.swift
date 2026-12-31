@@ -1,5 +1,5 @@
 // FilterMenu.swift
-// The filter button of Home's "See all" pages. It looks and works like the ones in the
+// The filter button of Home's "See all" page. It looks and works like the ones in the
 // Jam'iya and Qattah tabs: a menu with a tick at the choice, one choice at a time.
 
 import SwiftUI

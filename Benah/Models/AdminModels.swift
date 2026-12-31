@@ -665,6 +665,11 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension Announcement {
+    /// The most letters in a title: the form stops there and the service saves no more.
+    static let longestTitle = 60
+}
+
 /// How long a new announcement shows.
 enum AnnouncementLength: String, CaseIterable, Identifiable, Sendable {
     case untilEnded, day, threeDays, week
@@ -756,7 +761,8 @@ enum AdminNoteTemplates {
     // details). Nothing about behaviour: there's no chat, swap requests are one at a time,
     // reminders once an hour, and nobody can be pushed out of a running Jam'iya.
 
-    /// Warning or restriction from a person's page (any feature).
+    /// Warning or restriction from a person's page (any feature). Never "collects money outside
+    /// Benah": that's how everyone pays.
     static let behaviour = [
         "Not paying on time",
         "Not paying their share",
@@ -764,7 +770,6 @@ enum AdminNoteTemplates {
         "Recording payments that weren't made",
         "Fake screenshot or reference",
         "Fake or misleading information",
-        "Collecting money outside Benah",
     ]
     static let removeMember = [
         "Joined with a fake name",
@@ -808,9 +813,9 @@ enum AdminNoteTemplates {
         case (ReportReason.wrongAmount, _):
             ["The monthly contribution is wrong", "The payout is wrong"]
         case (ReportReason.fakeGroup, .lammah):
-            ["The gathering isn't real", "Collecting money outside Benah"]
+            ["The gathering isn't real"]
         case (ReportReason.fakeGroup, _):
-            ["The group isn't real", "Collecting money outside Benah"]
+            ["The group isn't real"]
         case (ReportReason.wrongInfo, .lammah):
             ["The place is wrong or doesn't exist", "Wrong date or time"]
         case (ReportReason.wrongInfo, .qattah):

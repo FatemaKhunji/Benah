@@ -1,23 +1,19 @@
 // HomeSeeAllViews.swift
-// The pages behind "See all" on Home: every group (Activity) and every date (Coming up).
-// Both have the same filter as the Jam'iya and Qattah tabs.
+// The page behind "See all" beside Activity on Home: every group.
+// It has the same filter as the Jam'iya and Qattah tabs.
 
 import SwiftUI
 
 // MARK: - Activity
 
 enum ActivityFilter: String, FilterChoice {
-    case all = "All", jamiya = "Jam'iya", qattah = "Qattah", lammah = "Lammah"
-    case needsYou = "Needs you", inProgress = "In progress", completed = "Completed"
+    case all = "All", needsYou = "Needs you", inProgress = "In progress", completed = "Completed"
     var id: Self { self }
 
     /// Shown when nothing matches.
     var emptyText: String {
         switch self {
         case .all: "Nothing here yet"
-        case .jamiya: "No Jam'iyas"
-        case .qattah: "No Qattahs"
-        case .lammah: "No Lammahs"
         case .needsYou: "Nothing for you to do"
         case .inProgress: "Nothing in progress"
         case .completed: "Nothing completed"
@@ -25,15 +21,7 @@ enum ActivityFilter: String, FilterChoice {
     }
 
     /// `part`: the heading the rows are under (.needsYou, .inProgress or .completed).
-    func keeps(_ activity: HomeActivity, in part: ActivityFilter) -> Bool {
-        switch self {
-        case .all: true
-        case .jamiya: activity.module == .jamiya
-        case .qattah: activity.module == .qattah
-        case .lammah: activity.module == .lammah
-        case .needsYou, .inProgress, .completed: self == part
-        }
-    }
+    func shows(_ part: ActivityFilter) -> Bool { self == .all || self == part }
 }
 
 /// Every group: what needs me, the other running ones, then the finished ones.
@@ -46,57 +34,14 @@ struct AllActivitiesView: View {
 
     var body: some View {
         let parts = [(ActivityFilter.needsYou, needsYou), (.inProgress, inProgress), (.completed, completed)]
-            .map { part, rows in SeeAllSection(title: part.rawValue, rows: rows.filter { filter.keeps($0, in: part) }) }
+            .map { part, rows in SeeAllSection(title: part.rawValue, rows: filter.shows(part) ? rows : []) }
         SeeAllPage(title: "Activity", sections: parts, filter: $filter, emptyText: filter.emptyText) { activity in
             ActivityRow(activity: activity) { onOpen(activity) }
         }
     }
 }
 
-// MARK: - Coming up
-
-enum ComingUpFilter: String, FilterChoice {
-    case all = "All", payments = "Payments", turn = "Your turn", firstRounds = "First rounds", lammah = "Lammah"
-    var id: Self { self }
-
-    var emptyText: String {
-        switch self {
-        case .all: "Nothing coming up"
-        case .payments: "No payments coming up"
-        case .turn: "No turn coming up"
-        case .firstRounds: "No first rounds coming up"
-        case .lammah: "No Lammahs coming up"
-        }
-    }
-
-    func keeps(_ item: HomeComingUp) -> Bool {
-        switch self {
-        case .all: true
-        case .payments: item.kind == .payment
-        case .turn: item.kind == .turn
-        case .firstRounds: item.kind == .firstRound
-        case .lammah: item.kind == .outing
-        }
-    }
-}
-
-/// Every date ahead, soonest first, under its month.
-struct AllComingUpView: View {
-    let items: [HomeComingUp]
-    let onOpen: (HomeComingUp) -> Void
-    @State private var filter = ComingUpFilter.all
-
-    var body: some View {
-        let months = HomeComingUp.byMonth(items.filter(filter.keeps)).map { month, rows in
-            SeeAllSection(title: month.formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain), rows: rows)
-        }
-        SeeAllPage(title: "Coming up", sections: months, filter: $filter, emptyText: filter.emptyText) { item in
-            ComingUpRow(item: item) { onOpen(item) }
-        }
-    }
-}
-
-// MARK: - The page both use
+// MARK: - The page
 
 private struct SeeAllSection<Row: Identifiable>: Identifiable {
     let title: String

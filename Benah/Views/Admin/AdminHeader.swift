@@ -40,12 +40,13 @@ extension View {
 struct AdminSearchRow: View {
     @Binding var text: String
     let prompt: String
+    var suggestsNumbers = false
     /// Where the row is on screen, for the pinned copy.
     @Binding var y: CGFloat
 
     var body: some View {
         // The row settings come last, or the list draws its white box around the field.
-        AdminSearchField(text: $text, prompt: prompt)
+        AdminSearchField(text: $text, prompt: prompt, suggestsNumbers: suggestsNumbers)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y = $0 }
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: Space.s8, trailing: 2))
@@ -55,14 +56,16 @@ struct AdminSearchRow: View {
 
 extension View {
     /// The pinned copy of AdminSearchRow: shown once the row has gone up under the top.
-    func adminStickySearch(text: Binding<String>, prompt: String, rowY: CGFloat) -> some View {
-        modifier(AdminStickySearch(text: text, prompt: prompt, rowY: rowY))
+    func adminStickySearch(text: Binding<String>, prompt: String, suggestsNumbers: Bool = false,
+                           rowY: CGFloat) -> some View {
+        modifier(AdminStickySearch(text: text, prompt: prompt, suggestsNumbers: suggestsNumbers, rowY: rowY))
     }
 }
 
 private struct AdminStickySearch: ViewModifier {
     @Binding var text: String
     let prompt: String
+    let suggestsNumbers: Bool
     let rowY: CGFloat
     /// The top of the page on screen (just under the back button bar).
     @State private var top: CGFloat = 0
@@ -74,7 +77,7 @@ private struct AdminStickySearch: ViewModifier {
                     Color.clear.frame(height: 0)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
                     if rowY < top {
-                        AdminSearchField(text: $text, prompt: prompt)
+                        AdminSearchField(text: $text, prompt: prompt, suggestsNumbers: suggestsNumbers)
                             .padding(.horizontal, Space.s16)
                             .padding(.top, Space.s4)
                             .padding(.bottom, Space.s8)
@@ -91,6 +94,8 @@ private struct AdminStickySearch: ViewModifier {
 struct AdminSearchField: View {
     @Binding var text: String
     let prompt: String
+    /// iOS suggests contacts' numbers above the keyboard while a name is typed.
+    var suggestsNumbers = false
 
     var body: some View {
         HStack(spacing: Space.s8) {
@@ -99,6 +104,7 @@ struct AdminSearchField: View {
             TextField(prompt, text: $text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .textContentType(suggestsNumbers ? .telephoneNumber : nil)
                 .submitLabel(.search)
             if !text.isEmpty {
                 Button { text = "" } label: {

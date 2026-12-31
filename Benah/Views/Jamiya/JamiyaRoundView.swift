@@ -19,6 +19,7 @@ struct JamiyaRoundView: View {
     @State private var swiped: String?
     /// "Cover their payment?"
     @State private var covering: JamiyaShare?
+    @State private var showOldMark = false
 
     private var jamiya: Jamiya { live.withMarkedCash }
 
@@ -50,6 +51,7 @@ struct JamiyaRoundView: View {
         .jamiyaPaymentSheets(jamiya, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya])
         .asksToCover($covering, in: jamiya) { sheet = .cover($0) }
+        .explainsOldPaidMark($showOldMark)
         .followsReminders(of: jamiya.id, isOn: jamiya.isHost(myId) || jamiya.recipient(ofRound: round) == myId)
         .keepsUpToDate($live)
     }
@@ -75,7 +77,7 @@ struct JamiyaRoundView: View {
             (share: share, mark: MemberPaymentMark(share, toCheck: share.waitingPayment.map { jamiya.canAnswer($0, by: myId) } ?? false))
         }
         // One arrow anywhere: every row keeps the space, so all the marks line up.
-        let opens = !otherChecks.isEmpty || rows.contains { action($0.share) != nil }
+        let opens = !otherChecks.isEmpty || rows.contains { opener($0.share) != nil }
         ForEach(MemberPaymentMark.Section.allCases, id: \.self) { section in
             let items = rows.filter { $0.mark.section == section }
             let checks = section == .pending ? otherChecks : []
@@ -101,9 +103,15 @@ struct JamiyaRoundView: View {
         return MemberActionsRow(jamiya: jamiya, share: share, myId: myId, openId: $swiped, cover: { covering = share }) {
             MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId), mark: mark,
                              spoken: "\(line.spoken ?? line.badge), \(line.detail)", detail: detail,
-                             keepsArrowSpace: opens, hint: action?.opensHint ?? "",
-                             open: action.map { action in { open(action, share) } })
+                             keepsArrowSpace: opens, hint: action?.opensHint ?? "Says how to report it",
+                             open: opener(share))
         }
+    }
+
+    /// What a tap on a member's row does. Nil: nothing, and no arrow.
+    private func opener(_ share: JamiyaShare) -> (() -> Void)? {
+        if let action = action(share) { return { open(action, share) } }
+        return jamiya.isOldPaidMark(share, for: myId) ? { showOldMark = true } : nil
     }
 
     private func action(_ share: JamiyaShare) -> JamiyaShare.Action? {
@@ -120,6 +128,15 @@ struct JamiyaRoundView: View {
 }
 
 extension View {
+    /// See Jamiya.isOldPaidMark.
+    func explainsOldPaidMark(_ isShown: Binding<Bool>) -> some View {
+        alert("No payment to open", isPresented: isShown) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("This was marked as paid in an older version of Benah, so no payment was saved. If it's a mistake, open ••• on the Jam'iya's page and choose Report a problem.")
+        }
+    }
+
     /// Keeps a pushed page's own copy of the Jam'iya live.
     func keepsUpToDate(_ jamiya: Binding<Jamiya>) -> some View { modifier(KeepsUpToDate(jamiya: jamiya)) }
 }

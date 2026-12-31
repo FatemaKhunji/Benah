@@ -442,6 +442,11 @@ struct PaymentDetailsView: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                 }
+                if payment.isOnlyOnThisPhone {
+                    Text("Saving this. In a few seconds you can report a mistake here.")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if canReport {
                     if isConfirmed {
                         Text("Marked it as paid by mistake? Report it, and Benah's team can change it to not paid.")

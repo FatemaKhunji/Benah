@@ -792,6 +792,51 @@ final class JamiyaLedgerTests: XCTestCase {
         XCTAssertNil(action(old, "omar", by: "ali"))
     }
 
+    /// 31 Dec, Sarah: the receiver couldn't open a paid row in the round that is running.
+    func testWhoeverGotTheMoneyOpensAPaidRowToReportAMistake() {
+        let now = bh(1, 9)
+        func opens(_ j: Jamiya, _ member: String, by user: String) -> JamiyaShare.Action? {
+            j.actionThisRound(for: j.ledger(now: now).share(round: 1, member: member)!, by: user)
+        }
+        // Cash the receiver marked, and a payment the member recorded: the same.
+        for method in [JamiyaPayment.Method.cash, .benefitPay] {
+            var paid = payment(.share, "omar", to: "ali")
+            paid.method = method
+            paid.answeredBy = "ali"
+            let j = jamiya(payments: [paid])
+            XCTAssertEqual(opens(j, "omar", by: "ali"), .payment(paid))
+            XCTAssertTrue(j.canReport(paid, by: "ali"))
+            for person in ["omar", "sara", "huda"] { XCTAssertNil(opens(j, "omar", by: person), person) }
+        }
+        // Covered: the receiver opens the cover, and whoever covered opens the money they got back.
+        let back = payment(.repayment, "sara", to: "omar"), j = covered([back])
+        XCTAssertEqual(opens(j, "sara", by: "ali"), .payment(j.ledger(now: now).share(round: 1, member: "sara")!.cover!))
+        XCTAssertEqual(opens(j, "sara", by: "omar"), .payment(back))
+        XCTAssertNil(opens(j, "sara", by: "sara"))
+        // Marked in an older version: no payment to open, only for the receiver to be told so.
+        var old = jamiya()
+        old.paidThisRound = ["omar": true]
+        let share = old.ledger(now: now).share(round: 1, member: "omar")!
+        XCTAssertNil(old.actionThisRound(for: share, by: "ali"))
+        XCTAssertTrue(old.isOldPaidMark(share, for: "ali"))
+        XCTAssertFalse(old.isOldPaidMark(share, for: "sara"))
+    }
+
+    /// Opened while Undo was offered: the page follows the payment once it's saved, so it can be reported.
+    func testAPageOpenedDuringUndoShowsTheSavedPayment() {
+        var marked = payment(.share, "omar", to: "ali")
+        marked.id = JamiyaPayment.unsavedPrefix + "1"
+        marked.method = .cash
+        marked.answeredBy = "ali"
+        XCTAssertEqual(jamiya().latest(marked), marked)
+        XCTAssertFalse(jamiya().canReport(marked, by: "ali"))
+        var saved = marked
+        saved.id = "real"
+        saved.sentAt = marked.sentAt.addingTimeInterval(9)
+        XCTAssertEqual(jamiya(payments: [saved]).latest(marked), saved)
+        XCTAssertTrue(jamiya(payments: [saved]).canReport(saved, by: "ali"))
+    }
+
     func testEachRoundRowOpensOneThing() {
         let j = jamiya(round: 2)
         XCTAssertEqual(action(j, "omar", by: "omar"), .debt)

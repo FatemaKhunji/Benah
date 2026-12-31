@@ -346,6 +346,8 @@ extension Jamiya {
     func action(for share: JamiyaShare, by userId: String?, opensPaid: Bool = false) -> JamiyaShare.Action? {
         guard let userId else { return nil }
         func seesProof(_ payment: JamiyaPayment) -> Bool { [hostId, payment.payerId, payment.receiverId].contains(userId) }
+        // Whoever covered it, once they were paid back: that payment, so they can report a mistake in it too.
+        if opensPaid, share.cover != nil, let back = share.paidBy, back.receiverId == userId { return .payment(back) }
         // Covered: paid, for the round. The debt to whoever covered opens from CoverDebts and Money owed.
         // The host also gets to a refused repayment from there.
         if let cover = share.cover {
@@ -356,6 +358,18 @@ extension Jamiya {
         if opensPaid, let payment = share.paidBy, seesProof(payment) { return .payment(payment) }
         // Nothing else to open: the payment that wasn't received.
         return refusedPayment(of: share, for: userId).map { .payment($0) }
+    }
+
+    /// The same on the Jam'iya's own page. A paid one opens for whoever got the money (31 Dec, Sarah):
+    /// they may have marked it by mistake, and report it from there.
+    func actionThisRound(for share: JamiyaShare, by userId: String?) -> JamiyaShare.Action? {
+        let gotIt = [share.cover, share.paidBy].contains { $0 != nil && $0?.receiverId == userId }
+        return action(for: share, by: userId, opensPaid: gotIt)
+    }
+    /// Marked as paid by an older version of the app, for whoever receives that round: no payment
+    /// was saved, so there is nothing to open. A tap says how to report it.
+    func isOldPaidMark(_ share: JamiyaShare, for userId: String?) -> Bool {
+        share.state == .paid && share.paidBy == nil && share.cover == nil && userId != nil && share.receiverId == userId
     }
 
     /// No covering after the last round. While I still have to record my own payment for this round
@@ -437,7 +451,16 @@ extension Jamiya {
     }
 
     /// This payment as it is now: a page that stays open keeps the copy it was opened with.
-    func latest(_ payment: JamiyaPayment) -> JamiyaPayment { payments?[payment.id] ?? payment }
+    /// Opened while Undo was still offered: the saved one, once it's there.
+    func latest(_ payment: JamiyaPayment) -> JamiyaPayment {
+        if let now = payments?[payment.id] { return now }
+        guard payment.isOnlyOnThisPhone else { return payment }
+        return (payments ?? [:]).values.first {
+            $0.round == payment.round && $0.memberId == payment.memberId && $0.payerId == payment.payerId
+                && $0.receiverId == payment.receiverId && $0.kind == payment.kind && $0.method == .cash
+                && $0.status == .confirmed && $0.sentAt >= payment.sentAt.addingTimeInterval(-60)
+        } ?? payment
+    }
 
     /// "Report a problem" on a payment (31 Dec): one that wasn't received, mine as soon as it's sent,
     /// or one I confirmed by mistake.

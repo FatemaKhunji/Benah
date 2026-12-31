@@ -338,7 +338,11 @@ final class FirebaseSyncTests: XCTestCase {
 
         var report = Report(id: Report.id(forPayment: payment.id, by: bob.id), reporterId: bob.id, reporterName: "Bob", module: .jamiya,
                             groupId: j.id, groupName: j.name, paymentId: payment.id, reason: ReportReason.paidNotConfirmed)
-        try await bob.user.store.set(report, at: "\(FirestorePath.reports)/\(report.id)")
+        // Saved with the group's hold, as the app does.
+        try await bob.user.store.writeTogether([
+            BatchWrite(path: "\(FirestorePath.reports)/\(report.id)", value: report),
+            BatchWrite(path: FirestorePath.groupHold(j.id), value: GroupHold(id: j.id, reportId: report.id)),
+        ])
         let proofPath = FirestorePath.paymentProof(j.id, payment.id)
         do { _ = try await gina.user.store.get(JamiyaPaymentProof.self, at: proofPath); XCTFail("read it before taking the report") } catch {}
         do { _ = try await admin.decide(report, received: false); XCTFail("decided before taking the report") } catch is AdminError {}

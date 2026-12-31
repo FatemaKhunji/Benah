@@ -23,7 +23,7 @@ import SwiftUI
 
 /// What can be done with someone in a list: one name, symbol and colour for the whole app.
 enum RowAction {
-    case remind, paidCash, cover, remove, forgive
+    case remind, paidCash, cover, remove, delete, forgive
 
     var title: String {
         switch self {
@@ -31,6 +31,7 @@ enum RowAction {
         case .paidCash: "Paid cash"
         case .cover: "Cover"
         case .remove: "Remove"
+        case .delete: "Delete"
         case .forgive: "Forgive"
         }
     }
@@ -40,7 +41,7 @@ enum RowAction {
         case .remind: "bell"
         case .paidCash: "banknote"
         case .cover: "person.badge.plus"
-        case .remove: "trash"
+        case .remove, .delete: "trash"
         case .forgive: "heart"
         }
     }
@@ -50,7 +51,7 @@ enum RowAction {
         case .remind: Color.benah.actionNavy
         case .paidCash: Color.benah.actionGreen
         case .cover: Color.benah.actionTeal
-        case .remove: Color.benah.actionRed
+        case .remove, .delete: Color.benah.actionRed
         case .forgive: Color.benah.bgSunken
         }
     }
@@ -91,6 +92,8 @@ struct SwipeButtonsRow<Content: View>: View {
     let actions: [SwipeButton]
     /// The one open row of the page.
     @Binding var openId: String?
+    /// Off where press and hold already does something else (Completed Qattahs: it picks several).
+    var hasMenu = true
     @ViewBuilder let content: Content
 
     /// How far the finger moved, while it's down.
@@ -126,8 +129,9 @@ struct SwipeButtonsRow<Content: View>: View {
                 .accessibilityHidden(!isOpen)
             content
                 .contextMenu {
-                    ForEach(actions) { item in
-                        Button(role: item.kind == .remove ? .destructive : nil, action: item.run) {
+                    // (No buttons: no menu.)
+                    ForEach(hasMenu ? actions : []) { item in
+                        Button(role: item.kind == .remove || item.kind == .delete ? .destructive : nil, action: item.run) {
                             Label(item.title, systemImage: item.symbol)
                             if let blocked = item.blocked { Text(blocked) }
                         }
@@ -146,7 +150,8 @@ struct SwipeButtonsRow<Content: View>: View {
         .contentShape(Rectangle())
         // Cut off at the sides only: the names reach a little above and below the row.
         .padding(.vertical, 6)
-        .clipped()
+        // Closed, nothing is cut: a card's soft shadow would end in a square edge.
+        .clipShape(Rectangle().inset(by: offset == 0 ? -Space.s32 : 0))
         .padding(.vertical, -6)
         .gesture(LeftSwipe(isOpen: isOpen, moved: { move($0) }, ended: { end($0, speed: $1) }))
     }

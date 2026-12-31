@@ -49,7 +49,7 @@ struct QattahParticipantsCard: View {
             Text(isHost ? "You" : String(viewModel.name(for: id).split(separator: " ").first ?? "Member"))
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
-                .lineLimit(1)
+                .nameUnderPicture()
         }
         .frame(width: 60)
         .accessibilityElement(children: .ignore)

@@ -17,7 +17,6 @@ struct WaitingRoomView: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var showInvite = false
     @State private var busy = false
@@ -354,50 +353,20 @@ struct WaitingRoomView: View {
     // MARK: - Invited: the same page, with this at the bottom
 
     private var invitationBar: some View {
-        BottomActionBar {
-            if session.isLimited {
-                Text("Your account is restricted, so you can't accept invitations for now.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.danger)
-            } else {
-                Text("After you accept, you choose your month.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            if typeSize.isAccessibilitySize {
-                acceptButton
-                declineButton
-            } else {
-                HStack(spacing: Space.s8) {
-                    declineButton.frame(width: 120)
-                    acceptButton
-                }
-            }
-        }
-        .multilineTextAlignment(.center)
+        InvitationAnswerBar(note: "After you accept, you choose your month.", busy: busy,
+                            onDecline: { confirmDecline = true }, onAccept: acceptTapped)
     }
 
-    private var declineButton: some View {
-        Button("Decline") { confirmDecline = true }
-            .buttonStyle(.benah(.destructive))
-            .disabled(busy)
-    }
-
-    private var acceptButton: some View {
-        Button("Accept") {
-            // Paused for me? Say so now, not after the rule pages.
-            if FeatureFlags.shared.blocks(.jamiya, .join) {
-                toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya), module: .jamiya, action: .join),
-                            tone: .danger, reduceMotion: reduceMotion)
-            } else if session.hasAcceptedTerms(for: .jamiya) {
-                Task { await acceptInvitation() }
-            } else {
-                showAgreement = true // the rules are accepted once per account
-            }
+    private func acceptTapped() {
+        // Paused for me? Say so now, not after the rule pages.
+        if FeatureFlags.shared.blocks(.jamiya, .join) {
+            toasts.show(PauseCheck.message(FeatureFlags.shared.status.pause(.jamiya), module: .jamiya, action: .join),
+                        tone: .danger, reduceMotion: reduceMotion)
+        } else if session.hasAcceptedTerms(for: .jamiya) {
+            Task { await acceptInvitation() }
+        } else {
+            showAgreement = true // the rules are accepted once per account
         }
-        .buttonStyle(.benah(.primary))
-        .needsConnection()
-        .disabled(busy || session.isLimited)
     }
 
     private var shareText: String {

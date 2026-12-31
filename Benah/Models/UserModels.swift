@@ -239,3 +239,21 @@ enum AccountLimitError: LocalizedError, Equatable {
         "Your account is restricted, so you can't join new groups right now. You can still decline the invitation."
     }
 }
+
+// MARK: - A person's name
+
+/// How long a first name and a surname can be, each. In sign-up and Personal details.
+enum PersonName {
+    static let limit = 20
+
+    /// Typing stops here: a longer name from before the limit keeps its letters.
+    static func typingLimit(original: String = "") -> Int { max(limit, original.count) }
+
+    /// Too long, unless it's the name they already had.
+    static func isTooLong(_ name: String, original: String? = nil) -> Bool {
+        let clean = name.trimmingCharacters(in: .whitespaces)
+        return clean.count > limit && clean != original
+    }
+
+    static let tooLongText = "Use \(limit) characters or fewer"
+}

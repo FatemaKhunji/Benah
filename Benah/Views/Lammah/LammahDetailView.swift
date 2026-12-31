@@ -208,35 +208,19 @@ private struct LammahInvitationView: View {
             .padding(.bottom, Space.s24)
         }
         .safeAreaInset(edge: .bottom) {
-            BottomActionBar {
-                if session.isLimited {
-                    Text("Your account is restricted, so you can't accept invitations for now.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.danger)
-                }
-                if lammah.stage == .completed {
-                    Text(LammahError.closed.localizedDescription)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textSecondary)
-                } else {
-                    Button("Accept invitation") {
-                        // Paused for me? Say so now, not after the rule pages.
-                        if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
-                            toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
-                        } else if session.hasAcceptedTerms(for: .lammah) {
-                            Task { await accept() }
-                        } else {
-                            showAgreement = true // the rules are accepted once per account
-                        }
-                    }
-                    .buttonStyle(.benah(.primary))
-                    .needsConnection()
-                    .disabled(busy || session.isLimited)
-                }
-                Button("Decline") { confirmDecline = true }
-                    .buttonStyle(.benah(.destructive))
-                    .disabled(busy)
-            }
+            InvitationAnswerBar(note: lammah.stage == .completed ? LammahError.closed.localizedDescription : nil,
+                                busy: busy, canAccept: lammah.stage != .completed,
+                                onDecline: { confirmDecline = true },
+                                onAccept: {
+                                    // Paused for me? Say so now, not after the rule pages.
+                                    if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
+                                        toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
+                                    } else if session.hasAcceptedTerms(for: .lammah) {
+                                        Task { await accept() }
+                                    } else {
+                                        showAgreement = true // the rules are accepted once per account
+                                    }
+                                })
         }
         .sheet(isPresented: $showAgreement) {
             GroupTermsSheet(module: .lammah, purpose: .join) { Task { await accept() } }

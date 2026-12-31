@@ -86,7 +86,7 @@ struct SavedGroupFace: View {
             Text(group.name)
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
-                .lineLimit(1)
+                .nameUnderPicture()
             Text(group.countText)
                 .font(.custom("Inter-Regular", size: 11, relativeTo: .caption2))
                 .foregroundStyle(Color.benah.textTertiary)
@@ -114,7 +114,7 @@ struct LiveGroupFace: View {
             Text(group.name)
                 .font(.custom("Inter-Regular", size: 12, relativeTo: .caption))
                 .foregroundStyle(Color.benah.textSecondary)
-                .lineLimit(1)
+                .nameUnderPicture()
             Text("Live group")
                 .font(.custom("Inter-Regular", size: 11, relativeTo: .caption2))
                 .foregroundStyle(Color.benah.success)
@@ -192,9 +192,11 @@ struct ActivityCard: View {
                         .foregroundStyle(Color.benah.textSecondary)
                 }
                 HStack(spacing: 6) {
+                    // Smaller when it's long, so every card stays as tall and nothing is cut.
                     Text(activity.title)
                         .benahFont(.title2)
                         .foregroundStyle(Color.benah.textPrimary)
+                        .minimumScaleFactor(0.6)
                     MuteMark(groupId: activity.groupId, style: .title2, color: activity.module.muteMarkColor)
                 }
                 .padding(.top, Space.s20)
@@ -248,7 +250,8 @@ struct ComingUpRow: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                .lineLimit(1)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, Space.s8)
@@ -277,7 +280,7 @@ struct ActivityRow: View {
                     HStack(spacing: 6) {
                         Text(activity.title)
                             .foregroundStyle(Color.benah.textPrimary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         MuteMark(groupId: activity.groupId, style: .bodyMStrong, color: activity.module.muteMarkColor)
                     }
                     .benahFont(.bodyMStrong)
@@ -427,5 +430,14 @@ struct ModuleSegmentedControl: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// A name under its round picture: three lines and a little smaller before anything is cut.
+    func nameUnderPicture() -> some View {
+        multilineTextAlignment(.center)
+            .lineLimit(3)
+            .minimumScaleFactor(0.75)
     }
 }

@@ -22,6 +22,8 @@ struct GroupDetailView: View {
     @State private var model: YourGroupsViewModel?
     @State private var showEdit = false
     @State private var confirmDelete = false
+    /// The one person's row that is slid open.
+    @State private var openRow: String?
     /// Set once the group is deleted here, so the screen closes instead of saying "not found".
     @State private var deleted = false
 
@@ -93,26 +95,24 @@ struct GroupDetailView: View {
                         .foregroundStyle(Color.benah.textSecondary)
                 }
                 ForEach(group.personIds, id: \.self) { id in
-                    HStack(spacing: Space.s12) {
-                        AvatarView(initials: names.name(id).initials)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(names.name(id))
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            if let phone = names.phone(id) {
-                                Text(phone)
-                                    .benahFont(.caption)
-                                    .foregroundStyle(Color.benah.textSecondary)
+                    SwipeButtonsRow(id: id, actions: [
+                        SwipeButton(.remove, spoken: "Remove \(names.name(id))") { Task { try? await model.remove(id, from: group.id) } },
+                    ], openId: $openRow) {
+                        HStack(spacing: Space.s12) {
+                            AvatarView(initials: names.name(id).initials)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(names.name(id))
+                                    .benahFont(.bodyMStrong)
+                                    .foregroundStyle(Color.benah.textPrimary)
+                                if let phone = names.phone(id) {
+                                    Text(phone)
+                                        .benahFont(.caption)
+                                        .foregroundStyle(Color.benah.textSecondary)
+                                }
                             }
                         }
-                    }
-                    .padding(.vertical, 2)
-                    .swipeActions {
-                        Button(role: .destructive) {
-                            Task { try? await model.remove(id, from: group.id) }
-                        } label: {
-                            Label("Remove", systemImage: "person.badge.minus")
-                        }
+                        .padding(.vertical, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             } header: {
@@ -129,6 +129,8 @@ struct GroupDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .closesOpenRow($openRow)
+        .closesOpenRowOnScroll($openRow)
         .scrollContentBackground(.hidden)
     }
 

@@ -34,6 +34,8 @@ struct LammahAvailabilityView: View {
     @State private var showAddDates = false
     /// The person the host swiped to remove, while the confirmation is showing.
     @State private var personToRemove: String?
+    /// The one row that is slid open.
+    @State private var openRow: String?
     /// The host's pop-up: go on without some people, or change the dates.
     @State private var showDecision = false
     /// The host is choosing between the tied days on the calendar.
@@ -87,7 +89,9 @@ struct LammahAvailabilityView: View {
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s8)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         .benahScreenBackground()
         .navigationTitle(lammah.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -711,7 +715,7 @@ struct LammahAvailabilityView: View {
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
                 ForEach(Array(lammah.participantIds.enumerated()), id: \.element) { index, id in
-                    SwipeActionsRow(actions: removeActions(for: id), style: .square) { memberRow(id) }
+                    SwipeButtonsRow(id: id, actions: removeActions(for: id), openId: $openRow) { memberRow(id) }
                         .overlay(alignment: .bottom) { if index < lammah.participantIds.count - 1 { Divider() } }
                 }
             }
@@ -731,9 +735,9 @@ struct LammahAvailabilityView: View {
     }
 
     /// Everyone but the host can be removed.
-    private func removeActions(for id: String) -> [SwipeAction] {
+    private func removeActions(for id: String) -> [SwipeButton] {
         guard isHost, id != lammah.hostId else { return [] }
-        return [SwipeAction(title: "Remove", icon: .trash, tint: Color.benah.danger) { personToRemove = id }]
+        return [SwipeButton(.remove, spoken: "Remove \(names.name(id))") { personToRemove = id }]
     }
 
     private func memberRow(_ id: String) -> some View {

@@ -45,7 +45,6 @@ private extension Qattah {
 struct QattahInvitationCard: View {
     let qattah: Qattah
     let hostName: String
-    let showsModule: Bool
     let onOpen: () -> Void
 
     @Environment(AppSession.self) private var session
@@ -58,7 +57,6 @@ struct QattahInvitationCard: View {
     var body: some View {
         InvitationCardLayout(module: .qattah, title: qattah.title,
                              details: [qattah.goalText, "Hosted by \(hostName)"],
-                             showsModule: showsModule,
                              busy: answer.isBusy,
                              onOpen: onOpen,
                              onDecline: { confirmDecline = true },

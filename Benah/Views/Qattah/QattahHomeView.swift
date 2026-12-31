@@ -94,7 +94,7 @@ struct QattahHomeView: View {
             JoinWithCodeFlow()
         }
         .sheet(isPresented: $showInvitations) {
-            InvitationsSheet(qattahs: viewModel?.invitations ?? [], showsModule: false) { MemberNames.shared.name($0) }
+            InvitationsSheet(qattahs: viewModel?.invitations ?? []) { MemberNames.shared.name($0) }
         }
         .sheet(item: $showPeopleOf) { QattahPeopleSheet(qattah: $0) }
         // The chosen type's setup, as a normal page (Back returns to the Qattah home).
@@ -326,42 +326,55 @@ struct QattahCard: View {
             .onTapGesture(perform: onPeople)
     }
 
+    /// The money beside the name while both fit on one line; otherwise under it, so the name gets the
+    /// whole width. Neither is ever cut.
     private var titleAndMoney: some View {
-        HStack(spacing: Space.s12) {
+        HStack(alignment: .top, spacing: Space.s12) {
             BenahIconView(isLinked ? .link : qattah.kind.icon, size: 22)
                 .foregroundStyle(isLinked ? Color.benah.lammah : Color.benah.qattah)
                 .frame(width: 44, height: 44)
                 .background(isLinked ? Color.benah.lammahTint : Color.benah.qattahTint,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(qattah.title)
-                        .benahFont(.title3)
-                        .foregroundStyle(Color.benah.textPrimary)
-                    MuteMark(groupId: qattah.id,
-                             color: isLinked ? Module.lammah.muteMarkColor : Module.qattah.muteMarkColor)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s12) {
+                    nameAndKind.fixedSize()
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 2) { money; moneyNote }.fixedSize()
                 }
-                Text(qattah.kind.title)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            .lineLimit(1)
-            Spacer(minLength: Space.s4)
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
-                    Text("BHD")
-                        .benahFont(.captionStrong)
-                    Text(row.amount.replacingOccurrences(of: "BHD ", with: ""))
-                        .benahFont(.title2)
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    nameAndKind
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s8) { money.fixedSize(); moneyNote }
                 }
-                .foregroundStyle(Color.benah.textPrimary)
-                Text(row.note)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .lineLimit(1)
-            .fixedSize() // a long title is cut, never the money
+            .frame(minHeight: 44)
         }
+    }
+
+    private var nameAndKind: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            GroupNameLabel(name: qattah.title, isHost: false, groupId: qattah.id, color: Color.benah.textPrimary,
+                           markColor: isLinked ? Module.lammah.muteMarkColor : Module.qattah.muteMarkColor)
+            Text(qattah.kind.title)
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+    }
+
+    private var money: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s4) {
+            Text("BHD")
+                .benahFont(.captionStrong)
+            Text(row.amount.replacingOccurrences(of: "BHD ", with: ""))
+                .benahFont(.title2)
+        }
+        .foregroundStyle(Color.benah.textPrimary)
+    }
+
+    private var moneyNote: some View {
+        Text(row.note)
+            .benahFont(.caption)
+            .foregroundStyle(Color.benah.textSecondary)
     }
 
     /// My payment, or payments to check; otherwise how much is in.

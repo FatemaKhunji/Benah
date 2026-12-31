@@ -79,9 +79,11 @@ struct PersonalDetailsView: View {
                     .padding(.bottom, Space.s8)
 
                 BenahTextField(label: "First name", text: $viewModel.firstName, isRequired: true,
-                               error: viewModel.firstNameError ?? (viewModel.firstNameRejected ? "Please use letters only, no numbers or symbols" : nil))
+                               error: viewModel.firstNameError ?? (viewModel.firstNameRejected ? "Please use letters only, no numbers or symbols" : nil),
+                               typingLimit: viewModel.firstNameLimit)
                 BenahTextField(label: "Surname", text: $viewModel.surname, isRequired: true,
-                               error: viewModel.surnameError ?? (viewModel.surnameRejected ? "Please use letters only, no numbers or symbols" : nil))
+                               error: viewModel.surnameError ?? (viewModel.surnameRejected ? "Please use letters only, no numbers or symbols" : nil),
+                               typingLimit: viewModel.surnameLimit)
                 BenahTextField(label: "Mobile number", text: .constant(viewModel.formattedPhone),
                                helper: "Used to sign in")
                     .disabled(true)

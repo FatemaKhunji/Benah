@@ -109,7 +109,7 @@ struct GroupsRow: View {
                 Text(item.name)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
+                    .nameUnderPicture()
             }
             .frame(width: 72)
         }

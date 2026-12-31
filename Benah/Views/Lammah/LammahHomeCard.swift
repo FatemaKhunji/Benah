@@ -62,19 +62,14 @@ struct LammahHomeCard: View {
                         .accessibilityHidden(true) // the day is written next to it
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(lammah.title)
-                            .benahFont(.title3)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        if lammah.isHost(myId) { HostMark(color: Color.benah.lammah) }
-                        MuteMark(groupId: lammah.id, color: Module.lammah.muteMarkColor)
-                    }
+                    GroupNameLabel(name: lammah.title, isHost: lammah.isHost(myId), groupId: lammah.id,
+                                   color: Color.benah.textPrimary, markColor: Module.lammah.muteMarkColor)
                     Text(lammah.homeStatus(for: myId))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
                 .multilineTextAlignment(.leading)
-                Spacer(minLength: Space.s8)
+                Spacer(minLength: 0)
                 BenahIconView(.chevron, size: 14)
                     .foregroundStyle(Color.benah.textTertiary)
             }

@@ -183,8 +183,20 @@ final class AdminAccountsGroupsTests: XCTestCase {
     }
 
     func testOneSentenceSaysWhy() {
-        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary.hasPrefix("Running"))
-        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary.hasPrefix("Waiting"))
+        XCTAssertEqual(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary?.hasPrefix("Running"), true)
+    }
+
+    func testNothingIsExplainedWhenEverythingIsAllowed() {
+        XCTAssertNil(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary)
+        let lammah = AdminGroup(source: .lammah(Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"],
+                                                       approach: .dateFirst, joinCode: "L-TEST1")))
+        XCTAssertNil(lammah.manageSummary)
+        XCTAssertFalse(lammah.reviewEffect.contains("payments"), "a Lammah has none")
+        var gift = Qattah(id: "q", title: "Gift", kind: .flexible, hostId: "h", participantIds: ["h", "a"])
+        XCTAssertNil(AdminGroup(source: .qattah(gift)).manageSummary)
+        XCTAssertTrue(AdminGroup(source: .qattah(gift)).reviewEffect.contains("ayments"))
+        gift.paid = ["a": Money(dinars: 1)]
+        XCTAssertNotNil(AdminGroup(source: .qattah(gift)).manageSummary, "it can't be deleted")
     }
 
     func testACollectionIsExplainedAsACollection() {
@@ -192,7 +204,7 @@ final class AdminAccountsGroupsTests: XCTestCase {
         q.target = Money(dinars: 50)
         q.paid = ["a": Money(dinars: 10)]
         let group = AdminGroup(source: .qattah(q))
-        XCTAssertTrue(group.manageSummary.hasPrefix("A collection"))
+        XCTAssertTrue(group.manageSummary?.hasPrefix("A collection") == true)
         XCTAssertTrue(group.canClose, "nobody owes a set amount")
         XCTAssertFalse(group.canDelete, "a paid into it")
         XCTAssertEqual(group.removableIds, ["b"], "a gave money, so a stays")

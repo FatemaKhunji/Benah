@@ -222,17 +222,19 @@ struct AdminGroupDetailView: View {
             Section { Text("This group was deleted.").foregroundStyle(Color.benah.textSecondary) }
         } else {
             Section {
-                Label {
-                    Text(current.manageSummary)
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textPrimary)
-                } icon: {
-                    BenahIconView(.info, size: 16).foregroundStyle(Color.benah.info)
+                if let summary = current.manageSummary {
+                    Label {
+                        Text(summary)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    } icon: {
+                        BenahIconView(.info, size: 16).foregroundStyle(Color.benah.info)
+                    }
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .adminCardRow()
                 }
-                .padding(Space.s12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .adminCardRow()
                 // Only while someone new could get in (or to end a review that's still on).
                 if !reviewChecked, current.takesNewPeople {
                     AdminCardSkeleton().adminCardRow()

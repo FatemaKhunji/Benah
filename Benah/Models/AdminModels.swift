@@ -297,26 +297,26 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
 
     /// What putting it under review does, in one line.
     var reviewEffect: String {
-        takesNewPeople ? "Nobody new can join while you look at it. Members see a banner; payments carry on."
-            : "Members see a banner while you look at it. Payments and turns carry on."
+        // No payments in a Lammah, or in a Jam'iya that hasn't started: then they aren't mentioned.
+        takesNewPeople ? "Nobody new can join while you look at it. Members see a banner\(hasMoney ? "; payments carry on" : "")."
+            : "Members see a banner while you look at it.\(hasMoney ? " Payments and turns carry on." : "")"
     }
 
-    /// One plain sentence above the actions: where the group is and what that allows.
+    /// One plain sentence above the actions, only when something can't be done:
+    /// where the group is and why. nil: everything is allowed, so there's nothing to explain.
     /// Everything follows two questions: is it finished? has money moved or is money owed?
-    var manageSummary: String {
+    var manageSummary: String? {
         if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
         switch source {
         case .jamiya(let j) where j.status != .waiting:
             return "Running: money is moving between members every month, so nothing can be changed until the last round."
-        case .jamiya:
-            return "Waiting to start: nobody has paid yet, so everything is allowed."
-        case .lammah:
-            return "A Lammah holds no money (its costs are in a separate Qattah), so everything is allowed."
+        case .jamiya, .lammah:
+            return nil
         case .qattah(let q):
             if q.kind == .target || q.kind == .flexible {
-                let paidIn = deleteBlockedReason != nil
-                return "A collection: people give what they like, so nobody owes a set amount. It can be closed"
-                    + (paidIn ? "; it can't be deleted because people have paid into it." : " or deleted.")
+                guard deleteBlockedReason != nil else { return nil }
+                return "A collection: people give what they like, so nobody owes a set amount. It can be closed;"
+                    + " it can't be deleted because people have paid into it."
             }
             if memberIds.contains(where: owes) {
                 return "Some people still owe money: nobody who owes or paid can be removed, and it can't be closed yet."
@@ -324,7 +324,7 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
             if deleteBlockedReason != nil {
                 return "Nobody owes money anymore, so it can be closed. It can't be deleted: people have paid into it."
             }
-            return "Nobody owes money and only the host has paid, so everything is allowed."
+            return nil
         }
     }
 

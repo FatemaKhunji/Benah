@@ -1,8 +1,8 @@
 // PreferencesView.swift
 // NotificationSettingsView: Profile → Notifications. The switches are saved in your profile
 // (Firestore) and apply straight away, like iOS Settings.
-// PreferencesView: the administrator's Preferences (appearance and what the bell shows).
-// Members choose the appearance in Profile → Appearance (AppearanceView).
+// AdminNotificationSettingsView: the administrator's Notifications (what the bell shows).
+// Everyone chooses the look in Profile → Appearance (AppearanceView).
 
 import SwiftUI
 import UIKit
@@ -134,48 +134,30 @@ struct NotificationSettingsView: View {
     }
 }
 
-// MARK: - Preferences (administrators)
+// MARK: - Notifications (administrators)
 
-/// Administrators have no payment, turn or Lammah alerts to switch (task X4). They get the
-/// appearance and their own switches (what the bell on the Overview shows).
-struct PreferencesView: View {
-    @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
+/// Administrators have no payment, turn or Lammah alerts to switch (task X4). They get
+/// their own switches (what the bell on the Overview shows).
+struct AdminNotificationSettingsView: View {
     @AppStorage(AdminNoticePrefs.resolvedKey) private var noticeResolved = true
     @AppStorage(AdminNoticePrefs.announcementsKey) private var noticeAnnouncements = true
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.s24) {
-                appearanceSection
-                notificationsSection
-            }
-            .padding(Space.s20)
-            .padding(.bottom, 80) // room for the admin's tab bar
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            notificationsSection
+                .padding(Space.s20)
+                .padding(.bottom, 80) // room for the admin's tab bar
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
         }
         .benahScreenBackground()
-        .navigationTitle("Preferences")
+        .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
-        .trackScreen("Preferences")
-    }
-
-    private var appearanceSection: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Appearance")
-            PreferencesCard {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .padding(.vertical, Space.s12)
-            }
-        }
+        .trackScreen("Admin notification settings")
     }
 
     private var notificationsSection: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Notifications")
             PreferencesCard {
                 PreferencesSwitch(title: "Handled by other admins",
                                   subtitle: "When another admin resolves a report or answers a question",
@@ -189,13 +171,6 @@ struct PreferencesView: View {
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
         }
-    }
-
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .benahFont(.labelM)
-            .foregroundStyle(Color.benah.textSecondary)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

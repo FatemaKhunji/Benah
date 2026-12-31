@@ -980,7 +980,7 @@ final class AdminService {
     /// `important`: members can't close it, and it has no end time.
     func announce(title: String, body: String, endsAt: Date? = nil, important: Bool = false) async throws {
         guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
-        let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),
+        let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(Announcement.longestTitle)),
                                  body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName,
                                  endsAt: important ? nil : endsAt, important: important ? true : nil)
         try await store.create(entry, at: "\(FirestorePath.announcements)/\(entry.id)")

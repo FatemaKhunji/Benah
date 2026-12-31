@@ -216,66 +216,96 @@ struct AdminManageView: View {
 
     // MARK: Announcements
 
-    @ViewBuilder private var announcementsSection: some View {
+    private var announcementsSection: some View {
         Section {
             if announcementsLoad == .loading {
-                AdminSkeletonRows(count: 1, style: .text)
+                AdminSkeletonRows(count: 1, style: .log)
             } else if active.isEmpty {
-                Text(announcementsLoad == .failed ? "Couldn't load announcements." : "No announcement is showing.")
-                    .foregroundStyle(Color.benah.textSecondary)
-            } else {
-                ForEach(active) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(item.title)
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer()
-                            Button("End") { ending = item }
-                                .buttonStyle(.benah(.destructive, size: .small))
-                        }
-                        if !item.body.isEmpty {
-                            Text(item.body)
+                HStack(spacing: Space.s12) {
+                    announcementIcon(.bell, color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(announcementsLoad == .failed ? "Couldn't load announcements" : "Nothing showing now")
+                            .benahFont(.bodyMStrong)
+                            .foregroundStyle(Color.benah.textPrimary)
+                        if announcementsLoad != .failed {
+                            Text("Members see announcements on Home.")
                                 .benahFont(.caption)
                                 .foregroundStyle(Color.benah.textSecondary)
                         }
-                        Text("By \(item.adminName) · \(item.createdAt.formatted(.relative(presentation: .named)))"
-                             + (item.endsAt.map { " · Ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))" } ?? ""))
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textTertiary)
-                        Toggle(isOn: Binding(get: { item.isImportant },
-                                             set: { isOn in Task { await setImportant(isOn, item) } })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Important")
-                                    .benahFont(.labelM)
-                                    .foregroundStyle(Color.benah.textPrimary)
-                                Text(item.isImportant ? "Members can't close it" : "Members can close it with X")
-                                    .benahFont(.caption)
-                                    .foregroundStyle(Color.benah.textSecondary)
-                            }
-                        }
-                        .disabled(isWorking)
-                        .padding(.top, 4)
                     }
                 }
+                .accessibilityElement(children: .combine)
+            } else {
+                ForEach(active) { announcementRow($0) }
             }
         } header: {
-            Text("Announcements")
+            // A small button beside the title, not a big one under the card.
+            HStack {
+                Text("Announcements")
+                Spacer()
+                Button { showCompose = true } label: {
+                    Label("New", systemImage: "plus")
+                }
+                .buttonStyle(.benah(.primary, size: .small, hasLargeTapArea: true))
+                .textCase(nil)
+                .disabled(isWorking)
+                .accessibilityLabel("New announcement")
+            }
+            .padding(.bottom, Space.s4)
         } footer: {
             if active.contains(where: { !$0.isImportant && $0.endsAt != nil }) {
                 Text("Switching Important on removes the end time: it stays until you end it.")
             }
         }
-        // Its own section, so the card above isn't cut by the button (30 Dec, Sarah).
-        Section {
-            Button { showCompose = true } label: {
-                Label("New announcement", systemImage: "plus")
+    }
+
+    /// One that's showing: its icon (amber when Important), the words, End and the Important switch.
+    private func announcementRow(_ item: Announcement) -> some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            HStack(alignment: .top, spacing: Space.s12) {
+                announcementIcon(item.isImportant ? .alert : .bell,
+                                 color: item.isImportant ? Color.benah.warning : Color.benah.brandNavy,
+                                 tint: item.isImportant ? Color.benah.warningTint : Color.benah.brandNavyTint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    if !item.body.isEmpty {
+                        Text(item.body)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Text("By \(item.adminName) · \(item.createdAt.formatted(.relative(presentation: .named)))"
+                         + (item.endsAt.map { " · Ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))" } ?? ""))
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textTertiary)
+                }
+                Spacer(minLength: 0)
+                Button("End") { ending = item }
+                    .buttonStyle(.benah(.destructive, size: .small))
             }
-            .adminActionButton()
+            Divider()
+            Toggle(isOn: Binding(get: { item.isImportant },
+                                 set: { isOn in Task { await setImportant(isOn, item) } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Important")
+                        .benahFont(.labelM)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(item.isImportant ? "Members can't close it" : "Members can close it with X")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                }
+            }
             .disabled(isWorking)
-        } footer: {
-            Text("Members see it on Home until it ends.")
         }
+        .padding(.vertical, Space.s4)
+    }
+
+    private func announcementIcon(_ icon: BenahIcon, color: Color, tint: Color) -> some View {
+        BenahIconView(icon, size: 18)
+            .foregroundStyle(color)
+            .frame(width: 36, height: 36)
+            .background(tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: Actions
@@ -687,7 +717,8 @@ struct AdminPauseSheet: View {
     }
 }
 
-/// Title + message, with a preview of how members will see it.
+/// A new announcement: what members will see at the top (it changes while typing), then the
+/// words, Normal or Important, and how long. The same fields and chips as the member screens.
 struct AdminAnnouncementSheet: View {
     let onPost: (String, String, AnnouncementLength, Bool) async -> Bool
     @Environment(\.dismiss) private var dismiss
@@ -696,62 +727,146 @@ struct AdminAnnouncementSheet: View {
     @State private var length: AnnouncementLength = .untilEnded
     @State private var important = false
     @State private var isWorking = false
+    /// Posting failed: said here, because Manage is hidden behind this sheet.
+    @State private var failed = false
+
+    private var hasTitle: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Title") {
-                    TextField("e.g. Payments are slow today", text: $title)
-                }
-                Section {
-                    TextField("e.g. We're fixing it. Your money is safe.", text: $message, axis: .vertical)
-                        .lineLimit(2...5)
-                } header: {
-                    Text("Message (optional)")
-                }
-                Section {
-                    Toggle("Important", isOn: $important)
-                } footer: {
-                    Text(important ? "Members can't close it. It stays until you end it or switch Important off in Manage."
-                                   : "Members can close it with X.")
-                }
-                // An important one has no end time, so there is nothing to choose.
-                if !important {
-                    Section {
-                        Picker("Show for", selection: $length) {
-                            ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
-                        }
-                    } footer: {
-                        Text(length == .untilEnded ? "It shows until you end it in Manage."
-                                                   : "It disappears by itself after \(length.title). You can still end it sooner.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s24) {
+                    preview
+                    BenahTextArea(label: "Title", text: $title, placeholder: "e.g. Payments are slow today",
+                                  isRequired: true, maxLength: Announcement.longestTitle, singleLine: true)
+                    BenahTextArea(label: "Message (optional)", text: $message,
+                                  placeholder: "e.g. We're fixing it. Your money is safe.")
+                    kindChoice
+                    lengthChoice
+                    if failed {
+                        Label("Couldn't post it. Try again.", systemImage: "exclamationmark.triangle")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.danger)
                     }
                 }
-                if !title.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Section("Members will see") {
-                        AnnouncementCard(title: title, message: message, isImportant: important)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
-                }
+                .padding(Space.s20)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
-            .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.interactively)
+            .benahScreenBackground()
+            .tint(Color.benah.brandNavy)
             .navigationTitle("New announcement")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isWorking ? "Posting…" : "Post") {
-                        Task {
-                            isWorking = true
-                            let posted = await onPost(title, message, length, important)
-                            isWorking = false
-                            if posted { dismiss() }
-                        }
-                    }
-                    .disabled(isWorking || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(isWorking ? "Posting…" : "Post") { Task { await post() } }
+                        .disabled(isWorking || !hasTitle)
                 }
             }
         }
+    }
+
+    // MARK: Pieces
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            label("Members will see")
+            AnnouncementCard(title: hasTitle ? title : "Your title", message: message,
+                             isImportant: important, onHide: closeButton)
+                .opacity(hasTitle ? 1 : 0.6)
+                .allowsHitTesting(false) // only a picture: its X does nothing here
+        }
+    }
+
+    /// Members only get an X on a normal one.
+    private var closeButton: (() -> Void)? {
+        if important { return nil }
+        return {}
+    }
+
+    private var kindChoice: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            label("Type")
+            HStack(spacing: Space.s12) {
+                kindCard("Normal", detail: "Members can close it", icon: .bell,
+                         color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint,
+                         isOn: !important) { important = false }
+                kindCard("Important", detail: "Members can't close it", icon: .alert,
+                         color: Color.benah.warning, tint: Color.benah.warningTint,
+                         isOn: important) { important = true }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func kindCard(_ title: String, detail: String, icon: BenahIcon, color: Color, tint: Color,
+                          isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                HStack {
+                    BenahIconView(icon, size: 18)
+                        .foregroundStyle(isOn ? Color.benah.textOnBrand : color)
+                        .frame(width: 36, height: 36)
+                        .background(isOn ? color : tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Spacer()
+                    RadioMark(isOn: isOn, color: color)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    Text(detail)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(isOn ? tint : Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isOn ? color : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private var lengthChoice: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            label("Show for")
+            // An important one has no end time, so there is nothing to choose.
+            if !important {
+                ChipFlow {
+                    ForEach(AnnouncementLength.allCases) { option in
+                        BenahChip(option.title, isSelected: length == option) { length = option }
+                    }
+                }
+            }
+            Text(important || length == .untilEnded ? "It stays until you end it in Manage."
+                                                    : "It ends by itself. You can end it sooner in Manage.")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .benahFont(.labelM)
+            .foregroundStyle(Color.benah.textSecondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func post() async {
+        isWorking = true
+        failed = false
+        let posted = await onPost(title, message, length, important)
+        isWorking = false
+        if posted { dismiss() } else { failed = true }
     }
 }
 

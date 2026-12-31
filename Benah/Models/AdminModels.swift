@@ -665,6 +665,11 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+extension Announcement {
+    /// The most letters in a title: the form stops there and the service saves no more.
+    static let longestTitle = 60
+}
+
 /// How long a new announcement shows.
 enum AnnouncementLength: String, CaseIterable, Identifiable, Sendable {
     case untilEnded, day, threeDays, week

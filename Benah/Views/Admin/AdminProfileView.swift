@@ -5,11 +5,11 @@
 //   Who you are     · name, email, Administrator / Super admin and what that role looks after
 //   Action log      · administrators: opens everything they did, nothing is listed out here.
 //                     Not for the super admin: admins are in Accounts, everyone's log in Manage.
+//   Settings        · Notifications (what the bell shows) and Appearance, like for members.
 //   Sign-in & lock  · App lock and Change password, right here. No Benah PIN (31 Dec): an
 //                     admin's App lock opens with Face ID or the phone's passcode.
 //   Sign out
 //
-// The icon at the top right opens Preferences (appearance and the admin's notifications).
 // No groups, money or phone number, and no "What Benah keeps": that's about members.
 
 import SwiftUI
@@ -19,26 +19,16 @@ struct AdminProfileView: View {
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var confirmSignOut = false
-    @State private var showPreferences = false
 
     var body: some View {
         List {
             Section {
-                HStack(alignment: .top) {
-                    AdminHeader(overline: "Your account", title: "Profile")
-                    // Opens Preferences.
-                    Button { showPreferences = true } label: {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.title3)
-                            .foregroundStyle(Color.benah.brandNavy)
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Preferences")
-                }
-                .adminListHeaderRow()
+                AdminHeader(overline: "Your account", title: "Profile")
+                    .adminListHeaderRow()
             }
             whoIAm
             if !isSuperAdmin { actionLogSection }
+            settingsSection
             securitySection
             Section {
                 Button { confirmSignOut = true } label: {
@@ -53,7 +43,6 @@ struct AdminProfileView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Profile")
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showPreferences) { PreferencesView() }
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}
@@ -98,6 +87,20 @@ struct AdminProfileView: View {
         Section {
             NavigationLink { AdminActionLogView() } label: {
                 ProfileRow(icon: .clock, title: "Action log", subtitle: "What you did and when")
+            }
+        }
+    }
+
+    // MARK: Settings
+
+    /// The same rows and the same Appearance page as the member Profile.
+    private var settingsSection: some View {
+        Section {
+            NavigationLink { AdminNotificationSettingsView() } label: {
+                ProfileRow(icon: .bell, title: "Notifications", subtitle: "What the bell shows")
+            }
+            NavigationLink { AppearanceView() } label: {
+                ProfileRow(icon: .sun, title: "Appearance", subtitle: appearance.title)
             }
         }
     }

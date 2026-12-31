@@ -33,7 +33,7 @@ struct GroupTerms {
 /// One key point per card, swiped or stepped through with "Next";
 /// the last card lists the main rules, with "Agree and create / join" and "Decline".
 /// All the rules open on their own sheet.
-/// Agreed to once per account for each module (`AppSession.hasAcceptedTerms(for:)`).
+/// Only for someone new to the module (`AppSession.needsTerms(for:)`).
 struct GroupTermsSheet: View {
     let module: Module
     let purpose: GroupTerms.Purpose

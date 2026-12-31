@@ -997,7 +997,7 @@ extension LammahService {
             lammah.finalisedAt = .now
         }
         await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is fully confirmed",
-                     body: lammah.hasCosts ? "Everything is set. Open it to see your share."
+                     body: lammah.hasCosts ? "Everything is set. Open it to see the costs."
                                            : "Everything is set. See you there.",
                      lammah: lammah)
     }

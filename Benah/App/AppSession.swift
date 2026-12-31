@@ -245,6 +245,22 @@ final class AppSession {
         }
         // Signed in but no profile yet = brand-new user (Register screen will handle it).
         state = .signedIn
+        // On its own, so opening the app doesn't wait for it.
+        Task { await noteModulesUsed() }
+    }
+
+    /// Someone who already has a Jam'iya, Lammah or Qattah isn't shown that module's rules,
+    /// even if they started before agreements were saved. Remembered on the profile, so it
+    /// still counts after they leave the group.
+    private func noteModulesUsed() async {
+        guard let user = currentUser, user.role == .member else { return }
+        let unknown = Set(Module.allCases.filter { user.needsTerms(for: $0) })
+        guard !unknown.isEmpty else { return }
+        let used = await ModuleUse.used(by: user.id, among: unknown, store: store)
+        guard !used.isEmpty, currentUser?.id == user.id else { return }
+        currentUser?.markUsed(used)
+        // Only this field, on the newest copy. If saving fails, it is worked out again next time.
+        _ = try? await store.update(AppUser.self, at: FirestorePath.user(user.id)) { $0.markUsed(used) }
     }
 
     /// Once the user has opened the email link, the profile shows the email as verified.
@@ -277,9 +293,9 @@ final class AppSession {
     /// to say their name. RootView shows the "Nice to meet you" step (task A2).
     var needsProfile: Bool { state == .signedIn && currentUser == nil && userId != nil }
 
-    /// Agreed to this module's rules already (creating or joining): once per account, so the
-    /// rules pages are skipped from then on.
-    func hasAcceptedTerms(for module: Module) -> Bool { currentUser?.hasAcceptedTerms(for: module) ?? false }
+    /// Show this module's rules before creating or joining: only the first time, never to
+    /// someone who agreed to them or used the module before.
+    func needsTerms(for module: Module) -> Bool { currentUser?.needsTerms(for: module) ?? true }
 
     /// Saves the agreement on the profile (Firestore), so it survives a reinstall. If saving
     /// fails, `currentUser` stays as it was and the rules are shown again next time.

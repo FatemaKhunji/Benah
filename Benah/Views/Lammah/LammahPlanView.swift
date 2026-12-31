@@ -180,7 +180,7 @@ struct LammahPlanView: View {
     // MARK: - Costs (only when the Lammah costs money)
 
     /// The costs, in the same box as the date and place. Compact: the total first, then what it
-    /// is made of. The place's name isn't repeated (it is in the details above). Each person's share appears once everything is confirmed.
+    /// is made of. The place's name isn't repeated (it is in the details above).
     @ViewBuilder
     private var costsRows: some View {
         if lammah.hasCosts {
@@ -219,11 +219,6 @@ struct LammahPlanView: View {
                         costRow(item.title, item.amount.formatted() + (item.isShared ? "" : " each"))
                     }
 
-                    if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
-                        Divider()
-                        costRow("Your share", share.formatted(), strong: true)
-                    }
-
                     // Only Lammahs collected before Live groups have a linked Qattah.
                     if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
                         NavigationLink {
@@ -254,11 +249,11 @@ struct LammahPlanView: View {
             .fixedSize()
     }
 
-    private func costRow(_ title: String, _ value: String, strong: Bool = false) -> some View {
+    private func costRow(_ title: String, _ value: String) -> some View {
         HStack {
-            Text(title).benahFont(strong ? .bodyMStrong : .bodyM).foregroundStyle(Color.benah.textSecondary)
+            Text(title).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             Spacer(minLength: Space.s8)
-            Text(value).benahFont(strong ? .bodyMStrong : .bodyM).foregroundStyle(Color.benah.textPrimary)
+            Text(value).benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
         }
         .accessibilityElement(children: .combine)
     }

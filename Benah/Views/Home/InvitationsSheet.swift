@@ -257,7 +257,7 @@ private struct JamiyaInvitationCard: View {
                                      return
                                  }
                                  // The rules are accepted once per account.
-                                 if session.hasAcceptedTerms(for: .jamiya) { Task { await accept() } } else { showAgreement = true }
+                                 if !session.needsTerms(for: .jamiya) { Task { await accept() } } else { showAgreement = true }
                              })
             .sheet(isPresented: $showAgreement) {
                 GroupTermsSheet(module: .jamiya, purpose: .join) { Task { await accept() } }
@@ -322,7 +322,7 @@ private struct LammahInvitationCard: View {
                                      return
                                  }
                                  // The rules are accepted once per account.
-                                 if session.hasAcceptedTerms(for: .lammah) { Task { await accept() } } else { showAgreement = true }
+                                 if !session.needsTerms(for: .lammah) { Task { await accept() } } else { showAgreement = true }
                              })
             .sheet(isPresented: $showAgreement) {
                 GroupTermsSheet(module: .lammah, purpose: .join) { Task { await accept() } }

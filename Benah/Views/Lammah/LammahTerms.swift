@@ -33,7 +33,7 @@ enum LammahTerms {
                 "Benah doesn't book the place. The host does that.",
             ]),
             (.card, "Costs", [
-                "The host adds the costs. You see your share in the Lammah.",
+                "The host adds the costs. You see them in the Lammah.",
                 "Costs are shared equally, or children under 12 pay half. Tell the group how many you're bringing.",
                 "Some extras are optional. You only share the ones you join.",
                 "The host can collect the money in a Qattah. You pay outside Benah and record it there.",

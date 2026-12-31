@@ -545,7 +545,7 @@ struct CreateLammahFlow: View {
         guard validate(step) else { return }
         if isLastStep {
             // The rules are accepted once per account.
-            if session.hasAcceptedTerms(for: .lammah) { await save() } else { showAgreement = true }
+            if !session.needsTerms(for: .lammah) { await save() } else { showAgreement = true }
         } else {
             go(by: 1)
         }

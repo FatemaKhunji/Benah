@@ -443,6 +443,11 @@ struct PaymentDetailsView: View {
                     }
                 }
                 if canReport {
+                    if isConfirmed {
+                        Text("Marked it as paid by mistake? Report it, and Benah's team can change it to not paid.")
+                            .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     Button("Report a problem") { showReport = true }
                         .buttonStyle(.benah(.tertiary))
                 }
@@ -477,7 +482,7 @@ struct PaymentDetailsView: View {
         .sheet(isPresented: $showReport) {
             ReportProblemView(groupId: jamiya.id, groupName: jamiya.name, module: .jamiya,
                               memberIds: jamiya.memberIds, payment: payment,
-                              reason: isRefused ? "" : ReportReason.paidNotConfirmed,
+                              reason: ReportReason.forPayment(payment, by: myId).first ?? "",
                               details: jamiya.reportLine(for: payment) { names.name($0) })
         }
         .alert("Did you get the money?", isPresented: $confirmReceipt) {
@@ -575,7 +580,7 @@ private struct ZoomableImage: View {
 }
 
 extension Jamiya {
-    /// Under a payment that waits for its answer. After 3 days the payer sees why they can report it.
+    /// Under a payment that waits for its answer. After 3 days the payer sees how long it has been.
     func waitingText(for payment: JamiyaPayment, me: String?, receiver: String, now: Date = .now) -> String {
         payment.payerId == me && isUnanswered(payment, now: now)
             ? "\(receiver) hasn't answered for \(daysWaited(payment, now: now)) days" : "\(receiver) hasn't confirmed it yet"

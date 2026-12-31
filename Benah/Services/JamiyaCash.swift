@@ -1,7 +1,7 @@
 // JamiyaCash.swift
 // "Paid cash" with Undo. Nothing is sent while Undo is offered: the row only looks paid on this phone.
-// Then it's saved and the member is told. A saved payment can't be taken back (see firestore.rules),
-// so Undo simply never sends it.
+// Then it's saved and the member is told. The receiver can't take a saved payment back (see firestore.rules),
+// so Undo simply never sends it. After that they can report it, and an admin can change it.
 
 import SwiftUI
 import UIKit
@@ -34,7 +34,7 @@ final class JamiyaCash {
     /// Shows it as paid, and saves it when the time for Undo is over. `save` returns false if it failed.
     func mark(_ share: JamiyaShare, in jamiyaId: String, by receiverId: String, save: @escaping @MainActor () async -> Bool) -> String {
         saveNow() // the one before: its Undo is gone
-        let item = Item(id: "cash-\(UUID().uuidString)", jamiyaId: jamiyaId, share: share, receiverId: receiverId)
+        let item = Item(id: JamiyaPayment.unsavedPrefix + UUID().uuidString, jamiyaId: jamiyaId, share: share, receiverId: receiverId)
         items.append(item)
         let work: @MainActor () async -> Void = {
             // Saved: a moment for the live copy to arrive, so the row doesn't look unpaid in between.
@@ -72,6 +72,12 @@ final class JamiyaCash {
             if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
         }
     }
+}
+
+extension JamiyaPayment {
+    static let unsavedPrefix = "cash-"
+    /// Paid cash, still with Undo: there is nothing in the database to report yet.
+    var isOnlyOnThisPhone: Bool { id.hasPrefix(Self.unsavedPrefix) }
 }
 
 extension Jamiya {

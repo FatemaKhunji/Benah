@@ -3,7 +3,7 @@
 // is opened on a phone (never again after that).
 //
 // The coral and teal panes of the Benah mark float apart around the navy stem. Drag one
-// close to the B and it snaps into place; when both are in, the overlap glows amber
+// close to the B and it snaps into place; when both are in, the overlap glows purple
 // ("where shares overlap, everything stays visible"), the phone gives a success tap,
 // and the onboarding continues with the waving hand.
 //
@@ -57,9 +57,9 @@ struct JoinThePiecesView: View {
             Spacer()
 
             ZStack {
-                // Amber glow behind the finished mark.
+                // Purple glow behind the finished mark.
                 Circle()
-                    .fill(Color.benah.logoAmber.opacity(0.35))
+                    .fill(Color.benah.logoPurple.opacity(0.35))
                     .frame(width: markSize * 1.3, height: markSize * 1.3)
                     .blur(radius: 30)
                     .scaleEffect(glow ? 1 : 0.4)
@@ -79,8 +79,8 @@ struct JoinThePiecesView: View {
                 piece(.coral)
                 piece(.teal)
 
-                // Amber overlap once both panes are in.
-                BenahLogoPart(part: .teal).fill(Color.benah.logoAmber)
+                // Purple overlap once both panes are in.
+                BenahLogoPart(part: .teal).fill(Color.benah.logoPurple)
                     .mask(BenahLogoPart(part: .coral).fill(.black))
                     .frame(width: markSize, height: markSize)
                     .opacity(bothIn ? 1 : 0)
@@ -195,7 +195,7 @@ struct JoinThePiecesView: View {
         celebrate()
     }
 
-    /// Amber glow, then hand over to the waving greeting.
+    /// Purple glow, then hand over to the waving greeting.
     private func celebrate() {
         guard !done else { return }
         done = true

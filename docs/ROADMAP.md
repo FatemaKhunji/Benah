@@ -9,7 +9,7 @@ This page tracks what the **Foundation** tasks delivered, so the team knows what
 | F2 | Firebase & Cloudinary setup | Done* | Auth, Firestore, Analytics via SPM; `Services/ImageUploadService.swift`. *Each dev adds their own GoogleService-Info.plist / Cloudinary.plist |
 | F3 | Data model & Firestore structure | Done, team to review | `Models/`, `docs/ARCHITECTURE.md` |
 | F4 | Design system & shared components | Done | `Views/DesignSystem/`, `Views/Components/` (incl. empty / loading / error) |
-| F5 | App name, icon & launch screen | Done | Assets: AppIcon, BenahLaunchMark, LaunchBackground; `Info.plist` |
+| F5 | App name, icon & launch screen | Done | Assets: AppIcon, BenahLaunchLogo, LaunchBackground; `Info.plist` |
 | F6 | App shell & navigation | Done | `Views/Shell/`: tabs (iPhone), NavigationSplitView (iPad), routing by login + role |
 | F7 | Shared services | Done | `DataStore` (FirestoreService), `AuthService`, `NotificationService` |
 | A5 | Profile | Done | `Views/Profile/`: profile (grouped sections), Personal details, Preferences (language, appearance, notifications) |

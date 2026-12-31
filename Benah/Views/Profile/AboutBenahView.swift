@@ -35,7 +35,7 @@ struct AboutBenahView: View {
 
     private var header: some View {
         VStack(spacing: Space.s8) {
-            Image("BenahLaunchMark")
+            Image("BenahLaunchLogo")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 96, height: 96)

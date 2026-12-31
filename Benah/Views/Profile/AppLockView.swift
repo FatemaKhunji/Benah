@@ -44,7 +44,7 @@ struct AppLockView: View {
             // The app's own navy tint: light blue-grey in light mode, the dark navy in dark mode.
             Color.benah.brandNavyTint.ignoresSafeArea()
             VStack(spacing: Space.s16) {
-                Image("BenahLaunchMark")
+                Image("BenahLaunchLogo")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 72, height: 72)

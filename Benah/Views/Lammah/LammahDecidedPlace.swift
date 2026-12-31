@@ -139,7 +139,7 @@ struct LammahDecidedPlace: View {
                 if let insurance = cost.insurance {
                     InfoRow(label: "Insurance (returned)", value: insurance.formatted())
                 }
-                InfoRow(label: "Split", value: cost.split == .equal ? "Equal shares" : "Adult 1.0 · Child 0.5")
+                InfoRow(label: "Split", value: cost.splitText)
             }
             ForEach(lammah.optionalCosts) { item in
                 InfoRow(label: item.isShared ? item.title : "\(item.title) (optional)",

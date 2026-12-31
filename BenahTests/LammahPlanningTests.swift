@@ -412,6 +412,25 @@ final class LammahPlanningTests: XCTestCase {
         XCTAssertEqual(l.childrenComing, 2)
     }
 
+    func testTheHostSetsTheChildAgeWithAWeightedSplitOnly() throws {
+        var l = lammah(candidates: [1], answers: ["a": times([1])])
+        XCTAssertEqual(l.childAgeLimit, 12)
+        var cost = VenueCost(price: Money(fils: 1000), split: .weighted, childAgeLimit: 5)
+        l.venues = [Venue(id: "v1", name: "Farm", suggestedBy: "a", cost: cost)]
+        l.confirmedVenueId = "v1"
+        XCTAssertEqual(l.childAgeLimit, 5)
+        XCTAssertEqual(cost.splitText, "Children under 5 pay half")
+        cost.split = .equal
+        l.venues[0].cost = cost
+        XCTAssertEqual(l.childAgeLimit, 12)
+        // A place saved before the host could choose the age still opens, with 12.
+        cost.split = .weighted
+        cost.childAgeLimit = nil
+        let old = try JSONDecoder().decode(VenueCost.self, from: JSONEncoder().encode(cost))
+        XCTAssertNil(old.childAgeLimit)
+        XCTAssertEqual(old.splitText, "Children under 12 pay half")
+    }
+
     // MARK: - The last vote
 
     private func voting(_ candidates: [Int], _ votes: [String: Int], people: [String]) -> Lammah {

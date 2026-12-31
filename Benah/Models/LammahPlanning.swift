@@ -896,8 +896,14 @@ extension Lammah {
         return optionalCosts.filter(\.isShared).reduce(venue) { $0 + $1.amount }
     }
 
+    /// Who counts as a child here: younger than this. The host sets it with a weighted split.
+    var childAgeLimit: Int {
+        guard let cost = confirmedVenue?.cost, cost.split == .weighted else { return VenueCost.defaultChildAgeLimit }
+        return cost.childAgeLimit ?? VenueCost.defaultChildAgeLimit
+    }
+
     /// What each person attending owes. Shared costs are split by weight (equal: one share
-    /// each; weighted: adult 1, child under 12 half). An extra that is not shared costs its
+    /// each; weighted: adult 1, child under `childAgeLimit` half). An extra that is not shared costs its
     /// `amount` to each person who opted in.
     func costShares() -> [String: Money] {
         let people = attendingIds

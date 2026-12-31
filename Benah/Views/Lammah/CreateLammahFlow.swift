@@ -57,6 +57,7 @@ struct CreateLammahFlow: View {
     @State private var depositText = ""
     @State private var insuranceText = ""
     @State private var split: VenueCost.Split = .equal
+    @State private var childAgeLimit = VenueCost.defaultChildAgeLimit
     @State private var placeTimes: [Date: [DayPart]] = [:]
 
     // Invite
@@ -363,7 +364,7 @@ struct CreateLammahFlow: View {
             moneyField("Insurance (optional)", text: $insuranceText, error: insuranceError,
                        helper: "Held for damage and returned after the Lammah.")
 
-            LammahSplitPicker(split: $split)
+            LammahSplitPicker(split: $split, childAgeLimit: $childAgeLimit)
         }
     }
 
@@ -573,7 +574,8 @@ struct CreateLammahFlow: View {
             var cost: VenueCost?
             if costsMoney, let price {
                 cost = VenueCost(price: price, deposit: deposit,
-                                 insurance: insurance, split: split)
+                                 insurance: insurance, split: split,
+                                 childAgeLimit: split == .weighted ? childAgeLimit : nil)
             }
             new.venue = Venue(id: session.store.newId(),
                               name: placeName.trimmingCharacters(in: .whitespaces),

@@ -923,7 +923,7 @@ extension LammahService {
 
     // MARK: - L8 · Attendance and costs
 
-    /// How many children (under 12) am I bringing? Everyone in the Lammah is counted as coming.
+    /// How many children (under `childAgeLimit`) am I bringing? Everyone in the Lammah is counted as coming.
     func setChildren(_ lammahId: String, children: Int) async throws {
         let myId = me.id
         guard (0...10).contains(children) else { throw LammahError.invalid("Children can be 0 to 10") }
@@ -943,7 +943,9 @@ extension LammahService {
     /// Host: the price of the confirmed place and the extras. Pass `venueCost: nil` for a free place.
     func saveCosts(_ lammahId: String, venueCost: VenueCost?, optionalCosts: [CostItem]) async throws {
         let myId = me.id
-        try await change(lammahId) { lammah in
+        var oldAgeLimit = 0
+        let lammah = try await change(lammahId) { lammah in
+            oldAgeLimit = lammah.childAgeLimit
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .confirmed else { throw LammahError.wrongStage }
             guard optionalCosts.count <= 12 else { throw LammahError.invalid("Up to 12 extra costs") }
@@ -955,6 +957,12 @@ extension LammahService {
             lammah.optionalCosts = optionalCosts
             lammah.costsSetUpAt = .now
         }
+        // Their number of children was for the old age, so it may be wrong now.
+        guard lammah.childAgeLimit != oldAgeLimit, !lammah.isFinalised else { return }
+        await notify(lammah.memberIds.filter { lammah.attendance?[$0] != nil }, kind: .general,
+                     title: "The children's age changed for \(lammah.title)",
+                     body: "Only children under \(lammah.childAgeLimit) count now. Check how many you're bringing.",
+                     lammah: lammah)
     }
 
     /// Opt in or out of an extra cost that only some people pay.

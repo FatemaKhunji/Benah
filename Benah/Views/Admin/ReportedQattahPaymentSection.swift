@@ -10,11 +10,13 @@ import SwiftUI
 
 struct ReportedQattahPaymentSection: View {
     let report: Report
-    @Binding var group: AdminGroup?
-    /// The group's people, to know who can be warned or restricted.
-    let members: [AppUser]
-    /// The decision is saved, and what comes next: nothing, a warning or a restriction.
-    let onDecided: @MainActor (PaymentDecision, Report.Outcome) async -> Void
+    let group: AdminGroup?
+    /// What the admin chose for the payment. Nothing is saved until Resolve report.
+    let picked: PaymentDecision?
+    let isWorking: Bool
+    /// The choice was saved, on this page: the receipt here is from before.
+    let isSaved: Bool
+    let pick: @MainActor (PaymentDecision?) -> Void
 
     @Environment(AppSession.self) private var session
     @State private var proof: QattahPaymentProof?
@@ -23,8 +25,6 @@ struct ReportedQattahPaymentSection: View {
     @State private var receiptState = ReceiptState.loading
     private enum ReceiptState { case loading, loaded, failed }
     @State private var proofFailed = false
-    @State private var isWorking = false
-    @State private var problem: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -99,21 +99,16 @@ struct ReportedQattahPaymentSection: View {
                 PaymentDecision(received: received, undoesPaid: undoesPaid, wasRefused: payment.status == .rejected,
                                 payerId: payment.payerId, receiverId: qattah.hostId)
             }
-            PaymentDecisionButtons(
+            PaymentDecisionChoice(
                 question: undoesPaid ? "Was it marked as paid by mistake?" : "Did \(host) receive it?",
                 hint: Self.hint(payment, host),
                 canReceive: canReceive, canRefuse: canRefuse, undoesPaid: undoesPaid,
-                refuseMessage: undoesPaid ? notPaidMessage(payer) : "\(payer) will be asked to check it and record it again.",
-                isWorking: isWorking, problem: problem,
-                person: { ReportedPaymentSection.person(for: decision($0), in: members) },
-                decide: { received, next in
-                    let answer = decision(received)
-                    Task { await decide(answer, next: next) }
-                })
+                refuseMessage: undoesPaid ? notPaidMessage(payer, in: qattah) : "\(payer) will be asked to check it and record it again.",
+                picked: picked?.received, isWorking: isWorking,
+                pick: { received in pick(received.map(decision)) })
         } else if qattah.decidedByBenah(payment) {
             PaymentDecisionResult(received: payment.status == .confirmed, isOpen: report.status == .open)
         } else if report.status == .open {
-            if let problem { quiet(problem) }
             // Says why there are no buttons, every time (31 Dec, Sarah).
             quiet(Self.whyNoDecision(payment, in: qattah, report: report, host: host, admin: myId))
         }
@@ -130,11 +125,12 @@ struct ReportedQattahPaymentSection: View {
     /// "Mark as paid" by the host: there is no payment to answer, only its cash receipt.
     @ViewBuilder private func markedPaid(_ receipt: PaymentRecord, in qattah: Qattah) -> some View {
         let host = names.name(qattah.hostId), payer = names.name(receipt.payerId)
+        let isTakenBack = isSaved || receipt.status == .failed
         VStack(alignment: .leading, spacing: 2) {
             Text("\(payer) to \(host)")
                 .benahFont(.bodyMStrong)
                 .foregroundStyle(Color.benah.textPrimary)
-            Text(receipt.status == .failed ? "Benah's team changed it to not paid" : "\(host) marked it as paid")
+            Text(isTakenBack ? "Benah's team changed it to not paid" : "\(host) marked it as paid")
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
         }
@@ -143,18 +139,17 @@ struct ReportedQattahPaymentSection: View {
         InfoRow(label: "Amount", value: receipt.amount.formatted())
         InfoRow(label: "Paid by", value: receipt.method.title)
         InfoRow(label: "Marked", value: receipt.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))
-        if receipt.status == .failed {
+        if isTakenBack {
             PaymentDecisionResult(received: false, isOpen: report.status == .open)
         } else if report.status == .open {
             if let myId, report.handlerId == myId, report.isLinkedToPayment,
                qattah.canMarkNotPaid(receipt, admin: myId, reporter: report.reporterId) {
                 let decision = PaymentDecision(received: false, undoesPaid: true, payerId: receipt.payerId, receiverId: qattah.hostId)
-                PaymentDecisionButtons(question: "Was it marked as paid by mistake?",
-                                       hint: "\(host) marked this as paid and now reports it.",
-                                       canReceive: false, undoesPaid: true, refuseMessage: notPaidMessage(payer),
-                                       isWorking: isWorking, problem: problem,
-                                       person: { _ in ReportedPaymentSection.person(for: decision, in: members) },
-                                       decide: { _, next in Task { await decide(decision, next: next) } })
+                PaymentDecisionChoice(question: "Was it marked as paid by mistake?",
+                                      hint: "\(host) marked this as paid and now reports it.",
+                                      canReceive: false, undoesPaid: true, refuseMessage: notPaidMessage(payer, in: qattah),
+                                      picked: picked?.received, isWorking: isWorking,
+                                      pick: { received in pick(received == nil ? nil : decision) })
             } else if receipt.status == .succeeded {
                 quiet([qattah.hostId, receipt.payerId].contains(myId ?? "")
                       ? "You're part of this payment or host this Qattah, so another admin has to decide. Give the report back."
@@ -163,8 +158,8 @@ struct ReportedQattahPaymentSection: View {
         }
     }
 
-    private func notPaidMessage(_ payer: String) -> String {
-        "\(payer) will have to pay and record it again. If the Qattah closed because everyone had paid, it opens again."
+    private func notPaidMessage(_ payer: String, in qattah: Qattah) -> String {
+        "\(payer) will have to pay and record it again\(qattah.status == .closed && qattah.isSettled ? ", and the Qattah opens again" : "")."
     }
 
     /// Whether the admin who took this report can mark its payment as received, or as not received.
@@ -200,23 +195,6 @@ struct ReportedQattahPaymentSection: View {
         return report.reporterId == qattah.hostId
             ? "This can't be changed to not paid: less than this amount counts as paid now."
             : "\(host) confirmed it, so it counts as paid. Only \(host) can report that it was a mistake. You can close the report with No action needed."
-    }
-
-    private func decide(_ decision: PaymentDecision, next: Report.Outcome) async {
-        guard !isWorking, let service = session.adminService else { return }
-        isWorking = true
-        problem = nil
-        defer { isWorking = false }
-        do {
-            let saved = AdminGroup(source: .qattah(try await service.decideQattah(report, received: decision.received)))
-            // Closes the report, or opens the warning or restriction. Then the payment shows its new answer.
-            await onDecided(decision, next)
-            group = saved
-            if receipt != nil { receipt?.status = .failed }
-        } catch {
-            problem = PaymentDecisionButtons.problemText(error)
-            if let latest = await service.group(for: report) { group = latest }
-        }
     }
 
     private func status(of payment: QattahPayment, in qattah: Qattah) -> String {

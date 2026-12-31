@@ -41,8 +41,12 @@ struct AdminReportDetailView: View {
     @State private var error: String?
     @State private var done: String?
     @State private var replyText = ""
-    /// The payment was decided on this page, and a warning or restriction comes next.
+    /// What the admin chose for the payment. Resolve report saves it, with the action below.
     @State private var decided: PaymentDecision?
+    /// It's saved, but the report isn't closed yet: Resolve report only does the rest.
+    @State private var isPaymentSaved = false
+    /// Why Resolve report didn't work, next to its button (the top of the page may be out of sight).
+    @State private var resolveError: String?
 
     private var isOpen: Bool { report.status == .open }
     private var person: AppUser? { members.first { $0.id == aboutId } }
@@ -79,16 +83,17 @@ struct AdminReportDetailView: View {
         // The member chose a ready reason: it's already in the note for a warning or restriction.
         .onChange(of: chosen) {
             if let decided {
-                if chosen != .noAction, note.isEmpty, aboutId == decided.personId { note = decided.note }
+                if chosen == .noAction { if note == decided.note { note = "" } }
+                else if note.isEmpty, aboutId == decided.personId { note = decided.note }
             } else if chosen != nil, chosen != .noAction, note.isEmpty,
                (AdminNoteTemplates.forMember(reason: report.reason, module: report.module, byHost: true)
                 + AdminNoteTemplates.behaviour).contains(report.details) {
                 note = report.details
             }
         }
-        // After a payment decision the note says what one of the two did: it doesn't fit the other.
+        // With a payment decision the note says what one of the two did: it doesn't fit the other.
         .onChange(of: aboutId) {
-            guard let decided else { return }
+            guard let decided, outcome.needsPerson else { return }
             if aboutId == decided.personId, note.isEmpty { note = decided.note }
             if aboutId != decided.personId, note == decided.note { note = "" }
         }
@@ -292,8 +297,9 @@ struct AdminReportDetailView: View {
         if report.handlerId != nil, report.handlerId == myId, isLoadingGroup {
             AdminReportSkeleton(hasPayment: report.paymentId != nil, isAppeal: report.isAppeal)
         } else if report.handlerId != nil, report.handlerId == myId {
-            ReportedPaymentSection(report: report, group: $group, members: members, onDecided: decidedPayment)
-            ReportedQattahPaymentSection(report: report, group: $group, members: members, onDecided: decidedPayment)
+            ReportedPaymentSection(report: report, group: group, picked: decided, isWorking: isWorking, pick: pickDecision)
+            ReportedQattahPaymentSection(report: report, group: group, picked: decided, isWorking: isWorking,
+                                         isSaved: isPaymentSaved, pick: pickDecision)
             ReportedLammahSection(report: report, group: $group, groupGone: $groupGone, members: members)
             if report.isAppeal { appealDecision } else { remindHostSection; groupReviewSection; outcomeSections }
         } else if report.handlerId == nil, report.paymentId != nil {
@@ -524,9 +530,13 @@ struct AdminReportDetailView: View {
         }
 
         Section {
+            if let resolveError {
+                Label(resolveError, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.benah.danger)
+            }
             // The button takes the outcome's colour (29 Dec, Sarah): navy for no action,
             // amber for a warning, red for a restriction.
-            Button { error = nil; confirm = true } label: {
+            Button { error = nil; resolveError = nil; confirm = true } label: {
                 if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Resolve report") }
             }
             .adminColorButton(Color.benah.textOnBrand,
@@ -534,7 +544,7 @@ struct AdminReportDetailView: View {
                                   : chosen == .restrict ? Color.benah.danger : Color.benah.brandNavy)
             .disabled(isWorking || chosen == nil || (outcome.needsPerson && person == nil) || waitsForDecision)
         } footer: {
-            Text(waitsForDecision ? "Decide on the payment first."
+            Text(waitsForDecision ? "Choose Received or Didn't receive first."
                  : chosen == nil ? "Choose what should happen first."
                  : "Asks for Face ID and is saved in the action log.")
         }
@@ -674,7 +684,7 @@ struct AdminReportDetailView: View {
             if let about = report.aboutName {
                 AdminIconRow(icon: "person", label: "About", value: about, color: Color.benah.warning, tint: Color.benah.warningTint)
             }
-            if let note = report.adminNote, !note.isEmpty, note != report.paymentDecision {
+            if let note = report.writtenNote, !note.isEmpty {
                 AdminIconRow(icon: "note.text", label: "Note", value: note)
             }
             if let date = report.resolvedAt {
@@ -687,6 +697,17 @@ struct AdminReportDetailView: View {
     // MARK: Actions
 
     private var confirmTitle: String {
+        if let decided, !isPaymentSaved {
+            let name = person?.fullName ?? "them"
+            return switch outcome {
+            case .noAction: "\(decided.title)?"
+            case .warning: "\(decided.title) and warn \(name)?"
+            case .restrict: "\(decided.title) and restrict \(name) \(length == .untilLifted ? "until you lift it" : "for \(length.title)")?"
+            }
+        }
+        return outcomeTitle
+    }
+    private var outcomeTitle: String {
         switch outcome {
         case .noAction: "Resolve with no action?"
         case .warning: "Send \(person?.fullName ?? "them") a warning?"
@@ -695,6 +716,10 @@ struct AdminReportDetailView: View {
     }
 
     private var confirmMessage: String {
+        if decided != nil, !isPaymentSaved { return "This also closes the report. You can't undo it." }
+        return outcomeMessage
+    }
+    private var outcomeMessage: String {
         switch outcome {
         case .noAction: "\(report.reporterName) sees it was dealt with in Report a problem."
         case .warning: "\(person?.fullName ?? "They") gets a warning notification. \(reporterSees)"
@@ -708,7 +733,7 @@ struct AdminReportDetailView: View {
 
     // MARK: Who gets the warning or restriction
 
-    /// The payer and the receiver, once Benah's team decided the payment: either of them may have
+    /// The payer and the receiver, once the admin chose or Benah's team decided: either of them may have
     /// made the mistake, also the one who reported it (31 Dec, Sarah).
     private var paymentPeople: [String]? {
         if let decided { return decided.people }
@@ -739,8 +764,8 @@ struct AdminReportDetailView: View {
     private var nobodyToWarn: Bool { aboutGone && (paymentPeople == nil || choices.isEmpty) }
 
     private var peopleFooter: String {
-        if let decided, let person = members.first(where: { $0.id == decided.personId }) {
-            return "\(person.fullName) is chosen: they're the one \(decided.why)\(person.id == report.reporterId ? ", and they reported it themselves" : "")."
+        if let decided, let person = choices.first(where: { $0.id == decided.personId }) {
+            return "Suggested: \(person.fullName), \(decided.why)\(person.id == report.reporterId ? " and reported it" : "")."
         }
         if paymentPeople != nil { return "The two people in this payment." }
         if report.aboutUserId != nil, !showsEveryone { return "The person the report is about." }
@@ -800,8 +825,8 @@ struct AdminReportDetailView: View {
     private var myId: String? { session.currentUser?.id }
     /// The reported payment has no answer yet, and it's mine to decide.
     private var waitsForDecision: Bool {
-        ReportedPaymentSection.canDecide(report, in: group, admin: myId)
-            || ReportedQattahPaymentSection.canDecide(report, in: group, admin: myId)
+        (ReportedPaymentSection.canDecide(report, in: group, admin: myId)
+            || ReportedQattahPaymentSection.canDecide(report, in: group, admin: myId)) && decided == nil
     }
 
     /// Benah's team already answered this payment (e.g. from the other person's report): nothing is
@@ -816,35 +841,69 @@ struct AdminReportDetailView: View {
         if isDecided { chosen = .noAction }
     }
 
-    /// The payment is decided (31 Dec, Sarah): that closes the report, with nothing else to choose.
-    /// With a warning or restriction it stays open: that is chosen below, with the person who made
-    /// the mistake and what they did, and Resolve sends it.
-    private func decidedPayment(_ decision: PaymentDecision, next: Report.Outcome) async {
-        guard let service = session.adminService else { return }
-        error = nil
-        if next.needsPerson, let person = members.first(where: { $0.id == decision.personId }) {
-            decided = decision
-            aboutId = person.id
-            if note.isEmpty || note == report.details { note = decision.note }
-            chosen = next
-            done = next == .restrict
-                ? "Your decision is saved. Choose how long to restrict \(person.fullName) below, then tap Resolve report."
-                : "Your decision is saved. Check the warning to \(person.fullName) below, then tap Resolve report."
+    /// Received or not (31 Dec, Sarah): only a choice, which can change until Resolve report. No action
+    /// needed is chosen with it, and for a warning or restriction, whoever made the mistake.
+    private func pickDecision(_ decision: PaymentDecision?) {
+        let old = decided
+        decided = decision
+        resolveError = nil
+        if note == old?.note || (decision != nil && note == report.details) { note = "" }
+        guard let decision else {
+            aboutId = report.aboutUserId
             return
         }
-        isWorking = true
-        defer { isWorking = false }
+        if chosen == nil { chosen = .noAction }
+        aboutId = members.first { $0.id == decision.personId && $0.role != .admin }?.id
+        if outcome.needsPerson, note.isEmpty, aboutId != nil { note = decision.note }
+    }
+
+    /// Saves the chosen payment answer. False when it wasn't saved, with the reason on the page.
+    private func savePayment(_ decision: PaymentDecision, with service: AdminService) async -> Bool {
         do {
-            let now = Date.now
-            let decision = ReportReason.decision(received: decision.received)
-            try await service.resolve(report, outcome: .noAction, person: nil, length: .week, note: decision, now: now)
-            AdminService.resolving(&report, outcome: .noAction, person: nil, note: decision, at: now,
-                                   by: myId, name: session.currentUser?.fullName)
-            done = "Your decision is saved and the report is closed."
+            if report.module == .jamiya {
+                group = AdminGroup(source: .jamiya(try await service.decide(report, received: decision.received)))
+            } else {
+                group = AdminGroup(source: .qattah(try await service.decideQattah(report, received: decision.received)))
+            }
+            isPaymentSaved = true
+            return true
         } catch {
-            chosen = .noAction
-            self.error = "Your decision is saved, but the report couldn't be closed. Tap Resolve report below."
+            let text = PaymentDecisionChoice.problemText(error)
+            if let latest = await service.group(for: report) { group = latest }
+            // It was saved, only the answer didn't come back: carry on, never decide twice.
+            if await isSaved(decision) {
+                isPaymentSaved = true
+                return true
+            }
+            // Someone answered it meanwhile: this choice isn't possible any more.
+            if let id = report.paymentId, !canStillMark(id, decision) { pickDecision(nil) }
+            resolveError = text
+            return false
         }
+    }
+
+    private func isSaved(_ decision: PaymentDecision) async -> Bool {
+        guard let id = report.paymentId else { return false }
+        switch group?.source {
+        case .jamiya(let jamiya):
+            guard let payment = jamiya.payments?[id] else { return false }
+            return payment.answeredBy == myId && payment.status == (decision.received ? .confirmed : .rejected)
+        case .qattah(let qattah):
+            if let payment = qattah.payments?[id] {
+                return payment.answeredBy == myId && payment.status == (decision.received ? .confirmed : .rejected)
+            }
+            // "Mark as paid": only its receipt says it was taken back.
+            let receipt = try? await session.store.get(PaymentRecord.self, at: "\(FirestorePath.payments)/\(id)")
+            return receipt?.status == .failed
+        default: return false
+        }
+    }
+
+    private func canStillMark(_ id: String, _ decision: PaymentDecision) -> Bool {
+        // A payment the host marked as paid has nothing in the Qattah to check here.
+        if case .qattah(let qattah) = group?.source, qattah.payments?[id] == nil { return true }
+        return ReportedPaymentSection.canMark(report, received: decision.received, in: group, admin: myId)
+            || ReportedQattahPaymentSection.canMark(report, received: decision.received, in: group, admin: myId)
     }
 
     private func take() async {
@@ -853,6 +912,7 @@ struct AdminReportDetailView: View {
         defer { isWorking = false }
         do {
             report = try await service.take(report)
+            pickDecision(nil)
             // The payment may have been answered since this page opened.
             if report.paymentId != nil, let latest = await service.group(for: report) { group = latest }
             chooseNoActionIfDecided()
@@ -869,6 +929,8 @@ struct AdminReportDetailView: View {
         defer { isWorking = false }
         do {
             report = try await service.release(report)
+            pickDecision(nil)
+            isPaymentSaved = false
             error = nil
             done = "Given back. It's in New again for any admin."
         } catch {
@@ -903,27 +965,33 @@ struct AdminReportDetailView: View {
         }
     }
 
+    /// Saves the payment answer first (if one was chosen), then the action, and closes the report.
+    /// If only the first part worked, tapping again does the rest.
     private func resolve() async {
         guard let service = session.adminService else { return }
         guard await AdminService.confirmWithFaceID("Resolve this report") else {
-            error = AdminError.notConfirmed.errorDescription
+            resolveError = AdminError.notConfirmed.errorDescription
             return
         }
         isWorking = true
         defer { isWorking = false }
+        resolveError = nil
+        if let decided, !isPaymentSaved {
+            guard await savePayment(decided, with: service) else { return }
+        }
         do {
             let now = Date.now
-            // Changed their mind about the warning: the report says what was decided, as usual.
-            if let decided, outcome == .noAction, note.isEmpty || note == decided.note {
-                note = ReportReason.decision(received: decided.received)
-            }
-            try await service.resolve(report, outcome: outcome, person: person, length: length, note: note, now: now)
-            AdminService.resolving(&report, outcome: outcome, person: person, note: AdminService.clean(note), at: now,
+            // With no action, the report says what was decided about the payment.
+            let written = AdminService.clean(note)
+            let saved = decided.flatMap { outcome == .noAction ? ReportReason.decision(received: $0.received, note: written) : nil } ?? written
+            try await service.resolve(report, outcome: outcome, person: person, length: length, note: saved ?? "", now: now)
+            AdminService.resolving(&report, outcome: outcome, person: person, note: saved.flatMap(AdminService.clean), at: now,
                                    by: myId, name: session.currentUser?.fullName)
-            done = "Resolved: \(outcome.title.lowercased())."
-            error = nil
+            done = decided == nil ? "Resolved: \(outcome.title.lowercased())." : "The payment is saved and the report is closed."
         } catch {
-            self.error = error.localizedDescription
+            resolveError = isPaymentSaved
+                ? "The payment is saved, but the report isn't closed yet. Tap Resolve report again to finish. (\(error.localizedDescription))"
+                : error.localizedDescription
         }
     }
 }

@@ -1,34 +1,27 @@
 // PaymentDecision.swift
 // The admin's answer about a reported payment, the same in Jam'iya and Qattah (31 Dec, Sarah):
-// a question with two clear buttons, "Received" and "Didn't receive". The answer closes the report,
-// unless the admin also chooses to warn or restrict the person who made the mistake.
+// a question with two choices, "Received" and "Didn't receive". It's only a choice: the admin then
+// picks what should happen below, and Resolve report saves both. No pop-up here.
 // (ReportedPaymentSection and ReportedQattahPaymentSection decide when it's shown.)
 
 import SwiftUI
 
-struct PaymentDecisionButtons: View {
+struct PaymentDecisionChoice: View {
     /// "Did Sarah receive it?"
     let question: String
     /// What to look at before choosing.
     let hint: String
     var canReceive = true
     var canRefuse = true
-    /// The payment counts as paid now, so the red button takes that back.
+    /// The payment counts as paid now, so the red choice takes that back.
     var undoesPaid = false
-    /// What happens to the payer after "Didn't receive".
+    /// What happens after "Didn't receive", in one short line.
     let refuseMessage: String
+    /// Received, not received, or nothing chosen yet.
+    let picked: Bool?
     let isWorking: Bool
-    /// Why the last try wasn't saved.
-    let problem: String?
-    /// Who a warning or restriction would be for, by answer: "Layla Ali", "who marked it as paid".
-    /// Nil when nobody can be warned (an admin, or a deleted account).
-    let person: (_ received: Bool) -> (name: String, why: String)?
-    /// Received or not, and what comes next: nothing (the report closes), or a warning or a
-    /// restriction (it stays open for it).
-    let decide: (_ received: Bool, _ next: Report.Outcome) -> Void
-
-    @State private var asksReceived = false
-    @State private var asksRefused = false
+    /// Tapping the chosen one again takes the choice back (nil).
+    let pick: (Bool?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
@@ -41,64 +34,46 @@ struct PaymentDecisionButtons: View {
                     .foregroundStyle(Color.benah.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
-            if let problem {
-                Label(problem, systemImage: "exclamationmark.triangle")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(Space.s12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.benah.dangerTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // Green and red, like lifting or keeping a restriction.
+            if canReceive {
+                choice(true, "Received", color: Color.benah.success, tint: Color.benah.successTint)
             }
-            if isWorking {
-                // The buttons go away while it saves, so it can't be pressed twice.
-                ProgressView("Saving your decision…").frame(maxWidth: .infinity, minHeight: 52)
-            } else {
-                // Green and red, like lifting or keeping a restriction.
-                if canReceive {
-                    Button { asksReceived = true } label: { Label("Received", systemImage: "checkmark.circle") }
-                        .buttonStyle(AdminColorButtonStyle(color: Color.benah.textOnBrand, tint: Color.benah.success))
-                }
-                if canRefuse {
-                    Button { asksRefused = true } label: {
-                        Label(undoesPaid ? "Change to not paid" : "Didn't receive", systemImage: "xmark.circle")
-                    }
-                    .buttonStyle(AdminColorButtonStyle(color: Color.benah.danger, tint: Color.benah.dangerTint))
-                }
+            if canRefuse {
+                choice(false, undoesPaid ? "Change to not paid" : "Didn't receive", color: Color.benah.danger, tint: Color.benah.dangerTint)
+            }
+            if let picked {
+                Text("\(picked ? "It will count as paid." : refuseMessage) Saved when you tap Resolve report.")
+                    .benahFont(.caption)
+                    .foregroundStyle(Color.benah.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, Space.s8)
-        .alert("Mark it as received?", isPresented: $asksReceived) {
-            Button("Received") { decide(true, .noAction) }
-            extraChoices("Received", received: true)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The payment will count as paid. Both of them are told, and the report closes.\(extraMessage(received: true)) You can't undo this.")
-        }
-        .background {
-            // On its own view: one view shows only one alert.
-            Color.clear.alert(undoesPaid ? "Change to not paid?" : "Mark it as not received?", isPresented: $asksRefused) {
-                Button(undoesPaid ? "Not paid" : "Didn't receive", role: .destructive) { decide(false, .noAction) }
-                extraChoices(undoesPaid ? "Not paid" : "Didn't receive", received: false)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("\(refuseMessage) Both of them are told, and the report closes.\(extraMessage(received: false)) You can't undo this.")
+        .disabled(isWorking)
+    }
+
+    /// The same look as the actions under "What should happen?".
+    private func choice(_ received: Bool, _ title: String, color: Color, tint: Color) -> some View {
+        let isOn = picked == received
+        return Button { pick(isOn ? nil : received) } label: {
+            HStack(spacing: Space.s12) {
+                RadioMark(isOn: isOn, color: color)
+                Text(title)
+                    .benahFont(.bodyMStrong)
+                    .foregroundStyle(color)
+                Spacer(minLength: 0)
             }
+            .padding(Space.s12)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .background(isOn ? tint : Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(isOn ? color : Color.benah.borderDefault, lineWidth: isOn ? 2 : 1)
+            }
+            .contentShape(Rectangle())
         }
-    }
-
-    /// Only if the admin wants to: warn or restrict the person who made the mistake, by name.
-    @ViewBuilder private func extraChoices(_ answer: String, received: Bool) -> some View {
-        if let who = person(received) {
-            let first = who.name.split(separator: " ").first.map(String.init) ?? who.name
-            Button("\(answer), and warn \(first)") { decide(received, .warning) }
-            Button("\(answer), and restrict \(first)", role: .destructive) { decide(received, .restrict) }
-        }
-    }
-
-    private func extraMessage(received: Bool) -> String {
-        guard let who = person(received) else { return "" }
-        return " A warning or restriction is optional. It's for \(who.name), \(who.why), and the report closes once you finish it on the next step."
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// Says what went wrong, so a refused save never looks like nothing happened.

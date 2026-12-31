@@ -107,6 +107,11 @@ final class AdminReportsManageTests: XCTestCase {
         AdminService.resolving(&r, outcome: .noAction, person: nil, note: ReportReason.decision(received: false), at: .now, by: "a", name: "A")
         XCTAssertEqual(r.status, .resolved)
         XCTAssertEqual(r.outcomeTitle, "Payment decided: not received")
+        XCTAssertNil(r.writtenNote)
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: ReportReason.decision(received: false, note: "Called both"),
+                               at: .now, by: "a", name: "A")
+        XCTAssertEqual(r.outcomeTitle, "Payment decided: not received")
+        XCTAssertEqual(r.writtenNote, "Called both")
         AdminService.resolving(&r, outcome: .noAction, person: nil, note: "Sorted out", at: .now, by: "a", name: "A")
         XCTAssertNil(r.paymentDecision)
         XCTAssertEqual(r.outcomeTitle, Report.Outcome.noAction.title)

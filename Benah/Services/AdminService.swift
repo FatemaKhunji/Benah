@@ -380,18 +380,8 @@ final class AdminService {
         try await checkIsMine(report)
 
         switch outcome {
-        case .noAction:
-            break
-        case .warning:
-            guard let person else { break }
-            // No module: it's from the Benah team, so it doesn't show the group's icon.
-            try? await notifications.send(to: [person.id], kind: .general, module: nil,
-                                          title: "A warning from Benah",
-                                          body: Self.warningText(report: report, note: cleanNote, to: person.id),
-                                          groupId: report.groupId, referenceId: Self.adminMessageReference,
-                                          from: admin.id)
-            await log(.warn, target: .user, id: person.id, name: person.fullName,
-                      note: [report.reason, cleanNote].compactMap { $0 }.joined(separator: " · "))
+        case .noAction, .warning:
+            break   // a warning is sent below, once the report is closed: trying again never sends it twice
         case .restrict:
             guard let person else { break }
             try await restrict(person, for: length, note: cleanNote ?? (person.id == report.reporterId ? "" : report.reason), now: now)
@@ -401,6 +391,16 @@ final class AdminService {
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
             Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
                            by: me.id, name: me.name)
+        }
+        if outcome == .warning, let person {
+            // No module: it's from the Benah team, so it doesn't show the group's icon.
+            try? await notifications.send(to: [person.id], kind: .general, module: nil,
+                                          title: "A warning from Benah",
+                                          body: Self.warningText(report: report, note: cleanNote, to: person.id),
+                                          groupId: report.groupId, referenceId: Self.adminMessageReference,
+                                          from: admin.id)
+            await log(.warn, target: .user, id: person.id, name: person.fullName,
+                      note: [report.reason, cleanNote].compactMap { $0 }.joined(separator: " · "))
         }
         await releaseHold(report.id, groupId: report.groupId)
         if report.isAppeal {

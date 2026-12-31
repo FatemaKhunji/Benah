@@ -112,13 +112,23 @@ enum ReportReason {
 extension ReportReason {
     /// The admin's note on a report that a payment decision closed.
     static func decision(received: Bool) -> String { received ? "Payment decided: received" : "Payment decided: not received" }
+    /// With what the admin wrote, if anything.
+    static func decision(received: Bool, note: String?) -> String {
+        [decision(received: received), note].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 extension Report {
     /// Closed by deciding its payment, with nothing else to do.
     var paymentDecision: String? {
         guard outcome == .noAction, paymentId != nil else { return nil }
-        return [true, false].map(ReportReason.decision).first { $0 == adminNote }
+        return [true, false].map(ReportReason.decision).first { adminNote == $0 || adminNote?.hasPrefix($0 + " · ") == true }
+    }
+    /// The admin's own words, without the decision already shown as the title.
+    var writtenNote: String? {
+        guard let decision = paymentDecision else { return adminNote }
+        let rest = adminNote?.dropFirst(decision.count + 3) ?? ""
+        return rest.isEmpty ? nil : String(rest)
     }
     /// How it was resolved, for admins.
     var outcomeTitle: String? { paymentDecision ?? outcome?.title }
@@ -151,6 +161,9 @@ struct PaymentDecision: Equatable, Sendable {
         if !received { return "who recorded the payment" }
         return wasRefused ? "who said it didn't arrive" : "who didn't answer"
     }
+
+    /// "Change to not paid", for the question before it's saved.
+    var title: String { received ? "Mark as received" : undoesPaid ? "Change to not paid" : "Mark as not received" }
 
     static let markedUnpaid = "Marking a payment as paid when it wasn't"
     static let recordedUnpaid = "Recording a payment that didn't arrive"

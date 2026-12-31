@@ -10,17 +10,15 @@ import SwiftUI
 
 struct ReportedPaymentSection: View {
     let report: Report
-    @Binding var group: AdminGroup?
-    /// The group's people, to know who can be warned or restricted.
-    let members: [AppUser]
-    /// The decision is saved, and what comes next: nothing, a warning or a restriction.
-    let onDecided: @MainActor (PaymentDecision, Report.Outcome) async -> Void
+    let group: AdminGroup?
+    /// What the admin chose for the payment. Nothing is saved until Resolve report.
+    let picked: PaymentDecision?
+    let isWorking: Bool
+    let pick: @MainActor (PaymentDecision?) -> Void
 
     @Environment(AppSession.self) private var session
     @State private var proof: JamiyaPaymentProof?
     @State private var proofFailed = false
-    @State private var isWorking = false
-    @State private var problem: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -148,30 +146,19 @@ struct ReportedPaymentSection: View {
                 PaymentDecision(received: received, undoesPaid: undoesPaid, wasRefused: payment.status == .rejected,
                                 payerId: payment.payerId, receiverId: payment.receiverId)
             }
-            PaymentDecisionButtons(
+            PaymentDecisionChoice(
                 question: undoesPaid ? "Was it marked as paid by mistake?" : "Did \(receiver) receive it?",
                 hint: Self.hint(payment, receiver),
                 canReceive: canReceive, canRefuse: canRefuse, undoesPaid: undoesPaid,
                 refuseMessage: undoesPaid ? "\(payer) will have to pay and record it again." : "\(payer) will be asked to check it and record it again.",
-                isWorking: isWorking, problem: problem,
-                person: { Self.person(for: decision($0), in: members) },
-                decide: { received, next in
-                    let answer = decision(received)
-                    Task { await decide(answer, next: next) }
-                })
+                picked: picked?.received, isWorking: isWorking,
+                pick: { received in pick(received.map(decision)) })
         } else if jamiya.decidedByBenah(payment) {
             PaymentDecisionResult(received: payment.status == .confirmed, isOpen: report.status == .open)
         } else if report.status == .open {
-            if let problem { quiet(problem) }
             // Says why there are no buttons, every time (31 Dec, Sarah).
             quiet(Self.whyNoDecision(payment, in: jamiya, report: report, receiver: receiver, payer: payer, admin: myId))
         }
-    }
-
-    /// Who a warning or restriction would be for. Admins and deleted accounts can't get one.
-    static func person(for decision: PaymentDecision, in members: [AppUser]) -> (name: String, why: String)? {
-        members.first { $0.id == decision.personId && $0.role != .admin }
-            .map { (name: $0.fullName, why: decision.why) }
     }
 
     private static func hint(_ payment: JamiyaPayment, _ receiver: String) -> String {
@@ -215,22 +202,6 @@ struct ReportedPaymentSection: View {
             proofFailed = proof == nil
         } catch {
             if !Task.isCancelled { proofFailed = true }
-        }
-    }
-
-    private func decide(_ decision: PaymentDecision, next: Report.Outcome) async {
-        guard !isWorking, let service = session.adminService else { return }
-        isWorking = true
-        problem = nil
-        defer { isWorking = false }
-        do {
-            let saved = AdminGroup(source: .jamiya(try await service.decide(report, received: decision.received)))
-            // Closes the report, or opens the warning or restriction. Then the payment shows its new answer.
-            await onDecided(decision, next)
-            group = saved
-        } catch {
-            problem = PaymentDecisionButtons.problemText(error)
-            if let latest = await service.group(for: report) { group = latest }
         }
     }
 }

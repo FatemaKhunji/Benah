@@ -518,6 +518,18 @@ extension Lammah {
                 "Everyone is free on \(days), but no two people are free at the same time.")
     }
 
+    /// What to say when nobody matches. If everyone shares a date, it says so: only the times differ.
+    var nobodyMatchesText: (title: String, message: String) {
+        let shared = candidateDates.filter { availableMembers(on: $0).count == membersWithDays.count }.sorted()
+        guard !shared.isEmpty else {
+            return ("No date or time matches",
+                    "No two people are free at the same date and time. Edit the free days.")
+        }
+        let days = shared.map(\.lammahShortDay).joined(separator: " and ")
+        return ("No time matches",
+                "Everyone is free on \(days), but no two people are free at the same time. Edit the free days.")
+    }
+
     /// A big clash in the times: more than half are free on a day, but no single time suits
     /// more than half. Nothing can be chosen or voted on: the host has to edit the free days.
     /// Not when everyone is free on one day at different times: those times can be voted on.

@@ -66,6 +66,7 @@ struct LammahHomeCard: View {
                             .benahFont(.title3)
                             .foregroundStyle(Color.benah.textPrimary)
                         if lammah.isHost(myId) { HostMark(color: Color.benah.lammah) }
+                        MuteMark(groupId: lammah.id, color: Module.lammah.muteMarkColor)
                     }
                     Text(lammah.homeStatus(for: myId))
                         .benahFont(.caption)

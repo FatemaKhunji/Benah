@@ -1,5 +1,5 @@
 // AppAppearance.swift
-// Light / Dark / System, chosen in Profile → Preferences.
+// Light / Dark / System, chosen in Profile → Appearance.
 // Saved on this phone only (with @AppStorage), not in Firestore: it's a device setting.
 //
 //   @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system

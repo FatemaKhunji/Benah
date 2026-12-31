@@ -191,10 +191,13 @@ struct ActivityCard: View {
                     BenahIconView(.chevron, size: 18)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                Text(activity.title)
-                    .benahFont(.title2)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .padding(.top, Space.s20)
+                HStack(spacing: 6) {
+                    Text(activity.title)
+                        .benahFont(.title2)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    MuteMark(groupId: activity.groupId, style: .title2, color: activity.module.muteMarkColor)
+                }
+                .padding(.top, Space.s20)
                 Text(activity.subtitle)
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
@@ -271,10 +274,13 @@ struct ActivityRow: View {
                 ModuleIconTile(module: activity.module)
 
                 VStack(alignment: .leading, spacing: Space.s4) {
-                    Text(activity.title)
-                        .benahFont(.bodyMStrong)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(activity.title)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .lineLimit(1)
+                        MuteMark(groupId: activity.groupId, style: .bodyMStrong, color: activity.module.muteMarkColor)
+                    }
+                    .benahFont(.bodyMStrong)
                     // Just the name. The section already says the status (In progress,
                     // Completed); only something waiting for me keeps its badge ("Pay now").
                     if activity.needsAction {

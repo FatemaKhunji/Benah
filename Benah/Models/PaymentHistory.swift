@@ -54,8 +54,22 @@ struct PaymentHistory {
     static let payingModules: [Module] = [.jamiya, .qattah]
 
     init(records: [PaymentRecord], received: [PaymentRecord] = []) {
-        self.records = records.filter { $0.module != .lammah }
-        self.received = received.filter { $0.module != .lammah }
+        self.records = records.filter { $0.module != .lammah && !Self.wasTakenBack($0) }
+        self.received = received.filter { $0.module != .lammah && !Self.wasTakenBack($0) }
+    }
+
+    /// Qattah cash that was marked as paid by mistake: an admin accepted the report, so it never
+    /// happened and isn't listed. (A Qattah receipt is saved as paid; only that makes it failed.)
+    /// Transfers stay, as Failed: real money may have been sent.
+    static func wasTakenBack(_ record: PaymentRecord) -> Bool {
+        record.module == .qattah && record.method == .cash && record.status == .failed
+    }
+
+    /// The same for Jam'iya cash marked by swiping left. What's saved looks the same when an admin decides
+    /// that cash the payer recorded never arrived, so that isn't listed either.
+    /// When the receiver themselves says it didn't arrive, it stays as Failed.
+    static func wasTakenBack(_ payment: JamiyaPayment, in jamiya: Jamiya) -> Bool {
+        payment.method == .cash && payment.status == .rejected && jamiya.decidedByBenah(payment)
     }
 
     /// True when there is nothing to show, sent or received.

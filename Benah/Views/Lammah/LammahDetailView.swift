@@ -9,7 +9,7 @@
 //   venueVote                   → LammahVenueView
 //   confirmed / completed       → LammahPlanView
 // It listens live, so when the host moves the Lammah on, everyone's screen switches by itself.
-// The ⋯ menu has Participants, Report a problem and Leave for every stage. The host also gets
+// The ⋯ menu has Participants, Mute, Report a problem and Leave for every stage. The host also gets
 // the join code and Delete.
 
 import SwiftUI
@@ -114,6 +114,7 @@ struct LammahDetailView: View {
                 }
                 Divider()
                 rulesItem
+                MuteMenuItem(groupId: lammah.id, groupName: lammah.title, session: session, toasts: toasts)
                 ReportProblemMenuItem(isPresented: $showReport)
                 if !lammah.isOver {
                     Button(role: .destructive) { leaving = lammah } label: {

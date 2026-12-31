@@ -21,7 +21,7 @@ struct HowBenahWorksView: View {
         ("Can I add a due date to my calendar?",
          "Yes. Tap the calendar icon at the top of the group screen. Benah only adds events to your calendar. It never reads what is in it."),
         ("How do I get reminders?",
-         "Benah sends reminders for payments, invitations and turn requests. You can switch each one on or off in Preferences, using the icon at the top right of Profile.")
+         "Benah sends reminders for payments, invitations and turn requests. You can switch each one on or off in Profile → Notifications.")
     ]
 
     @State private var openIndex: Int?

@@ -1,6 +1,6 @@
 // ProfileViewModel.swift
 // Data for the Profile tab (Figma: Profile, Profile-NewAccount) and its two
-// settings screens: Personal details (EditProfile) and Preferences (LanguageNotifications).
+// settings screens: Personal details (EditProfile) and Notifications (LanguageNotifications).
 
 import Foundation
 import Observation
@@ -256,7 +256,7 @@ final class PreferencesViewModel {
     }
 
     
-    var allNotificationsOn: Bool { session.currentUser?.allNotificationsOn ?? true }
+    var allNotificationsOn: Bool { session.currentUser?.notificationsEnabled ?? true }
 
     /// What the iPhone itself says about notifications for Benah (Settings → Notifications).
     enum Permission { case unknown, notAsked, denied, allowed }
@@ -279,9 +279,9 @@ final class PreferencesViewModel {
         await refreshPermission()
     }
 
-    /// All on, or all off. Each topic can still be switched on or off by itself afterwards.
+    /// Off hides and silences everything; on turns every switch on.
     func setAllNotifications(_ on: Bool) async {
-        await update { $0.setOffTopics(on ? [] : Set(NotificationTopic.allCases.map(\.rawValue))) }
+        await update { $0.setAllNotifications(on) }
     }
 
     func isOn(_ topic: NotificationTopic) -> Bool {
@@ -289,11 +289,7 @@ final class PreferencesViewModel {
     }
 
     func set(_ topic: NotificationTopic, on: Bool) async {
-        await update { user in
-            var off = user.offTopics
-            if on { off.remove(topic.rawValue) } else { off.insert(topic.rawValue) }
-            user.setOffTopics(off)
-        }
+        await update { $0.setTopic(topic, on: on) }
     }
 
     /// Changes the profile and saves it straight away (settings have no Save button, like iOS Settings).
@@ -310,9 +306,8 @@ final class PreferencesViewModel {
 }
 
 extension AppUser {
-    /// "Light · 5 alerts on" (the Preferences row on the Profile tab).
-    func preferencesSummary(appearance: AppAppearance) -> String {
-        let alertsOn = NotificationTopic.allCases.filter { wantsNotifications(about: $0) }.count
-        return "\(appearance.title) · \(alertsOn) alerts on"
+    /// "On", "Partly on" or "Off" (the Notifications row on the Profile tab).
+    var notificationsSummary: String {
+        !notificationsEnabled ? "Off" : offTopics.isEmpty ? "On" : "Partly on"
     }
 }

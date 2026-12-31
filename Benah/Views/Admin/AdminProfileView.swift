@@ -1,11 +1,11 @@
 // AdminProfileView.swift
 // The staff account's Profile tab: who you are (name, role, phone, email), then what an
 // administrator needs: Privacy & security (App lock, Benah PIN, password), the Preferences
-// icon at the top right (appearance and the admin's notifications, like the member Profile)
+// icon at the top right (appearance and the admin's notifications)
 // and Sign out. No groups, money or phone number here.
 //
 // 📘 Learning note: reusing screens
-// Privacy & security and Preferences are the same screens members use.
+// Privacy & security is the same screen members use.
 // `PrivacySecurityView(showsDelete: false)` hides "Delete account", because only member
 // accounts can be deleted from the app.
 
@@ -23,7 +23,7 @@ struct AdminProfileView: View {
             Section {
                 HStack(alignment: .top) {
                     AdminHeader(overline: "Your account", title: "Profile")
-                    // Same icon as the member Profile: it opens Preferences.
+                    // Opens Preferences.
                     Button { showPreferences = true } label: {
                         Image(systemName: "slider.horizontal.3")
                             .font(.title3)
@@ -72,7 +72,7 @@ struct AdminProfileView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Profile")
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showPreferences) { PreferencesView(showsMemberNotifications: false) }
+        .navigationDestination(isPresented: $showPreferences) { PreferencesView() }
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
             Button("Cancel", role: .cancel) {}

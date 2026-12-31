@@ -157,8 +157,8 @@ final class LocalNotifier {
 
     /// Asks whether the signed-in person muted a group. Set by MainTabView.
     var isMuted: (String) -> Bool = { _ in false }
-    /// The "Payment reminders" switch in Preferences: only reminders depend on it. Set by MainTabView.
-    var allows: (JamiyaEvent) -> Bool = { _ in true }
+    /// The notification switches in Preferences. Set by MainTabView.
+    var allows: (AppNotification) -> Bool = { _ in true }
 
     /// Jam'iya events that just arrived. One change (a new round) sends several a moment apart:
     /// they wait `gathering` for each other, then only the useful ones are announced.
@@ -256,7 +256,7 @@ final class LocalNotifier {
     }
 
     private func gather(_ items: [AppNotification]) {
-        waiting += items.filter { $0.jamiyaEvent.map(allows) ?? true }
+        waiting += items
         guard !waiting.isEmpty, flushTask == nil else { return }
         flushTask = Task { [weak self] in
             // Leaving the app: iOS stops it within seconds, so don't wait.
@@ -302,6 +302,7 @@ final class LocalNotifier {
         let seen = Self.seen(for: userId)
         let announce = Self.toAnnounce(items, seen: seen, isFirstSnapshot: isFirstSnapshot)
             .filter { !isMuted($0.groupId ?? "") }   // no alerts from muted groups
+            .filter(allows)                          // or ones switched off in Preferences
         Self.remember(items.map(\.id), for: userId)
         guard await NotificationPermission.isAllowed() else { return }
         try? await center.setBadgeCount(unread)

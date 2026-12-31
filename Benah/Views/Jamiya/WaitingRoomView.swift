@@ -79,6 +79,7 @@ struct WaitingRoomView: View {
                         // The dates can still change until it starts.
                         CalendarMenuItem(choices: [], adder: calendarAdder, toasts: toasts)
                         Button { showRules = true } label: { Label("Jam'iya rules", systemImage: "list.bullet.clipboard") }
+                        MuteMenuItem(groupId: jamiya.id, groupName: jamiya.name, session: session, toasts: toasts)
                         Divider()
                         ReportProblemMenuItem(isPresented: $showReport)
                         Button(role: .destructive) { confirmDelete = true } label: {

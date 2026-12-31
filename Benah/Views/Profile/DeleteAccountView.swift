@@ -104,7 +104,7 @@ struct DeleteAccountView: View {
             Button("Delete", role: .destructive) { Task { await delete() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes your login and your profile for good.")
+            Text("You'll be signed out and you won't be able to get this account back.")
         }
     }
 

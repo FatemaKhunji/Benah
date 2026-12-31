@@ -130,7 +130,13 @@ struct RootView: View {
         }
         .overlay {
             if isLocked && appLockEnabled && session.state == .signedIn {
-                AppLockView(name: session.currentUser?.firstName ?? "", userId: session.userId ?? "") { isLocked = false }
+                AppLockView(name: session.currentUser?.firstName ?? "", userId: session.userId ?? "") {
+                    isLocked = false
+                } onPINRemoved: {
+                    // Forgot PIN: straight to choosing a new one (PINSetupGateView).
+                    pinGateDone = false
+                    isLocked = false
+                }
                     .transition(.opacity)
             }
         }

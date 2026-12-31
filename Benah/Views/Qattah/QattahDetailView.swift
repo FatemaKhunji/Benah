@@ -59,6 +59,10 @@ struct QattahDetailView: View {
                     Menu {
                         if let viewModel { menuItems(viewModel) }
                         Button { showRules = true } label: { Label("Qattah rules", systemImage: "list.bullet.clipboard") }
+                        // Not while I'm only invited: there's nothing to mute yet.
+                        if let viewModel, let qattah = viewModel.qattah, !qattah.isInvited(viewModel.uid) {
+                            MuteMenuItem(groupId: qattah.id, groupName: qattah.title, session: session, toasts: toasts)
+                        }
                         ReportProblemMenuItem(isPresented: $showReport)
                         if let viewModel, viewModel.canLeave {
                             Button(role: .destructive) {

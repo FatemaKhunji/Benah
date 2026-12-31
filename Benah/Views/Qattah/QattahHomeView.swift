@@ -334,9 +334,13 @@ struct QattahCard: View {
                 .background(isLinked ? Color.benah.lammahTint : Color.benah.qattahTint,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(qattah.title)
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
+                HStack(spacing: 6) {
+                    Text(qattah.title)
+                        .benahFont(.title3)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    MuteMark(groupId: qattah.id,
+                             color: isLinked ? Module.lammah.muteMarkColor : Module.qattah.muteMarkColor)
+                }
                 Text(qattah.kind.title)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)

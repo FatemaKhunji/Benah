@@ -240,6 +240,7 @@ struct JamiyaWalletOverlay: View {
         }
         .frame(width: from.width, height: from.height)
         .background { JamiyaCardBack(depth: card.depth, opened: progress) }
+        .geometryGroup() // or the round's text goes its own way instead of moving with the card
         .offset(x: from.minX, y: from.minY + (end - from.minY) * progress)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The title makes room first, then the card moves up into its place.

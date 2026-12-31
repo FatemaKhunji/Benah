@@ -332,27 +332,27 @@ struct HomeActivity: Identifiable, Hashable {
         title = jamiya.name
         createdAt = jamiya.createdAt
         let amount = jamiya.monthlyContribution.formatted()
+        // Something for me to do: the same tag as on the Jam'iya's card.
+        // (Swap requests aren't loaded on Home, so only the card shows those.)
+        let mine = jamiya.myAction(uid)?.tag
         switch jamiya.status {
         case .waiting:
             // No start text once the date has passed: it's still waiting for members.
             subtitle = jamiya.daysUntilStart() < 0 ? "\(amount) a month" : "\(amount) a month · \(jamiya.startsInText)"
-            badge = "\(jamiya.joinedIds.count) of \(jamiya.memberCount) joined"
+            badge = mine?.text ?? jamiya.cardStage()
             badgeTone = .warning
         case .active, .completed:
             subtitle = "Round \(jamiya.currentRound) of \(jamiya.memberCount) · \(amount) a month"
             let toCheck = !jamiya.paymentsToAnswer(by: uid).isEmpty
             let owes = jamiya.ledger().debts(of: uid).contains(where: \.needsPayment)
             let mustPay = jamiya.needsToPay(uid)
-            if toCheck {
-                (badge, badgeTone) = ("To check", .warning)
-            } else if owes {
-                (badge, badgeTone) = ("You owe", .danger)
-            } else if jamiya.isLate(uid) {
-                (badge, badgeTone) = ("Late", .danger)
+            if let mine {
+                (badge, badgeTone) = (mine.text, mine.tone == .red ? .danger : .warning)
             } else if jamiya.status == .completed {
                 (badge, badgeTone) = ("Completed", .success)
             } else if mustPay {
-                (badge, badgeTone) = ("Unpaid", .warning)
+                // The first payment day hasn't come: "Starts tomorrow", like the card.
+                (badge, badgeTone) = (jamiya.cardStage(), .neutral)
             } else if jamiya.isReceiving(uid) {
                 (badge, badgeTone) = ("Your turn", .jamiya)
             } else if jamiya.currentShare(of: uid)?.waitingPayment != nil {

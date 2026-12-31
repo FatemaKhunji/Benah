@@ -78,7 +78,7 @@ struct BenahColors {
     let sandHomeText     = Color(lightHex: 0x4A4353, darkHex: 0x98989F)
     let infoHomeTint     = Color(lightHex: 0xD6DFF5, darkHex: 0x18314B)
     let infoHomeText     = Color(lightHex: 0x2A4488, darkHex: 0x0A84FF)
-    /// A softer yellow than "To check" on a Jam'iya card.
+    /// Also the yellow tags on the Jam'iya cards.
     let warningHomeTint  = Color(lightHex: 0xF9DAA3, darkHex: 0x49361A)
     let warningHomeText  = Color(lightHex: 0x6B4300, darkHex: 0xFF9F0A)
     let dangerHomeTint   = Color(lightHex: 0xF8D1CD, darkHex: 0x492424)

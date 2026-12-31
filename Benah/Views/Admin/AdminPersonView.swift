@@ -25,10 +25,6 @@ struct AdminPersonView: View {
     enum PersonTab { case groups, about, sent }
     enum ReportFilter: String, CaseIterable { case all = "All", open = "Open", resolved = "Resolved" }
     @State private var model: AdminPersonViewModel?
-    /// For an administrator's page: their lines in the action log, newest first.
-    @State private var staffLog: [AdminAction]?
-    /// The log couldn't be read (so it isn't loading any more).
-    @State private var staffLogFailed = false
     /// The private reason, read from restrictions/{uid} (not the public profile).
     @State private var restrictionNote: String?
     @State private var showRestrict = false
@@ -46,11 +42,9 @@ struct AdminPersonView: View {
     @State private var staff: StaffRecord?
     /// The first read of `staff` is done, whether it worked or not.
     @State private var staffChecked = false
-    private var isLoadingStaff: Bool { isAdmin && canSeeStaffLog && !staffChecked }
+    private var isLoadingStaff: Bool { isAdmin && (isSuperAdmin || isMe) && !staffChecked }
     @State private var confirmAccess = false
     private var isMe: Bool { user.id == session.currentUser?.id }
-    /// Only the super admin sees other admins' actions; everyone sees their own.
-    private var canSeeStaffLog: Bool { isSuperAdmin || isMe }
 
     var body: some View {
         List {
@@ -66,10 +60,9 @@ struct AdminPersonView: View {
                 Label(done, systemImage: doneIsGood ? "checkmark.circle" : "info.circle")
                     .foregroundStyle(doneIsGood ? Color.benah.success : Color.benah.brandNavy)
             }
-            // A staff account has no groups or reports: show what they did instead.
-            // Another admin's activity is only for the super admin (or yourself).
-            if isAdmin { if canSeeStaffLog { staffActivity } } else { numbers }
+            // A staff account has no groups or reports. What they did is in the action log.
             if !isAdmin {
+                numbers
                 switch tab {
                 case .groups: groups
                 case .about: reportList(model?.reportsAbout ?? [], title: "Reports about \(user.fullName)",
@@ -165,69 +158,6 @@ struct AdminPersonView: View {
         if let email = user.email, !email.isEmpty { parts.append(email) }
         parts.append("Joined \(user.createdAt.formatted(.dateTime.day().month(.abbreviated).year()))")
         return parts.joined(separator: " · ")
-    }
-
-    /// An administrator: "Staff account", how many actions, and the latest five.
-    private var staffActivity: some View {
-        Section {
-            if isLoadingStaff {
-                LabeledContent("Role") { SkeletonBlock(width: 90, height: 14).adminSkeletonLabel() }
-            } else {
-                LabeledContent("Role", value: staff?.isSuperAdmin == true ? "Super admin" : "Administrator")
-            }
-            if !canSeeStaffLog {
-                Text("Only the super admin can see other admins' actions.")
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            } else if staffLogFailed {
-                Text("Couldn't load their actions. Go back and open this page again.")
-                    .foregroundStyle(Color.benah.textSecondary)
-            } else if let staffLog {
-                LabeledContent("Actions in the log", value: "\(staffLog.count)")
-            } else {
-                LabeledContent("Actions in the log") { SkeletonBlock(width: 28, height: 14).adminSkeletonLabel() }
-                AdminSkeletonRows(count: 3, style: .text)
-            }
-            if canSeeStaffLog, let staffLog, !staffLog.isEmpty {
-                ForEach(staffLog.prefix(5)) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(entry.title)
-                                .benahFont(.bodyMStrong)
-                                .foregroundStyle(Color.benah.textPrimary)
-                            Spacer()
-                            Text(entry.createdAt.formatted(.dateTime.day().month(.abbreviated)))
-                                .benahFont(.caption)
-                                .foregroundStyle(Color.benah.textTertiary)
-                        }
-                        Text(entry.personName.map { "\($0) · \(entry.targetName)" } ?? entry.targetName)
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
-                            .lineLimit(1)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if isSuperAdmin, staffLog.count > 5 {
-                    NavigationLink("See all \(staffLog.count) actions") {
-                        AdminActionLogView(onlyAdminId: user.id)
-                    }
-                }
-            }
-        } header: {
-            Text("Staff activity")
-        }
-        .benahFont(.bodyM)
-        .task(id: isSuperAdmin) {
-            guard canSeeStaffLog, staffLog == nil else { return }
-            do {
-                let entries = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
-                                                           whereField: "adminId", equals: user.id)
-                staffLog = entries.sorted { $0.createdAt > $1.createdAt }
-                staffLogFailed = false
-            } catch {
-                if !Task.isCancelled { staffLogFailed = true }
-            }
-        }
     }
 
     /// The numbers as coloured tiles, not a list of text (30 Dec, Sarah). Reports about them

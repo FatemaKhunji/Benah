@@ -80,7 +80,8 @@ extension LammahService {
     /// A failed notification never undoes the change itself, so errors are ignored.
     func notify(_ userIds: [String], kind: AppNotification.Kind, title: String, body: String, lammah: Lammah,
                 reminder: LammahReminderTopic? = nil) async {
-        let others = userIds.filter { $0 != me.id }
+        // Nothing but the invitation itself reaches someone who hasn't accepted it.
+        let others = userIds.filter { $0 != me.id && !lammah.invitedIds.contains($0) }
         guard !others.isEmpty else { return }
         try? await NotificationService(store: store)
             .send(to: others, kind: kind, module: .lammah, title: title, body: body,
@@ -317,15 +318,14 @@ extension LammahService {
 
     // MARK: - Remind people who haven't shared their days
 
-    /// Host: nudges everyone who hasn't shared their days yet (invited people who haven't
-    /// joined included). Returns how many people were reminded.
+    /// Host: nudges the members who haven't shared their days yet. Returns how many people were reminded.
     @discardableResult
     func remindAvailability(_ lammahId: String) async throws -> Int {
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
         guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
-        let waiting = lammah.waitingForAvailabilityIncludingInvited
-        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone has already shared their days") }
+        let waiting = lammah.waitingForAvailabilityIncludingInvited.filter { !lammah.invitedIds.contains($0) }
+        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone who joined has shared their days") }
         await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your days",
                      body: "Pick the days you're free for \(lammah.title).", lammah: lammah, reminder: .availability)
         return waiting.count
@@ -530,7 +530,7 @@ extension LammahService {
             id != myId && (before?.availability[id] ?? []).contains { gone.contains(BenahTime.startOfDay($0.day)) }
         }
         if !adding.isEmpty {
-            await notify(lammah.participantIds, kind: .reminder, title: "\(me.firstName) added more free dates",
+            await notify(lammah.memberIds, kind: .reminder, title: "\(me.firstName) added more free dates",
                          body: "Look at the new days for \(lammah.title) and add the ones you're free.",
                          lammah: lammah, reminder: .availability)
         } else if !affected.isEmpty {
@@ -578,7 +578,7 @@ extension LammahService {
             if !collecting { lammah.stage = .dateVote }
         }
         if lammah.stage == .collectingAvailability {
-            await notify(lammah.participantIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
+            await notify(lammah.memberIds, kind: .reminder, title: "The dates changed for \(lammah.title)",
                          body: "Pick the days you're free again.", lammah: lammah, reminder: .availability)
         } else {
             await notify(lammah.memberIds, kind: .voteOpen, title: "The dates changed for \(lammah.title)",

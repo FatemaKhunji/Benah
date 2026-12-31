@@ -101,7 +101,9 @@ struct LammahAvailabilityView: View {
                           onSave: { parts in setParts(parts, for: editing.day) })
         }
         .sheet(isPresented: $showReminder) {
-            LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited) { await sendReminder() }
+            LammahReminderSheet(people: lammah.waitingForAvailabilityIncludingInvited.filter { !lammah.invitedIds.contains($0) }) {
+                await sendReminder()
+            }
         }
         .fullScreenCover(isPresented: $showAddDates) {
             LammahAddDatesView(lammah: lammah)
@@ -724,7 +726,8 @@ struct LammahAvailabilityView: View {
                         .overlay(alignment: .bottom) { if index < lammah.participantIds.count - 1 { Divider() } }
                 }
             }
-            if !waitingPeople.isEmpty {
+            // Only people who joined can be reminded.
+            if waitingPeople.contains(where: { !lammah.invitedIds.contains($0) }) {
                 Button { showReminder = true } label: {
                     HStack(spacing: Space.s8) {
                         BenahIconView(.bell, size: 16)

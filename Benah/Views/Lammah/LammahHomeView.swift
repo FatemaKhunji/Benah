@@ -74,8 +74,8 @@ struct LammahHomeView: View {
                 // Invitations: the envelope in the header.
                 let groups = shownGroups
                 // The list button sits on the first section, like the Qattah tab.
-                ForEach(groups, id: \.title) { group in
-                    section(group.title, group.items, showsFilter: group.title == groups.first?.title)
+                ForEach(groups) { group in
+                    section(group.rawValue, lammahs(in: group), showsFilter: group == groups.first)
                 }
                 if groups.isEmpty && !(planning.isEmpty && upcoming.isEmpty && completed.isEmpty) {
                     HStack {
@@ -197,10 +197,17 @@ struct LammahHomeView: View {
     // MARK: - Sections
 
     /// The sections the list button leaves in, without the empty ones.
-    private var shownGroups: [(title: String, items: [Lammah])] {
-        let all: [(LammahHomeFilter, [Lammah])] = [(.planning, planning), (.upcoming, upcoming), (.completed, completed)]
-        return all.filter { (filter == .all || filter == $0.0) && !$0.1.isEmpty }
-            .map { (title: $0.0.rawValue, items: $0.1) }
+    private var shownGroups: [LammahHomeFilter] {
+        [.planning, .upcoming, .completed].filter { (filter == .all || filter == $0) && !lammahs(in: $0).isEmpty }
+    }
+
+    private func lammahs(in group: LammahHomeFilter) -> [Lammah] {
+        switch group {
+        case .all: planning + upcoming + completed
+        case .planning: planning
+        case .upcoming: upcoming
+        case .completed: completed
+        }
     }
 
     private var filterMenu: some View {

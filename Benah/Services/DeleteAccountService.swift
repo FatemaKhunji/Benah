@@ -19,6 +19,15 @@
 import Foundation
 import FirebaseAuth
 
+/// One thing that stops the account from being deleted.
+struct DeleteBlocker: Identifiable, Hashable {
+    let text: String
+    /// The group to open to sort it out; nil when there is nothing to open (a restriction).
+    var module: Module?
+    var groupId: String?
+    var id: String { "\(module?.rawValue ?? "")-\(groupId ?? text)" }
+}
+
 @MainActor
 struct DeleteAccountService {
     let session: AppSession
@@ -26,21 +35,21 @@ struct DeleteAccountService {
     private var store: DataStore { session.store }
 
     /// What stops the account from being deleted now, in plain words. Empty = it can go.
-    func blockers() async throws -> [String] {
+    func blockers() async throws -> [DeleteBlocker] {
         guard let uid = session.userId else { throw DataStoreError.notFound }
-        var reasons: [String] = []
+        var reasons: [DeleteBlocker] = []
 
         // 29 Dec (Sarah, agreed with Ghufran): not while restricted, and not while Benah's
         // team is looking at a report about this account. The member never learns who reported.
         if let user = session.currentUser, user.isLimited {
             let until = user.restrictedUntil.map { " until \($0.formatted(.dateTime.weekday(.wide).day().month(.wide)))" } ?? ""
-            reasons.append("Your account is restricted\(until). You can delete it once the restriction ends.")
+            reasons.append(DeleteBlocker(text: "Your account is restricted\(until). You can delete it once the restriction ends."))
         }
         // Not try?: if it can't be checked, the account isn't deleted.
         let holds = try await store.list(ReportHold.self, in: FirestorePath.reportHolds,
                                          whereField: "userId", equals: uid)
         if !holds.isEmpty {
-            reasons.append("Benah's team is looking at something about your account. You can delete it once that's done.")
+            reasons.append(DeleteBlocker(text: "Benah's team is looking at something about your account. You can delete it once that's done."))
         }
 
         let jamiyas = try await store.list(Jamiya.self, in: FirestorePath.jamiyas, whereArray: "memberIds", contains: uid)
@@ -48,25 +57,29 @@ struct DeleteAccountService {
 
         let lammahs = try await store.list(Lammah.self, in: FirestorePath.lammahs, whereArray: "participantIds", contains: uid)
         for lammah in lammahs where lammah.hostId == uid && lammah.stage != .completed {
-            reasons.append("You organise the Lammah \(lammah.title).")
+            reasons.append(DeleteBlocker(text: "You organise the Lammah \(lammah.title).", module: .lammah, groupId: lammah.id))
         }
 
         let qattahs = try await store.list(Qattah.self, in: FirestorePath.qattahs, whereArray: "participantIds", contains: uid)
         for qattah in qattahs where qattah.status == .open || qattah.status == .voting {
             if qattah.hostId == uid {
-                reasons.append("You host the Qattah \(qattah.title). Close it first.")
+                reasons.append(DeleteBlocker(text: "You host the Qattah \(qattah.title). Close it first.", module: .qattah, groupId: qattah.id))
             } else if (qattah.paid[uid] ?? .zero) > .zero || (qattah.shares[uid] ?? .zero) > .zero {
-                reasons.append("You have money in the Qattah \(qattah.title), which is still open.")
+                reasons.append(DeleteBlocker(text: "You have money in the Qattah \(qattah.title), which is still open.",
+                                             module: .qattah, groupId: qattah.id))
             }
         }
         return reasons
     }
 
-    static func jamiyaReasons(_ jamiyas: [Jamiya], uid: String) -> [String] {
-        jamiyas.compactMap { jamiya in
+    static func jamiyaReasons(_ jamiyas: [Jamiya], uid: String) -> [DeleteBlocker] {
+        jamiyas.compactMap { jamiya -> DeleteBlocker? in
             guard jamiya.status != .completed, jamiya.memberIds.contains(uid) else { return nil }
-            if jamiya.hostId == uid { return "You host the Jam'iya \(jamiya.name). Finish it first." }
-            return jamiya.status == .active ? "You are in the Jam'iya \(jamiya.name), which is running." : nil
+            if jamiya.hostId == uid {
+                return DeleteBlocker(text: "You host the Jam'iya \(jamiya.name). Finish it first.", module: .jamiya, groupId: jamiya.id)
+            }
+            guard jamiya.status == .active else { return nil }
+            return DeleteBlocker(text: "You are in the Jam'iya \(jamiya.name), which is running.", module: .jamiya, groupId: jamiya.id)
         }
     }
 
@@ -91,7 +104,7 @@ struct DeleteAccountService {
             try await service.leave(jamiya.id)
         }
         // It may have started in that moment (leaving then does nothing): the account stays.
-        if let reason = jamiyaReasons(try await mine(), uid: me.id).first { throw DeleteAccountError.blocked(reason) }
+        if let reason = jamiyaReasons(try await mine(), uid: me.id).first { throw DeleteAccountError.blocked(reason.text) }
     }
 
     /// Deletes the account. Throws the sign-in error when the password is wrong.
@@ -105,7 +118,7 @@ struct DeleteAccountService {
 
         // 2. Nothing may have started since the screen opened.
         let reasons = try await blockers()
-        if let first = reasons.first { throw DeleteAccountError.blocked(first) }
+        if let first = reasons.first { throw DeleteAccountError.blocked(first.text) }
 
         // 3. Out of the Jam'iyas that haven't started, while the login and the name still exist.
         try await Self.leaveWaitingJamiyas(me: user, store: store)

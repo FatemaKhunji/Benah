@@ -24,6 +24,7 @@ extension View {
             .toolbarBackground(Color.benah.bgCanvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .scrollEdgeEffectHidden(true, for: .top)
+            .background { PlainBackButton().accessibilityHidden(true) }
     }
 }
 

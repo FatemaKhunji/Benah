@@ -12,9 +12,12 @@ import SwiftUI
 
 struct ProfileView: View {
     @Environment(AppSession.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
     @State private var viewModel: ProfileViewModel?
     @State private var confirmSignOut = false
+    /// What the iPhone itself allows, so the row never says "On" while Settings has them off.
+    @State private var phoneNotifications: PreferencesViewModel.Permission = .unknown
     @State private var showQuestions = false
     /// Live, for the Money owed row.
     @State private var jamiyas: [Jamiya] = []
@@ -25,6 +28,14 @@ struct ProfileView: View {
     private var mutedSubtitle: String {
         let count = session.currentUser?.mutedGroupIds?.count ?? 0
         return count == 0 ? "None" : "\(count) muted"
+    }
+
+    private var notificationsSubtitle: String? {
+        switch phoneNotifications {
+        case .denied: "Off in iPhone Settings"
+        case .notAsked: "Off"
+        case .allowed, .unknown: session.currentUser?.notificationsSummary
+        }
     }
 
     var body: some View {
@@ -49,7 +60,7 @@ struct ProfileView: View {
                     ProfileRow(icon: .mute, title: "Muted groups", subtitle: mutedSubtitle)
                 }
                 NavigationLink { NotificationSettingsView() } label: {
-                    ProfileRow(icon: .bell, title: "Notifications", subtitle: session.currentUser?.notificationsSummary)
+                    ProfileRow(icon: .bell, title: "Notifications", subtitle: notificationsSubtitle)
                 }
                 NavigationLink { AppearanceView() } label: {
                     ProfileRow(icon: .sun, title: "Appearance", subtitle: appearance.title)
@@ -104,6 +115,10 @@ struct ProfileView: View {
             await model.load()
         }
         .task(id: session.userId) { await listenJamiyas() }
+        .onAppear { Task { phoneNotifications = await PreferencesViewModel.phonePermission() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { phoneNotifications = await PreferencesViewModel.phonePermission() } }
+        }
     }
 
     /// Same header as the Jam'iya, Lammah and Qattah tabs: small line + big title.

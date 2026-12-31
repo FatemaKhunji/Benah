@@ -35,6 +35,7 @@ struct DeleteAccountView: View {
                     Label("Payment records other people were paid stay with them.", systemImage: "doc.text")
                     Label("You can create a new account with the same number later.", systemImage: "arrow.clockwise")
                 }
+                .labelReservedIconWidth(Space.s16)
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
 

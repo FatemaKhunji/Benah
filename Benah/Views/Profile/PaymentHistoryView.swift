@@ -75,6 +75,11 @@ struct PaymentHistoryView: View {
                     )
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                }
+                .listSectionSpacing(.compact)
+
+                // A section of its own, so the card has round corners at the top too.
+                Section {
                     let payments = monthPayments(viewModel)
                     if payments.isEmpty {
                         Text(viewModel.moduleFilter == nil && viewModel.statusFilter == nil && viewModel.directionFilter == nil
@@ -216,7 +221,7 @@ private struct PaymentRow: View {
                 Text(groupName ?? record.module.displayName)
                     .benahFont(.bodyMStrong)
                     .foregroundStyle(Color.benah.textPrimary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(dateText)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)

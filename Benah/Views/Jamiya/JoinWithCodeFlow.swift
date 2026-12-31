@@ -116,7 +116,7 @@ struct JoinWithCodeFlow: View {
                 .benahFont(.title1)
                 .foregroundStyle(Color.benah.textPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("Ask the host for their code. It works for a Jam'iya, a Lammah or a Qattah.")
+            Text("From the host of a Jam'iya, a Lammah or a Qattah.")
                 .benahFont(.bodyM)
                 .foregroundStyle(Color.benah.textSecondary)
             TextField("", text: $code)
@@ -158,7 +158,7 @@ struct JoinWithCodeFlow: View {
             VStack(spacing: Space.s12) {
                 InfoRow(label: "Monthly contribution", value: jamiya.monthlyContribution.formatted())
                 InfoRow(label: "Contributing members", value: "\(jamiya.memberCount)")
-                InfoRow(label: "Expected payout per turn", value: jamiya.payout.formatted())
+                InfoRow(label: "Expected payout per turn", value: jamiya.shownPayout.formatted())
                 InfoRow(label: "Places left", value: "\(jamiya.openPlaces) of \(jamiya.memberCount)")
             }
             .benahCard()
@@ -166,8 +166,7 @@ struct JoinWithCodeFlow: View {
             if alreadyIn {
                 NoticeCard(icon: .info, title: "You're already in \(jamiya.name)", tone: .info)
             } else if jamiya.status != .waiting {
-                NoticeCard(icon: .alert, title: "This Jam'iya has already started",
-                           message: "New members can only join before the host starts it.", tone: .warning)
+                NoticeCard(icon: .alert, title: "This Jam'iya has already started", tone: .warning)
             } else if jamiya.isFull {
                 NoticeCard(icon: .alert, title: "This Jam'iya is full",
                            message: "Ask \(hostName) if a place opens up.", tone: .warning)

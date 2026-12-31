@@ -60,7 +60,7 @@ struct JamiyaRoundView: View {
     private func card(_ shares: [JamiyaShare]) -> some View {
         let receiver = jamiya.recipient(ofRound: round).map { MemberNames.shared.display($0, me: myId) } ?? "–"
         let done = shares.filter(\.isSettledForReceiver).count
-        return JamiyaCardFace(amount: jamiya.payout, caption: "to \(receiver)",
+        return JamiyaCardFace(amount: jamiya.shownPayout, caption: "to \(receiver)",
                               progress: CardProgress(done: shares.isEmpty ? 1 : done, total: max(shares.count, 1),
                                                      left: shares.isEmpty ? "" : "\(done) of \(shares.count) settled",
                                                      right: "\(jamiya.monthlyContribution.short) each")) {

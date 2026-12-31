@@ -103,6 +103,7 @@ struct TermsView: View {
         ]),
         Section(title: "Deleting your account", paragraphs: [
             "You can delete your account in Profile → Privacy & security. You can't while you host an open group, are in a running Jam'iya, or have money in an open Qattah. You also can't while your account is restricted or we are looking at a report about you.",
+            "You leave any Jam'iya that hasn't started yet. Your place and turn are free again and the host is told.",
             "Your login, profile, notifications and lists are removed, and groups show you as \"Deleted member\". The Benah team can see your name and the date you deleted your account for 30 days.",
             "Some records stay because other people may need them: payments and their proof, reports, and the log of what administrators did. Reports and the log can still show your name."
         ]),

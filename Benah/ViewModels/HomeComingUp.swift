@@ -70,7 +70,7 @@ struct HomeComingUp: Identifiable, Hashable {
                 item(.payment, round: round, "Pay \(jamiya.monthlyContribution.short)", jamiya.date(ofRound: round))
             }
             if let round = rounds.first(where: { jamiya.recipient(ofRound: $0) == uid }) {
-                found.append(item(.turn, round: round, "Your turn, \(jamiya.payout.short)", jamiya.date(ofRound: round)))
+                found.append(item(.turn, round: round, "Your turn, \(jamiya.shownPayout.short)", jamiya.date(ofRound: round)))
             }
             return found
         case .invitation, .completed:

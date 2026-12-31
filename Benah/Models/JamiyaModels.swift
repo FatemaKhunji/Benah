@@ -69,6 +69,8 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
 
     /// The pot one member receives each month.
     var payout: Money { monthlyContribution * memberCount }
+    /// Only to show it: see `Money.shownPayout`. Payments, debts and records use `payout`.
+    var shownPayout: Money { payout.shownPayout(members: memberCount) }
 
     /// Who receives the pot in the given round.
     func recipient(ofRound round: Int) -> String? {

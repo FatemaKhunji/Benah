@@ -31,6 +31,7 @@ struct DeleteAccountView: View {
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                 VStack(alignment: .leading, spacing: Space.s8) {
+                    Label("You leave Jam'iyas that haven't started. The host is told.", systemImage: "rectangle.portrait.and.arrow.right")
                     Label("Your name stays in finished groups as \"Deleted member\".", systemImage: "person.crop.circle.badge.xmark")
                     Label("Payment records other people were paid stay with them.", systemImage: "doc.text")
                     Label("You can create a new account with the same number later.", systemImage: "arrow.clockwise")

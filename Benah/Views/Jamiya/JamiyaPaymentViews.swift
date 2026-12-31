@@ -143,6 +143,22 @@ enum PaymentScreenshot {
     }
 }
 
+/// Under the reference box while a receipt is being read. A quick reading never shows it.
+struct ReadingReceiptLine: View {
+    @State private var isSlow = false
+
+    var body: some View {
+        Text("Reading your receipt…")
+            .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            .opacity(isSlow ? 1 : 0)
+            .accessibilityHidden(!isSlow)
+            .task {
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled { isSlow = true }
+            }
+    }
+}
+
 // MARK: - Record a payment
 
 struct RecordPaymentView: View {
@@ -221,8 +237,11 @@ struct RecordPaymentView: View {
                     if let scannedReference, reference == scannedReference {
                         Text("Read from your receipt. Check it's right.")
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                    } else if scanFoundNothing, method.needsProof, !showErrors, details.cleanReference.isEmpty {
-                        Text("Couldn't read it. Type it from your receipt.")
+                    } else if scan != nil, details.cleanReference.isEmpty {
+                        ReadingReceiptLine()
+                    } else if scanFoundNothing, !(method.needsProof && showErrors), details.cleanReference.isEmpty {
+                        Text(method.needsProof ? "Couldn't read it. Type it from your receipt."
+                                               : "No reference number found. You can leave it empty.")
                             .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                     }
                 }
@@ -295,7 +314,7 @@ struct RecordPaymentView: View {
         .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .pdf]) { result in
             guard case .success(let url) = result else { return }
-            use(PaymentScreenshot.image(fromFile: url))
+            use(PaymentScreenshot.image(fromFile: url), fileName: url.lastPathComponent)
         }
     }
 
@@ -313,24 +332,25 @@ struct RecordPaymentView: View {
     }
 
     /// Keeps the picture (made small enough to save) and reads its reference.
-    private func use(_ image: UIImage?) {
+    private func use(_ image: UIImage?, fileName: String? = nil) {
         if let image, let jpeg = PaymentScreenshot.jpeg(from: image) {
             screenshot = jpeg
             problem = nil
-            readReference(from: image)
+            readReference(from: image, fileName: fileName)
         } else {
             problem = "That file couldn't be used. Try another one, or a screenshot of it."
         }
     }
 
     /// Reads the reference in the background. Sending never waits for it, and what the member
-    /// typed is never replaced.
-    private func readReference(from image: UIImage) {
+    /// typed is never replaced. A file's name is only used when the page shows no reference.
+    private func readReference(from image: UIImage, fileName: String?) {
         forgetScan()
         scan = Task {
-            let rows = (try? await ReceiptScanner.privateRows(in: image)) ?? []
+            let found = await ReceiptScanner.reference(in: image, fileName: fileName)
             guard !Task.isCancelled else { return }
-            guard let found = ReferenceFinder.reference(in: rows) else {
+            scan = nil
+            guard let found else {
                 scanFoundNothing = true
                 return
             }

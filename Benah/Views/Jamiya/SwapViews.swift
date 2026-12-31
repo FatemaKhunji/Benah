@@ -368,8 +368,6 @@ struct CancelSwapLink: View {
         .alert("Cancel your swap request?", isPresented: $confirm) {
             Button("Cancel request", role: .destructive) { Task { await cancel() } }
             Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("Nobody will be able to accept it any more.")
         }
     }
 
@@ -428,8 +426,6 @@ struct OutgoingSwapCard: View {
         .alert("Cancel your swap request?", isPresented: $confirmCancel) {
             Button("Cancel request", role: .destructive) { Task { await cancel() } }
             Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("Nobody will be able to accept it any more.")
         }
     }
 
@@ -483,8 +479,6 @@ struct ChooseWhoToSwapView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s12) {
-                Text("Nothing changes until you tap Swap.")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
                 ForEach(accepted, id: \.self) { uid in
                     HStack(spacing: Space.s12) {
                         AvatarView(initials: names.name(uid).initials)

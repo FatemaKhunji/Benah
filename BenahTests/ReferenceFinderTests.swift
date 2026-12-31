@@ -19,6 +19,67 @@ final class ReferenceFinderTests: XCTestCase {
         XCTAssertEqual(find("ref no", "aB12345x"), "aB12345x", "letters stay as shown")
     }
 
+    /// ila shows no reference on its PDF, only in the file name. Invented names and numbers.
+    func testTheReferenceInAFileName() {
+        let iban = "BH00TEST00000000000000"
+        func name(_ text: String) -> String? { ReferenceFinder.reference(inFileName: text) }
+        XCTAssertEqual(name("transaction-\(iban)-TEST260115000123.pdf"), "TEST260115000123")
+        XCTAssertEqual(name("Transaction-\(iban.lowercased())-test260115000123.PDF"), "TEST260115000123")
+        for copy in [" 2", " (1)", "(1)", "-1", "_1", " 12"] {
+            XCTAssertEqual(name("transaction-\(iban)-TEST260115000123\(copy).pdf"), "TEST260115000123", copy)
+        }
+        for wrong in ["transaction-\(iban)-TEST261315000123.pdf", "transaction-\(iban)-TEST260230000123.pdf", // no such day
+                      "transaction-\(iban).pdf", "\(iban).pdf", "transaction-\(iban)-\(iban).pdf", // only an IBAN
+                      "TEST260115000123.pdf", "transaction-TEST260115000123.pdf", "receipt-\(iban)-TEST260115000123.pdf",
+                      "Transfer Receipt 260115000123.pdf", "e-statement_2026-01-15.pdf", "transaction-\(iban)-TEST26011500012.pdf",
+                      "transaction-\(iban)-TEST2601150001234.pdf", "transaction-\(iban)-TEST260115000123.png", "IMG_0123.HEIC", ""] {
+            XCTAssertNil(name(wrong), wrong)
+        }
+    }
+
+    /// Al Salam's page in Arabic: small grey labels on the right, the value under each.
+    @MainActor private func arabicPage(_ reference: String?, isDark: Bool = false) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: 1179, height: 2556), ink = UIColor(white: isDark ? 1 : 0.05, alpha: 1)
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor(white: isDark ? 0.08 : 1, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            var y = 200.0
+            func draw(_ text: String, _ font: UIFont, _ color: UIColor, then space: Double) {
+                let line = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color])
+                line.draw(at: CGPoint(x: size.width - 60 - line.size().width, y: y))
+                y += space
+            }
+            draw("بنك السلام  Al Salam Bank", .systemFont(ofSize: 44, weight: .semibold), ink, then: 160)
+            draw("تفاصيل العملية", .systemFont(ofSize: 70, weight: .bold), ink, then: 150)
+            var fields = [("حساب الائتمان", "123400005678"), ("مبلغ الاستلام", "BHD 12.345"), ("سعر صرف العملة", "-"), ("التاريخ المستقبلي", "2026-01-15")]
+            if let reference { fields.append(("رقم المرجع", reference)) }
+            fields += [("تفاصيل العملية", "OwnAccount"), ("تاريخ العملية", "17:55:47 2026-01-15")]
+            for (label, value) in fields {
+                draw(label, .systemFont(ofSize: 34), UIColor(white: 0.55, alpha: 1), then: 46)
+                draw(value, .systemFont(ofSize: 44, weight: .bold), ink, then: 119)
+            }
+        }
+    }
+
+    @MainActor func testReadsAnArabicBankPage() async {
+        for (reference, isDark) in [("FT26015ABC1D", false), ("FT26001XYZ89", true), ("1234567890-BP1234567890ABCD", false)] {
+            let found = await ReceiptScanner.reference(in: arabicPage(reference, isDark: isDark))
+            XCTAssertEqual(found, reference)
+        }
+    }
+
+    @MainActor func testThePageComesBeforeTheFileName() async {
+        let file = "transaction-BH00TEST00000000000000-TEST260115000123.pdf"
+        let printed = await ReceiptScanner.reference(in: arabicPage("FT26015ABC1D"), fileName: file)
+        XCTAssertEqual(printed, "FT26015ABC1D")
+        let named = await ReceiptScanner.reference(in: arabicPage(nil), fileName: file)
+        XCTAssertEqual(named, "TEST260115000123")
+        let nothing = await ReceiptScanner.reference(in: arabicPage(nil), fileName: "receipt.pdf")
+        XCTAssertNil(nothing)
+    }
+
     func testArabic() {
         XCTAssertEqual(find("رقم المرجع: ٠٠٤٥١٢٠٠٩٨٧١"), "004512009871")
         XCTAssertEqual(find("004512009871 الرقم المرجعي"), "004512009871", "the label is on the right")
@@ -44,7 +105,24 @@ final class ReferenceFinderTests: XCTestCase {
         XCTAssertEqual(find("RRN 636212345678", "Transaction ID 99887766554", "Fawateer Reference FW12345678"), "FW12345678")
         XCTAssertEqual(find("RRN 636212345678", "Transaction ID 99887766554"), "99887766554")
         XCTAssertEqual(find("FT Reference", "50.000", "EFTS Reference", "ABCDEFGH1234X5YZ"), "ABCDEFGH1234X5YZ", "the first isn't a reference")
-        XCTAssertNil(ReferenceFinder.reference(in: Self.bankReceipt.filter { !$0.hasSuffix("Reference") }), "nothing without its label")
+        // An FT number has a shape nothing else has, so it counts without its label, but only in
+        // the second reading: the first may not have understood the labels around it.
+        let withoutLabels = Self.bankReceipt.filter { !$0.hasSuffix("Reference") }
+        XCTAssertEqual(ReferenceFinder.reference(in: withoutLabels), "FT26015ABC1D")
+        XCTAssertNil(ReferenceFinder.reference(in: withoutLabels, withoutLabel: false))
+        XCTAssertNil(ReferenceFinder.reference(in: withoutLabels.filter { !$0.hasPrefix("FT") }), "other numbers need their label")
+    }
+
+    func testATransferNumberWithoutItsLabel() {
+        XCTAssertEqual(find("BHD 1.000", "FT26366ZZZZ9", "OwnAccount"), "FT26366ZZZZ9")
+        XCTAssertEqual(find("gallü", "FT26001XYz89"), "FT26001XYZ89", "a capital read as a small letter")
+        XCTAssertEqual(find("رقم المرجع", "FT26001XYz89"), "FT26001XYZ89")
+        XCTAssertEqual(find("FT26015ABC1D", "FT26015ABC1D"), "FT26015ABC1D", "the same one twice")
+        XCTAssertNil(find("FT26015ABC1D", "FT26015ABC2D"), "two different ones")
+        XCTAssertEqual(find("FT26015ABC1D", "Reference No 004512009871"), "004512009871", "a labelled one wins")
+        for wrong in ["FT26000ABC1D", "FT26367ABC1D", "FT26015ABC1", "FT26015ABC1D2", "XFT26015ABC1D", "FT2601", "SOFT26015ABCD"] {
+            XCTAssertNil(find("BHD 1.000", wrong), wrong)
+        }
     }
 
     func testLabelsWithOtherWords() {
@@ -58,10 +136,13 @@ final class ReferenceFinderTests: XCTestCase {
 
     func testNeverWhatTheSenderTypedOrSomebodyElsesNumber() {
         for label in ["Customer Reference", "Beneficiary Reference No", "Beneficlary Reference", "Reference / Remarks", "Payment Purpose", "Notes", "Remarks",
-                      "Account Reference", "Preference", "Mobile Number", "Credit Account", "Transfer Type", "Transfer to",
+                      "Account Reference", "Mobile Number", "Credit Account",
                       "مرجع المستفيد", "ملاحظات", "الغرض من التحويل", "رقم الحساب", "رقم الهاتف"] {
             XCTAssertNil(find(label, "FT26015ABC1D"), label)
             XCTAssertNil(find("\(label) FT26015ABC1D"), label)
+        }
+        for label in ["Preference", "Transfer Type", "Transfer to"] {
+            XCTAssertNil(ReferenceFinder.reference(in: [label, "FT26015ABC1D"], withoutLabel: false), "\(label) isn't a reference's label")
         }
         for value in ["BH** TEST **** **** **56 78", "BH**TEST********5678", "BHXXTESTXXXX12345678", "+973XXXXXXXX", "+973XXXX1234", "973XXXX5678", "BHD 1.000", "Sara Test"] {
             XCTAssertNil(find("FT Reference", value), value)

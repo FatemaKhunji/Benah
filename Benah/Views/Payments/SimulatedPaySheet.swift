@@ -86,24 +86,26 @@ struct SimulatedPaySheet: View {
     /// A file from the Files app (the bank's PDF, a screenshot saved there, a photo).
     private func loadFile(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
-        if let image = PaymentScreenshot.image(fromFile: url) { use(image) }
+        if let image = PaymentScreenshot.image(fromFile: url) { use(image, fileName: url.lastPathComponent) }
     }
 
     /// Keeps the picture (made small enough to save) and reads its reference.
-    private func use(_ image: UIImage) {
+    private func use(_ image: UIImage, fileName: String? = nil) {
         guard let jpeg = PaymentScreenshot.jpeg(from: image) else { return }
         screenshot = jpeg
-        readReference(from: image)
+        readReference(from: image, fileName: fileName)
     }
 
     /// Reads the reference in the background, like the Jam'iya payment. Sending never waits for it,
-    /// and what the member typed is never replaced.
-    private func readReference(from image: UIImage) {
+    /// and what the member typed is never replaced. A file's name is only used when the page
+    /// shows no reference.
+    private func readReference(from image: UIImage, fileName: String?) {
         forgetScan()
         scan = Task {
-            let rows = (try? await ReceiptScanner.privateRows(in: image)) ?? []
+            let found = await ReceiptScanner.reference(in: image, fileName: fileName)
             guard !Task.isCancelled else { return }
-            guard let found = ReferenceFinder.reference(in: rows) else {
+            scan = nil
+            guard let found else {
                 scanFoundNothing = true
                 return
             }
@@ -326,6 +328,8 @@ struct SimulatedPaySheet: View {
             if let scannedReference, reference == scannedReference {
                 Text("Read from your payment proof. Check it's right.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+            } else if scan != nil, cleanReference.isEmpty {
+                ReadingReceiptLine()
             } else if scanFoundNothing, needsProof, !showErrors, cleanReference.isEmpty {
                 Text("Couldn't read it. Type it from your receipt.")
                     .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)

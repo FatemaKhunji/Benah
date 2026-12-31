@@ -174,7 +174,7 @@ struct ActiveJamiyaView: View {
                 }
             case .cancelled(let other):
                 NoticeCard(icon: .check, title: "You don't need to pay this round",
-                           message: "\(names.firstName(share.creditorId)) owed you \(amount) from round \(other). The two payments cancel, so you're both settled.",
+                           message: "\(names.firstName(share.creditorId)) owed you \(amount) from round \(other), so the two payments cancel out.",
                            tone: .success)
             default:
                 if let refusedBy {

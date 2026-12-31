@@ -5,7 +5,7 @@
 import XCTest
 @testable import Benah
 
-private final class MemoryStore: DataStore, @unchecked Sendable {
+final class MemoryStore: DataStore, @unchecked Sendable {
     var docs: [String: Any] = [:]
     var refusesCreating = false
     /// Runs just before the next update: someone else was faster.

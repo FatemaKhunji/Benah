@@ -28,6 +28,23 @@ final class JamiyaImprovementsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(monthly * 3, Money(dinars: 1000))
     }
 
+    func testAPayoutIsShownWithoutTheRoundingFils() {
+        func shown(_ fils: Int, _ members: Int) -> Int { (Money(fils: fils) * members).shownPayout(members: members).fils }
+        XCTAssertEqual(shown(333_334, 3), 1_000_000)
+        // Any whole payout, any size of group: exactly what was typed.
+        for members in 3...24 {
+            for dinars in [240, 500, 1000, 9_999] {
+                let monthly = JamiyaRules.monthly(forPayout: Money(dinars: dinars), members: members)
+                XCTAssertEqual(shown(monthly.fils, members), dinars * 1000, "\(dinars) for \(members)")
+            }
+        }
+        // Real fils stay.
+        XCTAssertEqual(shown(33_500, 3), 100_500)
+        XCTAssertEqual(shown(50_001, 3), 150_003)
+        XCTAssertEqual(shown(50_000, 3), 150_000)
+        XCTAssertEqual(Money.zero.shownPayout(members: 3), .zero)
+    }
+
     // Reminders
 
     func testReminderCooldownMessage() {

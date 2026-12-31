@@ -265,7 +265,7 @@ struct PeoplePicker: View {
         Group {
             if digits.count == 8, digits == session.currentUser?.phone || (myId != nil && usersByPhone[digits]?.id == myId) {
                 // My own number (29 Dec, Sarah): not "isn't on Benah yet".
-                Text("That's your number. You don't need to add yourself.")
+                Text("That's your number.")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             } else if digits.count == 8, let user = usersByPhone[digits], user.id != myId {
                 rows([PhoneContact(id: "number-\(digits)", name: user.fullName, phone: digits)])
@@ -281,7 +281,7 @@ struct PeoplePicker: View {
                 Text(hasJoinCode ? "\(digits) isn't on Benah yet. Share the join code with them."
                                  : "\(digits) isn't on Benah yet.")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
-            } else {
+            } else if digits.isEmpty || search.contains(where: \.isLetter) { // not while a number is being typed
                 Text("No contacts match \"\(search)\".")
                     .benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             }

@@ -1,6 +1,7 @@
 // AppearanceView.swift
 // Profile → Appearance: System, Light or Dark, each with a small picture of Benah in that look.
 // Saved on this phone, and applied straight away.
+// Administrators open the same page from their Profile, with a picture of their Overview.
 //
 // 📘 Learning note: one picture, two looks
 // The picture is drawn with Benah's own colours, which have a light and a dark version.
@@ -10,6 +11,8 @@
 import SwiftUI
 
 struct AppearanceView: View {
+    /// true: the small pictures show the admin Overview instead of the member Home.
+    var isAdmin = false
     @AppStorage(AppAppearance.storageKey) private var appearance: AppAppearance = .system
 
     var body: some View {
@@ -17,7 +20,7 @@ struct AppearanceView: View {
             VStack(spacing: Space.s16) {
                 HStack(alignment: .top, spacing: Space.s12) {
                     ForEach(AppAppearance.allCases) { option in
-                        AppearanceOption(option: option, isSelected: option == appearance) { appearance = option }
+                        AppearanceOption(option: option, isAdmin: isAdmin, isSelected: option == appearance) { appearance = option }
                     }
                 }
                 Text("System follows your iPhone's own setting.")
@@ -38,6 +41,7 @@ struct AppearanceView: View {
 /// One choice: the picture, its name, and a tick on the chosen one.
 private struct AppearanceOption: View {
     let option: AppAppearance
+    let isAdmin: Bool
     let isSelected: Bool
     let action: () -> Void
 
@@ -71,14 +75,19 @@ private struct AppearanceOption: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 18, style: .continuous) }
 
     @ViewBuilder
+    private var miniScreen: some View {
+        if isAdmin { MiniAdminOverview() } else { MiniHome() }
+    }
+
+    @ViewBuilder
     private var picture: some View {
         switch option {
-        case .light: MiniHome().environment(\.colorScheme, .light)
-        case .dark: MiniHome().environment(\.colorScheme, .dark)
+        case .light: miniScreen.environment(\.colorScheme, .light)
+        case .dark: miniScreen.environment(\.colorScheme, .dark)
         case .system:
-            MiniHome().environment(\.colorScheme, .light)
+            miniScreen.environment(\.colorScheme, .light)
                 .overlay {
-                    MiniHome().environment(\.colorScheme, .dark)
+                    miniScreen.environment(\.colorScheme, .dark)
                         // Only the right half.
                         .mask {
                             HStack(spacing: 0) {
@@ -156,6 +165,93 @@ private struct MiniHome: View {
     }
 }
 
+/// A tiny admin Overview: the greeting, "Needs you", the six number tiles and the five tabs.
+private struct MiniAdminOverview: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    line(Color.benah.brandNavy, width: 24, height: 3)
+                    line(Color.benah.textPrimary, width: 42, height: 6)
+                }
+                Spacer(minLength: 0)
+                BenahIconView(.bell, size: 10)
+                    .foregroundStyle(Color.benah.brandNavy)
+                    .frame(width: 16, height: 16)
+                    .background(Color.benah.bgSurface, in: Circle())
+            }
+            // Needs you
+            HStack(spacing: 5) {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color.benah.brandNavyTint)
+                    .frame(width: 11, height: 11)
+                VStack(alignment: .leading, spacing: 3) {
+                    line(Color.benah.textPrimary, width: 40, height: 3)
+                    line(Color.benah.textSecondary, width: 28, height: 2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(6)
+            .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            // The numbers
+            VStack(spacing: 5) {
+                HStack(spacing: 5) {
+                    tile(.users, color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
+                    tile(.ban, color: Color.benah.danger, tint: Color.benah.dangerTint)
+                }
+                HStack(spacing: 5) {
+                    tile(.jamiya, color: Color.benah.jamiya, tint: Module.jamiya.homeTint)
+                    tile(.jamiya, color: Color.benah.jamiya, tint: Module.jamiya.homeTint)
+                }
+                HStack(spacing: 5) {
+                    tile(.lammah, color: Color.benah.lammah, tint: Module.lammah.homeTint)
+                    tile(.qattah, color: Color.benah.qattah, tint: Module.qattah.homeTint)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach(0..<5, id: \.self) { index in
+                    Circle()
+                        .fill(index == 0 ? Color.benah.brandNavy : Color.benah.borderStrong)
+                        .frame(width: 6, height: 6)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 18)
+            .background(Color.benah.bgSurface, in: Capsule())
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 18)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.benah.bgCanvas)
+    }
+
+    private func line(_ color: Color, width: CGFloat, height: CGFloat) -> some View {
+        Capsule().fill(color).frame(width: width, height: height)
+    }
+
+    /// A small icon square and a number.
+    private func tile(_ icon: BenahIcon, color: Color, tint: Color) -> some View {
+        HStack(spacing: 4) {
+            BenahIconView(icon, size: 9)
+                .foregroundStyle(color)
+                .frame(width: 14, height: 14)
+                .background(tint, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            line(Color.benah.textPrimary, width: 12, height: 4)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 5)
+        .frame(maxWidth: .infinity)
+        .frame(height: 26)
+        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
 #Preview {
     NavigationStack { AppearanceView() }
+}
+
+#Preview("Admin") {
+    NavigationStack { AppearanceView(isAdmin: true) }
 }

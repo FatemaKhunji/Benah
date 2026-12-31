@@ -8,9 +8,9 @@
 import SwiftUI
 
 struct TermsView: View {
-    /// Sign-up only: set to true once the person has scrolled to the very end of the terms.
-    /// Left out (nil) in Profile, where there is nothing to agree to.
-    var reachedEnd: Binding<Bool>? = nil
+    /// Sign-up only: the tick box at the end of the terms ("I have read and agree"). Left out (nil)
+    /// in Profile, where there is nothing to agree to and no tick box.
+    var agreed: Binding<Bool>? = nil
 
     private struct Section: Identifiable {
         let title: String
@@ -72,9 +72,9 @@ struct TermsView: View {
                 Text("Last updated: December 2026")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                ForEach(Self.sections) { section in
+                ForEach(Array(Self.sections.enumerated()), id: \.element.id) { index, section in
                     VStack(alignment: .leading, spacing: Space.s8) {
-                        Text(section.title)
+                        Text("\(index + 1). \(section.title)")
                             .benahFont(.title3)
                             .foregroundStyle(Color.benah.textPrimary)
                             .accessibilityAddTraits(.isHeader)
@@ -85,17 +85,31 @@ struct TermsView: View {
                         }
                     }
                 }
+
+                // The last thing in the terms, so it can only be reached by reading down to it.
+                if let agreed {
+                    Button { agreed.wrappedValue.toggle() } label: {
+                        HStack(alignment: .top, spacing: Space.s12) {
+                            Image(systemName: agreed.wrappedValue ? "checkmark.square.fill" : "square")
+                                .font(.title3)
+                                .foregroundStyle(agreed.wrappedValue ? Color.benah.brandNavy : Color.benah.textSecondary)
+                            Text("I have read and agree to Benah's Terms of Use.")
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Space.s16)
+                        .background(Color.benah.bgSurface, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(agreed.wrappedValue ? "Ticked" : "Not ticked")
+                }
             }
             .padding(Space.s20)
             .padding(.bottom, 80) // room for the floating tab bar
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity)
-        }
-        // True when the bottom of the text is on screen. A short text that fits has no scrolling, so it counts too.
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 24
-        } action: { _, atEnd in
-            if atEnd, reachedEnd?.wrappedValue == false { reachedEnd?.wrappedValue = true }
         }
         .benahScreenBackground()
         .navigationTitle("Terms of use")

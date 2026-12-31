@@ -101,8 +101,8 @@ struct NameView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
             .sheet(isPresented: $showTerms) {
-                // Agree creates the account; closing the sheet keeps the form as it is.
-                TermsAgreementSheet(onAgree: createAccount)
+                // Continue (after the tick box) creates the account; closing the sheet keeps the form as it is.
+                TermsAgreementSheet(onContinue: createAccount)
             }
             Button(action: startCreate) {
                 if model.isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Create account") }

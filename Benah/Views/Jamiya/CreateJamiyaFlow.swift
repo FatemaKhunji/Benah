@@ -30,7 +30,7 @@ struct CreateJamiyaFlow: View {
     @State private var step = 1
     @State private var name = ""
     @State private var details = ""
-    @State private var memberCount = 8
+    @State private var memberCount = JamiyaRules.minMembers
     /// Which amount the host types: the monthly contribution or the payout.
     @State private var amountMode: AmountMode = .monthly
     @State private var amountText = "50"
@@ -116,7 +116,7 @@ struct CreateJamiyaFlow: View {
     }
 
     /// Only for a valid amount, so BHD 1 never shows a payout.
-    private var payout: Money? { amountProblem == nil ? monthly.map { $0 * memberCount } : nil }
+    private var payout: Money? { amountProblem == nil ? monthly.map { ($0 * memberCount).shownPayout(members: memberCount) } : nil }
 
     private var nameError: String? {
         guard let problem = JamiyaRules.nameProblem(name, original: editing?.name) else { return nil }

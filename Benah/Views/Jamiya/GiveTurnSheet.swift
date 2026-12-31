@@ -32,7 +32,7 @@ struct GiveTurnSheet: View {
                     .benahFont(.title2)
                     .foregroundStyle(Color.benah.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                Text("\(asker) gets \(month), and you get the month you pick.")
+                Text("\(asker) gets \(month).")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

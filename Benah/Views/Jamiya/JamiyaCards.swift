@@ -429,7 +429,7 @@ struct JamiyaStackCard: View {
         // In front, "2 of 5 joined" is under the bar already: only what I have to do is up here.
         let status = isPutAway ? Jamiya.CardStatus(text: jamiya.endMonth)
             : isFront && jamiya.status == .waiting && real.tone == .plain ? nil : real
-        JamiyaCardFace(amount: jamiya.payout, caption: caption, progress: progress) {
+        JamiyaCardFace(amount: jamiya.shownPayout, caption: caption, progress: progress) {
             HStack(spacing: Space.s8) {
                 GroupNameLabel(name: jamiya.name, isHost: jamiya.isHost(myId), groupId: jamiya.id, isOneLine: isTight)
                 Spacer(minLength: 0)
@@ -534,7 +534,7 @@ struct JamiyaPageCard: View {
     }
 
     private var waiting: some View {
-        face(jamiya.payout, "on your turn",
+        face(jamiya.shownPayout, "on your turn",
              CardProgress(done: jamiya.joinedIds.count, total: jamiya.memberCount,
                           left: jamiya.cardStage(), right: "\(jamiya.monthlyContribution.short) a month"),
              EmptyView(), CardPillView(text: jamiya.runsText(), icon: .calendar, spoken: jamiya.runsSpoken()))
@@ -545,7 +545,7 @@ struct JamiyaPageCard: View {
         let round = jamiya.currentRound
         let (done, total) = jamiya.roundProgress
         let receiver = jamiya.recipient(ofRound: round).map { MemberNames.shared.display($0, me: myId) } ?? "–"
-        return face(jamiya.payout, "to \(receiver)",
+        return face(jamiya.shownPayout, "to \(receiver)",
                     CardProgress(done: done, total: total, left: "\(done) of \(total) \(jamiya.roundWord())",
                                  right: "\(jamiya.monthlyContribution.short) each"),
                     // The button above draws it instead.

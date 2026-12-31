@@ -75,8 +75,6 @@ struct ChooseTurnView: View {
             Button("Cancel request", role: .destructive) { Task { await cancelMyRequest() } }
                 .needsConnection()
             Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("Nobody will be able to accept it any more.")
         }
         .sheet(isPresented: $showAnyone) {
             if let jamiya { SwapMyTurnSheet(jamiya: jamiya, swaps: swaps) }
@@ -136,7 +134,7 @@ struct ChooseTurnView: View {
                         .foregroundStyle(Color.benah.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                 }
-                Text("\(jamiya.name) · \(jamiya.payout.formatted()) payout each")
+                Text("\(jamiya.name) · \(jamiya.shownPayout.formatted()) payout each")
                     .benahFont(.bodyM)
                     .foregroundStyle(Color.benah.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -146,7 +144,7 @@ struct ChooseTurnView: View {
 
                 if myTurn != nil, jamiya.status == .waiting, !jamiya.allowsDirectTurnChange() {
                     NoticeCard(icon: .info, title: "The rotation is starting",
-                               message: "Turns can't be changed directly any more. You can still ask another member to swap.",
+                               message: "You can't change your turn now, but you can ask someone to swap.",
                                tone: .info)
                 }
 
@@ -304,7 +302,7 @@ struct ChooseTurnView: View {
             Task { await askForNotificationsAtMeaningfulMoment(session) }
             swapTarget = nil
             let owner = request.toUserIds.first.map { names.firstName($0) } ?? "They"
-            toasts.show(asks ? "Request sent. \(owner) can agree or decline." : "Swap request sent. \(owner) can accept or decline.", tone: .success, reduceMotion: reduceMotion)
+            toasts.show(asks ? "Request sent to \(owner)" : "Swap request sent to \(owner)", tone: .success, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
@@ -347,7 +345,7 @@ struct ChooseTurnView: View {
         guard let service, let jamiya, let request = myPendingRequest(in: jamiya) else { return }
         do {
             try await service.cancel(request, in: jamiyaId)
-            toasts.show(request.asksForTurn ? "Request cancelled." : "Swap request cancelled. Both turns stay the same.", tone: .info, reduceMotion: reduceMotion)
+            toasts.show(request.asksForTurn ? "Request cancelled" : "Swap request cancelled", tone: .info, reduceMotion: reduceMotion)
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }

@@ -312,8 +312,8 @@ struct WaitingRoomView: View {
         if jamiya.needsNewStartDate {
             VStack(alignment: .leading, spacing: Space.s8) {
                 NoticeCard(icon: .calendar,
-                           title: isHost ? "Pick a new start date" : "Waiting for \(hostName) to pick a new start date",
-                           message: "Everyone's in, but the start date has passed.",
+                           title: isHost ? "Everyone's in, but the start date has passed" : "Waiting for \(hostName) to pick a new start date",
+                           message: isHost ? nil : "Everyone's in, but the start date has passed.",
                            tone: .warning)
                 if isHost { newDateButton }
             }
@@ -327,7 +327,7 @@ struct WaitingRoomView: View {
             VStack(alignment: .leading, spacing: Space.s8) {
                 NoticeCard(icon: .alert,
                            title: "The start date has passed",
-                           message: "\(notStarted) \(isHost ? "Pick a new start date." : "\(hostName) will pick a new date.")",
+                           message: isHost ? notStarted : "\(notStarted) \(hostName) will pick a new date.",
                            tone: .warning)
                 if isHost { newDateButton }
             }

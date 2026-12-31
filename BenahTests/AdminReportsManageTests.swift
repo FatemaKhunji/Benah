@@ -285,6 +285,60 @@ final class AdminReportsManageTests: XCTestCase {
                        "The banner never shows what was decided")
     }
 
+    func testWhatAnAdminDoesToAGroupShowsABannerInEveryFeature() {
+        for module in Module.allCases {
+            let note = AppNotification(id: "n", kind: .general, module: module, title: "Family was closed",
+                                       body: "A Benah administrator closed it. Reason: spam", groupId: "g",
+                                       referenceId: AdminService.adminActionReference)
+            let text = DeviceNotificationContent.make(for: note)
+            XCTAssertEqual(text?.title, "\(module.displayName) update")
+            XCTAssertEqual(text?.body, "Family was closed", "never the reason")
+        }
+    }
+
+    // MARK: Banners on the administrator's phone
+
+    func testNewReportsAppealsAndQuestionsAreAnnouncedOnce() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        var taken = report("t"); taken.handlerId = "fatima"
+        let items = AdminAlert.newItems([report("r"), appeal, question("q"), taken, report("old", hoursAgo: 1)], me: "sarah")
+        XCTAssertFalse(items.contains { $0.reportId == "t" }, "someone is already on it")
+        let now = items.first { $0.reportId == "r" }?.date ?? base
+        let fresh = AdminAlert.toAnnounce(items, seen: [], now: now)
+        XCTAssertEqual(Set(fresh.map(\.kind)), [.newReport, .newAppeal, .newQuestion])
+        XCTAssertFalse(fresh.contains { $0.reportId == "old" }, "old ones stay in Needs you")
+        XCTAssertTrue(AdminAlert.toAnnounce(items, seen: Set(fresh.map(AdminAlert.key)), now: now).isEmpty)
+        let ask = AdminAlert.alerts(for: fresh).first { $0.link.kind == .newQuestion }
+        XCTAssertEqual(ask?.title, "New question")
+        XCTAssertFalse(ask?.body.contains("turns") ?? true, "never what the member wrote")
+    }
+
+    func testSeveralReportsAtOnceAreOneBanner() {
+        let one = AdminAlert.alerts(for: AdminAlert.newItems([report("r1")], me: "sarah"))
+        XCTAssertEqual(one.map(\.link), [AdminLink(kind: .newReport, reportId: "r1")])
+        let two = AdminAlert.alerts(for: AdminAlert.newItems([report("r1"), report("r2")], me: "sarah"))
+        XCTAssertEqual(two.count, 1)
+        XCTAssertTrue(two[0].body.hasSuffix(", and 1 more"))
+        XCTAssertNil(two[0].link.reportId, "opens the list, not only one of them")
+    }
+
+    func testABannerIsNotRepeatedWhenItsTextChanges() {
+        let before = AdminNotice(kind: .pauseEnded, date: base, title: "Jam'iya is working again", detail: "no new reports since")
+        let after = AdminNotice(kind: .pauseEnded, date: base, title: "Jam'iya is working again", detail: "1 new report since")
+        XCTAssertNotEqual(before.id, after.id)
+        XCTAssertEqual(AdminAlert.key(before), AdminAlert.key(after))
+    }
+
+    @MainActor
+    func testTappingAnAdminBannerRemembersItsReport() {
+        let router = NotificationRouter.shared
+        router.pendingJamiyaId = nil
+        router.open(userInfo: ["adminKind": "newReport", "reportId": "r1", "groupId": "", "module": ""])
+        XCTAssertEqual(router.pendingAdmin, AdminLink(kind: .newReport, reportId: "r1"))
+        XCTAssertNil(router.pendingJamiyaId)
+        router.pendingAdmin = nil
+    }
+
     // MARK: Group under review
 
     func testReviewMessageSaysWhyYouCantJoin() {

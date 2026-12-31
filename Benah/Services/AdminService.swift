@@ -165,11 +165,11 @@ final class AdminService {
         try? await notifications.send(to: [userId], kind: .general, module: group.module,
                                       title: "You were removed from \(group.name)",
                                       body: "A Benah administrator removed you from this \(group.module.displayName).\(why)",
-                                      groupId: group.id, from: admin.id)
+                                      groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
         try? await notifications.send(to: [group.hostId], kind: .general, module: group.module,
                                       title: "\(name) was removed from \(group.name)",
                                       body: "A Benah administrator removed them.\(why)",
-                                      groupId: group.id, from: admin.id)
+                                      groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
         await log(.removeMember, target: .init(group.module), id: group.id, name: group.name,
                   personId: userId, personName: name, note: cleanNote)
     }
@@ -192,7 +192,7 @@ final class AdminService {
                                       body: (cancelled.map { "A Benah administrator cancelled this Lammah planned for \($0.formatted(.dateTime.day().month(.abbreviated))). It stays in your history." }
                                              ?? "A Benah administrator closed this \(group.module.displayName). It stays in your history.")
                                         + (cleanNote.map { " Reason: \($0)" } ?? ""),
-                                      groupId: group.id, from: admin.id)
+                                      groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
         await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
     }
 
@@ -205,7 +205,7 @@ final class AdminService {
                                       title: "\(group.name) was removed",
                                       body: "A Benah administrator deleted this \(group.module.displayName)."
                                         + (cleanNote.map { " Reason: \($0)" } ?? ""),
-                                      from: admin.id)
+                                      referenceId: Self.adminActionReference, from: admin.id)
         switch group.source {
         case .jamiya(let j):
             try await store.delete(at: "\(FirestorePath.jamiyas)/\(j.id)")
@@ -748,6 +748,10 @@ final class AdminService {
     /// decision): tapping it in Notifications shows the whole message instead of the group.
     nonisolated static let adminMessageReference = "adminMessage"
 
+    /// Marks what an administrator did to a group (closed, deleted, removed a member, asked the
+    /// host to check it), so the member's phone shows a banner. Tapping it opens the group.
+    nonisolated static let adminActionReference = "adminAction"
+
     /// Also the ones sent before adminMessageReference existed (found by their title).
     nonisolated static func isBenahTeamMessage(_ n: AppNotification) -> Bool {
         n.referenceId == adminMessageReference
@@ -790,7 +794,7 @@ final class AdminService {
         try await notifications.send(to: [host], kind: .general, module: report.module,
                                      title: report.reason == ReportReason.wrongAmount ? "Please check the amounts" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
-                                     groupId: report.groupId, from: admin.id)
+                                     groupId: report.groupId, referenceId: Self.adminActionReference, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
             saved.hostRemindedAt = now
         }

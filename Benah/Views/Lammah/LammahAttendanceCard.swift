@@ -17,6 +17,7 @@ struct LammahAttendanceCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var showReminder = false
+    @State private var isMovingOn = false
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -26,14 +27,23 @@ struct LammahAttendanceCard: View {
         let members = lammah.memberIds
         let answered = members.filter { lammah.attendance?[$0] != nil }.count
         VStack(alignment: .leading, spacing: Space.s12) {
-            HStack {
-                Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                // Plain text, not a grey badge.
-                Text("\(answered) of \(members.count) answered")
-                    .benahFont(.captionStrong)
-                    .foregroundStyle(answered == members.count ? Color.benah.success : Color.benah.textSecondary)
+            HStack(spacing: Space.s12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Who's coming").benahFont(.title3).foregroundStyle(Color.benah.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    // Plain text, not a grey badge.
+                    Text("\(answered) of \(members.count) answered")
+                        .benahFont(.captionStrong)
+                        .foregroundStyle(answered == members.count ? Color.benah.success : Color.benah.textSecondary)
+                }
+                Spacer(minLength: 0)
+                if !waitingOthers.isEmpty {
+                    LammahMoveOnButton(waiting: waitingOthers, action: "answered about children",
+                                       outcome: "They'll count as bringing none unless they answer later. "
+                                           + (lammah.hasCosts ? "Everything will be confirmed and everyone will see their share of the costs."
+                                                              : "Everything will be confirmed and everyone will be told."),
+                                       isBusy: isMovingOn) { await moveOn() }
+                }
             }
             HStack(spacing: 0) {
                 stat("\(lammah.attendingIds.count)", "Adults")
@@ -65,6 +75,19 @@ struct LammahAttendanceCard: View {
         } catch {
             toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
             return false
+        }
+    }
+
+    /// Confirms everything with the answers that are in.
+    private func moveOn() async {
+        guard let me = session.currentUser else { return }
+        isMovingOn = true
+        defer { isMovingOn = false }
+        do {
+            try await LammahService(store: session.store, me: me).confirmEverything(lammah.id, withoutWaiting: true)
+            toasts.show("Everything is confirmed. Everyone has been told.", tone: .success, reduceMotion: reduceMotion)
+        } catch {
+            toasts.show(error.localizedDescription, tone: .danger, reduceMotion: reduceMotion)
         }
     }
 

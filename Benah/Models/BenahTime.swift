@@ -34,6 +34,13 @@ enum BenahTime {
         calendar.dateComponents([.day], from: startOfDay(from), to: startOfDay(to)).day ?? 0
     }
 
+    /// The seven days, Sunday first, of the week that contains `date`.
+    static func week(containing date: Date) -> [Date] {
+        let day = startOfDay(date)
+        let sinceSunday = calendar.component(.weekday, from: day) - 1 // Sunday = 1
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - sinceSunday, to: day) }
+    }
+
     /// Moves a picked date (shown in any zone) to 00:00 Bahrain on the same calendar day
     /// the person saw. Used for the date picker, which shows days in Bahrain time.
     static func sameDayInBahrain(_ date: Date) -> Date { startOfDay(date) }

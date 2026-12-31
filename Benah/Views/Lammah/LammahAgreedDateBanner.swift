@@ -19,7 +19,8 @@ struct LammahAgreedDateBanner: View {
 
     private var message: String {
         guard lammah.dateAgreedWithoutVote else { return "This is the day of the Lammah." }
-        return lammah.unavailable.isEmpty
+        let free = lammah.confirmedDate.map(lammah.availableMembers(on:)) ?? []
+        return Set(lammah.memberIds).isSubset(of: free)
             ? "Everyone agreed on this date, so no vote is needed."
             : "Everyone who shared days is free, so no vote is needed."
     }

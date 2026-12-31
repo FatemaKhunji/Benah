@@ -287,10 +287,24 @@ struct LammahVenueView: View {
         let voterCount = lammah.askedToVoteIds.count
         let done = voterCount - lammah.waitingForVenueVote.count
         let waitingOthers = lammah.waitingForVenueVote.filter { $0 != myId }
+        let awaited = waitingOthers + lammah.awaitedInvitedIds
+        // The host hasn't voted yet, so can't move on.
+        let iStillVote = myId.map(lammah.waitingForVenueVote.contains) ?? false
         return VStack(alignment: .leading, spacing: Space.s12) {
-            Text("\(done) of \(voterCount) voted")
-                .benahFont(.title3)
-                .foregroundStyle(Color.benah.textPrimary)
+            HStack(spacing: Space.s12) {
+                Text("\(done) of \(voterCount) voted")
+                    .benahFont(.title3)
+                    .foregroundStyle(Color.benah.textPrimary)
+                Spacer(minLength: 0)
+                if !awaited.isEmpty {
+                    LammahMoveOnButton(waiting: awaited, action: "voted",
+                                       outcome: "The vote will close with the votes you have. If there's a tie, you choose.",
+                                       blockedBy: iStillVote ? "Add your vote first" : nil,
+                                       isBusy: isWorking) {
+                        await run { try await $0.moveOnWithoutWaiting(lammah.id, from: .venueVote) }
+                    }
+                }
+            }
             ProgressView(value: Double(done), total: Double(max(voterCount, 1)))
                 .tint(Color.benah.lammahSolid)
                 .accessibilityHidden(true)
@@ -308,13 +322,6 @@ struct LammahVenueView: View {
             if !waitingOthers.isEmpty {
                 Button("Send a reminder") { showReminder = true }
                     .buttonStyle(.benah(.secondary))
-            }
-            if !lammah.awaitedInvitedIds.isEmpty {
-                Button("Decide without those who haven't joined") {
-                    Task { await run { try await $0.goAheadWithoutInvited(lammah.id) } }
-                }
-                .buttonStyle(.benah(.secondary))
-                .disabled(isWorking)
             }
         }
         .benahCard()

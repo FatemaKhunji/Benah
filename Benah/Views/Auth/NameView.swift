@@ -94,18 +94,13 @@ struct NameView: View {
                 .buttonStyle(.benah(.secondary))
                 .disabled(model.isSendingCode)
             }
-            // Members know from the start how Benah keeps groups safe (tutor feedback).
-            Text("By creating an account, you agree to Benah's terms.")
-                .benahFont(.caption)
-                .foregroundStyle(Color.benah.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+            // Members see the terms (with the tick box) when they tap Create account.
+            Button(action: startCreate) {
+                if model.isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Create account") }
+            }
             .sheet(isPresented: $showTerms) {
                 // Continue (after the tick box) creates the account; closing the sheet keeps the form as it is.
                 TermsAgreementSheet(onContinue: createAccount)
-            }
-            Button(action: startCreate) {
-                if model.isSaving { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Create account") }
             }
             .buttonStyle(.benah(.primary))
             .disabled(model.isSaving)

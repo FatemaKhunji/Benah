@@ -4,8 +4,7 @@
 //
 //   Who you are     · name, email, Administrator / Super admin
 //   Your actions    · administrators: the latest things they did, then their whole action log
-//   Admins          · the super admin instead: each admin and how much they did lately (→ their
-//                     page, with their actions and Deactivate). The log of everyone is in Manage.
+//                     Not for the super admin: admins are in Accounts, everyone's log in Manage.
 //   Sign-in & lock  · App lock, Benah PIN, Change password, right here
 //   Sign out
 //
@@ -15,7 +14,7 @@
 // 📘 Learning note: who can read which lines
 // The security rules let an administrator read only the lines with their own id, so the
 // query must ask for exactly those (whereField "adminId"). Asking for everything would be
-// refused, even if the app hid the other lines. The super admin may ask for everything.
+// refused, even if the app hid the other lines.
 
 import SwiftUI
 
@@ -27,8 +26,6 @@ struct AdminProfileView: View {
     @State private var showPreferences = false
     /// An administrator's own actions, newest first (nil until they're here).
     @State private var myActions: [AdminAction]?
-    /// The super admin's list of admins (nil until it's here).
-    @State private var team: [AdminTeamMember]?
     @State private var loadFailed = false
     // App lock and the PIN
     @State private var hasPIN = false
@@ -60,7 +57,7 @@ struct AdminProfileView: View {
                 .adminListHeaderRow()
             }
             whoIAm
-            if isSuperAdmin { adminsSection } else { myActionsSection }
+            if !isSuperAdmin { myActionsSection }
             securitySection
             Section {
                 Button { confirmSignOut = true } label: {
@@ -177,69 +174,16 @@ struct AdminProfileView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Admins (the super admin)
-
-    private var adminsSection: some View {
-        Section {
-            if let team {
-                ForEach(team) { member in
-                    NavigationLink { AdminPersonView(user: member.user) } label: { teamRow(member) }
-                }
-            } else if loadFailed {
-                Text("Couldn't load the admins. Pull down to try again.")
-                    .benahFont(.bodyM)
-                    .foregroundStyle(Color.benah.textSecondary)
-            } else {
-                AdminSkeletonRows(count: 4, style: .person)
-            }
-        } header: {
-            Text("Admins")
-        } footer: {
-            Text("Tap an admin to see what they did, or to deactivate them. Everyone's actions together are in Manage, under Action log.")
-        }
-    }
-
-    private func teamRow(_ member: AdminTeamMember) -> some View {
-        HStack(spacing: Space.s12) {
-            AvatarView(initials: member.user.initials)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(member.user.fullName)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .lineLimit(1)
-                Text(member.summary)
-                    .benahFont(.caption)
-                    .foregroundStyle(Color.benah.textSecondary)
-            }
-            Spacer(minLength: Space.s8)
-            if member.isMe {
-                StatusBadge("You", tone: .brand)
-            } else if member.isDeactivated {
-                StatusBadge("Deactivated", tone: .neutral)
-            }
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-    }
-
     private func load() async {
-        guard let me = session.currentUser?.id else { return }
-        let store = session.store
+        // The super admin's page has no actions on it.
+        guard !isSuperAdmin, let me = session.currentUser?.id else { return }
         do {
-            if isSuperAdmin {
-                async let users = store.list(AppUser.self, in: FirestorePath.users, whereField: "role", equals: "admin")
-                async let log = store.list(AdminAction.self, in: FirestorePath.adminLog)
-                // Only for the Deactivated badge, so the list still shows without it.
-                async let records = try? store.list(StaffRecord.self, in: FirestorePath.admins)
-                let staff = await records ?? []
-                let loaded = AdminTeamMember.team(users: try await users, log: try await log, staff: staff, me: me)
-                if !Task.isCancelled { team = loaded }
-            } else {
-                let mine = try await store.list(AdminAction.self, in: FirestorePath.adminLog,
-                                                whereField: "adminId", equals: me)
-                if !Task.isCancelled { myActions = mine.sorted { $0.createdAt > $1.createdAt } }
+            let mine = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
+                                                    whereField: "adminId", equals: me)
+            if !Task.isCancelled {
+                myActions = mine.sorted { $0.createdAt > $1.createdAt }
+                loadFailed = false
             }
-            if !Task.isCancelled { loadFailed = false }
         } catch {
             // What was already on screen stays; the message shows only when there's nothing.
             if !Task.isCancelled { loadFailed = true }
@@ -322,48 +266,5 @@ struct AdminProfileView: View {
         if !on && hasPIN { pinSheet = .turnOff; return }
         let ok = await BiometricService.unlock(reason: on ? "Turn on App lock." : "Turn off App lock.")
         if ok { await session.setAppLock(on) }
-    }
-}
-
-// MARK: - One admin, as the super admin sees them
-
-struct AdminTeamMember: Identifiable, Hashable {
-    let user: AppUser
-    let isMe: Bool
-    let isDeactivated: Bool
-    /// How many actions in the last 7 days.
-    let recentCount: Int
-    let lastAction: Date?
-
-    var id: String { user.id }
-
-    var summary: String {
-        guard let lastAction else { return "No actions yet" }
-        let last = "last on \(lastAction.formatted(.dateTime.day().month(.abbreviated)))"
-        guard recentCount > 0 else { return "None in the last 7 days · \(last)" }
-        return "\(recentCount) in the last 7 days · \(last)"
-    }
-
-    /// Whoever did something last comes first, deactivated admins at the end, by name when equal.
-    static func team(users: [AppUser], log: [AdminAction], staff: [StaffRecord], me: String,
-                     now: Date = .now) -> [AdminTeamMember] {
-        let byAdmin = Dictionary(grouping: log, by: \.adminId)
-        let off = Set(staff.filter { !$0.isActive }.compactMap(\.id))
-        let weekAgo = now.addingTimeInterval(-7 * 24 * 3600)
-        return users
-            .filter { $0.role == .admin }
-            .map { user in
-                let theirs = byAdmin[user.id] ?? []
-                return AdminTeamMember(user: user, isMe: user.id == me, isDeactivated: off.contains(user.id),
-                                       recentCount: theirs.filter { $0.createdAt > weekAgo }.count,
-                                       lastAction: theirs.map(\.createdAt).max())
-            }
-            .sorted { a, b in
-                if a.isDeactivated != b.isDeactivated { return b.isDeactivated }
-                if a.lastAction != b.lastAction {
-                    return (a.lastAction ?? .distantPast) > (b.lastAction ?? .distantPast)
-                }
-                return a.user.fullName.localizedCaseInsensitiveCompare(b.user.fullName) == .orderedAscending
-            }
     }
 }

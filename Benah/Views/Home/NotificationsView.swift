@@ -29,6 +29,7 @@ struct NotificationsView: View {
     @State private var openJamiyaId: String?
     @State private var openQattahId: String?
     @State private var openLammahId: String?
+    @State private var showQuestions = false
     /// Why a tapped Lammah notification has nothing left to do.
     @State private var lammahNotice: LammahNotice?
 
@@ -96,6 +97,7 @@ struct NotificationsView: View {
         .navigationDestination(item: $openJamiyaId) { id in JamiyaDetailView(jamiyaId: id) }
         .navigationDestination(item: $openQattahId) { id in QattahDetailView(qattahId: id, title: "Qattah") }
         .navigationDestination(item: $openLammahId) { id in LammahDetailView(lammahId: id) }
+        .navigationDestination(isPresented: $showQuestions) { MyQuestionsView() }
         .alert(lammahNotice?.title ?? "",
                isPresented: Binding(get: { lammahNotice != nil }, set: { if !$0 { lammahNotice = nil } }),
                presenting: lammahNotice) { notice in
@@ -243,7 +245,7 @@ struct NotificationsView: View {
     /// shows Accept / Decline on its page. Anything else opens its module's tab.
     private func open(_ notification: AppNotification) {
         if notification.referenceId == "question" || notification.title == "Benah Team replied" {
-            NotificationRouter.shared.pendingQuestions = true
+            showQuestions = true
             return
         }
         if notification.kind == .accountLimited || notification.kind == .accountRestored {

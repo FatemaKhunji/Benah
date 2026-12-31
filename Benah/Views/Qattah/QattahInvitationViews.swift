@@ -67,7 +67,7 @@ struct QattahInvitationCard: View {
                                      return
                                  }
                                  // The rules are accepted once per account.
-                                 if session.hasAcceptedTerms(for: .qattah) { send(accept: true) } else { showAgreement = true }
+                                 if !session.needsTerms(for: .qattah) { send(accept: true) } else { showAgreement = true }
                              })
             .sheet(isPresented: $showAgreement) {
                 GroupTermsSheet(module: .qattah, purpose: .join) { send(accept: true) }
@@ -110,7 +110,7 @@ struct QattahInvitationView: View {
                                onAccept: {
                                    if let paused = FeatureFlags.shared.pausedMessage(.qattah, .join) {
                                        toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
-                                   } else if session.hasAcceptedTerms(for: .qattah) {
+                                   } else if !session.needsTerms(for: .qattah) {
                                        send(accept: true)
                                    } else {
                                        showAgreement = true

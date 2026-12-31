@@ -168,7 +168,7 @@ struct LammahService {
                 .send(to: others, kind: .general, module: .lammah,
                       title: "\(me.fullName) cancelled \(lammah.title)",
                       body: "This Lammah was cancelled. Contact \(me.firstName) for details.",
-                      groupId: lammah.id, from: me.id)
+                      groupId: lammah.id, referenceId: DeviceNotificationContent.lammahCancelled, from: me.id)
         }
         try await store.delete(at: path(lammahId))
         try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(lammah.joinCode)))

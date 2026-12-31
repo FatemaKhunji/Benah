@@ -588,11 +588,16 @@ private struct QattahDetailContent: View {
         } else {
             // Items already confirmed (a payment the host didn't receive): straight to recording the payment.
             let nothingNew = !viewModel.hasNewChoice && !(qattah.picks[viewModel.uid] ?? [:]).isEmpty
+            // Says why the button is off.
+            if let problem = viewModel.payAgainProblem {
+                QattahFieldError(text: problem)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button(nothingNew ? "Record payment" : "Confirm your items") {
                 if nothingNew { paying = .choice } else { confirmingItems = true }
             }
             .buttonStyle(.benah(.primary))
-            .disabled(!(cost.due > .zero) || viewModel.myWaitingPayment != nil)
+            .disabled(!(cost.due > .zero) || viewModel.payAgainProblem != nil)
         }
     }
 

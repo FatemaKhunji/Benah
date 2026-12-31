@@ -131,19 +131,32 @@ extension LammahService {
         if let before = try? await store.get(Lammah.self, at: path(lammahId)), before.hostId != myId {
             let invited = before.invitedIds.contains(myId)
             guard invited || !before.isCancelled else { throw LammahError.wrongStage }
-            await notify([before.hostId], kind: .invitationDeclined,
-                         title: invited ? "\(me.fullName) can't join \(before.title)" : "\(me.fullName) left \(before.title)",
-                         body: invited ? "They declined the invitation." : "They left the Lammah.", lammah: before)
+            if before.closesWhenSomeoneLeaves {
+                await notifyClosedAlone(before.hostId, lammah: before)
+            } else {
+                await notify([before.hostId], kind: .invitationDeclined,
+                             title: invited ? "\(me.fullName) can't join \(before.title)" : "\(me.fullName) left \(before.title)",
+                             body: invited ? "They declined the invitation." : "They left the Lammah.", lammah: before)
+            }
         }
         await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             guard lammah.hostId != myId else { throw LammahError.invalid("Choose who hosts before you leave") }
             lammah.removePerson(myId)
+            // One person left: it closes on the host's app, so nothing is decided.
+            guard lammah.participantIds.count > 1 else { return }
             // The dates or a vote may only have been waiting for me.
             lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
         }
+    }
+
+    /// Tells the last person left that the Lammah closed. Their app then closes it (LammahAutoClose).
+    private func notifyClosedAlone(_ userId: String, lammah: Lammah) async {
+        await notify([userId], kind: .general, title: "\(lammah.title) was closed",
+                     body: "\(me.fullName) isn't in it any more, so you were the only one left.", lammah: lammah,
+                     reference: DeviceNotificationContent.lammahClosed)
     }
 
     /// Host: hands the Lammah to another member and leaves. `newHostId` nil = pick one at
@@ -169,12 +182,17 @@ extension LammahService {
                             groupId: lammah.id, hostId: newHost)
         try? await store.set(code, at: FirestorePath.joinCode(code.id))
         // Sent while I'm still in it (the rules only allow notifications in a group).
-        await notify([newHost], kind: .general, title: "You're now the host of \(lammah.title)",
-                     body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah,
-                     reference: DeviceNotificationContent.newLammahHost)
+        if lammah.closesWhenSomeoneLeaves {
+            await notifyClosedAlone(newHost, lammah: lammah)
+        } else {
+            await notify([newHost], kind: .general, title: "You're now the host of \(lammah.title)",
+                         body: "\(me.fullName) left and the Lammah is yours to organise.", lammah: lammah,
+                         reference: DeviceNotificationContent.newLammahHost)
+        }
         await notifyIfLeavingAgreesADate(myId, path(lammahId))
         _ = try await change(lammahId) { lammah in
             lammah.removePerson(myId)
+            guard lammah.participantIds.count > 1 else { return }
             lammah.applyDatePlan()
             lammah.settleDateVote()
             lammah.settleVenueVote()
@@ -194,6 +212,11 @@ extension LammahService {
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             lammah.removePerson(userId)
+            // Only the host is left: it closes.
+            if lammah.shouldCloseAlone(for: myId) {
+                lammah.stage = .completed
+                return
+            }
             // The dates or a vote may only have been waiting for them.
             lammah.applyDatePlan()
             lammah.settleDateVote()
@@ -303,7 +326,8 @@ extension LammahService {
     /// still in the Lammah can send its notifications.
     private func notifyIfLeavingAgreesADate(_ userId: String, _ path: String) async {
         guard let before = try? await store.get(Lammah.self, at: path),
-              before.stage == .collectingAvailability || before.stage == .dateVote else { return }
+              before.stage == .collectingAvailability || before.stage == .dateVote,
+              !before.closesWhenSomeoneLeaves else { return }
         var after = before
         after.removePerson(userId)
         after.applyDatePlan()
@@ -320,55 +344,47 @@ extension LammahService {
                      body: "Everyone \(suitsAll ? "" : "who shared days ")is free that day, so it's selected.\(next)", lammah: lammah)
     }
 
-    // MARK: - Remind people who haven't shared their days
+    // MARK: - Reminders
 
-    /// Host: nudges the members who haven't shared their days yet. Returns how many people were reminded.
-    @discardableResult
-    func remindAvailability(_ lammahId: String) async throws -> Int {
+    /// Host: reminds these people of what this step still needs from them (their days, a vote, the
+    /// children question). Whoever has answered meanwhile is left out, and each person gets one an
+    /// hour at most for the same step.
+    func remind(_ userIds: [String], in lammahId: String) async throws -> JamiyaService.RemindResult {
+        var result = JamiyaService.RemindResult()
+        guard Connectivity.shared.isOnline else { return result }
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
-        guard lammah.stage == .collectingAvailability else { throw LammahError.wrongStage }
-        let waiting = lammah.waitingForAvailabilityIncludingInvited.filter { !lammah.invitedIds.contains($0) }
-        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone who joined has shared their days") }
-        await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your days",
-                     body: "Pick the days you're free for \(lammah.title).", lammah: lammah, reminder: .availability)
-        return waiting.count
-    }
+        guard let topic = lammah.reminderTopic, let key = lammah.reminderKey else { throw LammahError.wrongStage }
+        let waiting = lammah.remindableIds.filter(userIds.contains)
+        guard !waiting.isEmpty else { throw LammahError.invalid("They've already answered") }
 
-    /// Host: nudges the members who haven't answered about children. Returns how many.
-    @discardableResult
-    func remindAttendance(_ lammahId: String) async throws -> Int {
-        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
-        guard lammah.hostId == me.id else { throw LammahError.notHost }
-        guard lammah.stage == .confirmed, !lammah.isFinalised, !lammah.isOver else { throw LammahError.wrongStage }
-        let waiting = lammah.waitingForAttendance.filter { $0 != me.id }
-        guard !waiting.isEmpty else { throw LammahError.invalid("Everyone has already answered") }
-        await notify(waiting, kind: .reminder, title: "\(me.firstName) is waiting for your answer",
-                     body: "Are any children coming with you to \(lammah.title)?", lammah: lammah, reminder: .attendance)
-        return waiting.count
-    }
-
-    /// Host: nudges the members who haven't voted yet (date or place vote). Returns how many.
-    @discardableResult
-    func remindToVote(_ lammahId: String) async throws -> Int {
-        guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
-        guard lammah.hostId == me.id else { throw LammahError.notHost }
-        let waiting: [String]
-        let what: String
-        let topic: LammahReminderTopic
-        switch lammah.stage {
-        case .dateVote: waiting = lammah.waitingForDateVote; what = "a date"; topic = .dateVote
-        case .venueVote where lammah.isVenueVoteOpen:
-            waiting = lammah.waitingForVenueVote; what = "a place"; topic = .venueVote
-        default: throw LammahError.wrongStage
+        let title: String, body: String
+        switch topic {
+        case .availability:
+            title = "\(me.firstName) is waiting for your days"
+            body = "Pick the days you're free for \(lammah.title)."
+        case .dateVote, .venueVote, .revote:
+            title = "\(me.firstName) is waiting for your vote"
+            body = "Vote on \(lammah.stage == .dateVote ? "a date" : "a place") for \(lammah.title)."
+        case .attendance:
+            title = "\(me.firstName) is waiting for your answer"
+            body = "Are any children coming with you to \(lammah.title)?"
         }
-        // Those asked to choose again get a reminder that says so.
-        let asked = lammah.pendingRevoteIds.isEmpty ? topic : .revote
-        let others = waiting.filter { $0 != me.id }
-        guard !others.isEmpty else { throw LammahError.invalid("Everyone has already voted") }
-        await notify(others, kind: .reminder, title: "\(me.firstName) is waiting for your vote",
-                     body: "Vote on \(what) for \(lammah.title).", lammah: lammah, reminder: asked)
-        return others.count
+        // Marked first, so a second fast tap finds nobody left.
+        let limit = JamiyaRemindLimit.shared
+        let allowed = limit.claim(waiting, in: key, by: me.id)
+        result.tooSoon = allowed.count < waiting.count
+        for id in allowed {
+            do {
+                try await NotificationService(store: store)
+                    .send(to: [id], kind: .reminder, module: .lammah, title: title, body: body,
+                          groupId: lammah.id, referenceId: topic.rawValue, from: me.id)
+                result.reminded.append(id)
+            } catch {
+                limit.release(id, in: key, by: me.id)
+            }
+        }
+        return result
     }
 
     /// Host: goes on without the people the dates don't work for. The one day left is confirmed,
@@ -997,7 +1013,7 @@ extension LammahService {
             lammah.finalisedAt = .now
         }
         await notify(lammah.memberIds, kind: .planConfirmed, title: "\(lammah.title) is fully confirmed",
-                     body: lammah.hasCosts ? "Everything is set. Open it to see your share."
+                     body: lammah.hasCosts ? "Everything is set. Open it to see the costs."
                                            : "Everything is set. See you there.",
                      lammah: lammah)
     }

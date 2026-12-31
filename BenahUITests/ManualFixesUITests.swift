@@ -192,13 +192,8 @@ final class ManualFixesUITests: XCTestCase {
 
         // Still creates; the join code is how people are invited.
         button("Create Jam'iya").tap()
-        // Terms: one card per point, "Got it, next" until the last one.
-        let next = button("Got it, next")
-        XCTAssertTrue(next.waitForExistence(timeout: 10))
-        while next.exists { next.tap() }
-        let agree = button("Agree and create")
-        XCTAssertTrue(agree.waitForExistence(timeout: 10))
-        agree.tap()
+        // The demo person already has Jam'iyas, so the rules aren't shown again.
+        XCTAssertFalse(button("Got it, next").waitForExistence(timeout: 3), "rules only the first time")
         XCTAssertTrue(label(containing: "Share the join code").waitForExistence(timeout: 15)
                       || label(containing: "J-").waitForExistence(timeout: 5), "created with a join code")
         shot("Created without contacts")
@@ -290,13 +285,8 @@ final class ManualFixesUITests: XCTestCase {
         XCTAssertTrue(label(containing: "Hosted by Huda Ali").exists)
         shot("Invitations sheet")
         button("Accept").tap()
-        // Terms: one card per point, "Got it, next" until the last one.
-        let next = button("Got it, next")
-        XCTAssertTrue(next.waitForExistence(timeout: 10))
-        while next.exists { next.tap() }
-        let agree = button("Agree and join")
-        XCTAssertTrue(agree.waitForExistence(timeout: 10))
-        agree.tap()
+        // The demo person already has Jam'iyas, so the rules aren't shown again.
+        XCTAssertFalse(button("Got it, next").waitForExistence(timeout: 3), "rules only the first time")
         sleep(2)
 
         app.swipeDown(velocity: .fast) // close the sheet

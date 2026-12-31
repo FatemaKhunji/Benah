@@ -802,7 +802,7 @@ extension Lammah {
         return top.day
     }
 
-    /// The confirmed day and time: "Fri 11 Dec · Night".
+    /// The confirmed day and time: "Fri 11 Dec · Maghrib + Isha".
     var confirmedWhenText: String? {
         guard let confirmedDate else { return nil }
         guard let parts = confirmedParts, parts.isTimeSet else { return confirmedDate.lammahShortDay }
@@ -884,8 +884,20 @@ extension Lammah {
         return stage == .confirmed || stage == .completed
     }
 
-    /// An admin closed it before it happened, so it isn't upcoming any more.
+    /// Everyone else left, so it closed by itself (see LammahAutoClose).
+    var isClosedAlone: Bool { closedByAdminAt == nil && stage == .completed && participantIds.count == 1 }
+
+    /// I'm the host and the only one left, and it hasn't happened or closed yet.
+    func shouldCloseAlone(for userId: String) -> Bool {
+        hostId == userId && participantIds == [userId] && stage != .completed && !isOver
+    }
+
+    /// Only two people are in it and it's still going: when either leaves, it closes.
+    var closesWhenSomeoneLeaves: Bool { participantIds.count == 2 && stage != .completed && !isOver }
+
+    /// An admin closed it before it happened, or everyone else left: it isn't upcoming any more.
     var isCancelled: Bool {
+        if isClosedAlone { return true }
         guard let closedByAdminAt else { return false }
         return !hasEnded(at: closedByAdminAt)
     }

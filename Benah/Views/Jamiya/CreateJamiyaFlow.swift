@@ -533,7 +533,7 @@ struct CreateJamiyaFlow: View {
                 toasts.show("You picked more people than there are places", tone: .danger, reduceMotion: reduceMotion)
             } else {
                 // The rules are accepted once per account.
-                if session.hasAcceptedTerms(for: .jamiya) { await save() } else { showAgreement = true }
+                if !session.needsTerms(for: .jamiya) { await save() } else { showAgreement = true }
             }
         } else {
             withAnimation { step = min(step + 1, lastStep) }

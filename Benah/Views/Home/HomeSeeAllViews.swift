@@ -26,18 +26,26 @@ enum ActivityFilter: String, FilterChoice {
 
 /// Every group: what needs me, the other running ones, then the finished ones.
 struct AllActivitiesView: View {
-    let needsYou: [HomeActivity]
-    let inProgress: [HomeActivity]
-    let completed: [HomeActivity]
-    let onOpen: (HomeActivity) -> Void
+    let viewModel: HomeViewModel
+    /// An invitation is answered in the envelope sheet on Home.
+    let onInvitation: () -> Void
     @State private var filter = ActivityFilter.all
+    /// Opened on top of this page, so Back comes back to it with the same filter.
+    @State private var openLink: GroupLink?
 
     var body: some View {
-        let parts = [(ActivityFilter.needsYou, needsYou), (.inProgress, inProgress), (.completed, completed)]
+        let parts = [(ActivityFilter.needsYou, viewModel.needsYou), (.inProgress, viewModel.activities),
+                     (.completed, viewModel.completed)]
             .map { part, rows in SeeAllSection(title: part.rawValue, rows: filter.shows(part) ? rows : []) }
         SeeAllPage(title: "Activity", sections: parts, filter: $filter, emptyText: filter.emptyText) { activity in
-            ActivityRow(activity: activity) { onOpen(activity) }
+            ActivityRow(activity: activity) {
+                if activity.isInvitation { onInvitation() }
+                else { openLink = GroupLink(module: activity.module, id: activity.groupId) }
+            }
         }
+        .opensGroup($openLink, known: viewModel.jamiyas ?? [])
+        // Home stops listening while this page covers it.
+        .task { await viewModel.start() }
     }
 }
 

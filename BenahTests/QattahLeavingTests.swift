@@ -115,6 +115,9 @@ final class QattahLeavingTests: XCTestCase {
         q.setHidesAmount(false, for: "sara")
         XCTAssertTrue(q.showsAmount(of: "sara", to: "host"))
         XCTAssertTrue(split().showsAmount(of: "sara", to: "ali"), "a split shows every share")
+        q.setHidesAmount(true, for: "host")
+        XCTAssertFalse(q.showsAmount(of: "host", to: "sara"))
+        XCTAssertTrue(q.showsAmount(of: "host", to: "host"), "the host's own, always")
     }
 
     func testLeavingDoesntRevealAHiddenAmount() throws {

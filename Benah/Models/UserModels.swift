@@ -51,6 +51,11 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
     /// Optional so profiles saved before these fields still load.
     var lammahTermsAcceptedAt: Date?
     var qattahTermsAcceptedAt: Date?
+    /// Modules this person was already using before their agreement was saved (raw values of
+    /// `Module`), so the rules aren't shown again. Kept apart from the dates above: nobody is
+    /// recorded as agreeing on a day they didn't. See `ModuleUse`.
+    /// Optional so profiles saved before this field still load.
+    var usedModules: [String]?
     /// Set by an administrator with "Restrict account" (task X3): when the restriction ends by
     /// itself. nil while `status` is "limited" means "until an admin lifts it".
     var restrictedUntil: Date?
@@ -73,12 +78,24 @@ struct AppUser: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The rules are only for someone new to the module: not agreed to yet, and never used it.
+    func needsTerms(for module: Module) -> Bool {
+        !hasAcceptedTerms(for: module) && !(usedModules ?? []).contains(module.rawValue)
+    }
+
+    mutating func markUsed(_ modules: Set<Module>) {
+        usedModules = Set((usedModules ?? []) + modules.map(\.rawValue)).sorted()
+    }
+
     /// This profile, with the agreements that only `other` has.
     func keepingAgreements(of other: AppUser) -> AppUser {
         var user = self
         for module in Module.allCases where !hasAcceptedTerms(for: module) {
             if let date = other.termsDate(for: module) { user.acceptTerms(for: module, at: date) }
         }
+        // And the modules only `other` knows were used.
+        let used = Set(other.usedModules ?? []).subtracting(usedModules ?? [])
+        if !used.isEmpty { user.usedModules = used.union(usedModules ?? []).sorted() }
         return user
     }
 

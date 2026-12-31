@@ -66,7 +66,7 @@ struct QattahReviewSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Button(viewModel.isSaving ? "Sending…" : "Send payment requests") {
                     // The rules are accepted once per account.
-                    if session.hasAcceptedTerms(for: .qattah) { onSend() } else { showAgreement = true }
+                    if !session.needsTerms(for: .qattah) { onSend() } else { showAgreement = true }
                 }
                     .buttonStyle(.benah(.primary))
                     .disabled(!viewModel.canCreate)

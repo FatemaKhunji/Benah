@@ -30,6 +30,8 @@ struct LammahPlanView: View {
     /// Host: I tapped "Change my answer".
     @State private var isChanging = false
     @State private var confirmAll = false
+    /// The one row that is slid open.
+    @State private var openRow: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -53,7 +55,8 @@ struct LammahPlanView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 header
                 if lammah.isCancelled {
-                    Text("Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
+                    Text(lammah.isClosedAlone ? "Everyone else left, so this Lammah closed."
+                         : "Benah's team closed this Lammah. You can still look at it, but nothing can be changed.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
@@ -61,6 +64,7 @@ struct LammahPlanView: View {
                     LammahAgreedDateBanner(lammah: lammah)
                 }
                 if !lammah.isCancelled || lammah.confirmedDate != nil || lammah.confirmedVenue != nil || lammah.hasCosts { whenAndWhere }
+                LammahJoinCode(lammah: lammah)
                 // Once the host confirmed everything this is the full details page: who is coming
                 // and what each person pays, instead of the attendance question.
                 if lammah.isFinalised && !lammah.isCancelled { whoIsComing }
@@ -69,13 +73,15 @@ struct LammahPlanView: View {
                                          childAgeLimit: lammah.childAgeLimit)
                 }
                 if isHost && !showsForm && !isCompleted && !lammah.isFinalised {
-                    LammahAttendanceCard(lammah: lammah, onChangeMine: { isChanging = true })
+                    LammahAttendanceCard(lammah: lammah, openRow: $openRow, onChangeMine: { isChanging = true })
                 }
             }
             .padding(.horizontal, Space.s20)
             .padding(.top, Space.s16)
             .padding(.bottom, Space.s24)
+            .closesOpenRow($openRow)
         }
+        .closesOpenRowOnScroll($openRow)
         // Question page and host page each open from the top.
         .id(showsForm)
         .benahScreenBackground()
@@ -180,7 +186,7 @@ struct LammahPlanView: View {
     // MARK: - Costs (only when the Lammah costs money)
 
     /// The costs, in the same box as the date and place. Compact: the total first, then what it
-    /// is made of. The place's name isn't repeated (it is in the details above). Each person's share appears once everything is confirmed.
+    /// is made of. The place's name isn't repeated (it is in the details above).
     @ViewBuilder
     private var costsRows: some View {
         if lammah.hasCosts {
@@ -219,11 +225,6 @@ struct LammahPlanView: View {
                         costRow(item.title, item.amount.formatted() + (item.isShared ? "" : " each"))
                     }
 
-                    if lammah.sharesVisible, let myId, let share = lammah.costShares()[myId] {
-                        Divider()
-                        costRow("Your share", share.formatted(), strong: true)
-                    }
-
                     // Only Lammahs collected before Live groups have a linked Qattah.
                     if let qattahId = lammah.linkedQattahId, let myId, isHost || lammah.costShares()[myId] != nil {
                         NavigationLink {
@@ -254,11 +255,11 @@ struct LammahPlanView: View {
             .fixedSize()
     }
 
-    private func costRow(_ title: String, _ value: String, strong: Bool = false) -> some View {
+    private func costRow(_ title: String, _ value: String) -> some View {
         HStack {
-            Text(title).benahFont(strong ? .bodyMStrong : .bodyM).foregroundStyle(Color.benah.textSecondary)
+            Text(title).benahFont(.bodyM).foregroundStyle(Color.benah.textSecondary)
             Spacer(minLength: Space.s8)
-            Text(value).benahFont(strong ? .bodyMStrong : .bodyM).foregroundStyle(Color.benah.textPrimary)
+            Text(value).benahFont(.bodyM).foregroundStyle(Color.benah.textPrimary)
         }
         .accessibilityElement(children: .combine)
     }

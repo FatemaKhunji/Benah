@@ -282,6 +282,59 @@ final class JamiyaTurnsAndInvitesTests: XCTestCase {
         XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.participantIds, ["h", "a"])
     }
 
+    func testALammahClosesWhenOnlyOnePersonIsLeft() async throws {
+        store.docs["lammahs/l"] = lammah() // "h" hosts, "a" is in it
+        try await LammahService(store: store, me: person("a")).declineInvitation("l")
+        let alone = try XCTUnwrap(store.docs["lammahs/l"] as? Lammah)
+        XCTAssertTrue(alone.shouldCloseAlone(for: "h"))
+        await LammahAutoClose.close("l", me: "h", store: store)
+        let closed = try XCTUnwrap(store.docs["lammahs/l"] as? Lammah)
+        XCTAssertTrue(closed.isClosedAlone)
+        XCTAssertTrue(closed.isOver)
+        XCTAssertFalse(closed.shouldCloseAlone(for: "h"), "only once")
+    }
+
+    func testTheHostRemindsEachPersonOnceAnHour() async throws {
+        let id = UUID().uuidString // the times stay on this device between runs
+        store.docs["lammahs/\(id)"] = Lammah(id: id, title: "Beach day", hostId: "h", participantIds: ["h", "a", "b"],
+                                             approach: .dateFirst, joinCode: "L-TEST2")
+        let service = LammahService(store: store, me: person("h"))
+        let one = try await service.remind(["a"], in: id)
+        XCTAssertEqual(one.reminded, ["a"])
+        let all = try await service.remind(["a", "b"], in: id)
+        XCTAssertEqual(all.reminded, ["b"], "a was just reminded")
+        let sent = store.docs.values.compactMap { $0 as? AppNotification }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertTrue(sent.allSatisfy { LammahReminderTopic($0) == .availability })
+        do { _ = try await LammahService(store: store, me: person("a")).remind(["b"], in: id); XCTFail("not the host") } catch is LammahError {}
+    }
+
+    func testRemovingTheLastMemberClosesTheLammah() async throws {
+        store.docs["lammahs/l"] = lammah()
+        try await LammahService(store: store, me: person("h")).removeMember("a", from: "l")
+        XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.isClosedAlone, true)
+    }
+
+    /// Someone who hasn't answered the invitation may still join.
+    func testALammahStaysOpenWhileSomeoneIsInvited() async throws {
+        var l = lammah()
+        l.participantIds.append("late")
+        l.invitedIds = ["late"]
+        store.docs["lammahs/l"] = l
+        try await LammahService(store: store, me: person("a")).declineInvitation("l")
+        await LammahAutoClose.close("l", me: "h", store: store)
+        XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.stage, l.stage)
+    }
+
+    func testDeletingALammahShowsABannerToItsMembers() async throws {
+        store.docs["lammahs/l"] = lammah()
+        try await LammahService(store: store, me: person("h")).delete("l")
+        let told = try XCTUnwrap(store.docs.filter { $0.key.hasPrefix("users/a/notifications/") }
+            .compactMap { $0.value as? AppNotification }.first)
+        XCTAssertEqual(DeviceNotificationContent.make(for: told)?.title, "Lammah cancelled")
+        XCTAssertNil(store.docs["lammahs/l"])
+    }
+
     func testClosedAfterItHappenedIsCompletedNotCancelled() {
         var l = lammah()
         l.stage = .completed

@@ -649,6 +649,192 @@ final class ReceiptTests: XCTestCase {
         XCTAssertTrue(parsed.addsUp)
     }
 
+    /// The same shop, by weight and with a discount on one item: what is paid is on the "Line Amt." row.
+    func testSupermarketByWeightWithADiscountOnOneItem() {
+        func rows(at: String = "@", total: String = "3.255", tax: String = "B") -> [[String]] {
+            [["Tax Invoice"], ["Item", "Qty", "Price", "Total"],
+             ["6281057005505"], ["NADEC CO CREAM 1 LTR pc", "2.400"], ["2612-ME FLY-24 DE T", "-0.600"], ["Line Amt.", "1", "1.800", "1.800", tax],
+             ["9171269005301"], ["POTATO (IMPORT)"], ["1.116kg \(at) 0.475BHD/kg", "0.530"], ["Line Amt.", "1.116", "0.475", "0.530", tax],
+             ["9165312009255"], ["BROCCOLI  FRESH"], ["1.057kg\(at) 0.875BHD/kg", "0.925"], ["Line Amt.", "1.057", "0.875", "0.925", "A"],
+             ["Subtotal BHD", total], ["Total  BHD", total], ["2612-ME FLY-24 DE  0.600"], ["Cash", "-5.000"], ["Change", "1.745"],
+             ["Number of Items:", "3.173"], ["Total Savings:", "0.600"],
+             ["VAT%", "Net.Amt", "VAT", "Amount"], ["B", "0", "2.330", "0.000", "2.330"], ["A", "10", "0.841", "0.084", "0.925"],
+             ["Member Account 2024000000012345."], ["Issued Points: 32.55"]]
+        }
+        for parsed in [scanned(rows()), scanned(rows(at: "8")), scanned(rows(total: "3. 255")), scanned(rows(tax: "8"))] {
+            XCTAssertEqual(parsed.items.map(\.name), ["NADEC CO CREAM 1 LTR", "POTATO (IMPORT)", "BROCCOLI FRESH"])
+            XCTAssertEqual(parsed.items.map(\.total.fils), [1800, 530, 925])
+            XCTAssertEqual(parsed.items.map(\.quantity), [1, 1, 1])
+            XCTAssertEqual(parsed.discount, .zero, "it is in the price of the cream")
+            XCTAssertEqual(parsed.total, Money(fils: 3255))
+            XCTAssertTrue(parsed.addsUp)
+        }
+        XCTAssertNotEqual(scanned(rows(total: "3?255")).total, Money(fils: 255_000), "dinars always have decimals")
+    }
+
+    /// The second slip was printed when something was added to the order.
+    func testTwoSlipsInOnePhotoAreOneBill() {
+        func slip(_ items: [[String]], _ total: String) -> [[String]] {
+            [["Del. No. 18 Bill No.28536"], ["Waiter:DELIVERY"], ["18-Jun-2026", "10:01 PM"], ["QTY", "DESCRIPTION", "VALUE"]] + items + [["Total :", total]]
+        }
+        let first = slip([["1 Nuggets Meal", "1.400"], ["1 Mighty Burger Meal", "1.500"]], "2.90(")
+        let second = slip([["4 Sun Cola", "0.600"]], "0.600")
+        let misread: [[String]] = Array(first.dropLast()) + [["Rotal : 2.90u"]]
+        let badHeader = misread.map { $0 == ["QTY", "DESCRIPTION", "VALUE"] ? ["DESCRTPTION", "VALUE"] : $0 }
+        for top in [first, misread, badHeader] {
+            let both = scanned(top + second + [["*** New Items Added ***"]])
+            XCTAssertEqual(both.items.map(\.name), ["Nuggets Meal", "Mighty Burger Meal", "Sun Cola"])
+            XCTAssertEqual(both.items.map(\.quantity), [1, 1, 4])
+            XCTAssertEqual(both.total, Money(fils: 3500))
+            XCTAssertTrue(both.addsUp)
+        }
+        // A price on the first slip was misread: nothing is lost, and the host is asked to check.
+        let wrong = scanned(slip([["1 Nuggets Meal", "7.400"], ["1 Mighty Burger Meal", "1.500"]], "2.900") + second)
+        XCTAssertEqual(wrong.items.count, 3)
+        XCTAssertEqual(wrong.total, Money(fils: 3500))
+        XCTAssertFalse(wrong.addsUp)
+        XCTAssertEqual(scanned(second + second).total, Money(fils: 600), "the shop's copy isn't another bill")
+    }
+
+    func testNamesGoOnUnderTheirPrice() {
+        let parsed = scanned([["Tax Invoice"], ["Dine In"], ["Date of Issue", "2026-06-19"], [">>PAID<<"], ["Description", "Total BD"],
+                              ["7 OREO BLIZZARD ICE", "4.200"], ["CREAM (S)"], ["1 FROZEN YOGURT", "0.800"], ["ORIGINAL (S)"], ["Extra TOPPING", "0.200"],
+                              ["2 FROZEN YOGURT", "1.600"], ["ORIGINAL (S)"], ["3 VANILLA CUP (S)", "0.900"], ["1 FROZEN YOGURT", "1.100"], ["ORIGINAL (M)"],
+                              ["1 OREO BLIZZARD ICE", "0.900"], ["CREAM (M)"], ["Total Amount Due in", "9.700"], ["BD (Incl. VAT)"],
+                              ["Card Collection", "9.700"], [">>> Total Received:", "9.700"], ["Change:", "0.000"], ["10% VAT COLLECTED", "BD 0.882"], ["Ref ID : 46"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["OREO BLIZZARD ICE CREAM (S)", "FROZEN YOGURT ORIGINAL (S)", "Extra TOPPING", "FROZEN YOGURT ORIGINAL (S)",
+                                                  "VANILLA CUP (S)", "FROZEN YOGURT ORIGINAL (M)", "OREO BLIZZARD ICE CREAM (M)"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [7, 1, 1, 2, 3, 1, 1])
+        XCTAssertEqual(parsed.total, Money(fils: 9700))
+        XCTAssertEqual(parsed.vat, Money(fils: 882))
+        XCTAssertTrue(parsed.vatIncluded && parsed.addsUp)
+    }
+
+    /// Keeta: the price is for one, the parts of a meal cost nothing, and the offers have no minus.
+    func testDeliveryAppWithThePriceOfOne() {
+        func rows(fee: String) -> [[String]] {
+            [["Delivery"], ["#4668"], ["Est. meal ready at"], ["22:01"], ["Delivery note"], ["Deliver to me."], ["7 items"], ["Order note"], ["Need cutlery"],
+             ["Qty", "Items", "Price(BHD)"], ["1x", "Prime", "2.850"], ["Classic Meal"], ["** No tomatoes no"], ["lettuce no onions"],
+             ["1x", "Alsi cola", "-"], ["1x", "French fries", "-"], ["1x", "No Tomatoes", "-"],
+             ["1x", "Prime", "2.000"], ["Classic"], ["Sandwich"], ["1x", "No Tomatoes", "-"],
+             ["4x", "Prime", "2.850"], ["Classic Meal"], ["4x", "Alsi cola", "-"], ["4x", "French fries", "-"], ["4x", "No Tomatoes", "-"],
+             ["1x", "Maison Fries", "0.550"], ["Item total", "16.800"], ["Delivery fee", fee], ["Service fee", "0.350"],
+             ["Delivery fee offer", "0.890"], ["Voucher", "0.400"], ["Total (VAT incl.)", "16.750"]]
+        }
+        for fee in ["0.890", "0.8C0", "0 8° 0"] { // faded on the paper
+            let parsed = scanned(rows(fee: fee))
+            XCTAssertEqual(parsed.items.map(\.name), ["Prime Classic Meal", "Prime Classic Sandwich", "Prime Classic Meal", "Maison Fries"])
+            XCTAssertEqual(parsed.items.map(\.quantity), [1, 1, 4, 1])
+            XCTAssertEqual(parsed.items.map(\.total.fils), [2850, 2000, 11_400, 550])
+            XCTAssertEqual(parsed.service, Money(fils: 1240))
+            XCTAssertEqual(parsed.discount, Money(fils: 1290))
+            XCTAssertEqual(parsed.total, Money(fils: 16_750))
+            XCTAssertTrue(parsed.addsUp)
+        }
+    }
+
+    func testATotalUnderAThumb() {
+        let parsed = scanned([["Check## 10-064"], ["Cashier", "sofa table"], ["Last Added or Updated"], ["Qty", "Name", "Amount"],
+                              ["1", "Ice white mocha", "2.600"], ["2", "Ice matcha latte", "5.600"], ["1", "Mademoiselle caramel", "3.100"], ["1", "Tropical gold", "2.800"],
+                              ["1", "* Ice caramel macchiato", "2.800"], ["1", "* Still water", "0.800"], ["Sub Total :", "17.700 BHD"],
+                              ["Total Amount (Excl. Vat) :", "16:372 BHD"], ["VAT 10% (Inc) :", "328 BHD"], ["Total Amount (Incl. Vat) :", "00 BHD"], ["AMOUNT", "BHD"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Ice white mocha", "Ice matcha latte", "Mademoiselle caramel", "Tropical gold", "Ice caramel macchiato", "Still water"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [1, 2, 1, 1, 1, 1])
+        XCTAssertEqual(parsed.total, Money(fils: 17_700))
+        XCTAssertEqual(parsed.vat, Money(fils: 1328))
+        XCTAssertTrue(parsed.vatIncluded && parsed.addsUp)
+    }
+
+    func testANameThatGoesOnWithTheNameOfTheNextItem() {
+        let parsed = scanned([["Table 10"], ["Qty", "Product Name", "Total"], ["1", "Khoresh E Ghormeh Sabzi", "8.200"], ["1", "Chelo Kabab Koobideh", "6.800"], ["Rice"],
+                              ["1", "Rice", "2.000"], ["1", "Mast O Mousir", "3.200"], ["1", "Coca Cola", "0.900"], ["2", "Bread", "0.440"],
+                              ["Item(s) Sub Total", "BHD 19.582"], ["VAT 10%", "1.958"], ["Total", "BHD 21.540"], ["Balance", "BHD 21.540"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Khoresh E Ghormeh Sabzi", "Chelo Kabab Koobideh Rice", "Rice", "Mast O Mousir", "Coca Cola", "Bread"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [1, 1, 1, 1, 1, 2])
+        XCTAssertEqual(parsed.total, Money(fils: 21_540))
+        XCTAssertTrue(parsed.vatIncluded && parsed.addsUp)
+    }
+
+    func testAQuantityStuckToTheName() {
+        let parsed = scanned([["2Chicken Sandwich", "1.400"], ["7Up", "0.300"], ["Total", "1.700"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Chicken Sandwich", "7Up"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [2, 1])
+    }
+
+    func testShortDeliverySlip() {
+        let parsed = scanned([["Del. No. 56 Bill No.27123"], ["Waiter:DELIVERY"], ["21-May-2026", "12:46 AM"], ["QTY", "DESCRIPTION", "VALUE"],
+                              ["1 Crispy Meal W/Ch", "2.100"], ["1 Twister Offer Meal", "1.200"], ["1 SPL", "0.100"], ["1 Popcorn Meal", "1.400"], ["1 Onion Ring", "0.800"],
+                              ["Total :", "5.600"], ["*** NEW ***"], ["P"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Crispy Meal W/Ch", "Twister Offer Meal", "SPL", "Popcorn Meal", "Onion Ring"])
+        XCTAssertEqual(parsed.total, Money(fils: 5600))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    // MARK: Rules learnt from photos of Arabic and English receipts (the CORU set)
+
+    /// Lulu: how many and the price of one, the Arabic name, then the name with the amount.
+    func testQuantityRowAboveANameInTwoLanguages() {
+        let parsed = scanned([["Hypermarket"], ["Tel :- 12345678"], ["9501100015228", "1 x", "0.75", "V6"], ["بطاطس سلاطة"], ["Oman Salad Chips 15gm", "0.75"],
+                              ["6253015500063", "3x", "6.50", "VO"], ["مياه قلوية"], ["Alkalive Alkaline Water", "19.50"],
+                              ["Total", "20.25"], ["Items:", "4"], ["Riyals", "50.00"], ["Change", "29.75"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Oman Salad Chips 15gm", "Alkalive Alkaline Water"])
+        XCTAssertEqual(parsed.items.map(\.quantity), [1, 3])
+        XCTAssertEqual(parsed.service, .zero)
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    func testStarsInFrontOfPrices() {
+        let parsed = scanned([["Date: 20.09.2021"], ["Time: 16.49"], ["8682864827263"], ["U1737AZ", "Knitted", "%14", "*249,00"], ["8682863324558"], ["U4571AZ", "Bermuda", "%14", "*50,00"],
+                              ["TOTAL", "x299,00"], ["TAX", "x36,72"], ["CREDIT CARD", "*299,00"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["U1737AZ Knitted", "U4571AZ Bermuda"])
+        XCTAssertEqual(parsed.total, Money(fils: 299_000))
+        XCTAssertTrue(parsed.vatIncluded && parsed.addsUp)
+    }
+
+    func testTheTotalIsFoundFromTheSums() {
+        // Its word is missing: given, less the change.
+        let given = scanned([["Tea", "30.00"], ["Cake", "40.00"], ["70.00"], ["Pound", "100.00"], ["Change", "30.00"]])
+        XCTAssertEqual(given.total, Money(fils: 70_000))
+        XCTAssertEqual(given.items.count, 2)
+        // Its dot is missing.
+        XCTAssertEqual(scanned([["Shirt", "99.00"], ["Trousers", "199.00"], ["TOTAL", "*29800"]]).total, Money(fils: 298_000))
+        XCTAssertEqual(scanned([["Tea", "1.255"], ["Cake", "2.000"], ["Total", "3255"]]).total, Money(fils: 3255))
+        // Paid exactly, and the total was misread.
+        XCTAssertEqual(scanned([["Coffee", "6.00"], ["Dates", "58.60"], ["Total:", "39.60"], ["Credit Card", "59.60"], ["Total Tendered:", "59.60"], ["Change Due:", "0.00"]]).total,
+                       Money(fils: 59_600))
+        // The words are one row off.
+        let shifted = scanned([["Jacket", "89.00"], ["Total Items", "78.07"], ["Total Without VAT", "10.93"], ["Sales VAT (14%)", "89.00"], ["Total Amount"]])
+        XCTAssertEqual(shifted.total, Money(fils: 89_000))
+        XCTAssertEqual(shifted.vat, Money(fils: 10_930))
+    }
+
+    func testOneLetterMisread() {
+        let parsed = scanned([["Water", "6.00"], ["Bread", "4.00"], ["Suntotal", "10.00"], ["Dalivery", "2.00"], ["Discourt", "1.00"], ["Totai", "11.00"]])
+        XCTAssertEqual(parsed.items.map(\.name), ["Water", "Bread"])
+        XCTAssertEqual(parsed.service, Money(fils: 2000))
+        XCTAssertEqual(parsed.discount, Money(fils: 1000))
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    func testTwoThingsWithOnlyABarcodeAndTheSamePrice() {
+        let parsed = scanned([["165764503", "1 X", "690.00", "690.00"], ["165764500", "1 X", "690.00", "690.00"], ["Total :", "1,380.00"]])
+        XCTAssertEqual(parsed.items.count, 2)
+        XCTAssertTrue(parsed.addsUp)
+    }
+
+    func testTipsClocksAndPricesOnOtherSides() {
+        let tip = scanned([["2 SAUV BLANC", "18.00"], ["1 VEGGIE SANDWICH", "11.00"], ["Sub Total:", "29.00"], ["Tax", "1.80"], ["GRATUITY 18", "5.22"], ["06/02 2:44pTOTAL :", "36.02"]])
+        XCTAssertEqual(tip.service, Money(fils: 5220))
+        XCTAssertTrue(tip.addsUp)
+        let sizes = scanned([["QTY", "SIZE", "PRICE", "Disc", "PRICE"], ["Sweatshirt"], ["1", "3XL", "720.00", "360.00", "360.00"], ["Shoes"], ["1", "42", "1250.00", "750.00", "500.00"], ["Total:", "860.00"]])
+        XCTAssertEqual(sizes.items.map(\.name), ["Sweatshirt", "Shoes"])
+        XCTAssertEqual(sizes.items.map(\.quantity), [1, 1])
+        XCTAssertTrue(sizes.addsUp)
+        let around = scanned([["DOTS"], ["44.00", "2 pcs @ 22.00"], ["Gum", "6.00"], ["Total", "50. 00"]])
+        XCTAssertEqual(around.items.map(\.quantity), [2, 1])
+        XCTAssertTrue(around.addsUp)
+    }
+
     // MARK: Tips for a better photo
 
     /// A grid of paper with the given share of it in a deep shadow.

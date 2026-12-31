@@ -6,8 +6,8 @@
 //   Header       date caption · "Welcome/Hello, <first name>" · key (join with a code) · envelope (invitations) · bell (→ Notifications, H2)
 //   Your Lists   "Add" circle + the user's saved groups
 //   Activity     one card per running group, most urgent first; swipe for the next, "See all" for the whole list
-//   Coming up    the next three dates from all the groups (HomeComingUp), "See all" for every one
-//                nothing coming up: "Start something new" is there instead, so the page never ends early
+//   Coming up    the dates ahead from all the groups (HomeComingUp), as far as the menu beside it says
+//                no dates at all: "Start something new" is there instead, so the page never ends early
 // Invitations are behind the envelope too.
 //
 // Home shows only real data for the signed-in user. Someone who has just signed up sees
@@ -41,7 +41,8 @@ struct HomeView: View {
     @State private var openLammahId: String?
     /// "See all" beside Activity: every group on its own screen.
     @State private var showAllActivities = false
-    @State private var showAllComingUp = false
+    /// How far ahead Coming up looks. Remembered on this phone.
+    @AppStorage("comingUpRange") private var comingUpRange = ComingUpRange.twoWeeks
     @State private var showJoinWithCode = false
     /// "Start something new": the module being created, and what it made.
     @State private var creating: NewGroup?
@@ -105,14 +106,6 @@ struct HomeView: View {
                 AllActivitiesView(needsYou: viewModel.needsYou, inProgress: viewModel.activities, completed: viewModel.completed) { activity in
                     showAllActivities = false
                     open(activity)
-                }
-            }
-        }
-        .navigationDestination(isPresented: $showAllComingUp) {
-            if let viewModel {
-                AllComingUpView(items: viewModel.allComingUp) { item in
-                    showAllComingUp = false
-                    open(item.module, id: item.groupId)
                 }
             }
         }
@@ -289,9 +282,10 @@ struct HomeView: View {
 
     @ViewBuilder
     private func comingUpSection(_ viewModel: HomeViewModel) -> some View {
-        let items = viewModel.comingUp
+        let ahead = viewModel.comingUp
+        let items = ahead.filter { comingUpRange.contains($0.date) }
         VStack(alignment: .leading, spacing: Space.s12) {
-            if items.isEmpty {
+            if ahead.isEmpty {
                 SectionHeader("Start something new")
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(Module.allCases, id: \.self) { module in
@@ -301,8 +295,14 @@ struct HomeView: View {
                     }
                 }
             } else {
-                SectionHeader("Coming up", actionTitle: "See all") { showAllComingUp = true }
+                HStack {
+                    SectionHeader("Coming up")
+                    ComingUpRangeMenu(selection: $comingUpRange)
+                }
                 VStack(spacing: 0) {
+                    if items.isEmpty, let next = ahead.first {
+                        nothingInRange(next: next.date)
+                    }
                     ForEach(items) { item in
                         if item.id != items.first?.id {
                             Divider().overlay(Color.benah.borderDefault)
@@ -315,6 +315,22 @@ struct HomeView: View {
                 .benahCard(padding: 0)
             }
         }
+    }
+
+    /// Dates only later than the chosen range: says when the first one is.
+    private func nothingInRange(next: Date) -> some View {
+        VStack(spacing: Space.s4) {
+            Text("Nothing in \(comingUpRange.inSentence)")
+                .benahFont(.bodyMStrong)
+                .foregroundStyle(Color.benah.textPrimary)
+            Text("Next date: \(next.formatted(Date.FormatStyle.dateTime.day().month(.wide).year().inBahrain))")
+                .benahFont(.caption)
+                .foregroundStyle(Color.benah.textSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Space.s16)
+        .accessibilityElement(children: .combine)
     }
 
     private func startText(_ module: Module) -> String {

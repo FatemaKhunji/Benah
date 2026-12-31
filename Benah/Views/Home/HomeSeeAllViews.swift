@@ -1,6 +1,6 @@
 // HomeSeeAllViews.swift
-// The pages behind "See all" on Home: every group (Activity) and every date (Coming up).
-// Both have the same filter as the Jam'iya and Qattah tabs.
+// The page behind "See all" beside Activity on Home: every group.
+// It has the same filter as the Jam'iya and Qattah tabs.
 
 import SwiftUI
 
@@ -53,50 +53,7 @@ struct AllActivitiesView: View {
     }
 }
 
-// MARK: - Coming up
-
-enum ComingUpFilter: String, FilterChoice {
-    case all = "All", payments = "Payments", turn = "Your turn", firstRounds = "First rounds", lammah = "Lammah"
-    var id: Self { self }
-
-    var emptyText: String {
-        switch self {
-        case .all: "Nothing coming up"
-        case .payments: "No payments coming up"
-        case .turn: "No turn coming up"
-        case .firstRounds: "No first rounds coming up"
-        case .lammah: "No Lammahs coming up"
-        }
-    }
-
-    func keeps(_ item: HomeComingUp) -> Bool {
-        switch self {
-        case .all: true
-        case .payments: item.kind == .payment
-        case .turn: item.kind == .turn
-        case .firstRounds: item.kind == .firstRound
-        case .lammah: item.kind == .outing
-        }
-    }
-}
-
-/// Every date ahead, soonest first, under its month.
-struct AllComingUpView: View {
-    let items: [HomeComingUp]
-    let onOpen: (HomeComingUp) -> Void
-    @State private var filter = ComingUpFilter.all
-
-    var body: some View {
-        let months = HomeComingUp.byMonth(items.filter(filter.keeps)).map { month, rows in
-            SeeAllSection(title: month.formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain), rows: rows)
-        }
-        SeeAllPage(title: "Coming up", sections: months, filter: $filter, emptyText: filter.emptyText) { item in
-            ComingUpRow(item: item) { onOpen(item) }
-        }
-    }
-}
-
-// MARK: - The page both use
+// MARK: - The page
 
 private struct SeeAllSection<Row: Identifiable>: Identifiable {
     let title: String

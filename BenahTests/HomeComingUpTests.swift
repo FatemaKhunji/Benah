@@ -25,43 +25,46 @@ final class HomeComingUpTests: XCTestCase {
         return lammah
     }
 
-    func testNextPaymentTurnAndOutingByDate() {
-        let items = HomeComingUp.next(jamiyas: [jamiya()], lammahs: [outing(on: bh(2027, 1, 8))], me: "sara", now: bh(2026, 12, 31, 12))
-        XCTAssertEqual(items.map(\.title), ["Pay BHD 50", "Beach day", "Your turn, BHD 150"])
-        XCTAssertEqual(items.map(\.groupId), ["j", "l", "j"])
-        XCTAssertEqual(items.map(\.date), [bh(2027, 1, 1), bh(2027, 1, 8), bh(2027, 2, 1)])
-    }
-
     func testMyOwnRoundIsNotAPayment() {
-        let items = HomeComingUp.next(jamiyas: [jamiya()], lammahs: [], me: "ali", now: bh(2026, 12, 31))
-        XCTAssertEqual(items.map(\.title), ["Your turn, BHD 150", "Pay BHD 50"])
-        XCTAssertEqual(items.last?.date, bh(2027, 2, 1), "the first payment is in Sara's round")
+        let items = HomeComingUp.all(jamiyas: [jamiya()], lammahs: [], me: "ali", now: bh(2026, 12, 31))
+        XCTAssertEqual(items.map(\.title), ["Your turn, BHD 150", "Pay BHD 50", "Pay BHD 50"])
+        XCTAssertEqual(items[1].date, bh(2027, 2, 1), "the first payment is in Sara's round")
     }
 
     func testAPaymentAlreadySentMovesToTheNextRound() {
         var paid = jamiya()
         paid.payments = ["p": JamiyaPayment(id: "p", kind: .share, round: 1, memberId: "huda", payerId: "huda", receiverId: "ali",
                                             method: .cash, status: .sent, sentAt: bh(2027, 1, 1, 9))]
-        let items = HomeComingUp.next(jamiyas: [paid], lammahs: [], me: "huda", now: bh(2027, 1, 1, 10))
+        let items = HomeComingUp.all(jamiyas: [paid], lammahs: [], me: "huda", now: bh(2027, 1, 1, 10))
         XCTAssertEqual(items.first?.title, "Pay BHD 50")
         XCTAssertEqual(items.first?.date, bh(2027, 2, 1))
     }
 
-    // MARK: "See all"
+    // MARK: Every date, and how far ahead to look
 
-    func testSeeAllListsEveryPaymentByDate() {
+    func testEveryPaymentTurnAndOutingByDate() {
         let items = HomeComingUp.all(jamiyas: [jamiya()], lammahs: [outing(on: bh(2027, 1, 8))], me: "sara", now: bh(2026, 12, 31, 12))
         XCTAssertEqual(items.map(\.title), ["Pay BHD 50", "Beach day", "Your turn, BHD 150", "Pay BHD 50"])
         XCTAssertEqual(items.map(\.date), [bh(2027, 1, 1), bh(2027, 1, 8), bh(2027, 2, 1), bh(2027, 3, 1)])
         XCTAssertEqual(items.map(\.kind), [.payment, .outing, .turn, .payment])
         XCTAssertEqual(Set(items.map(\.id)).count, 4, "every row has its own id")
-
-        let months = HomeComingUp.byMonth(items)
-        XCTAssertEqual(months.map(\.month), [bh(2027, 1, 1), bh(2027, 2, 1), bh(2027, 3, 1)])
-        XCTAssertEqual(months.map(\.items.count), [2, 1, 1])
     }
 
-    func testSeeAllSkipsARoundPaidEarly() {
+    func testRangesIncludeTodayAndTheirLastDay() {
+        let now = bh(2026, 12, 31, 12)
+        func last(_ range: ComingUpRange, _ day: Date, _ after: Date) {
+            XCTAssertTrue(range.contains(bh(2026, 12, 31), now: now), "today, also when it's already noon")
+            XCTAssertTrue(range.contains(day, now: now), range.rawValue)
+            XCTAssertFalse(range.contains(after, now: now), range.rawValue)
+        }
+        last(.week, bh(2027, 1, 7, 20), bh(2027, 1, 8))
+        last(.twoWeeks, bh(2027, 1, 14, 20), bh(2027, 1, 15))
+        last(.month, bh(2027, 1, 30, 20), bh(2027, 1, 31))
+        last(.quarter, bh(2027, 3, 31, 20), bh(2027, 4, 1))
+        XCTAssertFalse(ComingUpRange.week.contains(bh(2026, 12, 30), now: now))
+    }
+
+    func testSkipsARoundPaidEarly() {
         var paid = jamiya()
         paid.payments = ["p": JamiyaPayment(id: "p", kind: .share, round: 2, memberId: "huda", payerId: "huda", receiverId: "sara",
                                             method: .cash, status: .confirmed, sentAt: bh(2026, 12, 30))]
@@ -70,11 +73,7 @@ final class HomeComingUpTests: XCTestCase {
         XCTAssertEqual(items.map(\.date), [bh(2027, 1, 1), bh(2027, 3, 1)], "February is already paid")
     }
 
-    func testSeeAllFilters() {
-        let items = HomeComingUp.all(jamiyas: [jamiya()], lammahs: [outing(on: bh(2027, 1, 8))], me: "sara", now: bh(2026, 12, 31))
-        XCTAssertEqual(ComingUpFilter.allCases.map { filter in items.filter(filter.keeps).count }, [4, 2, 1, 0, 1])
-        XCTAssertEqual(ComingUpFilter.allCases.map(\.rawValue), ["All", "Payments", "Your turn", "First rounds", "Lammah"])
-
+    func testActivityFilters() {
         let row = HomeActivity(jamiya: jamiya(), me: "sara")
         XCTAssertEqual(ActivityFilter.allCases.filter { $0.keeps(row, in: .needsYou) }, [.all, .jamiya, .needsYou])
         XCTAssertEqual(ActivityFilter.allCases.map(\.rawValue),
@@ -84,7 +83,7 @@ final class HomeComingUpTests: XCTestCase {
     func testNothingWithoutDatesAhead() {
         var invited = jamiya(.waiting)
         invited.invitedIds = ["sara"]
-        XCTAssertTrue(HomeComingUp.next(jamiyas: [invited, jamiya(.completed)], lammahs: [], me: "sara", now: bh(2026, 12, 31)).isEmpty)
-        XCTAssertEqual(HomeComingUp.next(jamiyas: [jamiya(.waiting)], lammahs: [], me: "sara", now: bh(2026, 12, 31)).map(\.title), ["First round"])
+        XCTAssertTrue(HomeComingUp.all(jamiyas: [invited, jamiya(.completed)], lammahs: [], me: "sara", now: bh(2026, 12, 31)).isEmpty)
+        XCTAssertEqual(HomeComingUp.all(jamiyas: [jamiya(.waiting)], lammahs: [], me: "sara", now: bh(2026, 12, 31)).map(\.title), ["First round"])
     }
 }

@@ -6,7 +6,7 @@
     "test": "cd ../.. && firebase/tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-benah \"node firebase/tests/firestore-rules.test.mjs\""
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^4.0.0",
+    "@firebase/rules-unit-testing": "^5.0.0",
     "firebase": "^12.0.0",
     "firebase-tools": "^15.0.0"
   }

@@ -1,8 +1,8 @@
-BENAH - README
+BENAH (بينّه) - README
 IT8108 Mobile Programming, Section 05, Group 05
 
 1. APP NAME
-Benah
+Benah (بينّه)
 
 2. GITHUB LINK (public repository)
 https://github.com/FatemaKhunji/Benah
@@ -30,10 +30,12 @@ Needed: a Mac with Xcode 26 or newer, an iOS 26 simulator and an internet connec
 4. Log in with a test account from section 7.
 Backend: no setup is needed. Benah/GoogleService-Info.plist is included and connects the app to our
 Firebase project.
-Payments are simulated. No real money moves.
+Payments are recorded: people pay outside the app (BenefitPay, bank transfer or cash), then record the
+payment in Benah. The app does not move money itself.
 
 6. SIMULATORS USED FOR TESTING
-iPhone 14 Pro Max, iPhone 15 Pro Max, iPhone 17e, iPhone 17, iPhone 18 Pro, iPhone 18 Pro Max
+iPhone 14 Pro Max, iPhone 15 Pro Max, iPhone 17e, iPhone 17, iPhone 18 Pro, iPhone 18 Pro Max,
+iPad Air (6th generation) 11-inch, and other iPhone and iPad simulators
 
 7. TEST ACCOUNTS
 Members: on the Log in screen, enter the mobile number and password.

@@ -18,14 +18,14 @@ Maintained by Fatima Ahmed with Claude Code · Full technical brief: `BENAH_PROJ
 | Firebase project | **benah-34f97** (Auth, Firestore, Analytics; Blaze plan) |
 | Apple signing | Free Personal Team `QY2X5N554M`: works on Fatima Ahmed's iPhone; no remote push |
 | Business time zone | Asia/Bahrain (UTC+3) for every date, deadline and "today" |
-| Money | **Simulated payments only.** No real money ever moves |
+| Money | **Recorded payments only.** No real money ever moves |
 
 ### What works today
 
 | Module / feature | State |
 |---|---|
 | Sign-in: phone + real SMS (reCAPTCHA path), number + password, optional email, Face ID | ✅ Working (real SMS tested on Fatima Ahmed's iPhone) |
-| Jam'iya: create, invite, join with code, accept/decline, choose turn, auto start, pay (simulated), mark paid, next round, complete | ✅ Working on real Firebase data |
+| Jam'iya: create, invite, join with code, accept/decline, choose turn, auto start, pay (recorded), mark paid, next round, complete | ✅ Working on real Firebase data |
 | Jam'iya: swaps (direct and group) during the rotation | ✅ Working |
 | **New:** reminder bell, change turn before start, swap requests before start, device notifications | ✅ Built, tested, and their rules are live in production (10 Dec) |
 | Home: activities, Invitations section, In progress | ✅ Working |
@@ -183,7 +183,7 @@ Until then: **remote push has never been delivered or verified.**
 
 | Area | Limit |
 |---|---|
-| Payments | Simulated only |
+| Payments | Recorded only |
 | Notifications | On the phone only while the app runs; in-app list always works |
 | Automatic notices / auto start | Run from the first member's app that opens the Jam'iya (no server job) |
 | Free Apple team | App on a real iPhone expires after 7 days (re-run from Xcode) |
@@ -226,4 +226,4 @@ Signing: `dev` on GitHub uses Apple team `L4M86HNFY2`; this Mac's local copy kee
 - Never deleted or modified production records; production rules deployed only with explicit approval.
 - Never committed `GoogleService-Info.plist`, keys or credentials.
 - No billing changes, no Apple purchase, no Cloud Functions deployed.
-- Simulated payments kept; Lammah and Qattah not marked complete.
+- Recorded payments kept; Lammah and Qattah not marked complete.

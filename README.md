@@ -12,17 +12,19 @@ An iPhone and iPad app for trusted people who share money and time.
 Benah is written in Swift and SwiftUI (MVVM), with Firebase as the backend.
 Payments are **simulated**: they are recorded in the app, but no real money moves.
 
-## GitHub link
+## GitHub repository
 
-<https://github.com/FatemaKhunji/Benah>
+- **Repository:** [FatemaKhunji/Benah](https://github.com/FatemaKhunji/Benah)
+- **Application submission branch:** [`dev`](https://github.com/FatemaKhunji/Benah/tree/dev)
+- If repository access is restricted, authorised assessors must be invited. Keep credentials in a separate, private assessment submission.
 
 ## Group members
 
-Section05, Group05
+Mobile Programming — Section 05, Group 05
 
 | Name | Student ID |
 |---|---|
-| Fatema Khunji | 202407497 |
+| Fatema Abdulla Husain | 202407497 |
 | Fatima Ahmed | 202407451 |
 | Fatima Alrafaei | 202406461 |
 | Ghufran Shehab | 202406259 |
@@ -68,7 +70,7 @@ Xcode downloads it automatically, along with the Google packages it depends on.
 
 Used only to test the Firestore security rules, and not part of the app: `firebase-tools`, `firebase` and `@firebase/rules-unit-testing` (Node.js).
 
-## Setting up the project
+## Project setup
 
 ### Requirements
 
@@ -80,23 +82,24 @@ Used only to test the Firestore security rules, and not part of the app: `fireba
 1. Clone the repository and open the project:
 
    ```bash
+   cd ~/Documents
    git clone -b dev https://github.com/FatemaKhunji/Benah.git
    cd Benah
    open Benah.xcodeproj
    ```
 
-2. Wait for Xcode to finish downloading the Firebase packages. The first time takes a few minutes.
+2. Wait for Xcode to finish resolving and downloading the Swift packages. The first time takes a few minutes. If necessary, select **File → Packages → Resolve Package Versions**.
 3. Choose the **Benah** scheme and an iPhone or iPad simulator, then press **⌘R**.
-4. Log in with one of the [test accounts](#test-accounts).
+4. Log in using the assessment credentials supplied separately by the project team (see [Test accounts and login](#test-accounts-and-login)).
 
 ### Backend
 
-**No backend setup is needed.** `Benah/GoogleService-Info.plist` is included and connects the app to the team's Firebase project (`benah-34f97`), where login and the database are already set up.
+**No additional Firebase setup is needed to connect to the existing coursework backend.** `Benah/GoogleService-Info.plist` is included and connects the app to the team's Firebase project (`benah-34f97`). An internet connection and an authorised test account are needed to test backend-dependent features. Do not commit private service credentials or access tokens.
 
 <details>
 <summary><b>Optional: turn on photo uploads (Cloudinary)</b></summary>
 
-The Cloudinary settings are not in the repository. Everything else works without them.
+The Cloudinary settings are not in the repository. Photo uploads require these settings; other features can be tested without Cloudinary.
 
 1. In Cloudinary, create an upload preset with **Signing mode: Unsigned**.
 2. Copy `docs/Cloudinary.example.plist` to `Benah/Cloudinary.plist`.
@@ -113,8 +116,16 @@ The Cloudinary settings are not in the repository. Everything else works without
    cp Config/Local.xcconfig.template Config/Local.xcconfig
    ```
 
-2. In `Config/Local.xcconfig`, set `DEVELOPMENT_TEAM` to your Apple Team ID and `BENAH_BUNDLE_ID` to a bundle ID nobody else uses. Don't change the Signing & Capabilities tab.
-3. Connect the iPhone, select it in Xcode and press **⌘R**.
+2. Edit the local file, replacing the example values with your own Apple Team ID and a unique bundle ID:
+
+   ```xcconfig
+   DEVELOPMENT_TEAM = YOUR_TEAM_ID
+   BENAH_BUNDLE_ID = com.benah.app.yourname
+   BENAH_LOCAL_SIGNING = YES
+   ```
+
+   `Config/Local.xcconfig` is ignored by Git. Keep shared signing settings unchanged; do not put your personal signing settings in the Xcode project file.
+3. Connect your iPhone or iPad, choose it as the run destination in Xcode and press **⌘R**. Physical-device signing may require additional configuration for your Apple account and Firebase app registration.
 
 </details>
 
@@ -125,11 +136,11 @@ The Cloudinary settings are not in the repository. Everything else works without
 2. Replace `Benah/GoogleService-Info.plist` with the file you download. In `Benah/Info.plist`, replace the URL scheme that starts with `app-1-` with your own encoded app ID (Project settings → your iOS app).
 3. In **Authentication → Sign-in method**, turn on **Phone** and **Email/Password**. To log in without real SMS, add a number and code under **Phone numbers for testing**.
 4. Create a **Firestore** database in production mode.
-5. Publish the security rules:
+5. Deploy the repository's security rules and indexes to your own Firebase project (not the team's production project):
 
    ```bash
    npx firebase-tools login
-   npx firebase-tools deploy --only firestore:rules --project YOUR_PROJECT_ID
+   npx firebase-tools deploy --only firestore:rules,firestore:indexes --project YOUR_PROJECT_ID
    ```
 
 6. Create the admin account by following [docs/ADMIN_SETUP.md](docs/ADMIN_SETUP.md). Admins can't sign up in the app.
@@ -138,46 +149,69 @@ The Cloudinary settings are not in the repository. Everything else works without
 
 ## Simulators used for testing
 
+The project team reported testing on the following iPhone simulators:
+
 - iPhone 14 Pro Max
 - iPhone 15 Pro Max
-- iPhone 17
 - iPhone 17e
-- iPhone 17 Pro
-- iPhone 17 Pro Max
+- iPhone 17
 - iPhone 18 Pro
 - iPhone 18 Pro Max
 
 To try Face ID in a simulator, choose **Features → Face ID → Enrolled**. Simulators have no camera, so pick a saved photo to scan a receipt.
 
-## Test accounts
+## Test accounts and login
 
-### Admin accounts
-
-On the Log in screen, tap **Log in with email instead**, then enter the email and password. The admin tabs open in place of the member tabs.
-
-| Name | Email | Password |
-|---|---|---|
-| Sarah Aljannusani (super admin) | `Adminbenah@gmail.com` | `@061000531` |
-| Fatima Ahmed | `benah.admin.fatimaahmed@gmail.com` | `Fatimaadmin11` |
-| Ghufran Shehab | `benah.admin.ghufranshehab@gmail.com` | `GsAdmin123456` |
-| Fatema Husain | `benah.admin.fatemahusain@gmail.com` | `Fatema@12345` |
-| Fatima Alrafaei | `benah.admin.fatimaalrafaei@gmail.com` | `1Dhtusm@` |
-
-The super admin can also see every admin's actions and deactivate other admins.
+The following assessment accounts cover member, admin and super-admin workflows. The project team should provide login identifiers and passwords to the authorised lecturer/assessor separately through a private assessment submission. They are not stored in this README.
 
 ### Member accounts
 
-On the Log in screen, enter the mobile number and password.
+On the **Log in** screen, enter the supplied mobile number and password.
 
-| Name | Mobile number | Password |
-|---|---|---|
-| Abbas Ahmed | `34429910` | `a12345678` |
-| Noor Ahmed | `33449576` | `N1234567` |
-| Fatima Ahmed | `33272311` | `Fa123456` |
-| Fatema Khunji | `36936998` | `fk123456` |
-| Fatima Alrafaei | `38797842` | `fr123456` |
-| Ghufran Shehab | `34672438` | `Gs123456` |
-| Sarah Aljannusani | `33383378` | `s1234567` |
+| Test account | Role |
+|---|---|
+| Abbas Ahmed | Member |
+| Noor Ahmed | Member |
+| Fatima Ahmed | Member |
+| Fatema Khunji | Member |
+| Fatima Alrafaei | Member |
+| Ghufran | Member |
+| Sarah | Member |
+
+### Administrator accounts
+
+On the **Log in** screen, tap **Log in with email instead**, then enter the supplied administrator email and password. The administration interface opens instead of the member interface.
+
+| Test account | Role |
+|---|---|
+| Sarah Aljannusani | Super admin |
+| Fatima Ahmed | Admin |
+| Ghufran Shehab | Admin |
+| Fatema Husain | Admin |
+| Fatima Alrafaei | Admin |
+
+The super admin can also view administrator actions and deactivate other administrators. For account creation in a separate Firebase test project, follow [Administrator setup](docs/ADMIN_SETUP.md).
+
+### Suggested assessment checks
+
+- **Member:** sign in, create or join a group, review the Jam'iya, Lammah and Qattah flows, and verify simulated payment records.
+- **Lammah:** submit availability, vote and review the results as a host.
+- **Qattah:** test different split types and use a saved receipt image or manual entry.
+- **Admin:** review reports, account management, group management and announcements using designated test data.
+- **Super admin:** review staff-management controls within the test environment.
+
+### Automated tests
+
+- In Xcode, select the Benah scheme and use **Product → Test** (⌘U) to run the configured unit and UI tests.
+- Firestore security rules tests run separately on the Firebase emulator:
+
+  ```bash
+  cd firebase/tests
+  npm install
+  npm test
+  ```
+
+  See [Firestore rules tests](firebase/tests/README.md) for the emulator requirements and instructions.
 
 ## More documentation
 

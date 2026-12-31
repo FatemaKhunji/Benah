@@ -26,22 +26,19 @@ struct AdminGroupsView: View {
                 AdminHeader(overline: "Every group on Benah", title: "Groups")
                     .adminListHeaderRow()
             }
+            // Search, then the feature, then the chips: one block, close together (like the action log).
             Section {
                 AdminSearchRow(text: $search, prompt: "Group or host name", y: $searchY)
-            }
-            Section {
                 Picker("Feature", selection: $module) {
                     ForEach(Module.allCases, id: \.self) { m in
                         Text(loaded.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
                     }
                 }
                 .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .adminCardRow()
 
                 phaseChips
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                    .adminCardRow()
             }
 
             if let error = model?.error {
@@ -72,6 +69,7 @@ struct AdminGroupsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminStickySearch(text: $search, prompt: "Group or host name", rowY: searchY)
@@ -130,26 +128,28 @@ struct AdminGroupRow: View {
                 .fill(group.module.homeTint)
                 .frame(width: 40, height: 40)
                 .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.homeText) }
+            // The status is beside the name only, so the lines under it have the whole width.
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.name)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .lineLimit(1)
+                HStack(alignment: .center, spacing: Space.s8) {
+                    Text(group.name)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    StatusBadge(group.phase.title(for: group.module),
+                                tone: group.isFinished ? .neutral : group.module.badgeTone)
+                }
                 Text(hostLine)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Text(group.summary)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: Space.s8)
-            VStack(alignment: .trailing, spacing: 4) {
-                StatusBadge(group.phase.title(for: group.module),
-                            tone: group.isFinished ? .neutral : group.module.badgeTone)
+                    .lineLimit(2)
                 if openReports > 0 {
                     StatusBadge(openReports == 1 ? "1 report" : "\(openReports) reports", tone: .danger, showsDot: false)
+                        .padding(.top, 4)
                 }
             }
         }

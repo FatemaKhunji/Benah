@@ -142,6 +142,7 @@ struct AdminReportsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()

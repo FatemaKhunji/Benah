@@ -2,7 +2,7 @@
 // Task X4 (Sarah Aljannusani): the staff account's Profile tab. It's a work page, not a copy
 // of the member Profile (31 Dec):
 //
-//   Who you are     · name, email, Administrator / Super admin
+//   Who you are     · name, email, Administrator / Super admin and what that role looks after
 //   Your actions    · administrators: the latest things they did, then their whole action log
 //                     Not for the super admin: admins are in Accounts, everyone's log in Manage.
 //   Sign-in & lock  · App lock, Benah PIN, Change password, right here
@@ -110,6 +110,10 @@ struct AdminProfileView: View {
                             .foregroundStyle(Color.benah.textSecondary)
                     }
                     StatusBadge(isSuperAdmin ? "Super admin" : "Administrator", tone: .brand)
+                    // What the role looks after, short enough for one line on the smallest iPhone.
+                    Text(isSuperAdmin ? "Reports, accounts, groups, admins" : "Reports, accounts and groups")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
                 }
                 Spacer(minLength: 0)
             }

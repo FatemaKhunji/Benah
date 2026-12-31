@@ -109,6 +109,11 @@ final class JamiyaWallet {
 
     /// The Back button: everything in reverse, then `pop` removes the page.
     func close(pop: @escaping () -> Void) {
+        // Pressed before the card has landed (VoiceOver can): leave at once instead of doing nothing.
+        if phase == .opening {
+            reset()
+            return pop()
+        }
         guard phase == .open else { return }
         phase = .closing
         Task {

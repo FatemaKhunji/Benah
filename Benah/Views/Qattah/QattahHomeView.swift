@@ -17,13 +17,14 @@ struct QattahHomeView: View {
     @State private var chosenKind: Qattah.Kind?
     /// The setup page being shown (a normal page in this tab, not inside the sheet).
     @State private var newKind: Qattah.Kind?
-    /// Set when a notification is tapped: opens that Qattah straight away.
+    /// The Qattah being opened (from a card, a join code or a notification): one at a time,
+    /// so Back always returns to this list.
     @State private var openQattahId: String?
+    /// Its name, shown until it has loaded.
+    @State private var openTitle = "Qattah"
     /// The finished ones, on their own page.
     @State private var showCompleted = false
     @State private var filter = QattahHomeSections.Filter.all
-    /// The card tapped.
-    @State private var openQattah: Qattah?
     @State private var showInvitations = false
     /// The circles on a card were tapped: everyone in it, in a sheet.
     @State private var showPeopleOf: Qattah?
@@ -68,15 +69,12 @@ struct QattahHomeView: View {
         .fixedTabHeader { header.frame(maxWidth: 660) }
         .benahScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(item: $openQattah) { qattah in
-            QattahDetailView(qattahId: qattah.id, title: qattah.title)
-        }
         .navigationDestination(isPresented: $showCompleted) {
             if let viewModel { CompletedQattahsView(viewModel: viewModel, filter: filter) }
         }
-        // Opened from a notification (device banner or the in-app list).
         .navigationDestination(item: $openQattahId) { id in
-            QattahDetailView(qattahId: id, title: "Qattah")
+            QattahDetailView(qattahId: id, title: openTitle)
+                .id(id) // another one opened from a notification starts fresh
         }
         .onChange(of: NotificationRouter.shared.pendingQattahId, initial: true) { openPending() }
         // Slides up from the bottom; the chosen type then opens as a normal page.
@@ -123,6 +121,7 @@ struct QattahHomeView: View {
     private func openPending() {
         guard !joinSheetIsUp, let id = NotificationRouter.shared.pendingQattahId else { return }
         showCompleted = false
+        openTitle = "Qattah"
         openQattahId = id
         NotificationRouter.shared.pendingQattahId = nil
     }
@@ -239,7 +238,10 @@ struct QattahHomeView: View {
             .frame(minHeight: 36)
             ForEach(rows) { row in
                 QattahCard(row: row) { showPeopleOf = row.qattah }
-                    .onTapGesture { openQattah = row.qattah }
+                    .onTapGesture {
+                        openTitle = row.qattah.title
+                        openQattahId = row.id
+                    }
                     .accessibilityAddTraits(.isButton)
             }
         }

@@ -38,18 +38,26 @@ enum ActivityFilter: String, FilterChoice {
 
 /// Every group: what needs me, the other running ones, then the finished ones.
 struct AllActivitiesView: View {
-    let needsYou: [HomeActivity]
-    let inProgress: [HomeActivity]
-    let completed: [HomeActivity]
-    let onOpen: (HomeActivity) -> Void
+    let viewModel: HomeViewModel
+    /// An invitation is answered in the envelope sheet on Home.
+    let onInvitation: () -> Void
     @State private var filter = ActivityFilter.all
+    /// Opened on top of this page, so Back comes back to it with the same filter.
+    @State private var openLink: GroupLink?
 
     var body: some View {
-        let parts = [(ActivityFilter.needsYou, needsYou), (.inProgress, inProgress), (.completed, completed)]
+        let parts = [(ActivityFilter.needsYou, viewModel.needsYou), (.inProgress, viewModel.activities),
+                     (.completed, viewModel.completed)]
             .map { part, rows in SeeAllSection(title: part.rawValue, rows: rows.filter { filter.keeps($0, in: part) }) }
         SeeAllPage(title: "Activity", sections: parts, filter: $filter, emptyText: filter.emptyText) { activity in
-            ActivityRow(activity: activity) { onOpen(activity) }
+            ActivityRow(activity: activity) {
+                if activity.isInvitation { onInvitation() }
+                else { openLink = GroupLink(module: activity.module, id: activity.groupId) }
+            }
         }
+        .opensGroup($openLink, known: viewModel.jamiyas ?? [])
+        // Home stops listening while this page covers it.
+        .task { await viewModel.start() }
     }
 }
 
@@ -82,17 +90,21 @@ enum ComingUpFilter: String, FilterChoice {
 
 /// Every date ahead, soonest first, under its month.
 struct AllComingUpView: View {
-    let items: [HomeComingUp]
-    let onOpen: (HomeComingUp) -> Void
+    let viewModel: HomeViewModel
     @State private var filter = ComingUpFilter.all
+    /// Opened on top of this page, so Back comes back to it with the same filter.
+    @State private var openLink: GroupLink?
 
     var body: some View {
-        let months = HomeComingUp.byMonth(items.filter(filter.keeps)).map { month, rows in
+        let months = HomeComingUp.byMonth(viewModel.allComingUp.filter(filter.keeps)).map { month, rows in
             SeeAllSection(title: month.formatted(Date.FormatStyle.dateTime.month(.wide).year().inBahrain), rows: rows)
         }
         SeeAllPage(title: "Coming up", sections: months, filter: $filter, emptyText: filter.emptyText) { item in
-            ComingUpRow(item: item) { onOpen(item) }
+            ComingUpRow(item: item) { openLink = GroupLink(module: item.module, id: item.groupId) }
         }
+        .opensGroup($openLink, known: viewModel.jamiyas ?? [])
+        // Home stops listening while this page covers it.
+        .task { await viewModel.start() }
     }
 }
 

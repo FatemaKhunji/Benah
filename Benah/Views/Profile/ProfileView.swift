@@ -18,7 +18,6 @@ struct ProfileView: View {
     @State private var confirmSignOut = false
     /// What the iPhone itself allows, so the row never says "On" while Settings has them off.
     @State private var phoneNotifications: PreferencesViewModel.Permission = .unknown
-    @State private var showQuestions = false
     /// Live, for the Money owed row.
     @State private var jamiyas: [Jamiya] = []
     /// Set to true after "Join the pieces"; false = the puzzle plays again.
@@ -92,13 +91,6 @@ struct ProfileView: View {
         .benahScreenBackground()
         .tint(Color.benah.brandNavy)
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showQuestions) { MyQuestionsView() }
-        .onChange(of: NotificationRouter.shared.pendingQuestions, initial: true) { _, on in
-            if on {
-                showQuestions = true
-                NotificationRouter.shared.pendingQuestions = false
-            }
-        }
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 80) } // room for the floating tab bar
         .alert("Sign out of Benah?", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }

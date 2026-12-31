@@ -75,15 +75,11 @@ struct MainTabView: View {
             if id != nil { selection = .jamiya }
         }
         // Same for a Lammah: show the Lammah tab (LammahHomeView opens it).
-        .onChange(of: router.pendingLammahId) { _, id in
+        .onChange(of: router.pendingLammahId, initial: true) { _, id in
             if id != nil { selection = .lammah }
                                               }                                 
-        .onChange(of: router.pendingQattahId) { _, id in
+        .onChange(of: router.pendingQattahId, initial: true) { _, id in
             if id != nil { selection = .qattah }
-        }
-        // A "Benah Team replied" notification: show the Profile tab (ProfileView opens Your questions).
-        .onChange(of: router.pendingQuestions) { _, on in
-            if on { selection = .profile }
         }
     }
 

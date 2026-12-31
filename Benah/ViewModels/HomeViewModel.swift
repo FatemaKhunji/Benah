@@ -287,6 +287,9 @@ struct HomeActivity: Identifiable, Hashable {
     /// The group's own id ("jamiya-abc" → "abc"): tapping the row opens that group.
     var groupId: String { String(id.split(separator: "-", maxSplits: 1).last ?? "") }
 
+    /// Not answered yet: tapping it opens the Invitations sheet.
+    var isInvitation: Bool { id.hasPrefix("invitation-") }
+
     /// A Jam'iya invitation I haven't answered yet.
     init(invitation jamiya: Jamiya, hostName: String) {
         id = "invitation-\(jamiya.id)"

@@ -105,6 +105,7 @@ struct LammahHomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $openLammahId) { id in
             LammahDetailView(lammahId: id)
+                .id(id) // another one opened from a notification starts fresh
         }
         .sheet(isPresented: $showInvitations, onDismiss: {
             if let id = tappedLammahId { openLammahId = id }

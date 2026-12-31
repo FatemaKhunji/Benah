@@ -515,57 +515,67 @@ struct DayTimesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var parts: Set<DayPart> = []
 
+    /// The height of everything on the sheet, so it opens no taller than that.
+    @State private var height: CGFloat = 320
+
     private var allowedSet: Set<DayPart> { Set(allowed) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            HStack {
+        // Scrolls only if large text makes it taller than the screen.
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Add a time (optional)")
+                            .benahFont(.title2)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(day.lammahLongDay)
+                            .benahFont(.bodyM)
+                            .foregroundStyle(Color.benah.textSecondary)
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        BenahIconView(.close, size: 16)
+                            .foregroundStyle(Color.benah.textPrimary)
+                            .frame(width: 40, height: 40)
+                            .background(Color.benah.bgSunken, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Add a time (optional)")
-                        .benahFont(.title2)
+                    Text(parts.isEmpty ? noPickTitle : "Selected time")
+                        .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
+                    Text(parts.isEmpty ? noPickText : selectedText)
+                        .benahFont(.title3)
                         .foregroundStyle(Color.benah.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(day.lammahLongDay)
-                        .benahFont(.bodyM)
-                        .foregroundStyle(Color.benah.textSecondary)
                 }
-                Spacer()
-                Button { dismiss() } label: {
-                    BenahIconView(.close, size: 16)
-                        .foregroundStyle(Color.benah.textPrimary)
-                        .frame(width: 40, height: 40)
-                        .background(Color.benah.bgSunken, in: Circle())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Space.s12)
+                .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .accessibilityElement(children: .combine)
+
+                ChipFlow(spacing: Space.s8) {
+                    ForEach(allowed.sorted(), id: \.self) { part in
+                        timeChip(part)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-            }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(parts.isEmpty ? noPickTitle : "Selected time")
-                    .benahFont(.caption).foregroundStyle(Color.benah.textSecondary)
-                Text(parts.isEmpty ? noPickText : selectedText)
-                    .benahFont(.title3)
-                    .foregroundStyle(Color.benah.textPrimary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Space.s12)
-            .background(Color.benah.bgSunken, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-            .accessibilityElement(children: .combine)
-
-            ChipFlow(spacing: Space.s8) {
-                ForEach(allowed.sorted(), id: \.self) { part in
-                    timeChip(part)
+                Button("Save") {
+                    // Nothing picked = no change to what was offered.
+                    onSave((parts.isEmpty ? allowedSet : parts).sorted())
+                    dismiss()
                 }
+                .buttonStyle(.benah(.primary))
             }
-
-            Button("Save") {
-                // Nothing picked = no change to what was offered.
-                onSave((parts.isEmpty ? allowedSet : parts).sorted())
-                dismiss()
-            }
-            .buttonStyle(.benah(.primary))
+            .padding(Space.s20)
+            .padding(.top, Space.s8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
-        .padding(Space.s20)
-        .presentationDetents([.medium, .large])
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
         .onAppear {
             // Only a time that was actually chosen starts selected.

@@ -423,6 +423,20 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(AdminAlert.key(before), AdminAlert.key(after))
     }
 
+    func testASwitchedOffPopUpStopsOnlyThatKind() {
+        var admin = AppUser(id: "s", firstName: "Sarah", surname: "Ali", phone: "")
+        XCTAssertTrue(admin.popUpsOff.isEmpty, "everything is on at first")
+        admin.disabledNotificationTopics = ["paymentReminders"]
+        admin.popUpsOff = [.newQuestion]
+        XCTAssertEqual(admin.popUpsOff, [.newQuestion])
+        XCTAssertEqual(admin.disabledNotificationTopics, ["admin.newQuestion", "paymentReminders"], "the other topics stay")
+        let items = AdminAlert.newItems([report("r"), question("q")], me: "sarah")
+        XCTAssertEqual(AdminAlert.wanted(items, off: admin.popUpsOff).map(\.kind), [.newReport])
+        admin.popUpsOff = []
+        XCTAssertEqual(AdminAlert.wanted(items, off: admin.popUpsOff).count, 2)
+        XCTAssertFalse(AdminNotice.Kind.popUps(superAdmin: false).contains(.pauseByAdmin))
+    }
+
     @MainActor
     func testTappingAnAdminBannerRemembersItsReport() {
         let router = NotificationRouter.shared

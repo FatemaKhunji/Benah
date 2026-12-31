@@ -7,7 +7,9 @@
 // same iOS banner for each new line:
 //   • a new report, appeal or question from a member (they're in Needs you)
 //   • everything new in the bell (what another admin resolved, a pause that started or ended,
-//     an announcement that ended), except what's switched off in Profile → Preferences
+//     an announcement that ended)
+// An admin can switch each kind of banner off in Profile → Preferences. That stops only the
+// banner: Needs you, the bell and the number on the app icon stay the same.
 //
 // The app icon shows the same number as the bell on the Overview (AppIconBadge).
 //
@@ -65,6 +67,11 @@ struct AdminAlert: Identifiable, Equatable, Sendable {
             .sorted { $0.date > $1.date }
     }
 
+    /// Without the kinds this admin switched off.
+    static func wanted(_ notices: [AdminNotice], off: Set<AdminNotice.Kind>) -> [AdminNotice] {
+        notices.filter { !off.contains($0.kind) }
+    }
+
     /// One banner for each kind, so several reports at once don't flood the screen.
     static func alerts(for notices: [AdminNotice]) -> [AdminAlert] {
         var kinds: [AdminNotice.Kind] = []
@@ -92,16 +99,20 @@ final class AdminNotifier {
     private let superAdmin: Bool
     /// False once this admin has signed out, so their number never comes back on the icon.
     private let isSignedIn: @MainActor () -> Bool
+    /// The banners this admin switched off, as they are now.
+    private let popUpsOff: @MainActor () -> Set<AdminNotice.Kind>
     private var reports: [Report] = []
     /// Until the reports have loaded, the bell's number isn't known.
     private var hasReports = false
     private var announcements: [Announcement] = []
 
-    init(store: DataStore, me: String, superAdmin: Bool, isSignedIn: @escaping @MainActor () -> Bool) {
+    init(store: DataStore, me: String, superAdmin: Bool, isSignedIn: @escaping @MainActor () -> Bool,
+         popUpsOff: @escaping @MainActor () -> Set<AdminNotice.Kind>) {
         self.store = store
         self.me = me
         self.superAdmin = superAdmin
         self.isSignedIn = isSignedIn
+        self.popUpsOff = popUpsOff
     }
 
     func run() async {
@@ -142,16 +153,16 @@ final class AdminNotifier {
     private func announce() async {
         let bell = AdminNeedsYou.notices(reports: reports, announcements: announcements, me: me,
                                          features: FeatureFlags.shared.status, superAdmin: superAdmin)
-            .filter { AdminNoticePrefs.wants($0.kind) }
         if hasReports, isSignedIn(), !Task.isCancelled {
             AppIconBadge.set(AdminNeedsYou.unseenCount(bell, seenAt: AdminNoticesSeen.get(me)))
         }
         let fresh = AdminAlert.toAnnounce(AdminAlert.newItems(reports, me: me) + bell, seen: Self.seen(for: me))
         guard !fresh.isEmpty else { return }
         // Remembered before anything waits, so two updates close together never say it twice.
+        // Also the switched-off ones, so switching a kind on doesn't bring old banners.
         Self.remember(fresh.map(AdminAlert.key), for: me)
         guard await NotificationPermission.isAllowed(), !Task.isCancelled else { return }
-        for alert in AdminAlert.alerts(for: fresh) {
+        for alert in AdminAlert.alerts(for: AdminAlert.wanted(fresh, off: popUpsOff())) {
             let content = UNMutableNotificationContent()
             content.title = alert.title
             content.body = alert.body

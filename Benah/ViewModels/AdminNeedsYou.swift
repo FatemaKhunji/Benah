@@ -38,24 +38,62 @@ struct AdminNotice: Identifiable, Equatable, Sendable {
     var id: String { "\(kind.rawValue)-\(reportId ?? detail)-\(date.timeIntervalSince1970)" }
 }
 
-/// Which kinds of line the admin wants in the bell (Profile → Preferences). Kept on this phone;
-/// everything is on until the admin switches it off. New reports and appeals are always in
-/// Needs you, so they have no switch.
+/// The bell's old switches on the shared Preferences screen. Administrators have
+/// AdminPreferencesView now, where a switch stops only the pop-up, so nothing reads these.
 enum AdminNoticePrefs {
     static let resolvedKey = "benah.admin.notice.resolved"
     static let pausesKey = "benah.admin.notice.pauses"
     static let announcementsKey = "benah.admin.notice.announcements"
+}
 
-    static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? true
+/// The pop-ups an admin can switch off, in the order Preferences shows them.
+extension AdminNotice.Kind {
+    static func popUps(superAdmin: Bool) -> [Self] {
+        [.newReport, .newAppeal, .newQuestion, .resolved]
+            // Only the super admin is told when another admin pauses something.
+            + (superAdmin ? [.pauseByAdmin] : [])
+            + [.pauseEnded, .announcementEnded]
     }
 
-    static func wants(_ kind: AdminNotice.Kind, in defaults: UserDefaults = .standard) -> Bool {
-        switch kind {
-        case .resolved: isOn(resolvedKey, in: defaults)
-        case .pauseEnded: isOn(pausesKey, in: defaults)
-        case .announcementEnded: isOn(announcementsKey, in: defaults)
-        case .newReport, .newAppeal, .newQuestion, .pauseByAdmin: true
+    var popUpTitle: String {
+        switch self {
+        case .newReport: "New reports"
+        case .newAppeal: "New appeals"
+        case .newQuestion: "New questions"
+        case .resolved: "Handled by other admins"
+        case .pauseByAdmin: "Pauses by other admins"
+        case .pauseEnded: "Pauses that ended"
+        case .announcementEnded: "Announcements that ended"
+        }
+    }
+
+    var popUpSubtitle: String {
+        switch self {
+        case .newReport: "A member reported a problem"
+        case .newAppeal: "A restricted member asks to be let back"
+        case .newQuestion: "A member asked the Benah team"
+        case .resolved: "A report resolved or a question answered"
+        case .pauseByAdmin: "They paused a feature or ask for longer"
+        case .pauseEnded: "A paused feature is working again"
+        case .announcementEnded: "An announcement ended by itself"
+        }
+    }
+
+    /// How it's written in the profile, next to the members' own topics.
+    fileprivate var savedName: String { "admin.\(rawValue)" }
+}
+
+extension AppUser {
+    /// The admin pop-ups this admin switched off. Everything is on until then.
+    var popUpsOff: Set<AdminNotice.Kind> {
+        get {
+            let saved = Set(disabledNotificationTopics ?? [])
+            return Set(AdminNotice.Kind.popUps(superAdmin: true).filter { saved.contains($0.savedName) })
+        }
+        set {
+            let mine = Set(AdminNotice.Kind.popUps(superAdmin: true).map(\.savedName))
+            let others = (disabledNotificationTopics ?? []).filter { !mine.contains($0) }
+            disabledNotificationTopics = (others + newValue.map(\.savedName)).sorted()
         }
     }
 }

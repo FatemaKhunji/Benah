@@ -102,7 +102,8 @@ struct AdminRootView: View {
             // Staff skip the members' permissions screen, so this phone may never have asked.
             await NotificationPermission.requestIfNeeded()
             await AdminNotifier(store: session.store, me: me, superAdmin: staff?.isSuperAdmin ?? false,
-                                isSignedIn: { [session] in session.state == .signedIn && session.userId == me }).run()
+                                isSignedIn: { [session] in session.state == .signedIn && session.userId == me },
+                                popUpsOff: { [session] in session.currentUser?.popUpsOff ?? [] }).run()
         }
         // Runs again for each admin who logs in (not only the first one on this phone).
         .task(id: session.currentUser?.id) {

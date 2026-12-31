@@ -8,7 +8,7 @@
 //   Sign-in & lock  · App lock, Benah PIN, Change password, right here
 //   Sign out
 //
-// The icon at the top right opens Preferences (appearance and the admin's notifications).
+// The icon at the top right opens Preferences (appearance and which pop-ups to get).
 // No groups, money or phone number, and no "What Benah keeps": that's about members.
 //
 // 📘 Learning note: who can read which lines
@@ -72,7 +72,7 @@ struct AdminProfileView: View {
         .tint(Color.benah.brandNavy)
         .navigationTitle("Profile")
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showPreferences) { PreferencesView(showsMemberNotifications: false) }
+        .navigationDestination(isPresented: $showPreferences) { AdminPreferencesView() }
         .navigationDestination(isPresented: $showSetPIN) { SetPINView(turnsOnLock: !hasPIN) }
         .sheet(item: $pinSheet) { sheet in
             ConfirmPINSheet(title: sheet == .remove ? "Enter your PIN to remove it" : "Enter your PIN to turn off App lock",

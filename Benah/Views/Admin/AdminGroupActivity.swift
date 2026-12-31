@@ -109,15 +109,26 @@ enum AdminGroupActivity {
 struct AdminGroupActivitySection: View {
     let group: AdminGroup
     let reviewStarted: Date?
+    var isLoadingNames = false
     let name: (String) -> String
 
     @Environment(AppSession.self) private var session
     @State private var receipts: [PaymentRecord] = []
+    /// Only a Qattah has receipts to read; the others already have everything.
+    @State private var receiptsLoad = AdminLoad.loading
+    private var isLoading: Bool { isLoadingNames || (group.module == .qattah && receiptsLoad == .loading) }
+    private var failed: Bool { group.module == .qattah && receiptsLoad == .failed }
 
     var body: some View {
         let events = AdminGroupActivity.events(for: group, receipts: receipts, name: name)
         Section {
-            if events.isEmpty {
+            if isLoading {
+                AdminTimelineSkeleton().adminCardRow()
+            } else if failed {
+                Text("Couldn't load what's happening. Go back and open this page again.")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            } else if events.isEmpty {
                 // Nothing to show yet: say when it started, so the page isn't just empty.
                 Label {
                     Text("Nothing has happened yet. \(group.name) was created on \(group.createdAt.formatted(.dateTime.day().month(.abbreviated).year())).")
@@ -132,7 +143,7 @@ struct AdminGroupActivitySection: View {
                 .adminCardRow()
             }
             // One card with a timeline: newest at the top.
-            if !events.isEmpty {
+            if !isLoading, !failed, !events.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
                         row(event, isLast: index == events.count - 1)
@@ -152,9 +163,15 @@ struct AdminGroupActivitySection: View {
         }
         .task(id: group.id) {
             guard group.module == .qattah else { return }
-            let all = (try? await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
-                                                     whereField: "groupId", equals: group.id)) ?? []
-            receipts = all.filter { $0.module == .qattah }
+            do {
+                let all = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
+                                                       whereField: "groupId", equals: group.id)
+                receipts = all.filter { $0.module == .qattah }
+                receiptsLoad = .loaded
+            } catch {
+                // Keep what's already on screen if only a later read fails.
+                if !Task.isCancelled, receiptsLoad == .loading { receiptsLoad = .failed }
+            }
         }
     }
 
@@ -187,14 +204,16 @@ struct AdminGroupActivitySection: View {
     }
 }
 
-/// "Put the group under review" from a report opens this: is it under review, the button,
-/// and what's happening in the group (so the review has something to look at).
+/// Opened from a report about the group: what's happening in it and, while new people can
+/// still get in, the button to put it under review.
 struct AdminGroupReviewView: View {
     let group: AdminGroup
     let names: [String: AppUser]
 
     @Environment(AppSession.self) private var session
     @State private var review: GroupReview?
+    /// Until we know whether it's under review, there's no "Put under review" button.
+    @State private var reviewChecked = false
     @State private var isWorking = false
     @State private var error: String?
     @State private var done: String?
@@ -202,7 +221,7 @@ struct AdminGroupReviewView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: review == nil ? "Not under review" : "Under review", title: group.name)
+                AdminHeader(overline: review != nil ? "Under review" : reviewChecked && group.takesNewPeople ? "Not under review" : "Group activity", title: group.name)
                     .adminListHeaderRow()
             }
             if let error {
@@ -211,27 +230,36 @@ struct AdminGroupReviewView: View {
             if let done {
                 Label(done, systemImage: "checkmark.circle").foregroundStyle(Color.benah.success)
             }
-            Section {
-                Label {
-                    Text(review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())). Nobody new can join; members see a banner; payments carry on." }
-                         ?? "While it's under review, nobody new can join. Members see a banner, and payments carry on.")
-                        .benahFont(.caption)
-                        .foregroundStyle(Color.benah.textPrimary)
-                } icon: {
-                    Image(systemName: "checkmark.shield").foregroundStyle(Color.benah.info)
+            if !reviewChecked, group.takesNewPeople {
+                Section {
+                    AdminCardSkeleton().adminCardRow()
+                    SkeletonBlock(height: 52, cornerRadius: 16)
+                        .adminCardRow()
+                        .adminSkeletonLabel()
                 }
-                .padding(Space.s12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .adminCardRow()
-                Button { Task { await toggle() } } label: {
-                    if isWorking { ProgressView() } else {
-                        Label(review == nil ? "Put under review" : "End the review",
-                              systemImage: review == nil ? "checkmark.shield" : "xmark.shield")
+            } else if review != nil || group.takesNewPeople {
+                Section {
+                    Label {
+                        Text(review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())). \(group.reviewEffect)" }
+                             ?? group.reviewEffect)
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.textPrimary)
+                    } icon: {
+                        Image(systemName: "checkmark.shield").foregroundStyle(Color.benah.info)
                     }
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .adminCardRow()
+                    Button { Task { await toggle() } } label: {
+                        if isWorking { ProgressView() } else {
+                            Label(review == nil ? "Put under review" : "End the review",
+                                  systemImage: review == nil ? "checkmark.shield" : "xmark.shield")
+                        }
+                    }
+                    .adminActionButton(review == nil ? .primary : .secondary)
+                    .disabled(isWorking)
                 }
-                .adminActionButton(review == nil ? .primary : .secondary)
-                .disabled(isWorking)
             }
             AdminGroupActivitySection(group: group, reviewStarted: review?.createdAt) { names[$0]?.fullName ?? "Someone who left Benah" }
         }
@@ -246,9 +274,14 @@ struct AdminGroupReviewView: View {
             do {
                 for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
                     review = item
+                    reviewChecked = true
                 }
-            } catch {}
+            } catch { reviewChecked = true }
         }
+    }
+
+    static func endedText(_ group: AdminGroup) -> String {
+        group.takesNewPeople ? "The review ended. People can join again." : "The review ended."
     }
 
     private func toggle() async {
@@ -262,7 +295,7 @@ struct AdminGroupReviewView: View {
         defer { isWorking = false }
         do {
             if starting { try await service.startReview(of: group) } else { try await service.endReview(of: group) }
-            done = starting ? "Under review. The members were told." : "The review ended. People can join again."
+            done = starting ? "Under review. The members were told." : Self.endedText(group)
             error = nil
         } catch {
             self.error = error.localizedDescription

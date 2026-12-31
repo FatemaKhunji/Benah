@@ -244,6 +244,39 @@ final class QattahDetailViewModel {
         return true
     }
 
+    // MARK: Marked as paid by mistake (once Undo is over)
+
+    /// Host: someone counts as paid, so I can open their payment and report a mistake. Not while Undo is
+    /// still offered: its receipt isn't saved yet.
+    func canReportPaid(_ userId: String) -> Bool {
+        guard let qattah, isHost, userId != uid, lastMarked?.userId != userId else { return false }
+        return (qattah.paid[userId] ?? .zero) > .zero
+    }
+
+    /// Their receipt is still being saved: it's about to be there.
+    func isSavingReceipt(for userId: String) -> Bool { cashMarks.contains { $0.userId == userId } }
+
+    /// Everything I got from them here, newest first.
+    func receipts(of userId: String) async throws -> [PaymentRecord] {
+        let saved = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments, whereField: "recordedBy", equals: uid)
+            .filter { $0.groupId == qattahId && $0.payerId == userId && $0.status == .succeeded }
+        return (saved + (qattah?.confirmedPayments(of: userId, notIn: saved) ?? [])).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Report a real stored receipt. Never fabricate a payment for historical data.
+    func receiptToReport(for userId: String) async -> PaymentRecord? {
+        guard isHost, !isWorking else { return nil }
+        isWorking = true
+        defer { isWorking = false }
+        return try? await receipts(of: userId).first { canReport($0) }
+    }
+
+    /// Not one Benah's team decided: that's final.
+    func canReport(_ receipt: PaymentRecord) -> Bool {
+        guard let qattah else { return false }
+        return !(qattah.payments?[receipt.id].map(qattah.decidedByBenah) ?? false)
+    }
+
     // MARK: Reminders (splits only: a collection is voluntary)
 
     /// userId → when I last reminded them.
@@ -470,6 +503,10 @@ final class QattahDetailViewModel {
             guard let before = try await session.store.get(Qattah.self, at: path) else { throw DataStoreError.notFound }
             var after = before
             try after.setPeople(others, customShares: shares, known: known)
+            // Under review: the host can still take people out, but not add anyone.
+            if !Set(after.currentIds).isSubset(of: before.currentIds) {
+                try await GroupReview.ensureOpen(qattahId, store: session.store)
+            }
             let removed = before.currentIds.filter { !after.currentIds.contains($0) }
             // Those removed are told first, while they're still in it (the rules only allow
             // notifications inside a group).
@@ -520,6 +557,8 @@ final class QattahDetailViewModel {
 
     /// Host: put back who was just removed, with the same shares, unless it changed since.
     func undo(_ change: PeopleChange) async throws {
+        // Putting someone back is adding them, so not while it's under review.
+        try await GroupReview.ensureOpen(qattahId, store: session.store)
         _ = try await session.store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(qattahId)") {
             try $0.undoPeople(change.before, change.after)
         }

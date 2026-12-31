@@ -10,6 +10,8 @@ import SwiftUI
 
 struct GroupReviewBanner: View {
     let groupId: String
+    /// False for a running Jam'iya: nobody can join it anyway, so the banner doesn't say so.
+    var takesNewPeople = true
 
     @Environment(AppSession.self) private var session
     @State private var review: GroupReview?
@@ -24,7 +26,9 @@ struct GroupReviewBanner: View {
                         Text("Under review")
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text("The Benah team is looking at this group. Nobody new can join for now. Your payments work as usual.")
+                        Text(takesNewPeople
+                             ? "The Benah team is looking at this group. Nobody new can join for now. Your payments work as usual."
+                             : "The Benah team is looking at this group. Your payments and turns work as usual.")
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -59,7 +59,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s20) {
                 if let viewModel {
-                    // An administrator's announcement (Manage tab, task X5), if one is showing.
+                    // Administrators' announcements (Manage tab, task X5), if any are showing.
                     AnnouncementBanner()
                     if let error = viewModel.errorMessage {
                         ErrorStateView(message: error) { reloadToken += 1 }

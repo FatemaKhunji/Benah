@@ -50,7 +50,7 @@ struct LammahHomeView: View {
     private var myId: String? { session.currentUser?.id }
     private var names: MemberNames { MemberNames.shared }
 
-    private var invitations: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .invitation } }
+    private var invitations: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .invitation && $0.stage != .completed } }
     private var planning: [Lammah] { lammahs.filter { $0.listGroup(for: myId) == .planning } }
     /// The next one first.
     private var upcoming: [Lammah] {
@@ -302,7 +302,7 @@ struct LammahHomeView: View {
     }
 
     private func swipeActions(for lammah: Lammah) -> [SwipeAction] {
-        guard lammah.isHost(myId) else { return [] }
+        guard lammah.isHost(myId), lammah.closedByAdminAt == nil else { return [] }
         return [SwipeAction(title: "Delete", icon: .trash, tint: Color.benah.danger) {
             lammahToDelete = lammah
         }]

@@ -274,7 +274,7 @@ final class QattahSetupViewModel {
         return peopleProblem
     }
 
-    static let longestTitle = 40
+    static let longestTitle = 30
     static let longestItemName = 60
     static let mostItems = 200 // the rules check it too
 

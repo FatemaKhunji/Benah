@@ -45,6 +45,8 @@ final class AdminOverviewViewModel {
     private(set) var isLoadingReports = true
     /// New members per week, oldest first (nil until loaded).
     private(set) var newMembersPerWeek: [Int]?
+    /// True until the first answer about new members, so the chart appears complete.
+    private(set) var isLoadingNewMembers = true
     /// For "Needs you" and the bell: which announcements are showing.
     private(set) var announcements: [Announcement] = []
 
@@ -93,9 +95,12 @@ final class AdminOverviewViewModel {
                                            lammahs: max(lammahsAll - lammahsDone, 0), qattahsOpen: qattahs)
             countsError = nil
         } catch {
+            // Stopped because another page opened: it loads again on the way back.
+            if Task.isCancelled { return }
             countsError = "Couldn't load the numbers. Pull down to try again."
         }
         await loadNewMembers()
+        if !Task.isCancelled { isLoadingNewMembers = false }
     }
 
     /// New members for each of the chart's weeks (5 small server counts).

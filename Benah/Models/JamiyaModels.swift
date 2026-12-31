@@ -53,6 +53,8 @@ struct Jamiya: Codable, Identifiable, Hashable, Sendable {
     var paymentEdited: String? = nil
     /// The request (swapRequests id) that a turn was last given away for, so the rules can check it.
     var turnRequest: String? = nil
+    /// The report an admin last changed this Jam'iya from (the security rules check it).
+    var adminReportId: String? = nil
     /// The first round whose payments are recorded. 1, except for a Jam'iya that was already
     /// running when this was added (nil until it moves to its next round).
     var ledgerStart: Int? = nil

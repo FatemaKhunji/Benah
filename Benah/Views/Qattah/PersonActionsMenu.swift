@@ -102,7 +102,8 @@ struct PersonActionsRow<Content: View>: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             PersonActionsMenu(name: name, isReminded: isReminded,
-                              onRemind: closing(onRemind), onMarkPaid: closing(onMarkPaid), onRemove: closing(onRemove))
+                              onRemind: closing(onRemind), onMarkPaid: closing(onMarkPaid),
+                              onRemove: closing(onRemove))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                     button = frame.insetBy(dx: 0, dy: -6) // the whole tap area, see the padding above
                     if isOpen { openButton = button }

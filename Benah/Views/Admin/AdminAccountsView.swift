@@ -22,9 +22,18 @@ struct AdminAccountsView: View {
     enum AccountSort: String, CaseIterable { case name = "Name A–Z", newest = "Newest joined", oldest = "Oldest joined" }
     /// Users tab: accounts deleted in the last 30 days (29 Dec, Sarah). The filter only shows
     /// when there are some.
-    @State private var deleted: [DeletedAccount] = []
+    @State private var allDeleted: [DeletedAccount] = []
+    /// Without the ones who signed up again: they're in the normal list (31 Dec).
+    private var deleted: [DeletedAccount] {
+        guard let model, !model.isLoading else { return [] }
+        return AdminAccountsViewModel.stillDeleted(allDeleted, users: model.users)
+    }
     @State private var onlyDeleted = false
     private var showsDeletedFilter: Bool { filter == .all && !deleted.isEmpty }
+
+    /// Nothing could be loaded: the error says so, not "Nobody here yet" or "Users · 0".
+    private var loadFailed: Bool { model?.error != nil && model?.users.isEmpty == true }
+    private var showsCounts: Bool { model?.isLoading == false && !loadFailed }
 
     private var deactivatedCount: Int { model?.deactivated.count ?? 0 }
     /// The filter button: super admin, Admins tab, and someone is deactivated.
@@ -37,13 +46,14 @@ struct AdminAccountsView: View {
                 AdminHeader(overline: "Everyone on Benah", title: "Accounts")
                     .adminListHeaderRow()
             }
+            // One block, close together (like the action log).
             Section {
                 AdminSearchRow(text: $search, prompt: "Name, number or email", suggestsNumbers: true, y: $searchY)
             }
             Section {
                 Picker("Show", selection: $filter) {
                     ForEach(AccountFilter.tabs) { option in
-                        Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
+                        Text(showsCounts ? "\(option.title) · \(model?.count(option) ?? 0)" : option.title).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -137,7 +147,9 @@ struct AdminAccountsView: View {
             } else {
             Section {
                 if model?.isLoading ?? true {
-                    AdminSkeletonRows()
+                    AdminSkeletonRows(count: 6, style: .person)
+                } else if loadFailed {
+                    EmptyView()   // the error above says it
                 } else if people.isEmpty {
                     Text(search.isEmpty ? "Nobody here yet." : "No one matches \"\(search)\".")
                         .benahFont(.bodyM)
@@ -159,6 +171,7 @@ struct AdminAccountsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminStickySearch(text: $search, prompt: "Name, number or email", suggestsNumbers: true, rowY: searchY)
@@ -168,12 +181,12 @@ struct AdminAccountsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable {
             await model?.load(isSuperAdmin: isSuperAdmin)
-            deleted = await session.adminService?.recentlyDeleted() ?? []
+            allDeleted = await session.adminService?.recentlyDeleted() ?? []
         }
         .task(id: isSuperAdmin) {
             // Runs again each time this screen comes back into view (e.g. after deleting a
             // group or restricting someone), so the list is never out of date.
-            deleted = await session.adminService?.recentlyDeleted() ?? []
+            allDeleted = await session.adminService?.recentlyDeleted() ?? []
             if let model { await model.load(isSuperAdmin: isSuperAdmin); return }
             let model = AdminAccountsViewModel(store: session.store)
             self.model = model

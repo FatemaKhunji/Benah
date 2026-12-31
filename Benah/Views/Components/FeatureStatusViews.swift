@@ -3,7 +3,8 @@
 //
 //   FeatureFlags      · listens to appConfig/features once, for the whole app
 //   PausedBanner      · on a tab whose feature an admin paused: why, and that groups are safe
-//   AnnouncementBanner· the admin's announcement at the top of Home (members can hide it)
+//   AnnouncementBanner· the admin's announcements at the top of Home (members can hide
+//                       them, except the ones the admin marked Important)
 //
 // The rules refuse creating or joining in a paused feature too, so this is only the
 // friendly explanation, not the lock.
@@ -15,10 +16,11 @@ import Observation
 final class FeatureFlags {
     static let shared = FeatureFlags()
     private(set) var status = FeatureStatus()
-    /// The newest announcement an admin hasn't ended (nil: none).
-    private(set) var announcement: Announcement?
+    /// Every announcement; `Announcement.forHome` picks the ones to show.
+    private(set) var announcements: [Announcement] = []
     private var listening: Task<Void, Never>?
     private var listeningAnnouncements: Task<Void, Never>?
+    private var waitingForEnd: Task<Void, Never>?
 
     /// When this member's account was made (a security pause only stops new accounts).
     var accountCreatedAt: Date?
@@ -51,7 +53,8 @@ final class FeatureFlags {
             listeningAnnouncements = Task { [weak self] in
                 do {
                     for try await items in store.listen(Announcement.self, in: FirestorePath.announcements) {
-                        self?.announcement = items.filter { $0.isShowing() }.max { $0.createdAt < $1.createdAt }
+                        self?.announcements = items
+                        self?.waitForNextEnd()
                     }
                 } catch {
                     self?.listeningAnnouncements = nil
@@ -63,10 +66,35 @@ final class FeatureFlags {
             do {
                 for try await saved in store.listen(FeatureStatus.self, at: FirestorePath.featureStatus) {
                     self?.status = saved ?? FeatureStatus()
+                    self?.waitForNextEnd()
                 }
             } catch {
                 self?.listening = nil   // try again next time a tab opens
             }
+        }
+    }
+
+    /// The next pause or announcement to end by itself (nil: none has an end time ahead).
+    nonisolated static func nextEnd(_ status: FeatureStatus, _ announcements: [Announcement], now: Date = .now) -> Date? {
+        let ends = Module.allCases.compactMap { module in
+            status.pause(module).flatMap { $0.isActive(at: now) ? $0.until : nil }
+        } + announcements.filter { $0.isShowing(at: now) }.compactMap(\.endsAt)
+        return ends.filter { $0 > now }.min()
+    }
+
+    /// Nothing is saved when an end time passes, so an open screen would keep the old box and
+    /// grey buttons. This waits for that moment and tells the screens to look again.
+    private func waitForNextEnd() {
+        waitingForEnd?.cancel()
+        guard let end = Self.nextEnd(status, announcements) else { return }
+        waitingForEnd = Task { [weak self] in
+            while end > .now {
+                do { try await Task.sleep(for: .seconds(end.timeIntervalSinceNow + 0.5)) } catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.withMutation(keyPath: \.status) {}
+            self.withMutation(keyPath: \.announcements) {}
+            self.waitForNextEnd()
         }
     }
 }
@@ -120,12 +148,14 @@ struct PausedBanner: View {
 struct AnnouncementCard: View {
     let title: String
     let message: String
+    /// Important ones look different, so members see why there is no X.
+    var isImportant = false
     var onHide: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
-            BenahIconView(.bell, size: 18)
-                .foregroundStyle(Color.benah.brandNavy)
+            BenahIconView(isImportant ? .alert : .bell, size: 18)
+                .foregroundStyle(isImportant ? Color.benah.warning : Color.benah.brandNavy)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .benahFont(.bodyMStrong)
@@ -135,7 +165,7 @@ struct AnnouncementCard: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.textSecondary)
                 }
-                Text("From Benah")
+                Text(isImportant ? "Important · From Benah" : "From Benah")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textTertiary)
             }
@@ -150,21 +180,27 @@ struct AnnouncementCard: View {
         }
         .padding(Space.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.benah.brandNavyTint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(isImportant ? Color.benah.warningTint : Color.benah.brandNavyTint,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The newest active announcement, until the admin ends it or this member hides it.
+/// Important announcements until the admin ends them, and the newest ordinary one until
+/// the admin ends it or this member hides it.
 struct AnnouncementBanner: View {
     /// Ids this phone has hidden ("a,b,c").
     @AppStorage("hiddenAnnouncements") private var hidden = ""
 
     var body: some View {
-        if let announcement = FeatureFlags.shared.announcement, announcement.isShowing(),
-           !hidden.split(separator: ",").contains(Substring(announcement.id)) {
-            AnnouncementCard(title: announcement.title, message: announcement.body) {
-                hidden = (hidden.isEmpty ? "" : hidden + ",") + announcement.id
+        let hiddenIds = Set(hidden.split(separator: ",").map(String.init))
+        ForEach(Announcement.forHome(FeatureFlags.shared.announcements, hidden: hiddenIds)) { item in
+            if item.isImportant {
+                AnnouncementCard(title: item.title, message: item.body, isImportant: true)
+            } else {
+                AnnouncementCard(title: item.title, message: item.body) {
+                    hidden = (hidden.isEmpty ? "" : hidden + ",") + item.id
+                }
             }
         }
     }

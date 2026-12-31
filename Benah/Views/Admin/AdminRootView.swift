@@ -61,6 +61,8 @@ struct AdminRootView: View {
     /// Bumped when the open tab is tapped again: that tab goes back to its first screen
     /// (same as the member tabs).
     @State private var stackIDs: [AdminTab: Int] = [:]
+    /// The report a tapped banner is about, opened over whatever the admin was doing.
+    @State private var tappedReport: Report?
 
     var body: some View {
         Group {
@@ -69,6 +71,16 @@ struct AdminRootView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 tabs
+                    .sheet(item: $tappedReport) { report in
+                        NavigationStack {
+                            AdminReportDetailView(report: report)
+                                .toolbar {
+                                    ToolbarItem(placement: .cancellationAction) {
+                                        Button("Close") { tappedReport = nil }
+                                    }
+                                }
+                        }
+                    }
             }
         }
         .environment(\.isSuperAdmin, staff?.isSuperAdmin ?? false)
@@ -79,6 +91,18 @@ struct AdminRootView: View {
             reportsTab = .new
             reportsKind = .all
             stackIDs = [:]
+            tappedReport = nil
+            openTappedBanner()   // the tap may have opened the app, before this screen existed
+        }
+        .onChange(of: NotificationRouter.shared.pendingAdmin) { openTappedBanner() }
+        // Banners for what needs an admin (new reports, appeals, questions…). Starts once we know this is
+        // an active admin, and stops by itself on sign out.
+        .task(id: notifierID) {
+            guard notifierID != nil, let me = session.currentUser?.id else { return }
+            // Staff skip the members' permissions screen, so this phone may never have asked.
+            await NotificationPermission.requestIfNeeded()
+            await AdminNotifier(store: session.store, me: me, superAdmin: staff?.isSuperAdmin ?? false,
+                                isSignedIn: { [session] in session.state == .signedIn && session.userId == me }).run()
         }
         // Runs again for each admin who logs in (not only the first one on this phone).
         .task(id: session.currentUser?.id) {
@@ -98,6 +122,38 @@ struct AdminRootView: View {
             } catch {
                 staff = await AdminService.staffRecord(for: me, store: session.store)
             }
+        }
+    }
+
+    /// Changes when another admin logs in, or this one becomes (or stops being) super admin.
+    private var notifierID: String? {
+        guard let me = session.currentUser?.id, let staff, staff.isActive else { return nil }
+        return "\(me)-\(staff.isSuperAdmin)"
+    }
+
+    /// Goes where the tapped banner points, and opens the report when it's about one.
+    private func openTappedBanner() {
+        guard session.currentUser != nil, let link = NotificationRouter.shared.pendingAdmin else { return }
+        NotificationRouter.shared.pendingAdmin = nil
+        switch link.kind {
+        case .newReport, .newAppeal, .newQuestion:
+            reportsTab = .new
+            reportsKind = link.kind == .newAppeal ? .appeals : link.kind == .newQuestion ? .questions : .reports
+            selection = .reports
+        case .resolved:
+            reportsTab = .done
+            reportsKind = .all
+            selection = .reports
+        case .pauseByAdmin:
+            selection = .manage
+        case .pauseEnded, .announcementEnded:
+            selection = .overview
+        }
+        guard let id = link.reportId else { return }
+        let me = session.currentUser?.id
+        Task {
+            let report = try? await session.store.get(Report.self, at: "\(FirestorePath.reports)/\(id)")
+            if let report, session.currentUser?.id == me { tappedReport = report }
         }
     }
 

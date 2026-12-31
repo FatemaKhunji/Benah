@@ -310,6 +310,12 @@ struct JoinWithCodeFlow: View {
                     Button("Open") { openFound() }
                         .buttonStyle(.benah(.primary))
                 } else {
+                    // Restricted while this sheet was open.
+                    if session.isLimited {
+                        Text("Your account is restricted, so you can't join groups for now.")
+                            .benahFont(.caption)
+                            .foregroundStyle(Color.benah.danger)
+                    }
                     Button {
                         // Paused for me? Say so now, not after the rule pages.
                         if let found, let paused = FeatureFlags.shared.pausedMessage(found.module, .join) { sendError = paused }
@@ -320,7 +326,7 @@ struct JoinWithCodeFlow: View {
                         if isWorking { ProgressView().tint(Color.benah.textOnBrand) } else { Text("Join") }
                     }
                     .buttonStyle(.benah(.primary))
-                    .disabled(isWorking || !canJoin)
+                    .disabled(isWorking || !canJoin || session.isLimited)
                 }
             case .sent:
                 Button("Open") { openFound() }

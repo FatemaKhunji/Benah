@@ -34,7 +34,40 @@ enum NotificationPermission {
         guard await center.notificationSettings().authorizationStatus == .notDetermined else {
             return await isAllowed()
         }
-        return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        // The bell may have been counted while the question was on screen.
+        if allowed { await AppIconBadge.refresh() }
+        return allowed
+    }
+}
+
+// MARK: - The number on the app icon
+
+/// The red number on Benah's icon: the same count as the bell inside the app (31 Dec).
+/// It stays there after leaving Benah. A closed app runs no code, so it can't go up until
+/// Benah is opened again.
+@MainActor
+enum AppIconBadge {
+    /// What the bell says now; nil until it has been counted once since Benah opened.
+    private(set) static var number: Int?
+    /// Gives the number to iOS (it does nothing when notifications are off). Tests replace it.
+    static var show: (Int) -> Void = { UNUserNotificationCenter.current().setBadgeCount($0) }
+
+    static func set(_ unread: Int) {
+        guard unread != number else { return }
+        number = unread
+        show(unread)
+    }
+
+    /// Shows it again: notifications were just allowed, or Benah came back on screen.
+    static func refresh() {
+        if let number { show(number) }
+    }
+
+    /// Signed out: the next person on this phone never sees this account's number.
+    static func clear() {
+        number = nil
+        show(0)
     }
 }
 
@@ -82,8 +115,15 @@ enum DeviceNotificationContent {
         if isFromBenahTeam(notification) {
             return ("Benah", "You have a message from the Benah team. Open Benah to read it.")
         }
+        // The Benah team asks the host to check their group: it pops up (31 Dec, Sarah).
+        // Only the title, which names no amount.
+        if notification.referenceId == AdminService.hostCheckReference {
+            return ("Benah", safe(notification.title))
+        }
         if notification.module == .qattah {
-            guard let headline = qattahHeadline(notification.kind) else { return nil }
+            // "Payment due" is also a payment that didn't arrive or was taken back, not only a new Qattah.
+            let isAboutAPayment = JamiyaService.paymentId(in: notification.referenceId) != nil
+            guard let headline = isAboutAPayment ? "Qattah payment" : qattahHeadline(notification.kind) else { return nil }
             // Moderation (warnings, answers to reports) is private: only in the in-app list.
             if ["A warning from Benah", "We looked at your report"].contains(notification.title) { return nil }
             // An update's body can hold an administrator's reason, so only its title shows.
@@ -91,6 +131,11 @@ enum DeviceNotificationContent {
             // What happened, then what to do. A part that mentions an amount is left out.
             let parts = [notification.title, body].filter { !$0.isEmpty && safe($0) == $0 }
             return (headline, parts.isEmpty ? hidden : parts.joined(separator: ". "))
+        }
+        // An administrator closed, cancelled or deleted the group, or removed someone.
+        // Only the title: the body can hold the administrator's reason.
+        if notification.referenceId == AdminService.adminActionReference, let module = notification.module {
+            return ("\(module.displayName) update", safe(notification.title))
         }
         if let event = notification.jamiyaEvent { return (event.headline, safe(notification.title)) }
         // Sent by an app version without `event`. (Its "payment due" ones stay in the list: they
@@ -194,7 +239,7 @@ final class LocalNotifier {
         waiting = []
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
-        center.setBadgeCount(0)
+        AppIconBadge.clear()
     }
 
     /// Which notifications to announce. Pure, so it can be tested: unread, not announced
@@ -297,15 +342,14 @@ final class LocalNotifier {
     }
 
     private func handle(_ items: [AppNotification], userId: String, isFirstSnapshot: Bool) async {
-        let center = UNUserNotificationCenter.current()
         let unread = items.filter { !$0.isRead }.count
         let seen = Self.seen(for: userId)
         let announce = Self.toAnnounce(items, seen: seen, isFirstSnapshot: isFirstSnapshot)
             .filter { !isMuted($0.groupId ?? "") }   // no alerts from muted groups
             .filter(allows)                          // or ones switched off in Preferences
         Self.remember(items.map(\.id), for: userId)
-        guard await NotificationPermission.isAllowed() else { return }
-        try? await center.setBadgeCount(unread)
+        AppIconBadge.set(unread)
+        guard await NotificationPermission.isAllowed(), self.userId == userId else { return } // signed out meanwhile
         gather(announce.filter { $0.jamiyaEvent != nil })
         for notification in announce where notification.jamiyaEvent == nil {
             await show(Alert(notification: notification), badge: unread)
@@ -349,6 +393,8 @@ final class NotificationRouter {
     var pendingTurnsJamiyaId: String?
     /// A "Benah Team replied" notification: open Profile → Your questions.
     var pendingQuestions = false
+    /// A tapped administrator banner: AdminRootView opens what it's about.
+    var pendingAdmin: AdminLink?
     /// A debt notification: once that Jam'iya is open, go straight to Money owed.
     var pendingMoneyOwedJamiyaId: String?
     /// A payment to check: once that Jam'iya is open, open the payment. Forgotten after a minute.
@@ -373,6 +419,12 @@ final class NotificationRouter {
     }
 
     func open(userInfo: [AnyHashable: Any]) {
+        // An administrator's banner isn't about a group of theirs.
+        if let kind = (userInfo["adminKind"] as? String).flatMap(AdminNotice.Kind.init(rawValue:)) {
+            let reportId = userInfo["reportId"] as? String ?? ""
+            pendingAdmin = AdminLink(kind: kind, reportId: reportId.isEmpty ? nil : reportId)
+            return
+        }
         guard let groupId = userInfo["groupId"] as? String, !groupId.isEmpty else { return }
         let module = (userInfo["module"] as? String).flatMap(Module.init(rawValue:))
         let kind = (userInfo["kind"] as? String).flatMap(AppNotification.Kind.init(rawValue:))

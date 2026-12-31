@@ -165,6 +165,10 @@ private struct QattahDetailContent: View {
     @State private var showMyPayment = false
     /// Report a problem about one payment (from the payer's or the host's payment sheet).
     @State private var reportingPayment: QattahPayment?
+    /// Host: a payment that was marked as paid by mistake, to report.
+    @State private var reportingReceipt: PaymentRecord?
+    /// Host: the paid person whose payment is open.
+    @State private var openPaid: PaidPerson?
     /// A receipt: the step that shows my items before I pay (or, for the host, confirm them).
     @State private var confirmingItems = false
     /// The person whose row is slid open, and where its ••• is on the screen.
@@ -172,6 +176,8 @@ private struct QattahDetailContent: View {
     @State private var openButton = CGRect.zero
     /// About to be removed, while the confirmation is showing.
     @State private var removing: String?
+
+    private struct PaidPerson: Identifiable { let id: String }
 
     private enum PayKind: String, Identifiable {
         case share, contribution, choice
@@ -344,8 +350,8 @@ private struct QattahDetailContent: View {
         .sheet(item: $reportingPayment) { payment in
             ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
                               memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
-                              qattahPayment: payment,
-                              reason: viewModel.isHost ? "" : ReportReason.paidNotConfirmed,
+                              qattahPayment: payment, qattahHostId: qattah.hostId,
+                              reason: ReportReason.forQattahPayment(payment.status, byHost: viewModel.isHost).first ?? "",
                               details: "\(payment.amount.formatted()) · \(payment.method.title) · sent \(payment.sentAt.formatted(.dateTime.day().month(.abbreviated)))")
         }
         .alert("Something went wrong", isPresented: errorBinding) {
@@ -506,6 +512,19 @@ private struct QattahDetailContent: View {
         Task {
             try? await Task.sleep(for: .milliseconds(450))
             reportingPayment = payment
+        }
+    }
+
+    /// "BHD 5.000 · Cash · 30 Dec"
+    private func receiptLine(_ receipt: PaymentRecord) -> String {
+        "\(receipt.amount.formatted()) · \(receipt.method.title) · \(receipt.createdAt.formatted(.dateTime.day().month(.abbreviated)))"
+    }
+
+    /// Opens the report once the payment has closed.
+    private func reportSoon(_ receipt: PaymentRecord) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            reportingReceipt = receipt
         }
     }
 
@@ -676,6 +695,17 @@ private struct QattahDetailContent: View {
             }
         }
         .benahCard()
+        .sheet(item: $openPaid) { person in
+            QattahPaidPersonView(viewModel: viewModel, personId: person.id, onDone: { openPaid = nil },
+                                 onReport: { openPaid = nil; reportSoon($0) })
+        }
+        .sheet(item: $reportingReceipt) { receipt in
+            ReportProblemView(groupId: qattah.id, groupName: qattah.title, module: .qattah,
+                              memberIds: [qattah.hostId] + qattah.participantIds.filter { $0 != qattah.hostId },
+                              qattahReceipt: receipt, qattahHostId: qattah.hostId,
+                              reason: ReportReason.markedByMistake,
+                              details: "\(viewModel.name(for: receipt.payerId)) · \(receiptLine(receipt))")
+        }
     }
 
     // MARK: One person's actions (host)
@@ -695,7 +725,30 @@ private struct QattahDetailContent: View {
                              // On a receipt people pay for their own items.
                              onMarkPaid: canRemind(id) && !isPicking ? { markPaid(id) } : nil,
                              onRemove: viewModel.canRemove(id) ? { removing = id } : nil) {
+                tappableRow(id)
+            }
+        } else {
+            tappableRow(id)
+        }
+    }
+
+    /// Host: a paid person opens their payment, with an arrow like in Jam'iya (31 Dec, Sarah).
+    @ViewBuilder
+    private func tappableRow(_ id: String) -> some View {
+        let opens = viewModel.canReportPaid(id)
+        // One arrow anywhere: every row keeps the space, so all the badges line up.
+        if opens || orderedPeople.contains(where: { viewModel.canReportPaid($0) }) {
+            let row = HStack(spacing: Space.s12) {
                 personRow(id)
+                RowArrow().opacity(opens ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+            if opens {
+                Button { openPaid = PaidPerson(id: id) } label: { row }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the payment")
+            } else {
+                row
             }
         } else {
             personRow(id)

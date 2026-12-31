@@ -47,6 +47,8 @@ struct AdminInfoTile: View {
     var tint: Color = Color.benah.brandNavyTint
     /// A tile that opens its list: outlined in its colour while chosen.
     var isSelected = false
+    /// A grey block instead of the value until it's here.
+    var isLoading = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
@@ -59,6 +61,11 @@ struct AdminInfoTile: View {
                 .foregroundStyle(Color.benah.textPrimary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
+                .opacity(isLoading ? 0 : 1)
+                .overlay(alignment: .leading) {
+                    if isLoading { SkeletonBlock(height: 14).frame(maxWidth: 72) }
+                }
+                .accessibilityLabel(isLoading ? "Loading" : value)
             Text(label)
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)

@@ -20,7 +20,7 @@ enum JamiyaError: LocalizedError, Equatable {
     case tooFewPlaces(Int)
     case notInvited, turnChangeClosed, chooseTurnFirst, swapConflict
     case proofNeeded, paymentWaiting, debtBlocksEarlierTurn, joinFirst
-    case payOwnFirst, detailsLocked
+    case payOwnFirst, detailsLocked, closed, invalidName
 
     var errorDescription: String? {
         switch self {
@@ -45,6 +45,8 @@ enum JamiyaError: LocalizedError, Equatable {
         case .joinFirst: "Join this Jam'iya first, then you can add people"
         case .payOwnFirst: "Pay your own share first, then you can cover others"
         case .detailsLocked: "The details can't change once someone else is invited or in"
+        case .closed: "This Jam'iya has closed, so nobody new can join"
+        case .invalidName: "Use 1 to 30 characters for the Jam'iya name"
         case .debtBlocksEarlierTurn: "Someone who still owes money can't move to an earlier turn"
         }
     }
@@ -151,6 +153,8 @@ struct JamiyaService {
 
     func create(name: String, description: String, memberCount: Int, monthly: Money,
                 startDate: Date) async throws -> Jamiya {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.count <= JamiyaRules.nameLimit else { throw JamiyaError.invalidName }
         try await PauseCheck.ensureAllowed(.jamiya, .create, me: me, store: store)
         let jamiya = Jamiya(id: store.newId(), name: name, description: description, hostId: me.id,
                             memberIds: [me.id], memberCount: memberCount, monthlyContribution: monthly,
@@ -181,6 +185,7 @@ struct JamiyaService {
             guard !me.isLimited else { throw AccountLimitError.restricted }
             try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         }
+        try await GroupReview.ensureOpen(jamiyaId, store: store)
         let added = Captured<[String]>([])
         let jamiya = try await change(jamiyaId) { jamiya in
             guard jamiya.joinedIds.contains(myId) else { throw JamiyaError.joinFirst }
@@ -300,6 +305,10 @@ struct JamiyaService {
             // Fewer places: my own turn is cleared if it no longer exists, so I pick again.
             jamiya.turns = jamiya.turns.filter { $0.value <= memberCount }
             jamiya.startDate = startDate
+            if jamiya.name != name {
+                guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      name.count <= JamiyaRules.nameLimit else { throw JamiyaError.invalidName }
+            }
             jamiya.name = name
             jamiya.description = description
             jamiya.memberCount = memberCount
@@ -352,6 +361,7 @@ struct JamiyaService {
         try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         let myId = me.id
         let jamiya = try await change(jamiyaId) { jamiya in
+            guard jamiya.status != .completed else { throw JamiyaError.closed }
             jamiya.invitedIds = jamiya.invited.filter { $0 != myId }
             jamiya.acceptRules(as: myId)
         }
@@ -394,6 +404,7 @@ struct JamiyaService {
     /// confirms (agrees to the terms) before this is called.
     func joinWithCode(_ jamiyaId: String) async throws {
         let myId = me.id
+        guard !me.isLimited else { throw AccountLimitError.restricted }
         try await PauseCheck.ensureAllowed(.jamiya, .join, me: me, store: store)
         try await GroupReview.ensureOpen(jamiyaId, store: store)
         let jamiya = try await change(jamiyaId) { jamiya in

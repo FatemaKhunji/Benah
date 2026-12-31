@@ -191,8 +191,17 @@ struct WaitingRoomView: View {
             }
             // Everyone who has joined can add people. Removing and reminding stay with the host.
             if jamiya.openPlaces > 0 && !isInvited {
+                // A restricted member can't add people; a restricted host still runs their own.
+                let cantAdd = session.isLimited && !isHost
                 Button { showInvite = true } label: { addPeopleRow }
                     .buttonStyle(.plain)
+                    .disabled(cantAdd)
+                    .opacity(cantAdd ? 0.4 : 1)
+                if cantAdd {
+                    Text("Your account is restricted, so you can't add people for now.")
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.danger)
+                }
             }
         }
         .benahCard()

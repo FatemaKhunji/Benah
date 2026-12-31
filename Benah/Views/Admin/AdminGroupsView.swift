@@ -15,28 +15,30 @@ struct AdminGroupsView: View {
     @State private var search = ""
     @State private var searchY: CGFloat = .greatestFiniteMagnitude
 
+    /// Nothing could be loaded: the error says so, not "No groups here" or "· 0".
+    private var loadFailed: Bool { model?.error != nil && model?.groups.isEmpty == true }
+    /// The model once it has its groups, for the counts.
+    private var loaded: AdminGroupsViewModel? { model?.isLoading == false && !loadFailed ? model : nil }
+
     var body: some View {
         List {
             Section {
                 AdminHeader(overline: "Every group on Benah", title: "Groups")
                     .adminListHeaderRow()
             }
+            // Search, then the feature, then the chips: one block, close together (like the action log).
             Section {
                 AdminSearchRow(text: $search, prompt: "Group or host name", y: $searchY)
-            }
-            Section {
                 Picker("Feature", selection: $module) {
                     ForEach(Module.allCases, id: \.self) { m in
-                        Text(model.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
+                        Text(loaded.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
                     }
                 }
                 .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .adminCardRow()
 
                 phaseChips
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: Space.s8, leading: 0, bottom: 0, trailing: 0))
+                    .adminCardRow()
             }
 
             if let error = model?.error {
@@ -47,7 +49,9 @@ struct AdminGroupsView: View {
             let groups = model?.shown(module, phase: phase, search: search) ?? []
             Section {
                 if model?.isLoading ?? true {
-                    AdminSkeletonRows()
+                    AdminSkeletonRows(count: 6, style: .group)
+                } else if loadFailed {
+                    EmptyView()   // the error above says it
                 } else if groups.isEmpty {
                     Text(search.isEmpty ? "No \(module.displayName) groups here." : "Nothing matches \"\(search)\".")
                         .benahFont(.bodyM)
@@ -65,6 +69,7 @@ struct AdminGroupsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminStickySearch(text: $search, prompt: "Group or host name", rowY: searchY)
@@ -89,9 +94,9 @@ struct AdminGroupsView: View {
     private var phaseChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s8) {
-                chip("All", count: model?.count(module), isOn: phase == nil) { phase = nil }
+                chip("All", count: loaded?.count(module), isOn: phase == nil) { phase = nil }
                 ForEach(GroupPhase.phases(for: module)) { p in
-                    chip(p.title(for: module), count: model?.count(module, phase: p), isOn: phase == p) { phase = p }
+                    chip(p.title(for: module), count: loaded?.count(module, phase: p), isOn: phase == p) { phase = p }
                 }
             }
         }
@@ -123,26 +128,28 @@ struct AdminGroupRow: View {
                 .fill(group.module.homeTint)
                 .frame(width: 40, height: 40)
                 .overlay { BenahIconView(group.module.icon, size: 18).foregroundStyle(group.module.homeText) }
+            // The status is beside the name only, so the lines under it have the whole width.
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.name)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
-                    .lineLimit(1)
+                HStack(alignment: .center, spacing: Space.s8) {
+                    Text(group.name)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    StatusBadge(group.phase.title(for: group.module),
+                                tone: group.isFinished ? .neutral : group.module.badgeTone)
+                }
                 Text(hostLine)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Text(group.summary)
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: Space.s8)
-            VStack(alignment: .trailing, spacing: 4) {
-                StatusBadge(group.phase.title(for: group.module),
-                            tone: group.isFinished ? .neutral : group.module.badgeTone)
+                    .lineLimit(2)
                 if openReports > 0 {
                     StatusBadge(openReports == 1 ? "1 report" : "\(openReports) reports", tone: .danger, showsDot: false)
+                        .padding(.top, 4)
                 }
             }
         }

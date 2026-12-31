@@ -1,8 +1,8 @@
 // AdminManageView.swift
 // Task X5 (Sarah Aljannusani): the Manage tab.
 //
-//   Groups         · every group: Under review, delete a fake group.
 //   Announcements  · (below)
+//   Groups         · every group: Under review, close; the super admin can also delete a fake one.
 //   Action log     · (below)
 //   Emergency controls (last, "Last resort") · pause creating and/or joining in Jam'iya, Lammah or Qattah for a
 //                    reason (security → only accounts newer than 7 days; technical problem →
@@ -10,7 +10,9 @@
 //                    most. A confirm step shows exactly what stops and what keeps working.
 //                    Existing groups and payments always work; members see why.
 //   Announcements  · one short message at the top of every member's Home, until you end it.
-//   Action log     · every admin action: who did what, to whom, when (append-only).
+//                    Important ones can't be closed by members; the switch is on each row.
+//   Action log     · every admin action: who did what, to whom, when (append-only). Only the
+//                    super admin has it here; the others see their own in Profile.
 
 import SwiftUI
 
@@ -19,6 +21,10 @@ struct AdminManageView: View {
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
     @State private var announcements: [Announcement] = []
+    /// Grey shapes until each is here, so the page never says "Working normally" or "No
+    /// announcement is showing" before it knows.
+    @State private var statusLoad = AdminLoad.loading
+    @State private var announcementsLoad = AdminLoad.loading
     @State private var pauseTarget: Module?
     @State private var resumeTarget: Module?
     @State private var showCompose = false
@@ -32,6 +38,8 @@ struct AdminManageView: View {
     }
 
     var body: some View {
+        // Looks again when a pause or an announcement ends by itself (FeatureFlags waits for it).
+        let _ = (FeatureFlags.shared.status, FeatureFlags.shared.announcements)
         List {
             Section {
                 AdminHeader(overline: "Keep Benah running", title: "Manage")
@@ -45,13 +53,15 @@ struct AdminManageView: View {
                 Label(done, systemImage: "info.circle")
                     .foregroundStyle(Color.benah.brandNavy)
             }
-            groupsSection
             announcementsSection
-            Section {
-                NavigationLink { AdminActionLogView() } label: {
-                    ProfileRow(icon: .clock, title: "Action log",
-                               subtitle: isSuperAdmin ? "Every admin action: who, what, when"
-                                                      : "Your admin actions: what, when")
+            groupsSection
+            // Other admins have their own actions in Profile.
+            if isSuperAdmin {
+                Section {
+                    NavigationLink { AdminActionLogView() } label: {
+                        ProfileRow(icon: .clock, title: "Action log",
+                                   subtitle: "Every admin action: who, what, when")
+                    }
                 }
             }
             // Last on the page on purpose: it's the last thing to reach for.
@@ -68,8 +78,10 @@ struct AdminManageView: View {
             do {
                 for try await saved in session.store.listen(FeatureStatus.self, at: FirestorePath.featureStatus) {
                     status = saved ?? FeatureStatus()
+                    statusLoad = .loaded
                 }
             } catch {
+                statusLoad = .failed
                 self.error = "Couldn't load the feature status."
             }
         }
@@ -77,13 +89,17 @@ struct AdminManageView: View {
             do {
                 for try await items in session.store.listen(Announcement.self, in: FirestorePath.announcements) {
                     announcements = items
+                    announcementsLoad = .loaded
                 }
             } catch {
+                announcementsLoad = .failed
                 self.error = "Couldn't load announcements."
             }
         }
         .sheet(isPresented: $showCompose) {
-            AdminAnnouncementSheet { title, body, length in await post(title: title, body: body, length: length) }
+            AdminAnnouncementSheet { title, body, length, important in
+                await post(title: title, body: body, length: length, important: important)
+            }
         }
         .sheet(item: Binding(get: { pauseTarget.map(PauseTarget.init) }, set: { pauseTarget = $0?.module })) { target in
             AdminPauseSheet(module: target.module, isSuperAdmin: isSuperAdmin) { create, join, reason, note, length, onlyNew, wantsLonger, wantsEveryone in
@@ -114,13 +130,14 @@ struct AdminManageView: View {
 
     // MARK: Groups
 
-    /// Every group, to put one Under review or delete a fake one (people are in Accounts,
+    /// Every group, to put one Under review or close it; the super admin can also delete a fake one (people are in Accounts,
     /// reports in Reports, so they aren't repeated here).
     private var groupsSection: some View {
         Section {
             NavigationLink { AdminGroupsView() } label: {
                 ProfileRow(icon: .users, title: "Groups",
-                           subtitle: "Put a group Under review, or delete a fake group")
+                           subtitle: isSuperAdmin ? "Put a group Under review, close it, or delete a fake one"
+                                                  : "Put a group Under review, or close it")
             }
         }
     }
@@ -140,9 +157,13 @@ struct AdminManageView: View {
                         Text(module.displayName)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(statusText(module))
-                            .benahFont(.caption)
-                            .foregroundStyle(paused ? Color.benah.danger : Color.benah.textSecondary)
+                        if statusLoad == .loading {
+                            SkeletonBlock(width: 110, height: 11).padding(.vertical, 2)
+                        } else {
+                            Text(statusLoad == .failed ? "Couldn't check" : statusText(module))
+                                .benahFont(.caption)
+                                .foregroundStyle(paused ? Color.benah.danger : Color.benah.textSecondary)
+                        }
                         // Super admin: another admin's pause (1 hour at most) can be made longer.
                         if isSuperAdmin, let p = status.pause(module), p.isActive(),
                            p.byId != session.currentUser?.id {
@@ -151,14 +172,18 @@ struct AdminManageView: View {
                         }
                     }
                     Spacer()
-                    Button(paused ? "Turn on" : "Pause") {
-                        error = nil
-                        if paused { resumeTarget = module } else { pauseTarget = module }
+                    if statusLoad == .loading {
+                        SkeletonBlock(width: 68, height: 32, cornerRadius: 16)
+                    } else {
+                        Button(paused ? "Turn on" : "Pause") {
+                            error = nil
+                            if paused { resumeTarget = module } else { pauseTarget = module }
+                        }
+                        .benahFont(.labelM)
+                        .buttonStyle(.bordered)
+                        .tint(paused ? Color.benah.success : Color.benah.danger)
+                        .disabled(isWorking)
                     }
-                    .benahFont(.labelM)
-                    .buttonStyle(.bordered)
-                    .tint(paused ? Color.benah.success : Color.benah.danger)
-                    .disabled(isWorking)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -193,8 +218,10 @@ struct AdminManageView: View {
 
     @ViewBuilder private var announcementsSection: some View {
         Section {
-            if active.isEmpty {
-                Text("No announcement is showing.")
+            if announcementsLoad == .loading {
+                AdminSkeletonRows(count: 1, style: .text)
+            } else if active.isEmpty {
+                Text(announcementsLoad == .failed ? "Couldn't load announcements." : "No announcement is showing.")
                     .foregroundStyle(Color.benah.textSecondary)
             } else {
                 ForEach(active) { item in
@@ -216,11 +243,28 @@ struct AdminManageView: View {
                              + (item.endsAt.map { " · Ends \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))" } ?? ""))
                             .benahFont(.caption)
                             .foregroundStyle(Color.benah.textTertiary)
+                        Toggle(isOn: Binding(get: { item.isImportant },
+                                             set: { isOn in Task { await setImportant(isOn, item) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Important")
+                                    .benahFont(.labelM)
+                                    .foregroundStyle(Color.benah.textPrimary)
+                                Text(item.isImportant ? "Members can't close it" : "Members can close it with X")
+                                    .benahFont(.caption)
+                                    .foregroundStyle(Color.benah.textSecondary)
+                            }
+                        }
+                        .disabled(isWorking)
+                        .padding(.top, 4)
                     }
                 }
             }
         } header: {
             Text("Announcements")
+        } footer: {
+            if active.contains(where: { !$0.isImportant && $0.endsAt != nil }) {
+                Text("Switching Important on removes the end time: it stays until you end it.")
+            }
         }
         // Its own section, so the card above isn't cut by the button (30 Dec, Sarah).
         Section {
@@ -281,14 +325,15 @@ struct AdminManageView: View {
         }
     }
 
-    private func post(title: String, body: String, length: AnnouncementLength) async -> Bool {
+    private func post(title: String, body: String, length: AnnouncementLength, important: Bool) async -> Bool {
         guard let service = session.adminService else { return false }
         isWorking = true
         defer { isWorking = false }
         do {
-            let ends = length.end(from: .now)
-            try await service.announce(title: title, body: body, endsAt: ends)
-            done = "Posted. Members see it at the top of Home"
+            let ends = important ? nil : length.end(from: .now)
+            try await service.announce(title: title, body: body, endsAt: ends, important: important)
+            done = important ? "Posted as Important. It stays at the top of Home until you end it."
+                : "Posted. Members see it at the top of Home"
                 + (ends.map { " until \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))." } ?? ".")
             error = nil
             return true
@@ -296,6 +341,30 @@ struct AdminManageView: View {
             self.error = error.localizedDescription
             return false
         }
+    }
+
+    private func setImportant(_ isOn: Bool, _ item: Announcement) async {
+        guard !isWorking, let service = session.adminService,
+              let index = announcements.firstIndex(where: { $0.id == item.id }) else { return }
+        isWorking = true
+        defer { isWorking = false }
+        // The switch moves straight away, and goes back if saving fails.
+        announcements[index].setImportant(isOn)
+        do {
+            let saved = try await service.setImportant(isOn, for: item)
+            replace(item.id, with: saved)
+            done = isOn ? "\"\(item.title)\" is Important now. Members can't close it."
+                        : "\"\(item.title)\" isn't Important now. Members can close it with X."
+            error = nil
+        } catch {
+            replace(item.id, with: item)
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The list can change while saving, so the row is found again by its id.
+    private func replace(_ id: String, with item: Announcement) {
+        if let index = announcements.firstIndex(where: { $0.id == id }) { announcements[index] = item }
     }
 
     private func end(_ item: Announcement) async {
@@ -620,11 +689,12 @@ struct AdminPauseSheet: View {
 
 /// Title + message, with a preview of how members will see it.
 struct AdminAnnouncementSheet: View {
-    let onPost: (String, String, AnnouncementLength) async -> Bool
+    let onPost: (String, String, AnnouncementLength, Bool) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var message = ""
     @State private var length: AnnouncementLength = .untilEnded
+    @State private var important = false
     @State private var isWorking = false
 
     var body: some View {
@@ -640,16 +710,25 @@ struct AdminAnnouncementSheet: View {
                     Text("Message (optional)")
                 }
                 Section {
-                    Picker("Show for", selection: $length) {
-                        ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
-                    }
+                    Toggle("Important", isOn: $important)
                 } footer: {
-                    Text(length == .untilEnded ? "It shows until you end it in Manage."
-                                               : "It disappears by itself after \(length.title). You can still end it sooner.")
+                    Text(important ? "Members can't close it. It stays until you end it or switch Important off in Manage."
+                                   : "Members can close it with X.")
+                }
+                // An important one has no end time, so there is nothing to choose.
+                if !important {
+                    Section {
+                        Picker("Show for", selection: $length) {
+                            ForEach(AnnouncementLength.allCases) { Text($0.title).tag($0) }
+                        }
+                    } footer: {
+                        Text(length == .untilEnded ? "It shows until you end it in Manage."
+                                                   : "It disappears by itself after \(length.title). You can still end it sooner.")
+                    }
                 }
                 if !title.trimmingCharacters(in: .whitespaces).isEmpty {
                     Section("Members will see") {
-                        AnnouncementCard(title: title, message: message)
+                        AnnouncementCard(title: title, message: message, isImportant: important)
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
@@ -664,7 +743,7 @@ struct AdminAnnouncementSheet: View {
                     Button(isWorking ? "Posting…" : "Post") {
                         Task {
                             isWorking = true
-                            let posted = await onPost(title, message, length)
+                            let posted = await onPost(title, message, length, important)
                             isWorking = false
                             if posted { dismiss() }
                         }
@@ -689,6 +768,8 @@ struct AdminActionLogView: View {
         _onlyAdminId = State(initialValue: onlyAdminId)
     }
     @State private var entries: [AdminAction] = []
+    /// admins/{uid} by id, for the roles in the list of admins (the super admin only).
+    @State private var staff: [String: StaffRecord] = [:]
     @State private var isLoading = true
     @State private var error: String?
     /// Only one type of action (nil = all).
@@ -718,7 +799,9 @@ struct AdminActionLogView: View {
                     Spacer(minLength: 0)
                 }
                 .adminCardRow()
-                if !isLoading, !isSearching, !shown.isEmpty {
+                if isLoading {
+                    AdminDaysSkeleton().adminCardRow()
+                } else if !isSearching, !shown.isEmpty {
                     AdminDayPicker(days: days,
                                    count: { d in shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count },
                                    selection: Binding(get: { selectedDay }, set: { day = $0 }))
@@ -730,7 +813,9 @@ struct AdminActionLogView: View {
                     .foregroundStyle(Color.benah.danger)
             }
             if isLoading {
-                Section { AdminSkeletonRows() }
+                Section { AdminSkeletonRows(count: 6, style: .log) }
+            } else if entries.isEmpty, error != nil {
+                EmptyView()   // the error above says it
             } else if shown.isEmpty {
                 Section {
                     Text(entries.isEmpty ? "Nothing yet. Each restrict, removal, report and announcement is listed here."
@@ -766,7 +851,7 @@ struct AdminActionLogView: View {
             } footer: {
                 Text(isSuperAdmin
                      ? "Lines can't be changed or deleted, not even by an admin."
-                     : "Lines can't be changed or deleted. Only the super admin sees every admin's actions.")
+                     : "Only you and the super admin can see these. Lines can't be changed or deleted.")
             }
         }
         .listStyle(.insetGrouped)
@@ -826,16 +911,16 @@ struct AdminActionLogView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "Everyone ▾": opens the list of admins, each with their picture and full name.
+    /// "All admins ▾": opens the list of admins, each with their picture, full name and role.
     private var adminMenu: some View {
         let chosen = admins.first { $0.id == onlyAdminId }
         return Button { choosingAdmin = true } label: {
             menuLabel(icon: chosen == nil ? "person.2" : "person.crop.circle",
-                      text: chosen.map { chipName($0.name) } ?? "Everyone",
+                      text: chosen.map { chipName($0.name) } ?? "All admins",
                       color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint, isOn: chosen != nil)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Admin: \(chosen?.name ?? "Everyone")")
+        .accessibilityLabel("Admin: \(chosen?.name ?? "All admins")")
     }
 
     /// "All types ▾": opens the types, each with its colour and icon.
@@ -852,23 +937,35 @@ struct AdminActionLogView: View {
     private var adminSheet: some View {
         NavigationStack {
             List {
-                sheetRow(isOn: onlyAdminId == nil, title: "Everyone") {
+                sheetRow(isOn: onlyAdminId == nil, title: "All admins") {
                     onlyAdminId = nil; choosingAdmin = false
                 } icon: {
                     iconTile("person.2", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
                 }
                 ForEach(admins, id: \.id) { admin in
-                    sheetRow(isOn: onlyAdminId == admin.id, title: admin.name) {
+                    sheetRow(isOn: onlyAdminId == admin.id, title: admin.name, badges: badges(admin.id)) {
                         onlyAdminId = admin.id; choosingAdmin = false
                     } icon: {
                         AvatarView(initials: admin.name.initials)
                     }
                 }
             }
-            .navigationTitle("Admin")
+            .navigationTitle("Choose an admin")
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// "Super admin · You", "Admin", "Admin · Deactivated", so the list doesn't look like members.
+    /// Only the super admin opens this list, so their own role is known without the records.
+    private func badges(_ adminId: String) -> [(text: String, tone: BadgeTone)] {
+        let isMe = adminId == session.currentUser?.id
+        let record = staff[adminId]
+        let isSuper = isMe || record?.isSuperAdmin == true
+        var badges: [(text: String, tone: BadgeTone)] = [(isSuper ? "Super admin" : "Admin", .brand)]
+        if isMe { badges.append(("You", .neutral)) }
+        if record?.isActive == false { badges.append(("Deactivated", .neutral)) }
+        return badges
     }
 
     private var typeSheet: some View {
@@ -879,7 +976,7 @@ struct AdminActionLogView: View {
                 } icon: {
                     iconTile("list.bullet", color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)
                 }
-                ForEach(LogCategory.allCases) { c in
+                ForEach(LogCategory.types(superAdmin: isSuperAdmin)) { c in
                     sheetRow(isOn: category == c, title: c.title) {
                         category = c; choosingType = false
                     } icon: {
@@ -900,14 +997,22 @@ struct AdminActionLogView: View {
             .overlay { Image(systemName: name).foregroundStyle(color) }
     }
 
-    private func sheetRow<Icon: View>(isOn: Bool, title: String, action: @escaping () -> Void,
+    private func sheetRow<Icon: View>(isOn: Bool, title: String, badges: [(text: String, tone: BadgeTone)] = [],
+                                      action: @escaping () -> Void,
                                       @ViewBuilder icon: () -> Icon) -> some View {
         Button(action: action) {
             HStack(spacing: Space.s12) {
                 icon()
-                Text(title)
-                    .benahFont(.bodyMStrong)
-                    .foregroundStyle(Color.benah.textPrimary)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    Text(title)
+                        .benahFont(.bodyMStrong)
+                        .foregroundStyle(Color.benah.textPrimary)
+                    if !badges.isEmpty {
+                        HStack(spacing: Space.s4) {
+                            ForEach(badges, id: \.text) { StatusBadge($0.text, tone: $0.tone) }
+                        }
+                    }
+                }
                 Spacer()
                 if isOn {
                     Image(systemName: "checkmark")
@@ -924,7 +1029,8 @@ struct AdminActionLogView: View {
     private func menuLabel(icon: String, text: String, color: Color, tint: Color, isOn: Bool) -> some View {
         HStack(spacing: Space.s4) {
             Image(systemName: icon)
-            Text(text).lineLimit(1)
+            // A little smaller when both buttons don't fit, instead of cutting a long type.
+            Text(text).lineLimit(1).minimumScaleFactor(0.75)
             Image(systemName: "chevron.down").font(.caption.weight(.semibold))
         }
         .benahFont(.labelM)
@@ -969,6 +1075,10 @@ struct AdminActionLogView: View {
             self.error = "Couldn't load the action log."
         }
         isLoading = false
+        // After the log, so the roles never hold it up. Without them everyone else says "Admin".
+        if isSuperAdmin, let records = try? await session.store.list(StaffRecord.self, in: FirestorePath.admins) {
+            staff = Dictionary(records.compactMap { r in r.id.map { ($0, r) } }, uniquingKeysWith: { a, _ in a })
+        }
     }
 
     /// "Benah Admin → Sarah aljannusani in Family circle · 7 days · Fake name"
@@ -989,12 +1099,18 @@ enum LogCategory: String, CaseIterable, Identifiable {
     case people, reports, groups, app, admins
     var id: String { rawValue }
 
+    /// The types this admin can have. "Admins" is deactivating and reactivating another admin,
+    /// which only the super admin can do, so for anyone else it would always be empty.
+    static func types(superAdmin: Bool) -> [LogCategory] {
+        allCases.filter { superAdmin || $0 != .admins }
+    }
+
     init(_ kind: AdminAction.Kind) {
         switch kind {
         case .restrict, .unrestrict, .warn: self = .people
         case .resolveReport, .decideAppeal, .answerQuestion, .remindHost, .decidePayment: self = .reports
         case .removeMember, .closeGroup, .deleteGroup, .startReview, .endReview: self = .groups
-        case .pauseFeature, .resumeFeature, .announce, .endAnnouncement: self = .app
+        case .pauseFeature, .resumeFeature, .announce, .endAnnouncement, .markImportant, .unmarkImportant: self = .app
         case .deactivateAdmin, .reactivateAdmin: self = .admins
         }
     }
@@ -1004,7 +1120,7 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .people: "People"
         case .reports: "Reports & questions"
         case .groups: "Groups"
-        case .app: "Benah-wide"
+        case .app: "Announcements & pauses"
         case .admins: "Admins"
         }
     }
@@ -1053,7 +1169,8 @@ enum LogCategory: String, CaseIterable, Identifiable {
         case .startReview, .endReview: ("checkmark.shield", Color.benah.info, Color.benah.infoTint)
         case .pauseFeature: ("pause.circle", Color.benah.warning, Color.benah.warningTint)
         case .resumeFeature: ("play.circle", Color.benah.success, Color.benah.successTint)
-        case .announce, .endAnnouncement: ("megaphone", Color.benah.warning, Color.benah.warningTint)
+        case .announce, .endAnnouncement, .markImportant, .unmarkImportant:
+            ("megaphone", Color.benah.warning, Color.benah.warningTint)
         case .deactivateAdmin, .reactivateAdmin: ("person.badge.key", Color.benah.jamiya, Color.benah.jamiyaTint)
         }
     }

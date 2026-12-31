@@ -33,7 +33,7 @@ enum JamiyaTerms {
             "Each round, everyone else pays the receiver the full amount once, in one payment. No part payments.",
             "Record it with a reference and screenshot. For cash, both are optional.",
             "Receivers: check your bank or BenefitPay, then confirm. You'll get reminders.",
-            "No answer after 3 days? The payer can report it. Benah's team checks the screenshot and decides.",
+            "Paid, but it isn't confirmed or they say it didn't arrive? Report it from the payment. Benah's team checks and decides.",
         ]),
         (.clock, "Missing a payment", [
             "You have 3 days after the due date, with reminders.",

@@ -76,6 +76,13 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(AdminActionLogView.line(for: entry), "By Benah Admin · Noor Ahmed · Family circle · Fake name")
     }
 
+    func testOnlyTheSuperAdminHasTheAdminsType() {
+        XCTAssertEqual(LogCategory.types(superAdmin: true), LogCategory.allCases)
+        XCTAssertEqual(LogCategory.types(superAdmin: false), [.people, .reports, .groups, .app])
+        XCTAssertEqual(LogCategory(.deactivateAdmin), .admins)
+        XCTAssertEqual(LogCategory(.reactivateAdmin), .admins)
+    }
+
     // MARK: Take this report · New · Mine · All · topics
 
     func testTakeMovesAReportFromNewToMine() throws {
@@ -97,6 +104,64 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(r.handlerId, "fatima")
         var done = report("d", open: false)
         XCTAssertThrowsError(try AdminService.taking(&done, by: "sarah", name: "Sarah"))
+    }
+
+    /// 31 Dec, Sarah: deciding a payment closes its report, and it says what was decided.
+    func testAReportClosedByAPaymentDecisionSaysTheDecision() {
+        var r = Report(id: "p1_bob", reporterId: "bob", reporterName: "Bob", module: .qattah, groupId: "q", paymentId: "p1",
+                       reason: ReportReason.markedByMistake)
+        XCTAssertNil(r.outcomeTitle, "still open")
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: ReportReason.decision(received: false), at: .now, by: "a", name: "A")
+        XCTAssertEqual(r.status, .resolved)
+        XCTAssertEqual(r.outcomeTitle, "Payment decided: not received")
+        XCTAssertNil(r.writtenNote)
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: ReportReason.decision(received: false, note: "Called both"),
+                               at: .now, by: "a", name: "A")
+        XCTAssertEqual(r.outcomeTitle, "Payment decided: not received")
+        XCTAssertEqual(r.writtenNote, "Called both")
+        AdminService.resolving(&r, outcome: .noAction, person: nil, note: "Sorted out", at: .now, by: "a", name: "A")
+        XCTAssertNil(r.paymentDecision)
+        XCTAssertEqual(r.outcomeTitle, Report.Outcome.noAction.title)
+        AdminService.resolving(&r, outcome: .warning, person: nil, note: ReportReason.decision(received: true), at: .now, by: "a", name: "A")
+        XCTAssertEqual(r.outcomeTitle, Report.Outcome.warning.title)
+    }
+
+    /// 31 Dec, Sarah: a warning or restriction after a decision is for whoever made the mistake.
+    func testAPaymentDecisionNamesWhoMadeTheMistake() {
+        let undone = PaymentDecision(received: false, undoesPaid: true, payerId: "ali", receiverId: "layla")
+        XCTAssertEqual(undone.personId, "layla", "she marked it as paid, not Ali")
+        XCTAssertEqual(undone.people, ["layla", "ali"])
+        XCTAssertEqual(undone.note, PaymentDecision.markedUnpaid)
+        let refused = PaymentDecision(received: false, payerId: "ali", receiverId: "layla")
+        XCTAssertEqual(refused.personId, "ali")
+        XCTAssertEqual(refused.note, PaymentDecision.recordedUnpaid)
+        let arrived = PaymentDecision(received: true, wasRefused: true, payerId: "ali", receiverId: "layla")
+        XCTAssertEqual(arrived.personId, "layla")
+        XCTAssertEqual(arrived.note, PaymentDecision.refusedPaid)
+        XCTAssertEqual(PaymentDecision(received: true, payerId: "ali", receiverId: "layla").note, PaymentDecision.leftUnanswered)
+    }
+
+    func testAWarningToTheReporterDoesNotSayTheyWereReported() {
+        let r = Report(id: "p1_layla", reporterId: "layla", reporterName: "Layla", module: .jamiya, groupId: "j", groupName: "Family circle",
+                       paymentId: "p1", reason: ReportReason.markedByMistake)
+        let own = AdminService.warningText(report: r, note: PaymentDecision.markedUnpaid, to: "layla")
+        XCTAssertTrue(own.hasPrefix("We looked at the report you sent in Family circle: marking a payment as paid when it wasn't. Please"), own)
+        XCTAssertTrue(AdminService.warningText(report: r, note: nil, to: "layla").hasPrefix("We looked at the report you sent in Family circle. Please"))
+        XCTAssertTrue(AdminService.warningText(report: r, note: "Late", to: "ali").hasPrefix("We received a report about you in Family circle: Late."))
+    }
+
+    /// Only whoever got the money, on a payment that counts as paid.
+    func testMarkedByMistakeIsOnlyForAPaidPaymentsReceiver() {
+        let mistake = ReportReason.markedByMistake
+        for hasMoney in [true, false] {
+            XCTAssertFalse(ReportReason.groupReasons(hasMoney: hasMoney).contains(mistake))
+            for byHost in [true, false] { XCTAssertFalse(ReportReason.personReasons(hasMoney: hasMoney, byHost: byHost).contains(mistake)) }
+        }
+        for status in [QattahPayment.Status.sent, .rejected] {
+            XCTAssertFalse(ReportReason.forQattahPayment(status, byHost: true).contains(mistake))
+        }
+        XCTAssertTrue(ReportReason.forQattahPayment(.confirmed, byHost: true).contains(mistake))
+        XCTAssertFalse(ReportReason.forQattahPayment(.confirmed, byHost: false).contains(mistake))
     }
 
     func testResolvingSavesWhoResolvedIt() {
@@ -142,6 +207,35 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertTrue(a.isShowing(at: base.addingTimeInterval(1_000_000)), "No end time: until an admin ends it")
         XCTAssertNotNil(AnnouncementLength.day.end(from: base))
         XCTAssertNil(AnnouncementLength.untilEnded.end(from: base))
+    }
+
+    func testImportantAnnouncementCantBeClosedOrPushedAway() {
+        func make(_ id: String, _ minutes: Double, important: Bool = false) -> Announcement {
+            var a = Announcement(id: id, title: id, body: "", adminId: "s", adminName: "S",
+                                 createdAt: base.addingTimeInterval(minutes * 60))
+            if important { a.setImportant(true) }
+            return a
+        }
+        let old = make("important", 0, important: true), plain = make("plain", 5), newest = make("newest", 10)
+        let all = [plain, old, newest]
+        XCTAssertEqual(Announcement.forHome(all, hidden: [], at: base).map(\.id), ["important", "newest"])
+        XCTAssertEqual(Announcement.forHome(all, hidden: ["important", "newest"], at: base).map(\.id), ["important"],
+                       "Closed before it was made important: it comes back, and stays")
+        var ended = old; ended.isActive = false
+        XCTAssertTrue(Announcement.forHome([ended], hidden: [], at: base).isEmpty, "Ending it takes it away")
+        var off = old; off.setImportant(false)
+        XCTAssertTrue(Announcement.forHome([off], hidden: ["important"], at: base).isEmpty,
+                      "Important off: members can close it again")
+    }
+
+    func testSwitchingImportantOnRemovesTheEndTime() throws {
+        var a = Announcement(id: "x", title: "T", body: "", adminId: "s", adminName: "S",
+                             endsAt: base.addingTimeInterval(60))
+        a.setImportant(true)
+        XCTAssertTrue(a.isShowing(at: base.addingTimeInterval(1_000_000)))
+        let saved = #"{"id":"o","title":"T","body":"","adminId":"s","adminName":"S","isActive":true,"createdAt":0}"#
+        XCTAssertFalse(try JSONDecoder().decode(Announcement.self, from: Data(saved.utf8)).isImportant,
+                       "Announcements saved before this had no Important")
     }
 
     func testBellShowsOthersDecisionsAndCountsOnlyNewOnes() {
@@ -285,11 +379,123 @@ final class AdminReportsManageTests: XCTestCase {
                        "The banner never shows what was decided")
     }
 
+    func testWhatAnAdminDoesToAGroupShowsABannerInEveryFeature() {
+        for module in Module.allCases {
+            let note = AppNotification(id: "n", kind: .general, module: module, title: "Family was closed",
+                                       body: "A Benah administrator closed it. Reason: spam", groupId: "g",
+                                       referenceId: AdminService.adminActionReference)
+            let text = DeviceNotificationContent.make(for: note)
+            XCTAssertEqual(text?.title, "\(module.displayName) update")
+            XCTAssertEqual(text?.body, "Family was closed", "never the reason")
+        }
+    }
+
+    func testAPaymentThatDidntArriveIsNotCalledANewQattah() {
+        let note = AppNotification(id: "n", kind: .paymentDue, module: .qattah,
+                                   title: "Benah's team decided Huda didn't receive your payment", body: "Dinner",
+                                   groupId: "q", referenceId: QattahPaymentService.paymentReference("p1"))
+        XCTAssertEqual(DeviceNotificationContent.make(for: note)?.title, "Qattah payment")
+    }
+
+    // MARK: Banners on the administrator's phone
+
+    func testNewReportsAppealsAndQuestionsAreAnnouncedOnce() {
+        var appeal = report("a"); appeal.reason = ReportReason.appeal
+        var taken = report("t"); taken.handlerId = "fatima"
+        let items = AdminAlert.newItems([report("r"), appeal, question("q"), taken, report("old", hoursAgo: 1)], me: "sarah")
+        XCTAssertFalse(items.contains { $0.reportId == "t" }, "someone is already on it")
+        let now = items.first { $0.reportId == "r" }?.date ?? base
+        let fresh = AdminAlert.toAnnounce(items, seen: [], now: now)
+        XCTAssertEqual(Set(fresh.map(\.kind)), [.newReport, .newAppeal, .newQuestion])
+        XCTAssertFalse(fresh.contains { $0.reportId == "old" }, "old ones stay in Needs you")
+        XCTAssertTrue(AdminAlert.toAnnounce(items, seen: Set(fresh.map(AdminAlert.key)), now: now).isEmpty)
+        let ask = AdminAlert.alerts(for: fresh).first { $0.link.kind == .newQuestion }
+        XCTAssertEqual(ask?.title, "New question")
+        XCTAssertFalse(ask?.body.contains("turns") ?? true, "never what the member wrote")
+    }
+
+    func testSeveralReportsAtOnceAreOneBanner() {
+        let one = AdminAlert.alerts(for: AdminAlert.newItems([report("r1")], me: "sarah"))
+        XCTAssertEqual(one.map(\.link), [AdminLink(kind: .newReport, reportId: "r1")])
+        let two = AdminAlert.alerts(for: AdminAlert.newItems([report("r1"), report("r2")], me: "sarah"))
+        XCTAssertEqual(two.count, 1)
+        XCTAssertTrue(two[0].body.hasSuffix(", and 1 more"))
+        XCTAssertNil(two[0].link.reportId, "opens the list, not only one of them")
+    }
+
+    func testABannerIsNotRepeatedWhenItsTextChanges() {
+        let before = AdminNotice(kind: .pauseEnded, date: base, title: "Jam'iya is working again", detail: "no new reports since")
+        let after = AdminNotice(kind: .pauseEnded, date: base, title: "Jam'iya is working again", detail: "1 new report since")
+        XCTAssertNotEqual(before.id, after.id)
+        XCTAssertEqual(AdminAlert.key(before), AdminAlert.key(after))
+    }
+
+    func testOnlyWhatNeedsAnAdminPopsUp() {
+        func pops(_ kind: AdminNotice.Kind, asks: Bool = false) -> Bool {
+            AdminAlert.needsAnAdmin(AdminNotice(kind: kind, date: base, title: "", detail: "", asks: asks))
+        }
+        XCTAssertTrue(pops(.newReport))
+        XCTAssertTrue(pops(.newAppeal))
+        XCTAssertTrue(pops(.newQuestion))
+        XCTAssertTrue(pops(.pauseByAdmin, asks: true), "the super admin has to answer")
+        XCTAssertFalse(pops(.pauseByAdmin), "only information: it's in the bell")
+        XCTAssertFalse(pops(.resolved))
+        XCTAssertTrue(pops(.pauseEnded), "check that it really works again")
+        XCTAssertFalse(pops(.announcementEnded))
+    }
+
+    /// Profile → Preferences: a switched-off kind isn't in the bell; new work always comes through.
+    func testPreferencesSwitchesChooseWhatTheBellShows() throws {
+        let name = "AdminNoticePrefsTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertTrue(AdminNoticePrefs.wants(.resolved, in: defaults), "everything is on at first")
+        defaults.set(false, forKey: AdminNoticePrefs.resolvedKey)
+        XCTAssertFalse(AdminNoticePrefs.wants(.resolved, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.announcementEnded, in: defaults), "each switch is on its own")
+        // Saved when pauses still had a switch: it doesn't hide them any more.
+        defaults.set(false, forKey: "benah.admin.notice.pauses")
+        XCTAssertTrue(AdminNoticePrefs.wants(.pauseEnded, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.pauseByAdmin, in: defaults))
+        XCTAssertTrue(AdminNoticePrefs.wants(.newReport, in: defaults))
+    }
+
+    @MainActor
+    func testTappingAnAdminBannerRemembersItsReport() {
+        let router = NotificationRouter.shared
+        router.pendingJamiyaId = nil
+        router.open(userInfo: ["adminKind": "newReport", "reportId": "r1", "groupId": "", "module": ""])
+        XCTAssertEqual(router.pendingAdmin, AdminLink(kind: .newReport, reportId: "r1"))
+        XCTAssertNil(router.pendingJamiyaId)
+        router.pendingAdmin = nil
+    }
+
     // MARK: Group under review
 
     func testReviewMessageSaysWhyYouCantJoin() {
         XCTAssertEqual(GroupReviewError.underReview.errorDescription, GroupReview.blockedMessage)
         XCTAssertTrue(GroupReview.blockedMessage.contains("under review"))
+    }
+
+    func testReviewIsOnlyOfferedWhileNewPeopleCanGetIn() {
+        func jamiya(_ status: Jamiya.Status) -> AdminGroup {
+            var j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 3,
+                           monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+            j.status = status
+            return AdminGroup(source: .jamiya(j))
+        }
+        XCTAssertTrue(jamiya(.waiting).takesNewPeople)
+        XCTAssertFalse(jamiya(.active).takesNewPeople, "nobody can join once it has started")
+        XCTAssertFalse(jamiya(.completed).takesNewPeople)
+
+        var split = Qattah(id: "q", title: "Dinner", kind: .equal, hostId: "h", participantIds: ["h", "a"])
+        split.total = Money(dinars: 10)
+        split.shares = ["h": Money(dinars: 5), "a": Money(dinars: 5)]
+        split.paid = ["h": Money(dinars: 5)]
+        XCTAssertTrue(AdminGroup(source: .qattah(split)).takesNewPeople, "the host can still add people")
+        split.paid["a"] = Money(dinars: 1)
+        XCTAssertFalse(AdminGroup(source: .qattah(split)).takesNewPeople, "someone paid, so the people are fixed")
     }
 
     // MARK: Emergency controls (28 Dec)
@@ -321,11 +527,68 @@ final class AdminReportsManageTests: XCTestCase {
         XCTAssertEqual(PauseLength.choices(superAdmin: true), [.hour, .day, .untilEnded])
     }
 
-    func testManyReportsInAnHourAskToLookNeverPause() {
-        let five = (0..<5).map { report("s\($0)", hoursAgo: 0.1) }
-        let todos = AdminNeedsYou.todos(reports: five, announcements: [], me: "sarah", now: base)
-        XCTAssertEqual(todos.first?.kind, .spike)
-        XCTAssertTrue(todos.first?.detail.contains("consider looking") ?? false)
+    /// A report sent a few minutes ago, by its own member, in its own group.
+    private func recent(_ i: Int, group: String? = nil, from: String? = nil, about: String? = nil) -> Report {
+        var r = report("s\(i)", hoursAgo: 0.1 + Double(i) / 100)
+        r.reporterId = from ?? "r\(i)"; r.reporterName = from ?? "Member \(i)"
+        r.groupId = group ?? "g\(i)"; r.groupName = group ?? "Group \(i)"
+        r.aboutUserId = about; r.aboutName = about
+        return r
+    }
+
+    func testManyReportsInAnHourOpenTheirOwnPage() {
+        let seven = (0..<7).map { recent($0, group: $0 < 5 ? "Family circle" : "Work") }
+        let todo = AdminNeedsYou.todos(reports: seven, announcements: [], me: "sarah", now: base).first
+        XCTAssertEqual(todo?.kind, .spike)
+        XCTAssertEqual(todo?.detail, "5 of 7 about Family circle · 7 not taken yet")
+        XCTAssertEqual(todo?.goal, .spike(.jamiya, since: seven[6].createdAt), "From the oldest one it counted")
+    }
+
+    func testTheSpikeGoesAwayOnceEveryReportIsTaken() {
+        var five = (0..<5).map { recent($0) }
+        for i in 0..<4 { five[i].handlerId = "fatima" }
+        XCTAssertEqual(AdminReportSpike.current(.jamiya, in: five, me: "sarah", now: base)?.waiting.count, 1)
+        five[4].status = .resolved
+        XCTAssertNil(AdminReportSpike.current(.jamiya, in: five, me: "sarah", now: base))
+        XCTAssertNil(AdminReportSpike.current(.jamiya, in: (0..<4).map { recent($0) }, me: "sarah", now: base), "4 isn't many")
+    }
+
+    func testASpikeSaysWhatTheReportsHaveInCommon() {
+        func pattern(_ reports: [Report]) -> AdminReportSpike.Pattern {
+            AdminReportSpike(.jamiya, in: reports, since: base.addingTimeInterval(-3600), me: "sarah").pattern
+        }
+        XCTAssertEqual(pattern((0..<5).map { recent($0) }), .spread)
+        XCTAssertEqual(pattern((0..<5).map { recent($0, group: "Work", from: "Maryam") }), .oneSender("Maryam", count: 5),
+                       "One member sending many isn't the group's fault")
+        XCTAssertEqual(pattern((0..<5).map { recent($0, about: $0 < 3 ? "Ali" : nil) }), .onePerson("Ali", count: 3))
+        XCTAssertEqual(pattern((0..<6).map { recent($0, group: $0 < 3 ? "A" : "B") }), .spread, "Half isn't most")
+    }
+
+    /// 31 Dec (Sarah): take the report before the group's controls; one admin per group.
+    func testASpikeLeavesAGroupAnotherAdminIsHandling() {
+        var all = (0..<6).map { recent($0, group: $0 < 4 ? "A" : "B") }
+        func spike(_ me: String) -> AdminReportSpike {
+            AdminReportSpike(.jamiya, in: all, since: base.addingTimeInterval(-3600), me: me)
+        }
+        XCTAssertEqual(spike("sarah").groups.map(\.control), [.takeFirst, .takeFirst])
+        // Taken from an older report about A, sent before this hour.
+        var older = report("older", hoursAgo: 5)
+        older.groupId = "A"; older.handlerId = "fatima"; older.handlerName = "Fatima"
+        all.append(older)
+        XCTAssertEqual(spike("sarah").groups.map(\.control), [.handled(by: "Fatima"), .takeFirst])
+        XCTAssertEqual(spike("sarah").takeable.map(\.groupId), ["B", "B"])
+        XCTAssertEqual(spike("fatima").groups.map(\.control), [.allowed, .takeFirst])
+        XCTAssertEqual(spike("fatima").takeable.count, 6, "She has A already")
+        for i in 4..<6 { all[i].handlerId = "sarah" }
+        XCTAssertNil(AdminReportSpike.current(.jamiya, in: all, me: "sarah", now: base), "Nothing left she can take")
+        XCTAssertNotNil(AdminReportSpike.current(.jamiya, in: all, me: "fatima", now: base))
+    }
+
+    func testASpikeListsTheMostReportedGroupFirst() {
+        let spike = AdminReportSpike(.jamiya, in: (0..<5).map { recent($0, group: $0 == 0 ? "A" : "B") },
+                                     since: base.addingTimeInterval(-3600), me: "sarah")
+        XCTAssertEqual(spike.groups.map(\.name), ["B", "A"])
+        XCTAssertEqual(spike.groups.map(\.reports.count), [4, 1])
     }
 
     func testNeedsYouWatchesAfterAPauseEnds() {
@@ -416,9 +679,15 @@ final class AdminGroupCheckTests: XCTestCase {
         XCTAssertEqual(ReportReason.groupReasons(hasMoney: false),
                        [ReportReason.fakeGroup, ReportReason.wrongInfo, ReportReason.other])
         XCTAssertEqual(ReportReason.personReasons(hasMoney: false), [ReportReason.other])
+        // 31 Dec: in a Lammah a member can report a stranger; the host removes them without us.
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false, module: .lammah), [ReportReason.stranger, ReportReason.other])
+        XCTAssertEqual(ReportReason.personReasons(hasMoney: false, byHost: true, module: .lammah), [ReportReason.other])
         XCTAssertFalse(ReportReason.personReasons(hasMoney: true).contains(ReportReason.behaviour),
                        "No chat in Benah: behaviour can't be checked, so it isn't offered")
         XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.notPaying))
+        // 31 Dec: a member can say "I paid but it isn't confirmed"; the host can't.
+        XCTAssertTrue(ReportReason.personReasons(hasMoney: true).contains(ReportReason.paidNotConfirmed))
+        XCTAssertFalse(ReportReason.personReasons(hasMoney: true, byHost: true).contains(ReportReason.paidNotConfirmed))
         XCTAssertTrue(ReportReason.groupReasons(hasMoney: true).contains(ReportReason.wrongAmount))
     }
 
@@ -447,6 +716,16 @@ final class SavedRepliesTests: XCTestCase {
         XCTAssertTrue(AdminService.savedReplies.first?.text.contains("doesn't hold or send money") ?? false)
     }
 
+    func testTheHostGetsTheirOwnReadyLines() {
+        let host = AdminNoteTemplates.forMember(reason: ReportReason.fakeProof, module: .qattah, byHost: true)
+        let member = AdminNoteTemplates.forMember(reason: ReportReason.fakeProof, module: .qattah, byHost: false)
+        XCTAssertEqual(host.first, "Says they paid me, but it didn't arrive")
+        XCTAssertFalse(member.contains("Says they paid me, but it didn't arrive"))
+        XCTAssertEqual(AdminNoteTemplates.forMember(reason: ReportReason.other, module: .jamiya, byHost: true),
+                       [AdminNoteTemplates.disagree])
+        XCTAssertTrue(AdminNoteTemplates.afterColon(AdminNoteTemplates.disagree).hasPrefix("two members"))
+    }
+
     func testReadyReasonsAreMadeForEachFeature() {
         let qattah = AdminNoteTemplates.forMember(reason: ReportReason.wrongAmount, module: .qattah)
         XCTAssertTrue(qattah.contains("I was charged for something I didn't order"))
@@ -458,5 +737,24 @@ final class SavedRepliesTests: XCTestCase {
                       "Something else: the member writes it")
         XCTAssertEqual(AdminNoteTemplates.afterColon("Wrong date or time"), "wrong date or time")
         XCTAssertFalse(AdminNoteTemplates.behaviour.contains { $0.contains("Rude") })
+    }
+
+    /// The same person again for a different problem, never the same problem twice while it's open.
+    func testReportingTheSamePersonAgain() {
+        func sent(_ reason: String, about: String = "zainab", details: String = "", payment: String? = nil,
+                  status: Report.Status = .open) -> Report {
+            Report(id: UUID().uuidString, reporterId: "me", reporterName: "Me", aboutUserId: about,
+                   paymentId: payment, reason: reason, details: details, status: status)
+        }
+        let mine = [sent(ReportReason.notPaying), sent(ReportReason.other, details: "Uses a fake name")]
+        XCTAssertTrue(mine.hasOpenReport(about: "zainab", reason: ReportReason.notPaying))
+        XCTAssertFalse(mine.hasOpenReport(about: "zainab", reason: ReportReason.fakeProof), "A different problem")
+        XCTAssertFalse(mine.hasOpenReport(about: "ali", reason: ReportReason.notPaying), "A different person")
+        XCTAssertFalse(mine.hasOpenReport(about: "zainab", reason: ReportReason.other, details: "Left the group"))
+        XCTAssertTrue(mine.hasOpenReport(about: "zainab", reason: ReportReason.other, details: " uses a fake name "))
+        XCTAssertEqual(mine.openReports(about: "zainab").count, 2)
+        XCTAssertFalse([sent(ReportReason.notPaying, status: .resolved)].hasOpenReport(about: "zainab", reason: ReportReason.notPaying))
+        XCTAssertFalse([sent(ReportReason.fakeProof, payment: "p1")].hasOpenReport(about: "zainab", reason: ReportReason.fakeProof),
+                       "A payment's report has its own limit")
     }
 }

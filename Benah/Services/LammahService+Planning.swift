@@ -96,6 +96,7 @@ extension LammahService {
         try await PauseCheck.ensureAllowed(.lammah, .join, me: me, store: store)
         let myId = me.id
         let lammah = try await change(lammahId) { lammah in
+            guard lammah.stage != .completed else { throw LammahError.closed }
             lammah.invitedIds.removeAll { $0 == myId }
         }
         await notify([lammah.hostId], kind: .general, title: "\(me.fullName) joined \(lammah.title)",
@@ -129,6 +130,7 @@ extension LammahService {
         // Told first, while I'm still in it (the rules only allow notifications in a group).
         if let before = try? await store.get(Lammah.self, at: path(lammahId)), before.hostId != myId {
             let invited = before.invitedIds.contains(myId)
+            guard invited || !before.isCancelled else { throw LammahError.wrongStage }
             await notify([before.hostId], kind: .invitationDeclined,
                          title: invited ? "\(me.fullName) can't join \(before.title)" : "\(me.fullName) left \(before.title)",
                          body: invited ? "They declined the invitation." : "They left the Lammah.", lammah: before)

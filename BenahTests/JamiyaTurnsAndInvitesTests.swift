@@ -166,3 +166,166 @@ final class JamiyaTurnsAndInvitesTests: XCTestCase {
         XCTAssertEqual(saved.memberIds.count, 4)
     }
 }
+
+/// Under review: the host can't delete the group until the review ends (31 Dec).
+@MainActor final class ReviewBlocksDeleteTests: XCTestCase {
+    private let store = MemoryStore()
+    private func person(_ id: String) -> AppUser { AppUser(id: id, firstName: id, surname: "X", phone: "39000000") }
+    private var admin: AdminService {
+        var me = person("admin")
+        me.role = .admin
+        return AdminService(store: store, notifications: NotificationService(store: store), admin: me)
+    }
+    private func lammah() -> Lammah {
+        let l = Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"], approach: .dateFirst, joinCode: "L-TEST1")
+        store.docs["lammahs/l"] = l
+        return l
+    }
+    private func report() -> Report {
+        let r = Report(id: "r", reporterId: "a", reporterName: "Ali", module: .lammah, groupId: "l", reason: ReportReason.fakeGroup)
+        store.docs["reports/r"] = r
+        return r
+    }
+    private func hostDeletes() async throws { try await LammahService(store: store, me: person("h")).delete("l") }
+    private func assertBlocked(_ why: String, line: UInt = #line) async {
+        do { try await hostDeletes(); XCTFail(why, line: line) } catch { XCTAssertEqual(error.localizedDescription, GroupHold.message, line: line) }
+        XCTAssertNotNil(store.docs["lammahs/l"], line: line)
+    }
+
+    func testAReviewWithoutAReportBlocksTheHostUntilItEnds() async throws {
+        let group = AdminGroup(source: .lammah(lammah()))
+        try await admin.startReview(of: group)
+        XCTAssertNotNil(store.docs["groupHolds/l"], "the rules check this one")
+        await assertBlocked("under review")
+        try await admin.endReview(of: group)
+        XCTAssertNil(store.docs["groupHolds/l"])
+        try await hostDeletes()
+        XCTAssertNil(store.docs["lammahs/l"])
+    }
+
+    func testAReviewFromBeforeStillBlocks() async throws {
+        _ = lammah()
+        store.docs["groupReviews/l"] = GroupReview(id: "l", module: .lammah, groupName: "Beach day", adminId: "admin")
+        await assertBlocked("an older review has no hold")
+    }
+
+    func testClosingTheReportKeepsTheReviewsHold() async throws {
+        let group = AdminGroup(source: .lammah(lammah()))
+        try await admin.startReview(of: group)
+        _ = report()
+        store.docs["reports/r"] = nil   // closed
+        await admin.releaseHold("r", groupId: "l")
+        await assertBlocked("still under review")
+    }
+
+    func testEndingTheReviewKeepsTheReportsHold() async throws {
+        let group = AdminGroup(source: .lammah(lammah()))
+        try await admin.startReview(of: group)
+        _ = try await admin.take(report())
+        try await admin.endReview(of: group)
+        XCTAssertEqual((store.docs["groupHolds/l"] as? GroupHold)?.reportId, "r")
+        await assertBlocked("still reported")
+    }
+
+    func testAnAdminsDeleteLeavesNothingBehind() async throws {
+        let group = AdminGroup(source: .lammah(lammah()))
+        try await admin.startReview(of: group)
+        store.docs["admins/admin"] = StaffRecord(id: "admin", superAdmin: true)
+        try await admin.delete(group, note: "Fake")
+        XCTAssertNil(store.docs["lammahs/l"])
+        XCTAssertNil(store.docs["groupReviews/l"])
+        XCTAssertNil(store.docs["groupHolds/l"])
+    }
+
+    func testOnlyTheSuperAdminDeletesAndWritesWhy() async throws {
+        let group = AdminGroup(source: .lammah(lammah()))
+        for staff in [StaffRecord(id: "admin"), StaffRecord(id: "admin", superAdmin: false)] {
+            store.docs["admins/admin"] = staff
+            do { try await admin.delete(group, note: "Fake"); XCTFail("not the super admin") } catch is AdminError {}
+        }
+        store.docs["admins/admin"] = StaffRecord(id: "admin", superAdmin: true)
+        do { try await admin.delete(group, note: "  \n "); XCTFail("no reason") } catch is AdminError {}
+        XCTAssertNotNil(store.docs["lammahs/l"])
+        XCTAssertTrue(store.docs.values.compactMap { $0 as? AppNotification }.isEmpty, "nobody is told until it's deleted")
+
+        try await admin.delete(group, note: "Offensive name")
+        XCTAssertNil(store.docs["lammahs/l"])
+        XCTAssertEqual(store.docs.values.compactMap { $0 as? AdminAction }.first?.note, "Offensive name")
+        let told = store.docs.values.compactMap { $0 as? AppNotification }
+        XCTAssertFalse(told.isEmpty)
+        XCTAssertFalse(told.contains { $0.body.contains("Offensive") }, "members don't see the reason")
+    }
+
+    func testALammahAnAdminClosedStaysClosed() async throws {
+        var l = lammah()
+        l.participantIds.append("late")
+        l.invitedIds = ["late"]
+        l.stage = .confirmed
+        l.confirmedDate = BenahTime.today.addingTimeInterval(10 * 86400)
+        store.docs["lammahs/l"] = l
+        try await admin.close(AdminGroup(source: .lammah(l)), note: "")
+        let closed = try XCTUnwrap(store.docs["lammahs/l"] as? Lammah)
+        XCTAssertTrue(closed.isCancelled)
+        XCTAssertTrue(closed.isOver)
+        func blocked(_ why: String, _ action: () async throws -> Void) async {
+            do { try await action(); XCTFail(why) } catch is LammahError {} catch { XCTFail("\(why): \(error)") }
+        }
+        await blocked("accept") { try await LammahService(store: store, me: person("late")).acceptInvitation("l") }
+        await blocked("leave") { try await LammahService(store: store, me: person("a")).declineInvitation("l") }
+        await blocked("hand over") { try await LammahService(store: store, me: person("h")).leaveAsHost("l", newHostId: "a") }
+        await blocked("remove") { try await LammahService(store: store, me: person("h")).removeMember("a", from: "l") }
+        await blocked("delete") { try await hostDeletes() }
+        XCTAssertEqual(store.docs["lammahs/l"] as? Lammah, closed)
+        try await LammahService(store: store, me: person("late")).declineInvitation("l")   // saying no still works
+        XCTAssertEqual((store.docs["lammahs/l"] as? Lammah)?.participantIds, ["h", "a"])
+    }
+
+    func testClosedAfterItHappenedIsCompletedNotCancelled() {
+        var l = lammah()
+        l.stage = .completed
+        l.confirmedDate = BenahTime.today.addingTimeInterval(-3 * 86400)
+        l.closedByAdminAt = .now
+        XCTAssertFalse(l.isCancelled)
+        XCTAssertTrue(l.isOver)
+    }
+
+    func testTheSuperAdminCanDeleteAJamiyaClosedBeforeItStarted() {
+        var j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 5,
+                       monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+        j.status = .completed
+        XCTAssertTrue(AdminGroup(source: .jamiya(j)).canDelete)
+        j.currentRound = 5   // it ran
+        XCTAssertFalse(AdminGroup(source: .jamiya(j)).canDelete)
+        j.currentRound = 0
+        j.status = .active
+        XCTAssertFalse(AdminGroup(source: .jamiya(j)).canDelete)
+    }
+
+    func testAClosedJamiyaRefusesOldInvitations() async throws {
+        var j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 5,
+                       monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+        j.invitedIds = ["a"]
+        j.status = .completed
+        store.docs["jamiyas/j"] = j
+        do {
+            try await JamiyaService(store: store, me: person("a")).acceptInvitation("j")
+            XCTFail("closed")
+        } catch { XCTAssertEqual(error as? JamiyaError, .closed) }
+        XCTAssertEqual((store.docs["jamiyas/j"] as? Jamiya)?.invited, ["a"])
+        XCTAssertTrue(HomeViewModel.split([j], me: "a").invitations.isEmpty)
+    }
+
+    func testAWaitingJamiyaIsBlockedToo() async throws {
+        let j = Jamiya(id: "j", name: "Family", hostId: "h", memberIds: ["h", "a"], memberCount: 5,
+                       monthlyContribution: Money(dinars: 50), joinCode: "J-TEST1")
+        store.docs["jamiyas/j"] = j
+        let group = AdminGroup(source: .jamiya(j))
+        XCTAssertTrue(group.reviewEffect.contains("the host can't delete it"))
+        try await admin.startReview(of: group)
+        do {
+            try await JamiyaService(store: store, me: person("h")).delete("j")
+            XCTFail("under review")
+        } catch { XCTAssertEqual(error.localizedDescription, GroupHold.message) }
+        XCTAssertNotNil(store.docs["jamiyas/j"])
+    }
+}

@@ -26,7 +26,8 @@ struct AppLockView: View {
     @State private var forgotPIN = false
     @State private var counting = false
 
-    private var hasPIN: Bool { BenahPIN.hasPIN(for: userId) }
+    /// Never for an admin: they have no Benah PIN, also if one was made before (31 Dec).
+    private var hasPIN: Bool { !session.isAdmin && BenahPIN.hasPIN(for: userId) }
 
     private var status: String {
         if failed { return "Couldn't unlock. Try again." }
@@ -43,7 +44,7 @@ struct AppLockView: View {
             // The app's own navy tint: light blue-grey in light mode, the dark navy in dark mode.
             Color.benah.brandNavyTint.ignoresSafeArea()
             VStack(spacing: Space.s16) {
-                Image("LaunchLogo")
+                Image("BenahLaunchMark")
                     .resizable()
                     .scaledToFit()
                     .frame(width: 72, height: 72)

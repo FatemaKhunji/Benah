@@ -22,6 +22,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
 
     // MARK: - Accounts
 
+    /// Deleted, then signed up again: only the active account shows. Everyone else stays.
+    func testDeletedAccountMadeAgainShowsOnce() {
+        let gone = [DeletedAccount(id: "old", name: "Noor Ali", deletedAt: now),
+                    DeletedAccount(id: "x", name: "Khalid Ali", deletedAt: now),
+                    DeletedAccount(id: "y", name: "Sara Hasan", deletedAt: now)]
+        var noor = person("new", " noor")
+        noor.createdAt = now.addingTimeInterval(3600)
+        var khalid = person("k", "Khalid") // someone else, here before the deletion
+        khalid.createdAt = now.addingTimeInterval(-3600)
+        XCTAssertEqual(AdminAccountsViewModel.stillDeleted(gone, users: [noor, khalid]).map(\.id), ["x", "y"])
+        XCTAssertEqual(AdminAccountsViewModel.stillDeleted(gone, users: []).count, 3)
+        XCTAssertEqual(AdminAccountsViewModel.stillDeleted(gone, users: [person("y", "Renamed")]).map(\.id),
+                       ["old", "x"], "the same login signed up again under another name")
+    }
+
     func testSearchByNameNumberOrEmail() {
         var noor = person("n", "Noor", phone: "36001122")
         noor.email = "noor@example.com"
@@ -51,6 +66,40 @@ final class AdminAccountsGroupsTests: XCTestCase {
         XCTAssertEqual(RestrictionLength.week.end(from: now, calendar: calendar), now.addingTimeInterval(7 * 86_400))
         XCTAssertEqual(RestrictionLength.month.end(from: now, calendar: calendar), now.addingTimeInterval(30 * 86_400))
         XCTAssertNil(RestrictionLength.untilLifted.end(from: now))
+    }
+
+    /// 7 and 30 days end by themselves exactly on time; "Until lifted" never does.
+    func testTimedRestrictionEndsByItself() throws {
+        for length in [RestrictionLength.week, .month] {
+            var user = person("a", "Ali")
+            let end = try XCTUnwrap(length.end(from: now))
+            AdminService.restricting(&user, until: end)
+            XCTAssertTrue(user.isLimited(at: now), "restricted straight away")
+            XCTAssertTrue(user.isLimited(at: end.addingTimeInterval(-1)), "still restricted a second before")
+            XCTAssertFalse(user.isLimited(at: end), "active again at the end time")
+        }
+        var user = person("a", "Ali")
+        AdminService.restricting(&user, until: RestrictionLength.untilLifted.end(from: now))
+        XCTAssertTrue(user.isLimited(at: now.addingTimeInterval(10 * 365 * 86_400)), "ten years later, still restricted")
+    }
+
+    /// The next pause or announcement to end is the one the open screens wait for.
+    func testNextEndOfPausesAndAnnouncements() {
+        func post(_ id: String, ends: TimeInterval?) -> Announcement {
+            Announcement(id: id, title: id, body: "", adminId: "s", adminName: "Sarah",
+                         endsAt: ends.map(now.addingTimeInterval))
+        }
+        func pause(_ until: TimeInterval) -> ModulePause {
+            ModulePause(create: true, join: true, until: now.addingTimeInterval(until), reason: .technical,
+                        note: nil, byName: nil, startedAt: now)
+        }
+        var status = FeatureStatus()
+        XCTAssertNil(FeatureFlags.nextEnd(status, [post("forever", ends: nil), post("over", ends: -60)], now: now))
+        status.setPause(.qattah, pause(3600))
+        XCTAssertEqual(FeatureFlags.nextEnd(status, [post("day", ends: 86_400)], now: now), now.addingTimeInterval(3600))
+        XCTAssertEqual(FeatureFlags.nextEnd(status, [post("soon", ends: 60)], now: now), now.addingTimeInterval(60))
+        status.setPause(.qattah, pause(-1))
+        XCTAssertEqual(FeatureFlags.nextEnd(status, [post("day", ends: 86_400)], now: now), now.addingTimeInterval(86_400))
     }
 
     func testRestrictThenLift() {
@@ -153,8 +202,21 @@ final class AdminAccountsGroupsTests: XCTestCase {
     }
 
     func testOneSentenceSaysWhy() {
-        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary.hasPrefix("Running"))
-        XCTAssertTrue(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary.hasPrefix("Waiting"))
+        XCTAssertEqual(AdminGroup(source: .jamiya(jamiya("r", .active))).manageSummary(superAdmin: true)?.hasPrefix("Running"), true)
+    }
+
+    func testNothingIsExplainedWhenEverythingIsAllowed() {
+        XCTAssertNil(AdminGroup(source: .jamiya(jamiya("w", .waiting))).manageSummary(superAdmin: true))
+        let lammah = AdminGroup(source: .lammah(Lammah(id: "l", title: "Beach day", hostId: "h", participantIds: ["h", "a"],
+                                                       approach: .dateFirst, joinCode: "L-TEST1")))
+        XCTAssertNil(lammah.manageSummary(superAdmin: true))
+        XCTAssertFalse(lammah.reviewEffect.contains("payments"), "a Lammah has none")
+        var gift = Qattah(id: "q", title: "Gift", kind: .flexible, hostId: "h", participantIds: ["h", "a"])
+        XCTAssertNil(AdminGroup(source: .qattah(gift)).manageSummary(superAdmin: true))
+        XCTAssertTrue(AdminGroup(source: .qattah(gift)).reviewEffect.contains("ayments"))
+        gift.paid = ["a": Money(dinars: 1)]
+        XCTAssertNotNil(AdminGroup(source: .qattah(gift)).manageSummary(superAdmin: true), "it can't be deleted")
+        XCTAssertNil(AdminGroup(source: .qattah(gift)).manageSummary(superAdmin: false), "no Delete, so nothing about it")
     }
 
     func testACollectionIsExplainedAsACollection() {
@@ -162,7 +224,7 @@ final class AdminAccountsGroupsTests: XCTestCase {
         q.target = Money(dinars: 50)
         q.paid = ["a": Money(dinars: 10)]
         let group = AdminGroup(source: .qattah(q))
-        XCTAssertTrue(group.manageSummary.hasPrefix("A collection"))
+        XCTAssertTrue(group.manageSummary(superAdmin: true)?.hasPrefix("A collection") == true)
         XCTAssertTrue(group.canClose, "nobody owes a set amount")
         XCTAssertFalse(group.canDelete, "a paid into it")
         XCTAssertEqual(group.removableIds, ["b"], "a gave money, so a stays")

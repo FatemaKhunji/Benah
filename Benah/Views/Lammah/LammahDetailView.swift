@@ -57,7 +57,7 @@ struct LammahDetailView: View {
         .benahScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let lammah, let day = lammah.confirmedDate {
+            if let lammah, !lammah.isCancelled, let day = lammah.confirmedDate {
                 ToolbarItem(placement: .topBarTrailing) {
                     AddToCalendarButton(
                         draft: .lammahGathering(title: lammah.title, day: day, parts: lammah.confirmedParts))
@@ -121,7 +121,7 @@ struct LammahDetailView: View {
                         Label("Leave Lammah", systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 }
-                if lammah.isHost(myId) {
+                if lammah.isHost(myId) && lammah.closedByAdminAt == nil {
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete Lammah", systemImage: "trash")
                     }
@@ -214,19 +214,25 @@ private struct LammahInvitationView: View {
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.danger)
                 }
-                Button("Accept invitation") {
-                    // Paused for me? Say so now, not after the rule pages.
-                    if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
-                        toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
-                    } else if session.hasAcceptedTerms(for: .lammah) {
-                        Task { await accept() }
-                    } else {
-                        showAgreement = true // the rules are accepted once per account
+                if lammah.stage == .completed {
+                    Text(LammahError.closed.localizedDescription)
+                        .benahFont(.caption)
+                        .foregroundStyle(Color.benah.textSecondary)
+                } else {
+                    Button("Accept invitation") {
+                        // Paused for me? Say so now, not after the rule pages.
+                        if let paused = FeatureFlags.shared.pausedMessage(.lammah, .join) {
+                            toasts.show(paused, tone: .danger, reduceMotion: reduceMotion)
+                        } else if session.hasAcceptedTerms(for: .lammah) {
+                            Task { await accept() }
+                        } else {
+                            showAgreement = true // the rules are accepted once per account
+                        }
                     }
+                    .buttonStyle(.benah(.primary))
+                    .needsConnection()
+                    .disabled(busy || session.isLimited)
                 }
-                .buttonStyle(.benah(.primary))
-                .needsConnection()
-                .disabled(busy || session.isLimited)
                 Button("Decline") { confirmDecline = true }
                     .buttonStyle(.benah(.destructive))
                     .disabled(busy)

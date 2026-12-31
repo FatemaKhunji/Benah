@@ -30,6 +30,7 @@ struct ActiveJamiyaView: View {
     @State private var swiped: String?
     /// "Cover their payment?"
     @State private var covering: JamiyaShare?
+    @State private var showOldMark = false
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -83,6 +84,7 @@ struct ActiveJamiyaView: View {
         .opensNotifiedPayment(in: jamiya, myId: myId, sheet: $sheet)
         .debtSheet($openDebt, in: [jamiya])
         .asksToCover($covering, in: jamiya) { sheet = .cover($0) }
+        .explainsOldPaidMark($showOldMark)
         .toolbar {
             JamiyaBarTitle(jamiya: jamiya, myId: myId)
             ToolbarItem(placement: .topBarTrailing) {
@@ -214,7 +216,7 @@ struct ActiveJamiyaView: View {
             (share: share, mark: MemberPaymentMark(share, toCheck: share.waitingPayment.map { jamiya.canAnswer($0, by: myId ?? "") } ?? false))
         }
         // One arrow anywhere: every row keeps the space, so all the marks line up.
-        let opens = !otherChecks.isEmpty || shares.contains { jamiya.action(for: $0, by: myId) != nil }
+        let opens = !otherChecks.isEmpty || shares.contains { opener($0) != nil }
         ForEach(MemberPaymentMark.Section.allCases, id: \.self) { section in
             let items = rows.filter { $0.mark.section == section }
             // Payments that wait for my answer come first, then unpaid, then sent.
@@ -238,13 +240,18 @@ struct ActiveJamiyaView: View {
     /// Tap: the payment, or a debt of mine. Slide left or press and hold: Remind, Paid cash, Cover.
     private func memberRow(_ share: JamiyaShare, _ mark: MemberPaymentMark, opens: Bool) -> some View {
         let line = ShareLine(share, in: jamiya, me: myId, isPast: false, name: names.name)
-        let action = jamiya.action(for: share, by: myId)
         return MemberActionsRow(jamiya: jamiya, share: share, myId: myId, openId: $swiped, cover: { covering = share }) {
             MemberPaymentRow(name: names.you(share.memberId, me: myId), avatarName: names.name(share.memberId),
                              mark: mark, spoken: "\(line.spoken ?? line.badge), \(line.detail)",
-                             keepsArrowSpace: opens, hint: action?.opensHint ?? "",
-                             open: action.map { action in { open(action, share) } })
+                             keepsArrowSpace: opens, hint: jamiya.actionThisRound(for: share, by: myId)?.opensHint ?? "Says how to report it",
+                             open: opener(share))
         }
+    }
+
+    /// What a tap on a member's row does. Nil: nothing, and no arrow.
+    private func opener(_ share: JamiyaShare) -> (() -> Void)? {
+        if let action = jamiya.actionThisRound(for: share, by: myId) { return { open(action, share) } }
+        return jamiya.isOldPaidMark(share, for: myId) ? { showOldMark = true } : nil
     }
 
     /// The repayment to check, my only such debt, or the list of all my debts here.

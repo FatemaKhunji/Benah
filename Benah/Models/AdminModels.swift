@@ -15,6 +15,8 @@ struct AdminAction: Codable, Identifiable, Hashable, Sendable {
         case restrict, unrestrict, removeMember, closeGroup, deleteGroup
         /// Reports (X2) and Manage (X5)
         case resolveReport, warn, pauseFeature, resumeFeature, announce, endAnnouncement
+        /// Switched Important on or off on an announcement that is showing.
+        case markImportant, unmarkImportant
         /// The super admin turned another admin's access off or back on.
         case deactivateAdmin, reactivateAdmin
         /// Answered a Jam'iya payment its receiver didn't (from a report).
@@ -244,6 +246,7 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
     /// Why nobody can be removed right now (nil: someone can).
     var removeBlockedReason: String? {
         if isFinished { return "Already finished." }
+        if case .lammah(let l) = source, l.isOver { return "This Lammah has already happened." }
         if case .jamiya(let j) = source, j.status != .waiting {
             return "Not after a Jam'iya has started: everyone's turn depends on the full circle."
         }
@@ -267,10 +270,12 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// Why it can't be deleted (nil: it can). Delete is only for fake or test groups.
+    /// Why it can't be deleted (nil: it can). Delete is only for fake or test
+    /// groups, and only the super admin has it (31 Dec).
     var deleteBlockedReason: String? {
         switch source {
-        case .jamiya(let j) where j.status != .waiting:
+        // One that was closed before it started never had any money in it.
+        case .jamiya(let j) where j.status != .waiting && !j.closedBeforeStarting:
             return "Not after money has moved: everyone keeps the history."
         case .qattah(let q) where q.paid.contains(where: { $0.key != q.hostId && $0.value > .zero }):
             return "Not after money has moved: everyone keeps the history."
@@ -279,30 +284,62 @@ struct AdminGroup: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// One plain sentence above the actions: where the group is and what that allows.
+    /// Someone new can still get in (a code, an invitation, or the host adding them), so
+    /// "Under review" has something to stop:
+    ///   Jam'iya · until it starts      Lammah · until it's completed
+    ///   Qattah  · while its code works, an invitation waits, or the host can still add people
+    var takesNewPeople: Bool {
+        switch source {
+        case .jamiya(let j): j.status == .waiting
+        case .lammah(let l): l.stage != .completed
+        case .qattah(let q):
+            q.openJoinCode != nil || q.canEditPeople || q.currentIds.contains(where: q.isInvited)
+        }
+    }
+
+    /// What putting it under review does, in one line.
+    var reviewEffect: String {
+        // No payments in a Lammah, or in a Jam'iya that hasn't started: then they aren't mentioned.
+        takesNewPeople ? "Nobody new can join\(hostCanDelete ? ", and the host can't delete it," : "") while you look at it. Members see a banner\(hasMoney ? "; payments carry on" : "")."
+            : "Members see a banner while you look at it.\(hasMoney ? " Payments and turns carry on." : "")"
+    }
+
+    /// The app gives the host a Delete: a Jam'iya until it starts, a Lammah always, never a Qattah.
+    private var hostCanDelete: Bool {
+        switch source {
+        case .jamiya(let j): j.status == .waiting
+        case .lammah: true
+        case .qattah: false
+        }
+    }
+
+    /// One plain sentence above the actions, only when something can't be done:
+    /// where the group is and why. nil: everything is allowed, so there's nothing to explain.
     /// Everything follows two questions: is it finished? has money moved or is money owed?
-    var manageSummary: String {
-        if isFinished { return "Finished: it's kept as history, so nothing can be changed." }
+    /// Only the super admin deletes groups, so nobody else reads why one can't be deleted.
+    func manageSummary(superAdmin: Bool) -> String? {
+        if isFinished {
+            return "Finished: it's kept as history, so nothing can be changed."
+                + (superAdmin && deleteBlockedReason == nil ? " You can still delete it." : "")
+        }
         switch source {
         case .jamiya(let j) where j.status != .waiting:
             return "Running: money is moving between members every month, so nothing can be changed until the last round."
-        case .jamiya:
-            return "Waiting to start: nobody has paid yet, so everything is allowed."
-        case .lammah:
-            return "A Lammah holds no money (its costs are in a separate Qattah), so everything is allowed."
+        case .jamiya, .lammah:
+            return nil
         case .qattah(let q):
             if q.kind == .target || q.kind == .flexible {
-                let paidIn = deleteBlockedReason != nil
-                return "A collection: people give what they like, so nobody owes a set amount. It can be closed"
-                    + (paidIn ? "; it can't be deleted because people have paid into it." : " or deleted.")
+                guard superAdmin, deleteBlockedReason != nil else { return nil }
+                return "A collection: people give what they like, so nobody owes a set amount. It can be closed;"
+                    + " it can't be deleted because people have paid into it."
             }
             if memberIds.contains(where: owes) {
                 return "Some people still owe money: nobody who owes or paid can be removed, and it can't be closed yet."
             }
-            if deleteBlockedReason != nil {
+            if superAdmin, deleteBlockedReason != nil {
                 return "Nobody owes money anymore, so it can be closed. It can't be deleted: people have paid into it."
             }
-            return "Nobody owes money and only the host has paid, so everything is allowed."
+            return nil
         }
     }
 
@@ -340,6 +377,8 @@ extension AdminAction {
         case .resumeFeature: "Turned a feature back on"
         case .announce: "Posted an announcement"
         case .endAnnouncement: "Ended an announcement"
+        case .markImportant: "Marked an announcement Important"
+        case .unmarkImportant: "Turned Important off"
         case .deactivateAdmin: "Deactivated an admin"
         case .reactivateAdmin: "Reactivated an admin"
         case .decidePayment: "Decided on a payment"
@@ -598,10 +637,31 @@ struct Announcement: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date = .now
     /// It stops showing by itself at this time (nil: until an admin ends it).
     var endsAt: Date? = nil
+    /// Important: members can't close it (no X). It stays until an admin ends it or
+    /// switches Important off. Optional, because older announcements don't have it saved.
+    var important: Bool? = nil
+
+    var isImportant: Bool { important == true }
 
     /// On members' Home right now: not ended, and its end time hasn't passed.
     func isShowing(at now: Date = .now) -> Bool {
         isActive && (endsAt.map { $0 > now } ?? true)
+    }
+
+    /// Switches Important on or off. An important one has no end time: it stays until an
+    /// admin acts.
+    mutating func setImportant(_ isOn: Bool) {
+        important = isOn
+        if isOn { endsAt = nil }
+    }
+
+    /// What a member's Home shows, top to bottom: every important one, then the newest
+    /// ordinary one unless this member closed it. So a new ordinary announcement never
+    /// pushes an important one away.
+    static func forHome(_ all: [Announcement], hidden: Set<String>, at now: Date = .now) -> [Announcement] {
+        let showing = all.filter { $0.isShowing(at: now) }.sorted { $0.createdAt > $1.createdAt }
+        let newest = showing.first { !$0.isImportant }
+        return showing.filter(\.isImportant) + [newest].compactMap { $0 }.filter { !hidden.contains($0.id) }
     }
 }
 
@@ -644,8 +704,9 @@ struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
 
 // MARK: - Group under review
 
-/// groupReviews/{groupId}: an administrator is looking at this group (a running group with a
-/// problem). Nobody new can join it or accept an invitation, and its members see a banner.
+/// groupReviews/{groupId}: an administrator is looking at this group. Nobody new can be added,
+/// join or accept an invitation (the app checks it, see ensureOpen; for a Qattah the rules too), and its members see a banner.
+/// Only offered while new people can still get in (AdminGroup.takesNewPeople).
 /// Existing members, payments and history carry on as usual. Deleted when the review ends.
 struct GroupReview: Codable, Identifiable, Hashable, Sendable {
     /// The group's id (same as the document id).
@@ -655,9 +716,10 @@ struct GroupReview: Codable, Identifiable, Hashable, Sendable {
     var adminId: String
     var createdAt: Date = .now
 
-    static let blockedMessage = "This group is under review by the Benah team, so nobody can join it right now."
+    static let blockedMessage = "This group is under review by the Benah team, so nobody new can be added or join right now."
 
-    /// Throws if the group is under review (used before joining or accepting an invitation).
+    /// Throws if the group is under review (used before adding people, joining
+    /// or accepting an invitation).
     static func ensureOpen(_ groupId: String, store: DataStore) async throws {
         if (try? await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId))) != nil {
             throw GroupReviewError.underReview
@@ -674,7 +736,7 @@ enum GroupReviewError: LocalizedError, Equatable {
 
 /// admins/{uid}: this account is staff. Made by hand in the Firebase console.
 ///   name        "Benah Admin · Sarah" (a label for the console; the app shows the full name)
-///   superAdmin  true for ONE account: sees every admin's actions and can turn admins off
+///   superAdmin  true for ONE account: sees every admin's actions, can turn admins off and delete a group
 ///   active      false = turned off by the super admin (missing counts as on)
 struct StaffRecord: Codable, Hashable, Sendable {
     /// The admin's user id (the document id).
@@ -712,12 +774,33 @@ enum AdminNoteTemplates {
 
     /// What a member can pick on "Tell us more", made for each feature and reason. The admin
     /// sees the same list, so the warning matches what the member chose.
+    /// The host's own situations first (30 Dec, Sarah): members who disagree, don't answer, or
+    /// say they paid the host. Only things an admin can check in the payments and reminders.
+    static func forMember(reason: String, module: Module?, byHost: Bool) -> [String] {
+        let mine = forMember(reason: reason, module: module)
+        guard byHost else { return mine }
+        return (forHost[reason] ?? []) + mine
+    }
+
+    static let forHost: [String: [String]] = [
+        ReportReason.paidNotConfirmed: [disagree],
+        ReportReason.notPaying: ["Doesn't record or answer their payments, even after reminders"],
+        ReportReason.fakeProof: ["Says they paid me, but it didn't arrive",
+                                 "The screenshot or reference doesn't match what I received"],
+        ReportReason.other: [disagree],
+    ]
+    static let disagree = "Two members disagree about a payment: one says they paid, the other says it didn't arrive"
+
     static func forMember(reason: String, module: Module?) -> [String] {
         switch (reason, module) {
         case (ReportReason.notPaying, .qattah):
             ["Not paying their share", "Not paying on time"]
         case (ReportReason.notPaying, _):
             ["Not paying on time", "Not paying their share", "Stopped paying after receiving the payout"]
+        case (ReportReason.saidNotReceived, _):
+            ["Saying a payment didn't arrive when it did"]
+        case (ReportReason.stranger, _):
+            ["Joined with a fake name", "Not part of this group"]
         case (ReportReason.fakeProof, _):
             ["Recording payments that weren't made", "Fake screenshot or reference"]
         case (ReportReason.wrongAmount, .qattah):
@@ -741,9 +824,10 @@ enum AdminNoteTemplates {
 
     /// Every ready reason, to know when a note is one of them.
     private static var all: [String] {
-        let reasons = ReportReason.payment + [ReportReason.fakeGroup, ReportReason.wrongInfo]
+        let reasons = ReportReason.payment + [ReportReason.saidNotReceived, ReportReason.stranger, ReportReason.fakeGroup, ReportReason.wrongInfo]
         let modules: [Module?] = [.jamiya, .lammah, .qattah]
-        return behaviour + removeMember + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }
+        return behaviour + removeMember + PaymentDecision.notes + forHost.values.flatMap { $0 }
+            + reasons.flatMap { r in modules.flatMap { forMember(reason: r, module: $0) } }
     }
 
     /// After a colon in a sentence a ready reason starts with a small letter:
@@ -767,16 +851,24 @@ struct ReportHold: Codable, Identifiable, Hashable, Sendable {
 /// A group with an open report (30 Dec, Sarah): its host can't delete it until Benah's team
 /// is done, so a fake group can't be deleted to hide it. Id = the group's id. It names one of
 /// the open reports (never who sent it); admins remove it when the last one is closed.
+/// "Put under review" saves one too, without a report, kept until the review ends (31 Dec).
 struct GroupHold: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var reportId: String
     var createdAt: Date = .now
+
+    /// In `reportId` when it's held by a review and nobody reported it.
+    static let review = "review"
 
     static let message = "This group can't be deleted right now. Benah's team is looking at something in it. You can delete it once that's done."
 
     /// Before a host deletes a group. If it can't be read, the delete goes on and the rules decide.
     static func ensureCanDelete(_ groupId: String, store: DataStore) async throws {
         if (try? await store.get(GroupHold.self, at: FirestorePath.groupHold(groupId))) != nil {
+            throw GroupHoldError.held
+        }
+        // A review that started before reviews saved a hold.
+        if (try? await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId))) != nil {
             throw GroupHoldError.held
         }
     }

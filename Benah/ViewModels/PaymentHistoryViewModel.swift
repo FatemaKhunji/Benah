@@ -81,7 +81,8 @@ final class PaymentHistoryViewModel {
                 PaymentRecord.self, in: FirestorePath.payments, whereField: "recordedBy", equals: uid)) ?? []
             let mine = try await jamiyas
             records = try await saved + mine.flatMap { Self.records(from: $0, payer: uid) }
-            received = await hosted.filter { $0.payerId != uid && $0.module == .qattah }
+            // Failed: marked as paid by mistake, so I never got it.
+            received = await hosted.filter { $0.payerId != uid && $0.module == .qattah && $0.status == .succeeded }
                 + mine.flatMap { Self.receivedRecords(from: $0, receiver: uid) }
             var receivers: [String: String] = [:]
             for jamiya in mine {
@@ -134,7 +135,7 @@ final class PaymentHistoryViewModel {
         if entry.direction == .received { return record.payerId }
         switch record.module {
         case .jamiya: return receiverOfPayment[record.id]
-        case .qattah: return record.recordedBy ?? hostOfQattah[record.groupId]
+        case .qattah: return hostOfQattah[record.groupId] ?? record.recordedBy
         case .lammah: return nil
         }
     }

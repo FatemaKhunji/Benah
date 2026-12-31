@@ -9,7 +9,7 @@ import Foundation
 enum LammahError: LocalizedError, Equatable {
     case notFound, notHost
     /// The Lammah has moved on (or hasn't reached) the step this change belongs to.
-    case wrongStage
+    case wrongStage, closed, closedByAdmin
     /// Something the person picked isn't allowed, with the reason to show.
     case invalid(String)
 
@@ -18,6 +18,8 @@ enum LammahError: LocalizedError, Equatable {
         case .notFound: "This Lammah couldn't be found"
         case .notHost: "Only the host can do this"
         case .wrongStage: "This Lammah has moved on, so that can't be changed any more"
+        case .closed: "This Lammah has closed, so nobody new can join"
+        case .closedByAdmin: "Benah's team closed this Lammah, so it stays in everyone's history and can't be deleted"
         case .invalid(let reason): reason
         }
     }
@@ -25,7 +27,7 @@ enum LammahError: LocalizedError, Equatable {
 
 /// Limits for creating a Lammah, in one place so the screens and the rules agree.
 enum LammahRules {
-    static let nameLimit = 40
+    static let nameLimit = 30
     static let descriptionLimit = 120
     static let placeNameLimit = 60
     static let areaLimit = 40
@@ -70,6 +72,10 @@ struct LammahService {
     /// Place first offers the days the place is free, and the place is already chosen: the host
     /// picked those days because they suit them, so they aren't asked for free days.
     func create(_ new: NewLammah) async throws -> Lammah {
+        let title = new.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.count <= LammahRules.nameLimit else {
+            throw LammahError.invalid("Use 1 to 30 characters for the Lammah name")
+        }
         try await PauseCheck.ensureAllowed(.lammah, .create, me: me, store: store)
         var seen: Set<String> = [me.id] // never the host, never the same person twice
         let invitees = new.invitees.filter { seen.insert($0).inserted }
@@ -79,7 +85,7 @@ struct LammahService {
         guard invitees.count <= LammahRules.maxInvites else {
             throw LammahError.invalid("You can invite up to \(LammahRules.maxInvites) people")
         }
-        var lammah = Lammah(id: store.newId(), title: new.title, description: new.description,
+        var lammah = Lammah(id: store.newId(), title: title, description: new.description,
                             hostId: me.id, participantIds: [me.id] + invitees, invitedIds: invitees,
                             approach: new.approach, joinCode: Self.makeJoinCode())
         if new.approach == .dateFirst {
@@ -121,6 +127,7 @@ struct LammahService {
         guard let before = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         let new = Set(userIds).subtracting(before.participantIds).sorted()
         guard !new.isEmpty else { throw LammahError.invalid("Choose someone who isn't in this Lammah yet") }
+        try await GroupReview.ensureOpen(lammahId, store: store)
         let lammah = try await change(lammahId) { lammah in
             guard lammah.hostId == myId else { throw LammahError.notHost }
             guard lammah.stage == .collectingAvailability else {
@@ -151,6 +158,7 @@ struct LammahService {
     func delete(_ lammahId: String) async throws {
         guard let lammah = try await store.get(Lammah.self, at: path(lammahId)) else { throw LammahError.notFound }
         guard lammah.hostId == me.id else { throw LammahError.notHost }
+        guard lammah.closedByAdminAt == nil else { throw LammahError.closedByAdmin }
         try await GroupHold.ensureCanDelete(lammahId, store: store)   // open report (30 Dec, Sarah)
         // People who haven't accepted the invitation aren't told.
         let others = lammah.memberIds.filter { $0 != me.id }

@@ -3,21 +3,22 @@
 //
 // Only the admin who took the report sees it, with its reference and screenshot (the security
 // rules check the report too). While the receiver hasn't answered, that admin can answer
-// instead of them. Afterwards it's only to look at.
+// instead of them. They can also change a wrong answer, once (31 Dec): "didn't receive" to
+// received, and a payment marked as paid by mistake to not paid (see Jamiya.canMark).
 
 import SwiftUI
 
 struct ReportedPaymentSection: View {
     let report: Report
-    @Binding var group: AdminGroup?
+    let group: AdminGroup?
+    /// What the admin chose for the payment. Nothing is saved until Resolve report.
+    let picked: PaymentDecision?
+    let isWorking: Bool
+    let pick: @MainActor (PaymentDecision?) -> Void
 
     @Environment(AppSession.self) private var session
     @State private var proof: JamiyaPaymentProof?
     @State private var proofFailed = false
-    @State private var asksReceived = false
-    @State private var asksNotReceived = false
-    @State private var isWorking = false
-    @State private var problem: String?
 
     private var names: MemberNames { MemberNames.shared }
     private var myId: String? { session.currentUser?.id }
@@ -30,7 +31,34 @@ struct ReportedPaymentSection: View {
         if case .jamiya(let jamiya) = group?.source { jamiya } else { nil }
     }
 
-    /// Only through the payment's own report, and never by an admin who is part of it.
+    /// Why there is no button to change this payment.
+    static func whyNoDecision(_ payment: JamiyaPayment, in jamiya: Jamiya, report: Report, receiver: String, payer: String,
+                              admin: String?) -> String {
+        guard let admin, report.handlerId == admin else { return "Take the report to decide this payment." }
+        if [jamiya.hostId, payment.payerId, payment.receiverId, payment.memberId].contains(admin) {
+            return "You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back."
+        }
+        if jamiya.decidedByBenah(payment) { return "Benah's team already decided this payment. It can't be changed again." }
+        if !report.isLinkedToPayment {
+            return "This person reported this payment before. Decide it from their earlier report, if it's still open."
+        }
+        if jamiya.newerPayment(than: payment) != nil {
+            return "Something newer was recorded for this round, so this one can't be changed. If the new payment is wrong too, it needs its own report."
+        }
+        return payment.status == .confirmed
+            ? "\(receiver) confirmed it, so it counts as paid. Only \(receiver) can report that it was a mistake. You can close the report with No action needed."
+            : "There's nothing to decide about this payment."
+    }
+
+    /// Whether the admin who took this report can mark its payment as received, or as not received.
+    static func canMark(_ report: Report, received: Bool, in group: AdminGroup?, admin: String?) -> Bool {
+        guard let admin, report.handlerId == admin, report.status == .open, report.isLinkedToPayment,
+              let jamiya = jamiya(in: group), let payment = report.paymentId.flatMap({ jamiya.payments?[$0] }) else { return false }
+        return jamiya.canMark(payment, received: received, admin: admin, reporter: report.reporterId)
+    }
+
+    /// It has no answer yet, so this admin must give one before closing the report. Only through
+    /// the payment's own report, and never by an admin who is part of it.
     static func canDecide(_ report: Report, in group: AdminGroup?, admin: String?) -> Bool {
         guard let admin, report.handlerId == admin, report.status == .open, report.isLinkedToPayment,
               let jamiya = jamiya(in: group), let payment = report.paymentId.flatMap({ jamiya.payments?[$0] }) else { return false }
@@ -84,7 +112,7 @@ struct ReportedPaymentSection: View {
             quiet("Couldn't load the screenshot.")
             Button("Try again") { Task { await loadProof(payment, in: jamiya.id) } }
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            SkeletonBlock(height: 200, cornerRadius: Radius.md).adminSkeletonLabel()
         }
 
         // Recorded again after "not received" (29 Dec, Sarah): the report shows it, and once
@@ -109,26 +137,35 @@ struct ReportedPaymentSection: View {
             .background(ok ? Color.benah.successTint : Color.benah.bgSunken,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        if let problem { quiet(problem) }
-        if Self.canDecide(report, in: group, admin: myId) {
-            Button("\(receiver) received it") { asksReceived = true }
-                .disabled(isWorking)
-                .alert("\(receiver) received it?", isPresented: $asksReceived) {
-                    Button("Yes, received") { Task { await decide(true) } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The payment will count as paid. Both of them are told. You can't undo this.")
-                }
-            Button("\(receiver) didn't receive it") { asksNotReceived = true }
-                .disabled(isWorking)
-                .alert("\(receiver) didn't receive it?", isPresented: $asksNotReceived) {
-                    Button("Not received", role: .destructive) { Task { await decide(false) } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("\(names.name(payment.payerId)) will be asked to check it and record it again. Both of them are told. You can't undo this.")
-                }
-        } else if payment.status == .sent, report.isLinkedToPayment {
-            quiet("You're part of this payment or host this Jam'iya, so another admin has to decide. Give the report back.")
+        let canReceive = Self.canMark(report, received: true, in: group, admin: myId)
+        let canRefuse = Self.canMark(report, received: false, in: group, admin: myId)
+        let payer = names.name(payment.payerId)
+        if canReceive || canRefuse {
+            let undoesPaid = payment.status == .confirmed
+            let decision = { (received: Bool) in
+                PaymentDecision(received: received, undoesPaid: undoesPaid, wasRefused: payment.status == .rejected,
+                                payerId: payment.payerId, receiverId: payment.receiverId)
+            }
+            PaymentDecisionChoice(
+                question: undoesPaid ? "Was it marked as paid by mistake?" : "Did \(receiver) receive it?",
+                hint: Self.hint(payment, receiver),
+                canReceive: canReceive, canRefuse: canRefuse, undoesPaid: undoesPaid,
+                refuseMessage: undoesPaid ? "\(payer) will have to pay and record it again." : "\(payer) will be asked to check it and record it again.",
+                picked: picked?.received, isWorking: isWorking,
+                pick: { received in pick(received.map(decision)) })
+        } else if jamiya.decidedByBenah(payment) {
+            PaymentDecisionResult(received: payment.status == .confirmed, isOpen: report.status == .open)
+        } else if report.status == .open {
+            // Says why there are no buttons, every time (31 Dec, Sarah).
+            quiet(Self.whyNoDecision(payment, in: jamiya, report: report, receiver: receiver, payer: payer, admin: myId))
+        }
+    }
+
+    private static func hint(_ payment: JamiyaPayment, _ receiver: String) -> String {
+        switch payment.status {
+        case .sent: "\(receiver) hasn't answered. Check the payment above, then choose."
+        case .rejected: "\(receiver) said it didn't arrive. Check the payment above, then choose."
+        case .confirmed: "\(receiver) confirmed this payment and now reports it."
         }
     }
 
@@ -165,19 +202,6 @@ struct ReportedPaymentSection: View {
             proofFailed = proof == nil
         } catch {
             if !Task.isCancelled { proofFailed = true }
-        }
-    }
-
-    private func decide(_ received: Bool) async {
-        guard let service = session.adminService else { return }
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            group = AdminGroup(source: .jamiya(try await service.decide(report, received: received)))
-            problem = nil
-        } catch {
-            problem = (error as? AdminError)?.errorDescription ?? "Couldn't save your decision. Try again."
-            if let latest = await service.group(for: report) { group = latest }
         }
     }
 }

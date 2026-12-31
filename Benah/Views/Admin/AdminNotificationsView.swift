@@ -6,21 +6,31 @@
 import SwiftUI
 
 struct AdminNotificationsView: View {
-    let notices: [AdminNotice]
-    let reports: [Report]
+    /// The Overview's own reports and announcements.
+    let model: AdminOverviewViewModel
 
     @Environment(AppSession.self) private var session
+    @Environment(\.isSuperAdmin) private var isSuperAdmin
     /// When the page opened, read before it's marked as seen (for the "New" dots).
     @State private var seenBefore: Date?
 
+    private var notices: [AdminNotice] {
+        model.notices(me: session.currentUser?.id ?? "", superAdmin: isSuperAdmin)
+    }
+
     var body: some View {
+        let notices = self.notices
         List {
             Section {
                 AdminHeader(overline: "Last 30 days", title: "Notifications")
                     .adminListHeaderRow()
             }
+            if let error = model.reportsError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Color.benah.danger)
+            }
             Section {
-                if notices.contains(where: { $0.date > (seenBefore ?? .distantPast) }) {
+                if !model.isLoadingReports, notices.contains(where: { $0.date > (seenBefore ?? .distantPast) }) {
                     // Clears the "New" dots now, not only next time (29 Dec, Sarah).
                     HStack {
                         Spacer()
@@ -30,13 +40,17 @@ struct AdminNotificationsView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                if notices.isEmpty {
+                if model.isLoadingReports {
+                    AdminSkeletonRows()
+                } else if notices.isEmpty, model.reportsError != nil {
+                    EmptyView()   // the error above says it
+                } else if notices.isEmpty {
                     Text("Nothing yet. What other admins decided, and pauses or announcements that ended, show here. New reports are in Needs you.")
                         .benahFont(.bodyM)
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
                     ForEach(notices) { notice in
-                        if let id = notice.reportId, let report = reports.first(where: { $0.id == id }) {
+                        if let id = notice.reportId, let report = model.reports.first(where: { $0.id == id }) {
                             NavigationLink { AdminReportDetailView(report: report) } label: { row(notice) }
                         } else if let module = notice.module {
                             // Another admin's pause: the super admin can make it longer here.
@@ -64,6 +78,19 @@ struct AdminNotificationsView: View {
             guard let me = session.currentUser?.id else { return }
             if seenBefore == nil { seenBefore = AdminNoticesSeen.get(me) ?? .distantPast }
             AdminNoticesSeen.markSeen(me)
+            AppIconBadge.set(0)   // the app icon follows the bell at once
+        }
+        // Opened before the Overview had its reports: opening this page stopped it, so finish
+        // loading here.
+        .task {
+            guard model.isLoadingReports else { return }
+            async let reports: Void = model.listenToReports()
+            async let announcements: Void = model.listenToAnnouncements()
+            _ = await (reports, announcements)
+        }
+        // What arrives while the page is open has been seen too.
+        .onChange(of: notices.count) {
+            if let me = session.currentUser?.id { AdminNoticesSeen.markSeen(me) }
         }
     }
 

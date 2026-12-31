@@ -32,6 +32,8 @@ struct EmptyStateView: View {
     /// Greys out the main button (e.g. restricted, or an admin paused creating) so it
     /// doesn't look like it can be pressed (30 Dec, Sarah).
     var primaryDisabled = false
+    /// The same for the second button, e.g. "Join with a code" (31 Dec).
+    var secondaryDisabled = false
 
     private var tint: Color { module?.tint ?? Color.benah.brandNavyTint }
     private var iconColor: Color { module?.color ?? Color.benah.brandNavy }
@@ -67,6 +69,7 @@ struct EmptyStateView: View {
             if let secondary {
                 Button(secondary.title, action: secondary.perform)
                     .buttonStyle(.benah(.secondary))
+                    .disabled(secondaryDisabled)
             }
         }
         .padding(.horizontal, Space.s20)

@@ -9,9 +9,12 @@
 //
 // The rules
 // • Each round, every member except the receiver owes the receiver one full contribution.
-// • It counts as paid only once the receiver confirms it. They are reminded for 3 days; after
-//   that the payer can report it, and Benah's team decides. Until then it's never late or a debt,
-//   also once the Jam'iya is completed.
+// • It counts as paid only once the receiver confirms it. They are reminded for 3 days.
+//   The payer can report it as soon as it's sent, and Benah's team decides. Until it's answered
+//   it's never late or a debt, also once the Jam'iya is completed.
+// • A wrong answer can be reported too: the admin who takes the report can change "didn't receive"
+//   to received, or a payment its receiver confirmed by mistake to not paid. Once, and only while
+//   nothing newer was recorded for the same share.
 // • After the due day there are 3 more days. Then it's a debt to the receiver.
 // • Anyone may cover a late payment: the late member then owes them instead.
 // • Two opposite debts between the same two people cancel out.
@@ -195,7 +198,7 @@ struct JamiyaLedger: Sendable {
 extension Jamiya {
     /// Days to pay after the due day, before it becomes a debt.
     static let graceDays = 3
-    /// The receiver is reminded on each of these days. After them the payer can report the payment.
+    /// The receiver is reminded on each of these days. After them the payer sees how long it has waited.
     static let answerDays = 3
 
     /// The end (23:59:59 Bahrain) of the last extra day.
@@ -343,6 +346,8 @@ extension Jamiya {
     func action(for share: JamiyaShare, by userId: String?, opensPaid: Bool = false) -> JamiyaShare.Action? {
         guard let userId else { return nil }
         func seesProof(_ payment: JamiyaPayment) -> Bool { [hostId, payment.payerId, payment.receiverId].contains(userId) }
+        // Whoever covered it, once they were paid back: that payment, so they can report a mistake in it too.
+        if opensPaid, share.cover != nil, let back = share.paidBy, back.receiverId == userId { return .payment(back) }
         // Covered: paid, for the round. The debt to whoever covered opens from CoverDebts and Money owed.
         // The host also gets to a refused repayment from there.
         if let cover = share.cover {
@@ -355,6 +360,18 @@ extension Jamiya {
         return refusedPayment(of: share, for: userId).map { .payment($0) }
     }
 
+    /// The same on the Jam'iya's own page. A paid one opens for whoever got the money (31 Dec, Sarah):
+    /// they may have marked it by mistake, and report it from there.
+    func actionThisRound(for share: JamiyaShare, by userId: String?) -> JamiyaShare.Action? {
+        let gotIt = [share.cover, share.paidBy].contains { $0 != nil && $0?.receiverId == userId }
+        return action(for: share, by: userId, opensPaid: gotIt)
+    }
+    /// Marked as paid by an older version of the app, for whoever receives that round: no payment
+    /// was saved, so there is nothing to open. A tap says how to report it.
+    func isOldPaidMark(_ share: JamiyaShare, for userId: String?) -> Bool {
+        share.state == .paid && share.paidBy == nil && share.cover == nil && userId != nil && share.receiverId == userId
+    }
+
     /// No covering after the last round. While I still have to record my own payment for this round
     /// (`needsToPay`), Cover is shown but dimmed.
     func canCover(_ share: JamiyaShare, by userId: String?) -> Bool { status == .active && share.canBeCovered(by: userId) }
@@ -365,11 +382,17 @@ extension Jamiya {
     }
 
     /// What a report about a payment starts with:
-    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received." (or "not answered for 5 days.")
+    /// "Sarah's payment to Fatima, round 2, BHD 50.000: not received." ("not confirmed yet.",
+    /// after 3 days "not answered for 5 days.", or "marked as paid.")
     func reportLine(for payment: JamiyaPayment, now: Date = .now, name: (String) -> String) -> String {
         let what = payment.kind == .repayment ? "repayment" : "payment"
         let forWhom = payment.kind == .cover ? " for \(name(payment.memberId))" : ""
-        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): \(payment.status == .sent ? "not answered for \(daysWaited(payment, now: now)) days" : "not received")."
+        let status = switch payment.status {
+        case .sent: isUnanswered(payment, now: now) ? "not answered for \(daysWaited(payment, now: now)) days" : "not confirmed yet"
+        case .rejected: "not received"
+        case .confirmed: "marked as paid"
+        }
+        return "\(name(payment.payerId))'s \(what) to \(name(payment.receiverId))\(forWhom), round \(payment.round), \(monthlyContribution.formatted()): \(status)."
     }
 
     /// The last payment of this share, when the receiver said it didn't arrive: for whoever sent it,
@@ -428,11 +451,39 @@ extension Jamiya {
     }
 
     /// This payment as it is now: a page that stays open keeps the copy it was opened with.
-    func latest(_ payment: JamiyaPayment) -> JamiyaPayment { payments?[payment.id] ?? payment }
+    /// Opened while Undo was still offered: the saved one, once it's there.
+    func latest(_ payment: JamiyaPayment) -> JamiyaPayment {
+        if let now = payments?[payment.id] { return now }
+        guard payment.isOnlyOnThisPhone else { return payment }
+        return (payments ?? [:]).values.first {
+            $0.round == payment.round && $0.memberId == payment.memberId && $0.payerId == payment.payerId
+                && $0.receiverId == payment.receiverId && $0.kind == payment.kind && $0.method == .cash
+                && $0.status == .confirmed && $0.sentAt >= payment.sentAt.addingTimeInterval(-60)
+        } ?? payment
+    }
 
-    /// "Report a problem" on a payment: one that wasn't received, or mine once it's unanswered.
-    func canReport(_ payment: JamiyaPayment, by userId: String?, now: Date = .now) -> Bool {
-        payment.status == .rejected || payment.payerId == userId && isUnanswered(payment, now: now)
+    /// "Report a problem" on a payment (31 Dec): one that wasn't received, mine as soon as it's sent,
+    /// or one I confirmed by mistake.
+    func canReport(_ payment: JamiyaPayment, by userId: String?) -> Bool {
+        switch payment.status {
+        case .sent: payment.payerId == userId
+        case .rejected: true
+        // Not while Undo is still offered: it isn't saved yet.
+        case .confirmed: payment.receiverId == userId && !payment.isOnlyOnThisPhone && canChangeAnswer(of: payment)
+        }
+    }
+
+    /// The receiver's answer (or the host's, in older ones) can be changed once, by an admin. Not after
+    /// something newer was recorded for the same share: it would count twice, or leave a repayment
+    /// to someone who isn't owed any more.
+    func canChangeAnswer(of payment: JamiyaPayment) -> Bool {
+        payment.kind != .forgiven && payment.status != .sent && !decidedByBenah(payment) && newerPayment(than: payment) == nil
+    }
+    func newerPayment(than payment: JamiyaPayment) -> JamiyaPayment? {
+        (payments ?? [:]).values.first {
+            $0.id != payment.id && $0.round == payment.round && $0.memberId == payment.memberId
+                && $0.status != .rejected && $0.sentAt > payment.sentAt
+        }
     }
 
     /// Answered by an admin, through a report. (Forgiving a debt isn't an answer.)
@@ -444,6 +495,18 @@ extension Jamiya {
     /// An admin never decides in their own Jam'iya's payment: one they made, got, owe or host.
     func canDecide(_ payment: JamiyaPayment, admin: String) -> Bool {
         payment.status == .sent && ![hostId, payment.payerId, payment.receiverId, payment.memberId].contains(admin)
+    }
+
+    /// What the admin who took a report by `reporter` can still make of the payment: any answer while
+    /// it has none, either one after the receiver said it didn't arrive ("not received" then stays, as
+    /// Benah's decision), and "not received" after they confirmed it, only when the receiver reported it themselves.
+    func canMark(_ payment: JamiyaPayment, received: Bool, admin: String, reporter: String?) -> Bool {
+        guard ![hostId, payment.payerId, payment.receiverId, payment.memberId].contains(admin) else { return false }
+        switch payment.status {
+        case .sent: return true
+        case .rejected: return canChangeAnswer(of: payment)
+        case .confirmed: return !received && reporter == payment.receiverId && canChangeAnswer(of: payment)
+        }
     }
 
     /// Reminders due now: payment id → which day's (1 to 3). Each day once; missed days aren't made up for.

@@ -872,6 +872,7 @@ extension Lammah {
     /// Done: it is confirmed and its date and time are over. Until then it is "upcoming",
     /// however many people have confirmed.
     var isOver: Bool {
+        if isCancelled { return true }
         guard stage == .confirmed || stage == .completed else { return false }
         if endsAt != nil { return hasEnded() }
         return stage == .completed
@@ -879,8 +880,14 @@ extension Lammah {
 
     /// The date and place are both set and this person has joined: it belongs on their week.
     func isConfirmed(for userId: String?) -> Bool {
-        guard let userId, memberIds.contains(userId), confirmedDate != nil else { return false }
+        guard !isCancelled, let userId, memberIds.contains(userId), confirmedDate != nil else { return false }
         return stage == .confirmed || stage == .completed
+    }
+
+    /// An admin closed it before it happened, so it isn't upcoming any more.
+    var isCancelled: Bool {
+        guard let closedByAdminAt else { return false }
+        return !hasEnded(at: closedByAdminAt)
     }
 
     /// Everyone in the Lammah is counted as coming: someone who can't make it leaves.

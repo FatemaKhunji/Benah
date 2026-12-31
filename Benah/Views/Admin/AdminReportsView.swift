@@ -92,7 +92,7 @@ struct AdminReportsView: View {
                 // Whose and how far: New · Mine · Done.
                 Picker("Show", selection: $tab) {
                     ForEach(ReportTab.shownTabs) { t in
-                        Text(t == .done ? t.title
+                        Text(t == .done || isLoading ? t.title
                              : "\(t.title) · \(AdminReportsView.shown(reports, tab: t, topic: .any, me: myId, kind: kind).count)").tag(t)
                     }
                 }
@@ -121,7 +121,9 @@ struct AdminReportsView: View {
 
             Section {
                 if isLoading {
-                    AdminSkeletonRows()
+                    AdminSkeletonRows(count: 6)
+                } else if reports.isEmpty, error != nil {
+                    EmptyView()   // the error above says it
                 } else if shown.isEmpty {
                     Text(search.trimmingCharacters(in: .whitespaces).isEmpty
                          ? AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind)
@@ -140,6 +142,7 @@ struct AdminReportsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
         .scrollContentBackground(.hidden)
         .benahScreenBackground()
         .adminTabBarRoom()
@@ -251,7 +254,7 @@ struct AdminReportRow: View {
                         .lineLimit(1)
                 }
                 if let outcome = report.outcome, report.status == .resolved {
-                    Text((report.isAsk ? "Answered" : outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
+                    Text((report.isAsk ? "Answered" : report.outcomeTitle ?? outcome.title) + (report.resolvedByName.map { " · by \($0)" } ?? ""))
                         .benahFont(.caption)
                         .foregroundStyle(Color.benah.brandNavy)
                 } else if let handler = report.handlerName {

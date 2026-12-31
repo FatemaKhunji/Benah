@@ -142,7 +142,7 @@ final class HomeViewModel {
     /// Pending invitations vs Jam'iyas I'm really in that are still running. Uses the same
     /// grouping as the Jam'iya tab, so an unaccepted invitation is never "in progress".
     nonisolated static func split(_ jamiyas: [Jamiya], me uid: String?) -> (invitations: [Jamiya], running: [Jamiya]) {
-        let invitations = jamiyas.filter { $0.listGroup(for: uid) == .invitation }
+        let invitations = jamiyas.filter { $0.listGroup(for: uid) == .invitation && $0.status != .completed }
         let running = jamiyas.filter { [.waiting, .active].contains($0.listGroup(for: uid)) }
         return (invitations, running)
     }
@@ -154,7 +154,7 @@ final class HomeViewModel {
         Self.split(jamiyas ?? [], me: session.userId).invitations.sorted { $0.createdAt > $1.createdAt }
     }
     var lammahInvitations: [Lammah] {
-        (lammahs ?? []).filter { $0.listGroup(for: session.userId) == .invitation }
+        (lammahs ?? []).filter { $0.listGroup(for: session.userId) == .invitation && $0.stage != .completed }
             .sorted { $0.createdAt > $1.createdAt }
     }
 
@@ -256,7 +256,7 @@ final class HomeViewModel {
                 .map { HomeActivity(qattah: $0, me: uid) }
         return rows.map { row in
             var done = row
-            done.badge = "Completed"
+            if done.badge != "Cancelled" { done.badge = "Completed" }
             done.badgeTone = .neutral
             done.needsAction = false
             return done
@@ -400,9 +400,12 @@ struct HomeActivity: Identifiable, Hashable {
             needsAction = !lammah.skipped.contains(uid) && (!lammah.hasVotedOnVenue(uid) || lammah.needsRevote(uid))
         case .confirmed, .completed:
             let date = lammah.confirmedDate?.formatted(Date.FormatStyle.dateTime.weekday(.abbreviated).day().month(.abbreviated).inBahrain) ?? "Date set"
-            subtitle = "\(date) · \(total) going"
+            subtitle = lammah.isCancelled ? "Closed by Benah's team" : "\(date) · \(total) going"
             badge = lammah.isFinalised ? "Confirmed" : "Confirming"
             badgeTone = lammah.isFinalised ? .success : .lammah
+            if lammah.isCancelled {
+                badge = "Cancelled"
+            }
         }
     }
 

@@ -138,7 +138,13 @@ extension AppNotification {
     /// Someone joined or paid. Never a decision from Benah's team, which was sent by an admin.
     var isAboutAPerson: Bool {
         [.joinRequest, .paymentReceived].contains(kind)
-            && !AdminService.isBenahTeamMessage(self) && !title.hasPrefix("Benah's team")
+            && !AdminService.isBenahTeamMessage(self) && !isPaymentDecision
+    }
+
+    /// What Benah's team decided about a payment. The sender is the admin, whose name and initials
+    /// members never see. Found by the title, so the ones already sent count too.
+    private var isPaymentDecision: Bool {
+        title.hasPrefix("Benah's team") || title.hasSuffix("payment was changed to not paid")
     }
 
     /// The sender's full name. Until it's loaded, or in old notifications without a sender: the

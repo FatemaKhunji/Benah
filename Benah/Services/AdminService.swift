@@ -5,7 +5,7 @@
 //                                            + restrictions/{uid} (the private reason)
 //   remove a member from a group           → the group's member list
 //   close a group                          → Jam'iya finished · Lammah finished · Qattah closed
-//   delete a group (fake or test groups)   → the group document and its join code
+//   delete a group (super admin, fake or test) → the group document and its join code
 //   decide on a reported payment           → the Jam'iya payment nobody answered
 //
 // Each action: the person affected (and the host, for group actions) gets a notification,
@@ -152,38 +152,67 @@ final class AdminService {
         guard group.removableIds.contains(userId) else {
             throw group.owes(userId) ? AdminError.owesMoney : AdminError.hasPaid
         }
+        let reportId = try await reportToChange(group)
+        var lammahNews: (title: String, body: String)?
         let cleanNote = Self.clean(note)
         let why = cleanNote.map { " Reason: \($0)" } ?? ""
         switch group.source {
         case .jamiya(let j):
-            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { Self.removing(userId, from: &$0) }
+            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") {
+                $0.adminReportId = reportId
+                Self.removing(userId, from: &$0)
+            }
         case .lammah(let l):
-            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { Self.removing(userId, from: &$0) }
+            let saved = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { lammah in
+                guard lammah.hostId != userId else { throw AdminError.isHost }
+                lammah.adminReportId = reportId
+                Self.removing(userId, from: &lammah)
+            }
+            lammahNews = GroupAdminAccess.news(before: l, after: saved)
         case .qattah(let q):
-            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { try Self.removing(userId, from: &$0) }
+            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") {
+                $0.adminReportId = reportId
+                try Self.removing(userId, from: &$0)
+            }
         }
         try? await notifications.send(to: [userId], kind: .general, module: group.module,
                                       title: "You were removed from \(group.name)",
                                       body: "A Benah administrator removed you from this \(group.module.displayName).\(why)",
-                                      groupId: group.id, from: admin.id)
+                                      groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
         try? await notifications.send(to: [group.hostId], kind: .general, module: group.module,
                                       title: "\(name) was removed from \(group.name)",
                                       body: "A Benah administrator removed them.\(why)",
-                                      groupId: group.id, from: admin.id)
+                                      groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
+        // The date or the place may only have been waiting for them.
+        if let news = lammahNews {
+            try? await notifications.send(to: group.memberIds.filter { $0 != userId }, kind: .planConfirmed, module: group.module,
+                                          title: news.title, body: news.body, groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
+        }
         await log(.removeMember, target: .init(group.module), id: group.id, name: group.name,
                   personId: userId, personName: name, note: cleanNote)
     }
 
     func close(_ group: AdminGroup, note: String) async throws {
         if let reason = group.closeBlockedReason { throw AdminError.blocked(reason) }
+        let reportId = try await reportToChange(group)
         let cleanNote = Self.clean(note)
         switch group.source {
         case .jamiya(let j):
-            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { $0.status = .completed }
+            _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") {
+                $0.adminReportId = reportId
+                $0.status = .completed
+            }
         case .lammah(let l):
-            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { $0.stage = .completed }
+            _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") {
+                $0.adminReportId = reportId
+                $0.stage = .completed
+                $0.closedByAdminAt = .now
+            }
         case .qattah(let q):
-            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.status = .closed }
+            _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") {
+                $0.adminReportId = reportId
+                $0.status = .closed
+            }
         }
         // A confirmed Lammah that hadn't happened yet is cancelled, so the members hear that.
         let cancelled = group.upcomingLammahDate
@@ -192,20 +221,36 @@ final class AdminService {
                                       body: (cancelled.map { "A Benah administrator cancelled this Lammah planned for \($0.formatted(.dateTime.day().month(.abbreviated))). It stays in your history." }
                                              ?? "A Benah administrator closed this \(group.module.displayName). It stays in your history.")
                                         + (cleanNote.map { " Reason: \($0)" } ?? ""),
-                                      groupId: group.id, from: admin.id)
+                                      groupId: group.id, referenceId: Self.adminActionReference, from: admin.id)
         await log(.closeGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
     }
 
-    /// Only for fake or test groups: it disappears for everyone and can't be undone.
-    func delete(_ group: AdminGroup, note: String) async throws {
+    /// Only for fake or test groups: it disappears for everyone and can't be undone. Only the
+    /// super admin can, with a written reason (31 Dec): it's in the action log, not told to members.
+    /// `keeping`: the report it was deleted from stays open, so its admin can still warn or
+    /// restrict someone.
+    func delete(_ group: AdminGroup, note: String, keeping keptReportId: String? = nil) async throws {
+        guard try await store.get(StaffRecord.self, at: FirestorePath.admin(admin.id))?.isSuperAdmin == true else {
+            throw AdminError.blocked("Only the super admin can delete a group.")
+        }
+        guard let cleanNote = Self.clean(note) else { throw AdminError.blocked("Write why you're deleting it first.") }
         if let reason = group.deleteBlockedReason { throw AdminError.blocked(reason) }
-        let cleanNote = Self.clean(note)
+        if let reportId = try await reportToChange(group) {
+            // A delete carries no data, so the rules read the report from the group itself.
+            switch group.source {
+            case .jamiya(let j):
+                _ = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(j.id)") { $0.adminReportId = reportId }
+            case .lammah(let l):
+                _ = try await store.update(Lammah.self, at: "\(FirestorePath.lammahs)/\(l.id)") { $0.adminReportId = reportId }
+            case .qattah(let q):
+                _ = try await store.update(Qattah.self, at: "\(FirestorePath.qattahs)/\(q.id)") { $0.adminReportId = reportId }
+            }
+        }
         // Told first: the notification names the group, which is gone afterwards.
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) was removed",
-                                      body: "A Benah administrator deleted this \(group.module.displayName)."
-                                        + (cleanNote.map { " Reason: \($0)" } ?? ""),
-                                      from: admin.id)
+                                      body: "A Benah administrator deleted this \(group.module.displayName).",
+                                      referenceId: Self.adminActionReference, from: admin.id)
         switch group.source {
         case .jamiya(let j):
             try await store.delete(at: "\(FirestorePath.jamiyas)/\(j.id)")
@@ -218,17 +263,28 @@ final class AdminService {
             if let code = q.joinCode { try? await store.delete(at: FirestorePath.joinCode(JamiyaService.normalised(code))) }
         }
         await log(.deleteGroup, target: .init(group.module), id: group.id, name: group.name, note: cleanNote)
-        await closeReports(about: group)
+        // Its review ends with it, so that doesn't keep a hold on a group that's gone.
+        try? await store.delete(at: FirestorePath.groupReview(group.id))
+        await closeReports(about: group, keeping: keptReportId)
+        await updateGroupHold(group.id)
+    }
+
+    /// A group with an open report: only the admin who took that report changes it (31 Dec, Sarah).
+    /// Returns the report's id, saved with the change; nil when nothing is reported.
+    private func reportToChange(_ group: AdminGroup) async throws -> String? {
+        let reports = try await store.list(Report.self, in: FirestorePath.reports,
+                                           whereField: "groupId", equals: group.id)
+        return try GroupAdminAccess.reportId(for: group, in: reports, admin: admin.id)
     }
 
     /// The group is gone, so its open reports can't be acted on any more: they're closed
     /// ("The group was deleted") and the people who reported them are told.
-    func closeReports(about group: AdminGroup, now: Date = .now) async {
+    func closeReports(about group: AdminGroup, keeping keptReportId: String? = nil, now: Date = .now) async {
         let theirs = (try? await store.list(Report.self, in: FirestorePath.reports,
                                             whereField: "groupId", equals: group.id)) ?? []
         let me = (id: admin.id, name: admin.fullName)
-        for report in theirs where report.status == .open {
-            _ = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        for report in theirs where report.status == .open && report.id != keptReportId {
+            _ = try? await editAssignment(report, taking: false) { saved in
                 saved.handlerId = saved.handlerId ?? me.id
                 saved.handlerName = saved.handlerName ?? me.name
                 Self.resolving(&saved, outcome: .noAction, person: nil, note: Self.groupDeletedNote, at: now,
@@ -274,7 +330,7 @@ final class AdminService {
             return false   // couldn't check (offline, or no access): leave it as it is
         }
         let me = (id: admin.id, name: admin.fullName)
-        let closed = try? await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        let closed = try? await editAssignment(report, taking: false) { saved in
             guard saved.status == .open else { return }
             saved.handlerId = saved.handlerId ?? me.id
             saved.handlerName = saved.handlerName ?? me.name
@@ -296,13 +352,12 @@ final class AdminService {
     }
 
     nonisolated static func removing(_ userId: String, from l: inout Lammah) {
-        l.participantIds.removeAll { $0 == userId }
-        l.invitedIds.removeAll { $0 == userId }
-        l.availability[userId] = nil
-        l.dateVotes[userId] = nil
-        l.venueVotes[userId] = nil
-        l.venueSkippedIds?.removeAll { $0 == userId }
-        l.childrenCount[userId] = nil
+        // The same as when the host removes them: every answer of theirs goes, and a date or a
+        // vote that was only waiting for them is settled.
+        l.removePerson(userId)
+        l.applyDatePlan()
+        l.settleDateVote()
+        l.settleVenueVote()
     }
 
     nonisolated static func removing(_ userId: String, from q: inout Qattah) throws {
@@ -332,27 +387,27 @@ final class AdminService {
         try await checkIsMine(report)
 
         switch outcome {
-        case .noAction:
-            break
-        case .warning:
+        case .noAction, .warning:
+            break   // a warning is sent below, once the report is closed: trying again never sends it twice
+        case .restrict:
             guard let person else { break }
+            try await restrict(person, for: length, note: cleanNote ?? (person.id == report.reporterId ? "" : report.reason), now: now)
+        }
+
+        let me = (id: admin.id, name: admin.fullName)
+        _ = try await editAssignment(report, taking: false) { saved in
+            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
+                           by: me.id, name: me.name)
+        }
+        if outcome == .warning, let person {
             // No module: it's from the Benah team, so it doesn't show the group's icon.
             try? await notifications.send(to: [person.id], kind: .general, module: nil,
                                           title: "A warning from Benah",
-                                          body: Self.warningText(report: report, note: cleanNote),
+                                          body: Self.warningText(report: report, note: cleanNote, to: person.id),
                                           groupId: report.groupId, referenceId: Self.adminMessageReference,
                                           from: admin.id)
             await log(.warn, target: .user, id: person.id, name: person.fullName,
                       note: [report.reason, cleanNote].compactMap { $0 }.joined(separator: " · "))
-        case .restrict:
-            guard let person else { break }
-            try await restrict(person, for: length, note: cleanNote ?? report.reason, now: now)
-        }
-
-        let me = (id: admin.id, name: admin.fullName)
-        _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
-            Self.resolving(&saved, outcome: outcome, person: person, note: cleanNote, at: now,
-                           by: me.id, name: me.name)
         }
         await releaseHold(report.id, groupId: report.groupId)
         if report.isAppeal {
@@ -373,7 +428,8 @@ final class AdminService {
         // Fewer repeated notifications, and no reason to send the same report again.
         await log(report.isAppeal ? .decideAppeal : .resolveReport, target: .report, id: report.id, name: report.reason,
                   personId: person?.id, personName: person?.fullName,
-                  note: [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
+                  note: outcome == .noAction && [true, false].map(ReportReason.decision).contains(cleanNote ?? "")
+                    ? cleanNote : [outcome.title, cleanNote].compactMap { $0 }.joined(separator: " · "))
     }
     
     /// Only the admin who took it acts on it (checked on the newest copy, before anything happens).
@@ -389,7 +445,8 @@ final class AdminService {
 
     // MARK: - A reported Jam'iya payment
 
-    /// Answers a payment its receiver didn't, from the report about it. The report stays open.
+    /// Answers a payment its receiver didn't, or changes a wrong answer (see Jamiya.canMark), from the
+    /// report about it. The page then closes the report.
     /// Returns the Jam'iya as saved.
     func decide(_ report: Report, received: Bool, now: Date = .now) async throws -> Jamiya {
         guard report.module == .jamiya, let jamiyaId = report.groupId, let paymentId = report.paymentId else {
@@ -397,9 +454,13 @@ final class AdminService {
         }
         try await checkIsMine(report)
         let myId = admin.id
+        let reporter = report.reporterId
+        let before = Captured<JamiyaPayment.Status?>(nil)
         let jamiya = try await store.update(Jamiya.self, at: "\(FirestorePath.jamiyas)/\(jamiyaId)") { jamiya in
-            try Self.deciding(paymentId, received: received, by: myId, at: now, in: &jamiya)
+            before.value = jamiya.payments?[paymentId]?.status
+            try Self.deciding(paymentId, received: received, by: myId, reporter: reporter, at: now, in: &jamiya)
         }
+        let undoesPaid = before.value == .confirmed
         guard let payment = jamiya.payments?[paymentId] else { return jamiya }
         let payer = await name(of: payment.payerId), receiver = await name(of: payment.receiverId)
         let (payerFirst, receiverFirst) = (Self.first(payer), Self.first(receiver))
@@ -407,11 +468,14 @@ final class AdminService {
         let event: JamiyaEvent = received ? .paymentConfirmed : .paymentNotReceived
         let link = JamiyaService.paymentReference(paymentId)
         try? await notifications.send(to: [payment.payerId], kind: received ? .paymentReceived : .paymentDue, module: .jamiya,
-                                      title: "Benah's team decided \(receiverFirst) \(received ? "received" : "didn't receive") your payment",
-                                      body: received ? place : "Check it, then record it again · \(place)",
+                                      title: undoesPaid ? "Your payment was changed to not paid"
+                                        : "Benah's team decided \(receiverFirst) \(received ? "received" : "didn't receive") your payment",
+                                      body: undoesPaid ? "\(receiverFirst) said it was marked by mistake. Record it once you've paid · \(place)"
+                                        : received ? place : "Check it, then record it again · \(place)",
                                       groupId: jamiya.id, referenceId: link, from: myId, event: event)
         try? await notifications.send(to: [payment.receiverId], kind: .paymentReceived, module: .jamiya,
-                                      title: "Benah's team decided you \(received ? "received" : "didn't receive") \(payerFirst)'s payment",
+                                      title: undoesPaid ? "\(payerFirst)'s payment was changed to not paid"
+                                        : "Benah's team decided you \(received ? "received" : "didn't receive") \(payerFirst)'s payment",
                                       body: place, groupId: jamiya.id, referenceId: link, from: myId, event: event)
         if received, payment.kind == .cover {
             // The same as when the receiver confirms a cover.
@@ -419,20 +483,159 @@ final class AdminService {
                                           title: "\(payerFirst) covered your payment",
                                           body: "You now owe \(payerFirst) instead of \(receiverFirst) · \(place)",
                                           groupId: jamiya.id, referenceId: JamiyaService.moneyOwedReference, from: myId, event: .debt)
+        } else if undoesPaid, payment.kind == .cover {
+            // They were told they owe the payer: not any more.
+            try? await notifications.send(to: [payment.memberId], kind: .reminder, module: .jamiya,
+                                          title: "\(payerFirst) didn't cover your payment",
+                                          body: "You owe \(receiverFirst), not \(payerFirst) · \(place)",
+                                          groupId: jamiya.id, referenceId: JamiyaService.moneyOwedReference, from: myId, event: .debt)
         }
         await log(.decidePayment, target: .jamiya, id: jamiya.id, name: jamiya.name, personId: payment.payerId, personName: payer,
-                  note: "\(received ? "Received" : "Not received") by \(receiver), round \(payment.round)")
+                  note: undoesPaid ? "Changed from paid to not paid, round \(payment.round)"
+                    : "\(received ? "Received" : "Not received") by \(receiver)\(received && before.value == .rejected ? " (they had said it didn't arrive)" : ""), round \(payment.round)")
         return jamiya
     }
 
-    nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, at date: Date,
-                                     in jamiya: inout Jamiya) throws {
-        guard var payment = jamiya.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
-        guard payment.status == .sent else {
-            throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+    // MARK: - A reported Qattah payment (31 Dec, Sarah)
+
+    /// Like a Jam'iya payment: the admin who took the report decides from the proof, also after the
+    /// host answered wrongly (see Qattah.canMark). "Received" counts it as paid and saves its receipt.
+    /// "Not received" on one the host confirmed, or marked as paid, takes that back.
+    func decideQattah(_ report: Report, received: Bool, now: Date = .now) async throws -> Qattah {
+        guard report.module == .qattah, let qattahId = report.groupId, let paymentId = report.paymentId else {
+            throw AdminError.blocked("This report isn't about a payment.")
         }
-        guard jamiya.canDecide(payment, admin: adminId) else {
-            throw AdminError.blocked("You're part of this payment or host this Jam'iya, so another admin has to decide.")
+        try await checkIsMine(report)
+        let myId = admin.id, reporter = report.reporterId
+        let path = "\(FirestorePath.qattahs)/\(qattahId)"
+        let receiptPath = "\(FirestorePath.payments)/\(paymentId)"
+        guard let current = try await store.get(Qattah.self, at: path) else {
+            throw AdminError.blocked("This Qattah isn't there any more.")
+        }
+        guard let payment = current.payments?[paymentId] else {
+            return try await takeBackMarkedPaid(report, receiptPath: receiptPath, path: path, received: received)
+        }
+        let before = payment.status
+        let edit: @Sendable (inout Qattah) throws -> Void = { qattah in
+            // Answered while the admin was deciding: what is saved with it would be wrong.
+            guard qattah.payments?[paymentId]?.status == before else {
+                throw AdminError.blocked("This payment was answered meanwhile. Nothing was changed.")
+            }
+            try Self.decidingQattah(paymentId, received: received, by: myId, reporter: reporter, at: now, in: &qattah)
+        }
+        let saved: Qattah
+        if received {
+            // The receipt keeps the reference and screenshot, as when the host confirms. It names the
+            // host, who got the money, so it's under Received in their Payment history.
+            let proof = payment.hasProof
+                ? try? await store.get(QattahPaymentProof.self, at: FirestorePath.qattahPaymentProof(qattahId, paymentId))
+                : nil
+            let receipt = PaymentRecord(id: paymentId, payerId: payment.payerId, amount: payment.amount,
+                                        method: payment.method, module: .qattah, groupId: qattahId,
+                                        status: .succeeded, recordedBy: current.hostId,
+                                        reference: proof?.reference, screenshotBase64: proof?.imageBase64)
+            saved = try await store.update(Qattah.self, at: path,
+                                           alsoCreating: BatchWrite(path: receiptPath, value: receipt),
+                                           edit)
+        } else if before == .confirmed {
+            // Its receipt stays in Payment history, as Failed.
+            saved = try await store.updateTogether(Qattah.self, at: path, PaymentRecord.self, at: receiptPath) { qattah, receipt in
+                try edit(&qattah)
+                receipt.status = .failed
+            }
+        } else {
+            saved = try await store.update(Qattah.self, at: path, edit)
+        }
+        if before == .confirmed {
+            await tellTakenBack(payerId: payment.payerId, amount: payment.amount, in: saved, paymentId: paymentId)
+            return saved
+        }
+        let payer = await name(of: payment.payerId), host = await name(of: saved.hostId)
+        let link = QattahPaymentService.paymentReference(paymentId)
+        try? await notifications.send(to: [payment.payerId], kind: received ? .paymentReceived : .paymentDue, module: .qattah,
+                                      title: "Benah's team decided \(Self.first(host)) \(received ? "received" : "didn't receive") your payment",
+                                      body: received ? saved.title : "Check it, then record it again · \(saved.title)",
+                                      groupId: saved.id, referenceId: link, from: myId)
+        try? await notifications.send(to: [saved.hostId], kind: .paymentReceived, module: .qattah,
+                                      title: "Benah's team decided you \(received ? "received" : "didn't receive") \(Self.first(payer))'s payment",
+                                      body: saved.title, groupId: saved.id, referenceId: link, from: myId)
+        await log(.decidePayment, target: .qattah, id: saved.id, name: saved.title, personId: payment.payerId, personName: payer,
+                  note: "\(received ? "Received" : "Not received") by \(host)\(received && before == .rejected ? " (they had said it didn't arrive)" : ""), \(payment.amount.formatted())")
+        return saved
+    }
+
+    /// The host tapped "Mark as paid" by mistake: only a cash receipt was saved, with no payment to answer.
+    private func takeBackMarkedPaid(_ report: Report, receiptPath: String, path: String, received: Bool) async throws -> Qattah {
+        guard !received else { throw AdminError.blocked("This payment already counts as paid.") }
+        guard let receipt = try await store.get(PaymentRecord.self, at: receiptPath) else {
+            throw AdminError.blocked("This payment isn't there any more.")
+        }
+        let myId = admin.id, reporter = report.reporterId
+        let saved = try await store.updateTogether(Qattah.self, at: path, PaymentRecord.self, at: receiptPath) { qattah, receipt in
+            try Self.markingNotPaid(&receipt, by: myId, reporter: reporter, in: &qattah)
+        }
+        await tellTakenBack(payerId: receipt.payerId, amount: receipt.amount, in: saved, paymentId: receipt.id)
+        return saved
+    }
+
+    /// A payment that counted as paid doesn't any more: both are told, and it's in the action log.
+    private func tellTakenBack(payerId: String, amount: Money, in qattah: Qattah, paymentId: String) async {
+        let payer = await name(of: payerId), host = Self.first(await name(of: qattah.hostId))
+        let link = QattahPaymentService.paymentReference(paymentId)
+        let next = qattah.status == .open ? "Record it once you've paid" : "It's closed, so settle it with \(host)"
+        try? await notifications.send(to: [payerId], kind: .paymentDue, module: .qattah,
+                                      title: "Your payment was changed to not paid",
+                                      body: "\(host) said it was marked by mistake. \(next) · \(qattah.title)",
+                                      groupId: qattah.id, referenceId: link, from: admin.id)
+        try? await notifications.send(to: [qattah.hostId], kind: .paymentReceived, module: .qattah,
+                                      title: "\(Self.first(payer))'s payment was changed to not paid",
+                                      body: qattah.title, groupId: qattah.id, referenceId: link, from: admin.id)
+        await log(.decidePayment, target: .qattah, id: qattah.id, name: qattah.title, personId: payerId, personName: payer,
+                  note: "Changed from paid to not paid, \(amount.formatted())")
+    }
+
+    nonisolated static func decidingQattah(_ paymentId: String, received: Bool, by adminId: String, reporter: String? = nil,
+                                           at date: Date, in qattah: inout Qattah) throws {
+        guard var p = qattah.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
+        guard qattah.canMark(p, received: received, admin: adminId, reporter: reporter) else {
+            throw AdminError.blocked([qattah.hostId, p.payerId].contains(adminId)
+                ? "You're part of this payment or host this Qattah, so another admin has to decide."
+                : "This payment was answered or recorded again meanwhile. Nothing was changed.")
+        }
+        if received, !qattah.fits(p) { throw AdminError.blocked("This is more than they owe. Nothing was changed.") }
+        let wasPaid = p.status == .confirmed
+        p.status = received ? .confirmed : .rejected
+        p.answeredAt = date
+        p.answeredBy = adminId
+        qattah.payments?[paymentId] = p
+        qattah.paymentEdited = paymentId
+        if received {
+            qattah.paid[p.payerId] = (qattah.paid[p.payerId] ?? .zero) + p.amount
+            qattah.lastPaymentId = paymentId
+        } else if wasPaid {
+            qattah.takeBackPaid(p.amount, from: p.payerId)
+        }
+    }
+
+    nonisolated static func markingNotPaid(_ receipt: inout PaymentRecord, by adminId: String, reporter: String?,
+                                           in qattah: inout Qattah) throws {
+        guard qattah.canMarkNotPaid(receipt, admin: adminId, reporter: reporter) else {
+            throw AdminError.blocked([qattah.hostId, receipt.payerId].contains(adminId)
+                ? "You're part of this payment or host this Qattah, so another admin has to decide."
+                : "This can't be changed to not paid any more. Nothing was changed.")
+        }
+        receipt.status = .failed
+        qattah.paymentEdited = receipt.id
+        qattah.takeBackPaid(receipt.amount, from: receipt.payerId)
+    }
+
+    nonisolated static func deciding(_ paymentId: String, received: Bool, by adminId: String, reporter: String? = nil,
+                                     at date: Date, in jamiya: inout Jamiya) throws {
+        guard var payment = jamiya.payments?[paymentId] else { throw AdminError.blocked("This payment isn't there any more.") }
+        guard jamiya.canMark(payment, received: received, admin: adminId, reporter: reporter) else {
+            throw AdminError.blocked([jamiya.hostId, payment.payerId, payment.receiverId, payment.memberId].contains(adminId)
+                ? "You're part of this payment or host this Jam'iya, so another admin has to decide."
+                : "This payment was answered or recorded again meanwhile. Nothing was changed.")
         }
         payment.status = received ? .confirmed : .rejected
         payment.answeredAt = date
@@ -522,14 +725,31 @@ final class AdminService {
     /// The report is closed, so the person it was about can delete their account again.
     func releaseHold(_ reportId: String, groupId: String? = nil) async {
         try? await store.delete(at: FirestorePath.reportHold(reportId))
-        // The group's hold: kept while another report about it is still open (30 Dec, Sarah).
         guard let groupId, !groupId.isEmpty else { return }
+        await updateGroupHold(groupId, closed: reportId)
+    }
+
+    /// The group's hold: kept while another report about it is still open (30 Dec, Sarah) or
+    /// while it's under review (31 Dec), then removed so its host can delete it again.
+    private func updateGroupHold(_ groupId: String, closed reportId: String? = nil) async {
         let reports = (try? await store.list(Report.self, in: FirestorePath.reports,
                                              whereField: "groupId", equals: groupId)) ?? []
+        if let hold = try? await store.get(GroupHold.self, at: FirestorePath.groupHold(groupId)),
+           reports.contains(where: { $0.id == hold.reportId && $0.status == .open && $0.id != reportId }) {
+            return
+        }
         if let next = reports.first(where: { $0.status == .open && $0.id != reportId && !$0.isAsk && !$0.isAppeal }) {
             try? await store.set(GroupHold(id: groupId, reportId: next.id), at: FirestorePath.groupHold(groupId))
-        } else {
-            try? await store.delete(at: FirestorePath.groupHold(groupId))
+            return
+        }
+        do {
+            if try await store.get(GroupReview.self, at: FirestorePath.groupReview(groupId)) != nil {
+                try await store.set(GroupHold(id: groupId, reportId: GroupHold.review), at: FirestorePath.groupHold(groupId))
+            } else {
+                try await store.delete(at: FirestorePath.groupHold(groupId))
+            }
+        } catch {
+            // Couldn't check the review: the hold stays as it is.
         }
     }
 
@@ -569,11 +789,57 @@ final class AdminService {
         }
     }
 
+    /// Separate from a group review: atomically serialises assignment of all open reports
+    /// about one group. Reports previously assigned before this ruleset can still be released.
+    private struct GroupAdminLock: Codable, Sendable {
+        var adminId: String
+        var reportIds: [String]
+        var editedReportId: String
+    }
+
+    private func editAssignment(_ report: Report, taking: Bool,
+                                _ edit: @escaping @Sendable (inout Report) throws -> Void) async throws -> Report {
+        let path = "\(FirestorePath.reports)/\(report.id)"
+        guard let groupId = report.groupId, !groupId.isEmpty, !report.isAsk, !report.isAppeal else {
+            return try await store.update(Report.self, at: path, edit)
+        }
+        let lockPath = "groupAdminLocks/\(groupId)"
+        var lock = try await store.get(GroupAdminLock.self, at: lockPath)
+        if taking {
+            if let existing = lock, !existing.reportIds.isEmpty, existing.adminId != admin.id {
+                throw AdminError.blocked("Another admin is handling a report about this group.")
+            }
+            if lock == nil || lock?.reportIds.isEmpty == true {
+                lock = GroupAdminLock(adminId: admin.id, reportIds: [], editedReportId: report.id)
+            }
+            if lock?.reportIds.contains(report.id) == false { lock?.reportIds.append(report.id) }
+        } else {
+            // Old assignments may not have a lock yet. Release/resolve those normally.
+            guard lock?.reportIds.contains(report.id) == true else {
+                return try await store.update(Report.self, at: path, edit)
+            }
+            lock?.reportIds.removeAll { $0 == report.id }
+        }
+        guard var updated = lock else { throw AdminError.blocked("The report assignment couldn't be saved.") }
+        updated.editedReportId = report.id
+        // Firestore's rules check both sides of this atomic transaction, including if another
+        // administrator took a different report between this read and the write.
+        return try await store.update(Report.self, at: path,
+                                      alsoCreating: BatchWrite(path: lockPath, value: updated), edit)
+    }
+
     /// "Take this report": it moves to my Mine list and other admins see who has it.
-    /// Fails if it's already resolved or another admin took it first.
+    /// Fails if it's already resolved, another admin took it first, or another admin has a
+    /// different open report about the same group (31 Dec: one admin at a time for a group).
     func take(_ report: Report) async throws -> Report {
         let me = (id: admin.id, name: admin.fullName)
-        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        if let groupId = report.groupId, !groupId.isEmpty {
+            let others = try await store.list(Report.self, in: FirestorePath.reports, whereField: "groupId", equals: groupId)
+            if let held = GroupAdminAccess.heldByAnother(report, in: others, admin: me.id) {
+                throw AdminError.blocked("\(held.handlerName ?? "Another admin") is handling another report about this group. You can take this one once they give theirs back or resolve it.")
+            }
+        }
+        return try await editAssignment(report, taking: true) { saved in
             try Self.taking(&saved, by: me.id, name: me.name)
         }
     }
@@ -592,20 +858,23 @@ final class AdminService {
     /// "Give it back": back to New, for another admin to take.
     func release(_ report: Report) async throws -> Report {
         let myId = admin.id
-        return try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
+        return try await editAssignment(report, taking: false) { saved in
             guard saved.status == .open, saved.handlerId == myId else { return }
             saved.handlerId = nil
             saved.handlerName = nil
         }
     }
 
-    nonisolated static func warningText(report: Report, note: String?) -> String {
+    nonisolated static func warningText(report: Report, note: String?, to personId: String? = nil) -> String {
         let place = report.groupName.map { " in \($0)" } ?? ""
         // The admin's note may already end with "." or "!": don't add a second one.
-        var why = (note ?? report.reason).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Whoever reported their own mistake isn't told that someone reported them (31 Dec, Sarah).
+        let isReporter = personId == report.reporterId
+        var why = (note ?? (isReporter ? "" : report.reason)).trimmingCharacters(in: .whitespacesAndNewlines)
         while let last = why.last, ".!?".contains(last) { why.removeLast() }
         why = AdminNoteTemplates.afterColon(why)
-        return "We received a report about you\(place): \(why). Please follow the group's rules. If it happens again, your account may be restricted."
+        let opening = isReporter ? "We looked at the report you sent\(place)" : "We received a report about you\(place)"
+        return "\(opening)\(why.isEmpty ? "" : ": \(why)"). Please follow the group's rules. If it happens again, your account may be restricted."
     }
 
     /// The group a report is about, read fresh (nil if it was deleted).
@@ -708,13 +977,24 @@ final class AdminService {
         await log(.resumeFeature, target: .app, id: module.rawValue, name: module.displayName, note: nil)
     }
 
-    func announce(title: String, body: String, endsAt: Date? = nil) async throws {
+    /// `important`: members can't close it, and it has no end time.
+    func announce(title: String, body: String, endsAt: Date? = nil, important: Bool = false) async throws {
         guard let cleanTitle = Self.clean(title) else { throw AdminError.blocked("Write a title for the announcement.") }
         let entry = Announcement(id: store.newId(), title: String(cleanTitle.prefix(60)),
                                  body: Self.clean(body) ?? "", adminId: admin.id, adminName: admin.fullName,
-                                 endsAt: endsAt)
+                                 endsAt: important ? nil : endsAt, important: important ? true : nil)
         try await store.create(entry, at: "\(FirestorePath.announcements)/\(entry.id)")
-        await log(.announce, target: .app, id: entry.id, name: entry.title, note: nil)
+        await log(.announce, target: .app, id: entry.id, name: entry.title, note: important ? "Important" : nil)
+    }
+
+    /// Switches Important on or off while the announcement is showing. Returns the saved copy.
+    func setImportant(_ isOn: Bool, for announcement: Announcement) async throws -> Announcement {
+        let saved = try await store.update(Announcement.self, at: "\(FirestorePath.announcements)/\(announcement.id)") {
+            guard $0.isShowing() else { throw AdminError.blocked("This announcement already ended.") }
+            $0.setImportant(isOn)
+        }
+        await log(isOn ? .markImportant : .unmarkImportant, target: .app, id: saved.id, name: saved.title, note: nil)
+        return saved
     }
 
     func end(_ announcement: Announcement) async throws {
@@ -748,6 +1028,10 @@ final class AdminService {
     /// decision): tapping it in Notifications shows the whole message instead of the group.
     nonisolated static let adminMessageReference = "adminMessage"
 
+    /// Marks what an administrator did to a group (closed, deleted, removed a
+    /// member), so the member's phone shows a banner. Tapping it opens the group.
+    nonisolated static let adminActionReference = "adminAction"
+
     /// Also the ones sent before adminMessageReference existed (found by their title).
     nonisolated static func isBenahTeamMessage(_ n: AppNotification) -> Bool {
         n.referenceId == adminMessageReference
@@ -757,23 +1041,43 @@ final class AdminService {
 
     // MARK: - Group under review
 
-    /// A running group with a problem: nobody new can join while an admin looks at it. The
+    /// A group with a problem: nobody new can join while an admin looks at it. The
     /// members are told, and see a banner in the group. Payments carry on.
+    /// Its host can't delete it either, until the review ends (31 Dec).
+    /// Only while someone new could get in: otherwise there's nothing to stop.
     func startReview(of group: AdminGroup) async throws {
-        try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
-                            at: FirestorePath.groupReview(group.id))
+        _ = try await reportToChange(group)
+        guard group.takesNewPeople else { throw AdminError.blocked(Self.reviewNotNeeded) }
+        // The hold first: a review never starts without it.
+        if try await store.get(GroupHold.self, at: FirestorePath.groupHold(group.id)) == nil {
+            try await store.set(GroupHold(id: group.id, reportId: GroupHold.review), at: FirestorePath.groupHold(group.id))
+        }
+        do {
+            try await store.set(GroupReview(id: group.id, module: group.module, groupName: group.name, adminId: admin.id),
+                                at: FirestorePath.groupReview(group.id))
+        } catch {
+            await updateGroupHold(group.id)   // no review, so no hold (unless it's reported)
+            throw error
+        }
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is under review",
-                                      body: "A Benah administrator is looking at this group. Nobody new can join for now. Your payments and turns work as usual.",
+                                      body: "A Benah administrator is looking at this group."
+                                        + (group.takesNewPeople ? " Nobody new can join for now." : "")
+                                        + " Your payments and turns work as usual.",
                                       groupId: group.id, referenceId: Self.adminMessageReference, from: admin.id)
         await log(.startReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
     }
 
+    nonisolated static let reviewNotNeeded = "Nobody new can join this group any more, so there's nothing to stop."
+
     func endReview(of group: AdminGroup) async throws {
+        _ = try await reportToChange(group)
         try await store.delete(at: FirestorePath.groupReview(group.id))
+        await updateGroupHold(group.id)
         try? await notifications.send(to: group.memberIds, kind: .general, module: group.module,
                                       title: "\(group.name) is back to normal",
-                                      body: "The Benah team finished looking at this group. People can join it again.",
+                                      body: "The Benah team finished looking at this group."
+                                        + (group.takesNewPeople ? " People can join it again." : ""),
                                       groupId: group.id, referenceId: Self.adminMessageReference, from: admin.id)
         await log(.endReview, target: AdminAction.Target(group.module), id: group.id, name: group.name, note: nil)
     }
@@ -790,7 +1094,7 @@ final class AdminService {
         try await notifications.send(to: [host], kind: .general, module: report.module,
                                      title: report.reason == ReportReason.wrongAmount ? "Please check the amounts" : "Please check your group's details",
                                      body: Self.hostReminderText(report: report, groupName: groupName),
-                                     groupId: report.groupId, from: admin.id)
+                                     groupId: report.groupId, referenceId: Self.hostCheckReference, from: admin.id)
         _ = try await store.update(Report.self, at: "\(FirestorePath.reports)/\(report.id)") { saved in
             saved.hostRemindedAt = now
         }
@@ -798,14 +1102,18 @@ final class AdminService {
                   personId: host, personName: nil, note: groupName)
     }
 
-    /// What the host reads. It doesn't say who reported it.
+    /// Marks "please check" notifications, so they pop up on the host's phone (31 Dec, Sarah).
+    nonisolated static let hostCheckReference = "hostCheck"
+
+    /// What the host reads: short, said once (the title already says "Please check…").
+    /// It doesn't say who reported it.
     nonisolated static func hostReminderText(report: Report, groupName: String) -> String {
         guard ReportReason.isPayment(report.reason) else {
-            return "A member of \(groupName) told us: \"\(report.reason)\". Please check the group's details"
-                + " (name, dates, place or amounts) and fix anything that's wrong."
+            return "A member of \(groupName) says some details look wrong (name, dates, place or amounts)."
+                + " Open the group and fix them if needed."
         }
-        return "A member of \(groupName) told us: \"\(report.reason)\". Please check the amounts and each"
-            + " person's share, and fix anything that's wrong."
+        return "A member of \(groupName) says an amount or someone's share looks wrong."
+            + " Open the group and fix it if needed."
     }
 
     /// Reports where asking the host to check first makes sense: a wrong amount or share, and

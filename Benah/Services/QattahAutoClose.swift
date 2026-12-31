@@ -26,6 +26,7 @@ enum QattahAutoClose {
                 guard latest.status == .open, latest.isSettled || latest.everyoneAgreedToClose else { throw Skip() }
                 latest.status = .closed
             }
+            tried.remove(qattah.id) // an admin can open it again (a payment marked by mistake)
             let others = saved.currentIds.filter { $0 != uid }
             try? await session.notifications.send(
                 to: others, kind: .general, module: .qattah,

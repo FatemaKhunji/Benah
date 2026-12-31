@@ -1,7 +1,7 @@
 // LammahSupport.swift
 // Small helpers and shared pieces for the Lammah screens:
 //   • how a Lammah is grouped on the Lammah tab, and its text for cards
-//   • how a day's times are written ("Night", "Asr – Maghrib"), without clock hours
+//   • how a day's times are written ("Maghrib + Isha"), without clock hours
 //   • LammahCalendar: the month grid used to pick days (Figma Create-PickDates,
 //     AvailabilityCalendar, PlaceFirst-VenueSlots)
 //   • DayTimesSheet: pick the parts of one day (Figma TimeRangeForADay)
@@ -61,35 +61,11 @@ extension Lammah {
 
 // MARK: - Writing times
 
-extension DayPart {
-    /// The two general times that are made of two prayer times each.
-    static let afternoon: Set<DayPart> = [.dhuhr, .asr]
-    static let night: Set<DayPart> = [.maghrib, .isha]
-}
-
 extension Array where Element == DayPart {
-    /// The parts in order, grouped into runs that follow on (Maghrib + Isha = one run).
-    private var runs: [[DayPart]] {
-        var result: [[DayPart]] = []
-        for part in Set(self).sorted() {
-            if let last = result.last?.last, last.endHour == part.startHour {
-                result[result.count - 1].append(part)
-            } else {
-                result.append([part])
-            }
-        }
-        return result
-    }
-
-    /// "Night", "Afternoon", or the prayer times, e.g. "Asr – Maghrib".
+    /// Every time that was picked, by its own name and in order: "Maghrib + Isha".
     var summary: String {
         guard isTimeSet else { return "No time set" }
-        if Set(self) == DayPart.afternoon { return "Afternoon" }
-        if Set(self) == DayPart.night { return "Night" }
-        let names = runs.map { run in
-            run.count == 1 ? run[0].name : "\(run[0].name) – \(run[run.count - 1].name)"
-        }
-        return names.joined(separator: ", ")
+        return Set(self).sorted().map(\.name).joined(separator: " + ")
     }
 }
 
@@ -671,7 +647,7 @@ struct DayTimesSheet: View {
     /// "Maghrib + Isha".
     private var selectedText: String {
         if parts == Set(DayPart.allCases) { return "Any time" }
-        return Array(parts).sorted().map(\.name).joined(separator: " + ")
+        return Array(parts).summary
     }
 }
 
@@ -714,7 +690,7 @@ struct ChipFlow: Layout {
 
 // MARK: - List of picked days
 
-/// "Fri 11 Dec · Night  ✎" rows in a card. A day without a time
+/// "Fri 11 Dec · Maghrib + Isha  ✎" rows in a card. A day without a time
 /// gets an "Add time" button.
 struct DayTimesList: View {
     let items: [DayTimes]

@@ -802,7 +802,7 @@ extension Lammah {
         return top.day
     }
 
-    /// The confirmed day and time: "Fri 11 Dec · Night".
+    /// The confirmed day and time: "Fri 11 Dec · Maghrib + Isha".
     var confirmedWhenText: String? {
         guard let confirmedDate else { return nil }
         guard let parts = confirmedParts, parts.isTimeSet else { return confirmedDate.lammahShortDay }

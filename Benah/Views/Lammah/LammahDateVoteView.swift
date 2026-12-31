@@ -432,7 +432,7 @@ struct LammahDateVoteView: View {
         .accessibilityHidden(true)
     }
 
-    /// "Fri 11 Dec" over its time, e.g. "Night".
+    /// "Fri 11 Dec" over its time, e.g. "Maghrib + Isha".
     private func optionText(_ day: Date) -> some View {
         let parts = lammah.leadingParts(on: day)
         return VStack(alignment: .leading, spacing: 2) {

@@ -7,6 +7,15 @@ import XCTest
 @testable import Benah
 
 final class LammahPlanningTests: XCTestCase {
+    /// The times are written as they were picked, never as "Night" or "Afternoon".
+    func testPickedTimesAreWrittenByName() {
+        XCTAssertEqual([DayPart.isha, .maghrib].summary, "Maghrib + Isha")
+        XCTAssertEqual([DayPart.dhuhr, .asr].summary, "Dhuhr + Asr")
+        XCTAssertEqual([DayPart.dhuhr, .asr, .maghrib].summary, "Dhuhr + Asr + Maghrib")
+        XCTAssertEqual([DayPart.isha].summary, "Isha")
+        XCTAssertEqual(DayPart.allCases.summary, "No time set")
+    }
+
     /// Day 1, 2, 3… of a made-up month (midnight, Bahrain time).
     private func day(_ number: Int) -> Date {
         BenahTime.calendar.date(from: DateComponents(year: 2027, month: 1, day: number)) ?? BenahTime.today

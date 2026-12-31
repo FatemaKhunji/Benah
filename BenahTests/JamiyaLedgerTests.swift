@@ -291,7 +291,13 @@ final class JamiyaLedgerTests: XCTestCase {
         no.answeredBy = "ali"
         var j = jamiya(payments: [no])
         XCTAssertEqual(state(j, "sara", now: bh(1, 9)), .owed)
-        XCTAssertFalse(j.canMark(no, received: false, admin: "admin", reporter: "sara"), "it already is")
+        // Or the admin agrees with the receiver: it stays not received, and that's final too.
+        var kept = j
+        try AdminService.deciding(no.id, received: false, by: "admin", reporter: "sara", at: bh(1, 9), in: &kept)
+        XCTAssertTrue(kept.decidedByBenah(kept.payments![no.id]!))
+        XCTAssertEqual(state(kept, "sara", now: bh(1, 9)), .owed)
+        XCTAssertTrue(kept.ledger(now: bh(1, 9)).share(round: 1, member: "sara")!.needsPayment, "she can record it again")
+        XCTAssertThrowsError(try AdminService.deciding(no.id, received: true, by: "other", reporter: "sara", at: bh(1, 9), in: &kept))
         for person in ["huda", "sara", "ali"] { XCTAssertFalse(j.canMark(no, received: true, admin: person, reporter: "sara"), person) }
         try AdminService.deciding(no.id, received: true, by: "admin", reporter: "sara", at: bh(1, 9), in: &j)
         XCTAssertEqual(state(j, "sara", now: bh(1, 9)), .paid)

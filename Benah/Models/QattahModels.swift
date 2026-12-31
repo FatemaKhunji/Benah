@@ -490,14 +490,14 @@ extension Qattah {
     }
 
     /// What the admin who took a report by `reporter` can make of the payment: any answer while it
-    /// has none, "received" after the host said it didn't arrive, and "not received" after the host
-    /// confirmed it, only when the host reported it themselves.
+    /// has none, either one after the host said it didn't arrive ("not received" then stays, as
+    /// Benah's decision), and "not received" after the host confirmed it, only when the host reported it themselves.
     func canMark(_ payment: QattahPayment, received: Bool, admin: String, reporter: String?) -> Bool {
         guard ![hostId, payment.payerId].contains(admin) else { return false }
         switch payment.status {
         case .sent: return true
         case .rejected:
-            return received && !decidedByBenah(payment) && newerPayment(than: payment) == nil
+            return !decidedByBenah(payment) && newerPayment(than: payment) == nil
                 && participantIds.contains(payment.payerId) && fits(payment)
         case .confirmed:
             return !received && reporter == hostId && !decidedByBenah(payment)

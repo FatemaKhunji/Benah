@@ -30,7 +30,21 @@ struct QattahPaymentCheckView: View {
         proof?.imageBase64.flatMap { Data(base64Encoded: $0) }.flatMap(UIImage.init(data:))
     }
 
+    /// The payment as it is now: Benah's team can answer it while this is open.
+    private var teamAnswer: QattahPayment.Status? {
+        guard let qattah = viewModel.qattah, let live = qattah.payments?[payment.id], qattah.decidedByBenah(live) else { return nil }
+        return live.status
+    }
+
     var body: some View {
+        content.onChange(of: teamAnswer) { _, status in
+            guard let status else { return }
+            toasts.show(status == .confirmed ? "Benah's team decided you received it" : "Benah's team decided it didn't arrive")
+            onDone()
+        }
+    }
+
+    private var content: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s16) {

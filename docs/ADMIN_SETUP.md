@@ -44,7 +44,7 @@ rules check before letting anyone read all reports or list users. Both are neede
 | Overview number → Groups → a group | Remove a member | the group's member list (not the host; not someone who paid into a Qattah) |
 | … | Close group | Jam'iya / Lammah finished, Qattah closed |
 | … | Delete group | the group and its join code (fake or test groups only) |
-| Reports → a Lammah report I took | Remove a person, cancel or delete the Lammah | the same as above. While any group (Jam'iya, Lammah or Qattah) has an open report, only the admin who took it can use its group controls, until they give it back (`adminReportId` names the report for the rules) |
+| Reports → a Lammah report I took | Remove a person, cancel or delete the Lammah | the same as above. While any group (Jam'iya, Lammah or Qattah) has an open report, only the admin who took it can use its group controls, until they give it back (checked in the app; the published rules let any admin) |
 
 Each one asks for Face ID, notifies the people affected and adds a line to `adminLog`.
 A timed restriction ends by itself: the app and the rules both compare `restrictedUntil`
@@ -54,7 +54,7 @@ with the time now. An admin can never make someone an admin from the app.
 - **Reports:** open a report → choose *No action*, *Send a warning* or *Restrict* (pick who
   it's about from the group's members) → Resolve. The reporter is only told it was dealt with.
 - **Under review:** a group's page (or a report about it) → Put under review. Nobody new can be
-  added, join or accept an invitation until it ends; the rules check `groupReviews` too. Only
+  added, join or accept an invitation until it ends (checked in the app; for a Qattah the rules check it too). Only
   offered while new people can still get in (e.g. not once a Jam'iya has started).
 - **Pause a feature:** Manage → Feature status. Nobody can create or join in that feature
   (the rules check `appConfig/features` too); existing groups keep working.

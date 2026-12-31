@@ -475,13 +475,13 @@ extension Jamiya {
     }
 
     /// What the admin who took a report by `reporter` can still make of the payment: any answer while
-    /// it has none, "received" after the receiver said it didn't arrive, and "not received" after they
-    /// confirmed it, only when the receiver reported it themselves.
+    /// it has none, either one after the receiver said it didn't arrive ("not received" then stays, as
+    /// Benah's decision), and "not received" after they confirmed it, only when the receiver reported it themselves.
     func canMark(_ payment: JamiyaPayment, received: Bool, admin: String, reporter: String?) -> Bool {
         guard ![hostId, payment.payerId, payment.receiverId, payment.memberId].contains(admin) else { return false }
         switch payment.status {
         case .sent: return true
-        case .rejected: return received && canChangeAnswer(of: payment)
+        case .rejected: return canChangeAnswer(of: payment)
         case .confirmed: return !received && reporter == payment.receiverId && canChangeAnswer(of: payment)
         }
     }

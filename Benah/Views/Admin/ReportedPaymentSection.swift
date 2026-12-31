@@ -15,8 +15,6 @@ struct ReportedPaymentSection: View {
     @Environment(AppSession.self) private var session
     @State private var proof: JamiyaPaymentProof?
     @State private var proofFailed = false
-    @State private var asksReceived = false
-    @State private var asksNotReceived = false
     @State private var isWorking = false
     @State private var problem: String?
 
@@ -137,41 +135,31 @@ struct ReportedPaymentSection: View {
             .background(ok ? Color.benah.successTint : Color.benah.bgSunken,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        if let problem { quiet(problem) }
         let canReceive = Self.canMark(report, received: true, in: group, admin: myId)
         let canRefuse = Self.canMark(report, received: false, in: group, admin: myId)
         let payer = names.name(payment.payerId)
-        if canReceive, payment.status == .rejected {
-            quiet("\(receiver) said it didn't arrive. Check the proof above. If it did arrive, mark it as received. If not, close the report below.")
-        }
-        if canRefuse, payment.status == .confirmed {
-            quiet("\(receiver) confirmed this payment and now reports it. If it was a mistake, change it to not paid.")
-        }
-        if canReceive {
-            Button("\(receiver) received it") { asksReceived = true }
-                .disabled(isWorking)
-                .alert("\(receiver) received it?", isPresented: $asksReceived) {
-                    Button("Yes, received") { Task { await decide(true) } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The payment will count as paid. Both of them are told. You can't undo this.")
-                }
-        }
-        if canRefuse {
+        if canReceive || canRefuse {
             let undoesPaid = payment.status == .confirmed
-            Button(undoesPaid ? "Change to not paid" : "\(receiver) didn't receive it") { asksNotReceived = true }
-                .disabled(isWorking)
-                .alert(undoesPaid ? "Change to not paid?" : "\(receiver) didn't receive it?", isPresented: $asksNotReceived) {
-                    Button(undoesPaid ? "Not paid" : "Not received", role: .destructive) { Task { await decide(false) } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(undoesPaid ? "\(payer) will have to pay and record it again. Both of them are told. You can't undo this."
-                         : "\(payer) will be asked to check it and record it again. Both of them are told. You can't undo this.")
-                }
-        }
-        if !canReceive, !canRefuse, report.status == .open {
+            PaymentDecisionButtons(
+                question: undoesPaid ? "Was it marked as paid by mistake?" : "Did \(receiver) receive it?",
+                hint: Self.hint(payment, receiver),
+                canReceive: canReceive, canRefuse: canRefuse, undoesPaid: undoesPaid,
+                refuseMessage: undoesPaid ? "\(payer) will have to pay and record it again." : "\(payer) will be asked to check it and record it again.",
+                isWorking: isWorking, problem: problem) { received in Task { await decide(received) } }
+        } else if jamiya.decidedByBenah(payment) {
+            PaymentDecisionResult(received: payment.status == .confirmed, isOpen: report.status == .open)
+        } else if report.status == .open {
+            if let problem { quiet(problem) }
             // Says why there are no buttons, every time (31 Dec, Sarah).
             quiet(Self.whyNoDecision(payment, in: jamiya, report: report, receiver: receiver, payer: payer, admin: myId))
+        }
+    }
+
+    private static func hint(_ payment: JamiyaPayment, _ receiver: String) -> String {
+        switch payment.status {
+        case .sent: "\(receiver) hasn't answered. Check the payment above, then choose."
+        case .rejected: "\(receiver) said it didn't arrive. Check the payment above, then choose."
+        case .confirmed: "\(receiver) confirmed this payment and now reports it."
         }
     }
 
@@ -212,14 +200,14 @@ struct ReportedPaymentSection: View {
     }
 
     private func decide(_ received: Bool) async {
-        guard let service = session.adminService else { return }
+        guard !isWorking, let service = session.adminService else { return }
         isWorking = true
+        problem = nil
         defer { isWorking = false }
         do {
             group = AdminGroup(source: .jamiya(try await service.decide(report, received: received)))
-            problem = nil
         } catch {
-            problem = (error as? AdminError)?.errorDescription ?? "Couldn't save your decision. Try again."
+            problem = PaymentDecisionButtons.problemText(error)
             if let latest = await service.group(for: report) { group = latest }
         }
     }

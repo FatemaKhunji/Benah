@@ -263,7 +263,7 @@ final class AdminService {
     }
 
     /// A group with an open report: only the admin who took that report changes it (31 Dec, Sarah).
-    /// Returns the report's id, which the security rules check; nil when nothing is reported.
+    /// Returns the report's id, saved with the change; nil when nothing is reported.
     private func reportToChange(_ group: AdminGroup) async throws -> String? {
         let reports = try await store.list(Report.self, in: FirestorePath.reports,
                                            whereField: "groupId", equals: group.id)
@@ -484,7 +484,7 @@ final class AdminService {
         }
         await log(.decidePayment, target: .jamiya, id: jamiya.id, name: jamiya.name, personId: payment.payerId, personName: payer,
                   note: undoesPaid ? "Changed from paid to not paid, round \(payment.round)"
-                    : "\(received ? "Received" : "Not received") by \(receiver)\(before.value == .rejected ? " (they had said it didn't arrive)" : ""), round \(payment.round)")
+                    : "\(received ? "Received" : "Not received") by \(receiver)\(received && before.value == .rejected ? " (they had said it didn't arrive)" : ""), round \(payment.round)")
         return jamiya
     }
 
@@ -552,7 +552,7 @@ final class AdminService {
                                       title: "Benah's team decided you \(received ? "received" : "didn't receive") \(Self.first(payer))'s payment",
                                       body: saved.title, groupId: saved.id, referenceId: link, from: myId)
         await log(.decidePayment, target: .qattah, id: saved.id, name: saved.title, personId: payment.payerId, personName: payer,
-                  note: "\(received ? "Received" : "Not received") by \(host)\(before == .rejected ? " (they had said it didn't arrive)" : ""), \(payment.amount.formatted())")
+                  note: "\(received ? "Received" : "Not received") by \(host)\(received && before == .rejected ? " (they had said it didn't arrive)" : ""), \(payment.amount.formatted())")
         return saved
     }
 

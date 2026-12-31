@@ -160,7 +160,12 @@ final class QattahAdminDecisionTests: XCTestCase {
 
     func testNotReceivedCanBecomeReceivedOnce() throws {
         var q = split(with: answered(.rejected))
-        XCTAssertFalse(q.canMark(answered(.rejected), received: false, admin: "admin", reporter: "bob"))
+        // Or the admin agrees with the host: it stays not received, and that's final too.
+        var kept = q
+        try AdminService.decidingQattah("p1", received: false, by: "admin", reporter: "bob", at: .now, in: &kept)
+        XCTAssertTrue(kept.decidedByBenah(try XCTUnwrap(kept.payments?["p1"])))
+        XCTAssertNil(kept.paid["bob"])
+        XCTAssertThrowsError(try AdminService.decidingQattah("p1", received: true, by: "admin2", reporter: "bob", at: .now, in: &kept))
         try AdminService.decidingQattah("p1", received: true, by: "admin", reporter: "bob", at: .now, in: &q)
         XCTAssertEqual(q.paid["bob"], Money(dinars: 10))
         // The admin's answer is final, also for the host's report.

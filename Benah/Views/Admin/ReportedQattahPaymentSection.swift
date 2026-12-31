@@ -19,8 +19,6 @@ struct ReportedQattahPaymentSection: View {
     @State private var receiptState = ReceiptState.loading
     private enum ReceiptState { case loading, loaded, failed }
     @State private var proofFailed = false
-    @State private var asksReceived = false
-    @State private var asksNotReceived = false
     @State private var isWorking = false
     @State private var problem: String?
 
@@ -88,43 +86,31 @@ struct ReportedQattahPaymentSection: View {
         } else {
             ProgressView().frame(maxWidth: .infinity)
         }
-        if let problem { quiet(problem) }
         let host = names.name(qattah.hostId), payer = names.name(payment.payerId)
         let canReceive = Self.canMark(report, received: true, in: group, admin: myId)
         let canRefuse = Self.canMark(report, received: false, in: group, admin: myId)
-        if canReceive, payment.status == .rejected {
-            quiet("\(host) said it didn't arrive. Check the proof above. If it did arrive, mark it as received. If not, close the report below. You can warn \(host) there too.")
-        }
-        if canRefuse, payment.status == .confirmed {
-            quiet("\(host) confirmed this payment and now reports it. If it was a mistake, change it to not paid.")
-        }
-        if canReceive {
-            Button("\(host) received it") { asksReceived = true }
-                .disabled(isWorking)
-                .alert("\(host) received it?", isPresented: $asksReceived) {
-                    Button("Yes, received") { Task { await decide(true) } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The payment will count as paid. Both of them are told. You can't undo this.")
-                }
-        }
-        if canRefuse {
-            if payment.status == .confirmed {
-                notPaidButton(payer: payer)
-            } else {
-                Button("\(host) didn't receive it") { asksNotReceived = true }
-                    .disabled(isWorking)
-                    .alert("\(host) didn't receive it?", isPresented: $asksNotReceived) {
-                        Button("Not received", role: .destructive) { Task { await decide(false) } }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("\(payer) will be asked to check it and record it again. Both of them are told. You can't undo this.")
-                    }
-            }
-        }
-        if !canReceive, !canRefuse, report.status == .open {
+        if canReceive || canRefuse {
+            let undoesPaid = payment.status == .confirmed
+            PaymentDecisionButtons(
+                question: undoesPaid ? "Was it marked as paid by mistake?" : "Did \(host) receive it?",
+                hint: Self.hint(payment, host),
+                canReceive: canReceive, canRefuse: canRefuse, undoesPaid: undoesPaid,
+                refuseMessage: undoesPaid ? notPaidMessage(payer) : "\(payer) will be asked to check it and record it again.",
+                isWorking: isWorking, problem: problem) { received in Task { await decide(received) } }
+        } else if qattah.decidedByBenah(payment) {
+            PaymentDecisionResult(received: payment.status == .confirmed, isOpen: report.status == .open)
+        } else if report.status == .open {
+            if let problem { quiet(problem) }
             // Says why there are no buttons, every time (31 Dec, Sarah).
             quiet(Self.whyNoDecision(payment, in: qattah, report: report, host: host, admin: myId))
+        }
+    }
+
+    private static func hint(_ payment: QattahPayment, _ host: String) -> String {
+        switch payment.status {
+        case .sent: "\(host) hasn't answered. Check the payment above, then choose."
+        case .rejected: "\(host) said it didn't arrive. Check the payment above, then choose."
+        case .confirmed: "\(host) confirmed this payment and now reports it."
         }
     }
 
@@ -144,12 +130,15 @@ struct ReportedQattahPaymentSection: View {
         InfoRow(label: "Amount", value: receipt.amount.formatted())
         InfoRow(label: "Paid by", value: receipt.method.title)
         InfoRow(label: "Marked", value: receipt.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).inBahrain))
-        if let problem { quiet(problem) }
-        if report.status == .open {
+        if receipt.status == .failed {
+            PaymentDecisionResult(received: false, isOpen: report.status == .open)
+        } else if report.status == .open {
             if let myId, report.handlerId == myId, report.isLinkedToPayment,
                qattah.canMarkNotPaid(receipt, admin: myId, reporter: report.reporterId) {
-                quiet("\(host) marked this as paid and now reports it. If it was a mistake, change it to not paid.")
-                notPaidButton(payer: payer)
+                PaymentDecisionButtons(question: "Was it marked as paid by mistake?",
+                                       hint: "\(host) marked this as paid and now reports it.",
+                                       canReceive: false, undoesPaid: true, refuseMessage: notPaidMessage(payer),
+                                       isWorking: isWorking, problem: problem) { received in Task { await decide(received) } }
             } else if receipt.status == .succeeded {
                 quiet([qattah.hostId, receipt.payerId].contains(myId ?? "")
                       ? "You're part of this payment or host this Qattah, so another admin has to decide. Give the report back."
@@ -158,15 +147,8 @@ struct ReportedQattahPaymentSection: View {
         }
     }
 
-    private func notPaidButton(payer: String) -> some View {
-        Button("Change to not paid") { asksNotReceived = true }
-            .disabled(isWorking)
-            .alert("Change to not paid?", isPresented: $asksNotReceived) {
-                Button("Not paid", role: .destructive) { Task { await decide(false) } }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("\(payer) will have to pay and record it again. If the Qattah closed because everyone had paid, it opens again. Both of them are told. You can't undo this.")
-            }
+    private func notPaidMessage(_ payer: String) -> String {
+        "\(payer) will have to pay and record it again. If the Qattah closed because everyone had paid, it opens again."
     }
 
     /// Whether the admin who took this report can mark its payment as received, or as not received.
@@ -205,15 +187,15 @@ struct ReportedQattahPaymentSection: View {
     }
 
     private func decide(_ received: Bool) async {
-        guard let service = session.adminService else { return }
+        guard !isWorking, let service = session.adminService else { return }
         isWorking = true
+        problem = nil
         defer { isWorking = false }
         do {
             group = AdminGroup(source: .qattah(try await service.decideQattah(report, received: received)))
-            problem = nil
             if receipt != nil { receipt?.status = .failed }
         } catch {
-            problem = (error as? AdminError)?.errorDescription ?? "Couldn't save your decision. Try again."
+            problem = PaymentDecisionButtons.problemText(error)
             if let latest = await service.group(for: report) { group = latest }
         }
     }

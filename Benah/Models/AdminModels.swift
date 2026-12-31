@@ -665,7 +665,7 @@ struct AccountRestriction: Codable, Identifiable, Hashable, Sendable {
 // MARK: - Group under review
 
 /// groupReviews/{groupId}: an administrator is looking at this group. Nobody new can be added,
-/// join or accept an invitation (the rules check it too), and its members see a banner.
+/// join or accept an invitation (the app checks it, see ensureOpen; for a Qattah the rules too), and its members see a banner.
 /// Only offered while new people can still get in (AdminGroup.takesNewPeople).
 /// Existing members, payments and history carry on as usual. Deleted when the review ends.
 struct GroupReview: Codable, Identifiable, Hashable, Sendable {

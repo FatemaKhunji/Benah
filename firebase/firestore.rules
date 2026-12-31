@@ -64,12 +64,6 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // A group with an open report can't be deleted by its host (groupHolds, 30 Dec, Sarah).
     function notHeld(groupId) { return !exists(/databases/$(database)/documents/groupHolds/$(groupId)); }
-    // Under review (groupReviews): an admin is looking at the group, so nobody new gets in.
-    function notUnderReview(groupId) { return !exists(/databases/$(database)/documents/groupReviews/$(groupId)); }
-    // Nobody is in the list who wasn't before (removing people is fine).
-    function addsNobody(field) {
-      return request.resource.data.get(field, []).toSet().difference(resource.data.get(field, []).toSet()).size() == 0;
-    }
     // The reminder stamp for this member is written in the same batch, at this moment.
     function reminderStampedNow(jamiyaId, memberId) {
       return getAfter(/databases/$(database)/documents/jamiyas/$(jamiyaId)/inviteReminders/$(memberId))
@@ -78,21 +72,16 @@ service cloud.firestore {
     function unchanged(field) { return !(field in changed()); }
 
     // This admin has taken an open report about this Jam'iya payment, sent by its payer, its
-    // receiver or the host. Their reports have fixed ids, {paymentId}_{reporterId} and, for a
-    // second one, {paymentId}_{reporterId}_2, so they can be looked up here. Nothing any more once it's resolved or given back.
+    // receiver or the host. Their reports have fixed ids, {paymentId}_{reporterId}, so they can
+    // be looked up here. Nothing any more once it's resolved or given back.
     function tookPaymentReport(jamiyaId, paymentId, hostId, payerId, receiverId) {
       return isAdmin() && (tookReportBy(payerId, jamiyaId, paymentId)
         || tookReportBy(receiverId, jamiyaId, paymentId)
         || tookReportBy(hostId, jamiyaId, paymentId));
     }
     function tookReportBy(person, jamiyaId, paymentId) {
-      return tookReport(paymentId + '_' + person, person, jamiyaId, paymentId)
-        || tookReport(paymentId + '_' + person + '_2', person, jamiyaId, paymentId);
-    }
-    function tookReport(reportId, person, jamiyaId, paymentId) {
-      // No exists() first: a rule may look up at most 10 documents, and up to 6 are reports.
-      let report = get(/databases/$(database)/documents/reports/$(reportId));
-      return report != null && isMyPaymentReport(report.data, person, jamiyaId, paymentId);
+      let path = /databases/$(database)/documents/reports/$(paymentId + '_' + person);
+      return exists(path) && isMyPaymentReport(get(path).data, person, jamiyaId, paymentId);
     }
     function isMyPaymentReport(report, person, jamiyaId, paymentId) {
       return report.reporterId == person
@@ -100,17 +89,15 @@ service cloud.firestore {
         && report.status == 'open' && report.get('handlerId', null) == uid();
     }
 
-    // An admin changes or deletes a group: any admin while nobody has reported it. While a report
-    // about it is open (groupHolds), only the admin who took one; the group names that report
-    // in adminReportId, because a rule can't search (31 Dec, Sarah).
-    function adminMayAct(module, groupId, group) {
-      return isAdmin() && (notHeld(groupId) || tookGroupReport(module, groupId, group.get('adminReportId', null)));
+    // ---------- Added for admin decisions on reported payments (31 Dec, Sarah) ----------
+    // The same as tookReportBy, also for a person's second report: {paymentId}_{reporterId}_2.
+    function tookAnyReportBy(person, groupId, paymentId) {
+      return tookSecondReportBy(person, groupId, paymentId) || tookReportBy(person, groupId, paymentId);
     }
-    function tookGroupReport(module, groupId, reportId) {
-      let report = get(/databases/$(database)/documents/reports/$(reportId));
-      return report != null && report.data.status == 'open'
-        && report.data.get('module', '') == module && report.data.get('groupId', null) == groupId
-        && report.data.get('handlerId', null) == uid();
+    function tookSecondReportBy(person, groupId, paymentId) {
+      // No exists() first: a rule may look up at most 10 documents.
+      let report = get(/databases/$(database)/documents/reports/$(paymentId + '_' + person + '_2'));
+      return report != null && isMyPaymentReport(report.data, person, groupId, paymentId);
     }
 
     // Notifications only between people in the same group: the notification names its group
@@ -266,7 +253,9 @@ service cloud.firestore {
       // Payment edits are checked on their own: Firestore stops a check after 1,000 steps,
       // and going through every other kind of edit first would use them up.
       allow update: if signedIn() && (
-        changesPayments() ? (editsOnePayment() || adminAnswersPayment()) : (editsJamiya() || adminMayAct('jamiya', jamiyaId, data())));
+        changesPayments() ? (editsOnePayment() || adminAnswersPayment()) : (editsJamiya() || isAdmin()));
+      // Added (31 Dec, Sarah): the admin who took the report changes a wrong answer.
+      allow update: if isAdmin() && changesPayments() && adminDecidesPayment();
 
       function changesPayments() { return changed().hasAny(['payments', 'paymentEdited']); }
       function editsJamiya() {
@@ -290,8 +279,7 @@ service cloud.firestore {
         return isHost() && unchanged('hostId') && unchanged('joinCode') && uniqueTurns()
           && !changed().hasAny(['payments', 'paymentEdited', 'rulesAccepted'])
           && (old().status == 'waiting' || old().get('ledgerStart', null) == null
-              || changed().hasOnly(['name', 'description', 'startDate']))
-          && (addsNobody('memberIds') || notUnderReview(jamiyaId));
+              || changed().hasOnly(['name', 'description', 'startDate']));
       }
 
       // Accepting the rules is saved with joining, only for yourself.
@@ -307,8 +295,7 @@ service cloud.firestore {
           && old().memberIds.size() < old().memberCount
           && changed().hasOnly(['memberIds', 'rulesAccepted']) && acceptsOwnRules()
           && data().memberIds.toSet().difference(old().memberIds.toSet()) == [uid()].toSet()
-          && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0
-          && notUnderReview(jamiyaId);
+          && old().memberIds.toSet().difference(data().memberIds.toSet()).size() == 0;
       }
 
       // Any member who has joined adds people before the start, while there are places. They're
@@ -323,15 +310,14 @@ service cloud.firestore {
           && now.size() > was.size() && now.size() <= old().memberCount
           && now.toSet().size() == now.size() && now.hasAll(was)
           && data().invitedIds.toSet().size() == data().invitedIds.size() && data().invitedIds.hasAll(wasInvited)
-          && data().invitedIds.toSet().difference(wasInvited.toSet()) == now.toSet().difference(was.toSet())
-          && notUnderReview(jamiyaId);
+          && data().invitedIds.toSet().difference(wasInvited.toSet()) == now.toSet().difference(was.toSet());
       }
 
       // Invited member accepts: removes only themselves from invitedIds. A restricted
       // account can't (it would be joining a new group); declining still works.
       function acceptsInvitation() {
         return isMember() && notLimited() && !paused('jamiya') && changed().hasOnly(['invitedIds', 'rulesAccepted']) && acceptsOwnRules()
-          && removesOnlyMe('invitedIds') && notUnderReview(jamiyaId);
+          && removesOnlyMe('invitedIds');
       }
 
       // Decline an invitation or leave before the start: remove only yourself (and your turn).
@@ -428,31 +414,44 @@ service cloud.firestore {
       }
 
       // A payment its receiver didn't answer: the admin who took a report about it answers
-      // instead. They can also change a wrong answer (31 Dec, see changesAnswer). Never one they
-      // made, got, owe or host. It's the only thing an admin can change in the payments.
+      // instead. Never one they made, got, owe or host. It's the only thing an admin can
+      // change in the payments.
       function adminAnswersPayment() {
         let id = data().paymentEdited;
         let was = old().payments[id];
         return old().status in ['active', 'completed']
           && changed().hasOnly(['payments', 'paymentEdited'])
           && data().payments.diff(old().payments).affectedKeys() == [id].toSet()
-          && (isAnswer(data().payments[id], was) || changesAnswer(data().payments[id], was, id))
+          && isAnswer(data().payments[id], was)
           && !(uid() in [old().hostId, was.payerId, was.receiverId, was.memberId])
           && tookPaymentReport(jamiyaId, id, old().hostId, was.payerId, was.receiverId);
       }
 
-      // Once, an admin can change what the receiver answered (or the host, in older payments):
-      // "didn't receive" to received, or a confirmed one to not received when the receiver
-      // reported it themselves (marked by mistake). An admin's own answer stays. (That nothing
-      // newer was recorded for the same share is checked in the app: Jamiya.canChangeAnswer.)
-      function changesAnswer(p, was, id) {
+      // Added (31 Dec, Sarah): the admin who took a report about this payment (a first or a second
+      // one) answers it, or changes what the receiver answered, once: "didn't receive" to received
+      // (or keeps it, as their own decision), or a confirmed one to not received when the receiver
+      // reported it (marked by mistake). Never one they made, got, owe or host. An admin's own
+      // answer stays. (That nothing newer was recorded is checked in the app: canChangeAnswer.)
+      function adminDecidesPayment() {
+        let id = data().paymentEdited;
+        let was = old().payments[id];
+        let p = data().payments[id];
+        return old().status in ['active', 'completed']
+          && changed().hasOnly(['payments', 'paymentEdited'])
+          && data().payments.diff(old().payments).affectedKeys() == [id].toSet()
+          && !(uid() in [old().hostId, was.payerId, was.receiverId, was.memberId])
+          && (isAnswer(p, was) || changesAnswer(p, was))
+          && (tookAnyReportBy(was.receiverId, jamiyaId, id)
+              || (was.status != 'confirmed' && (tookAnyReportBy(was.payerId, jamiyaId, id)
+                                                || tookAnyReportBy(old().hostId, jamiyaId, id))));
+      }
+      function changesAnswer(p, was) {
         return was.kind != 'forgiven'
           && was.get('answeredBy', was.receiverId) in [was.receiverId, old().hostId]
           && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
           && p.answeredBy == uid()
-          && ((was.status == 'rejected' && p.status == 'confirmed')
-              || (was.status == 'confirmed' && p.status == 'rejected'
-                  && tookReportBy(was.receiverId, jamiyaId, id)));
+          && ((was.status == 'rejected' && p.status in ['confirmed', 'rejected'])
+              || (was.status == 'confirmed' && p.status == 'rejected'));
       }
 
       // The next round starts on its date (months are at least 28 days), and the Jam'iya
@@ -522,8 +521,7 @@ service cloud.firestore {
       }
 
       // The host before the start; an admin any time (fake or test groups, X3).
-      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId))
-                                      || adminMayAct('jamiya', jamiyaId, resource.data));
+      allow delete: if signedIn() && ((isHost() && resource.data.status == 'waiting' && notHeld(jamiyaId)) || isAdmin());
 
       // Host reminders to invited members: one stamp per member, server time only,
       // at most one every 30 minutes (the notification needs a fresh stamp, see above).
@@ -598,6 +596,10 @@ service cloud.firestore {
         allow get: if signedIn() && (resource.data.payerId == uid() || resource.data.receiverId == uid()
           || proofJamiya().hostId == uid()
           || tookPaymentReport(jamiyaId, paymentId, proofJamiya().hostId, resource.data.payerId, resource.data.receiverId));
+        // Added (31 Dec, Sarah): also from a second report.
+        allow get: if isAdmin() && (tookSecondReportBy(resource.data.payerId, jamiyaId, paymentId)
+          || tookSecondReportBy(resource.data.receiverId, jamiyaId, paymentId)
+          || tookSecondReportBy(proofJamiya().hostId, jamiyaId, paymentId));
         allow list, update, delete: if false;
         allow create: if signedIn() && savedWithItsPayment();
         function savedWithItsPayment() {
@@ -654,8 +656,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds'])
           && request.resource.data.participantIds.toSet().difference(resource.data.participantIds.toSet()) == [uid()].toSet()
           && resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet()).size() == 0
-          && request.resource.data.participantIds.size() <= 51
-          && notUnderReview(lammahId);
+          && request.resource.data.participantIds.size() <= 51;
       }
       // Create (L2): the host is me; everyone else in it is only invited (they accept or
       // decline themselves); nobody has voted yet; the only availability is mine; a
@@ -677,16 +678,9 @@ service cloud.firestore {
         && ((request.resource.data.approach in ['dateFirst', 'placeFirst']
               && request.resource.data.stage == 'collectingAvailability')
             || (request.resource.data.approach == 'placeFirst' && request.resource.data.stage == 'dateVote'));
-      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah')))
-                                       && ((!acceptsLammahInvite() && addsNobody('participantIds')) || notUnderReview(lammahId)))
-                                      || adminChangesLammah() || joinsLammahWithCode());
-      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId))
-                                      || adminMayAct('lammah', lammahId, resource.data));
-      // An admin removes someone or cancels it, but never rewrites what it is or who hosts it.
-      function adminChangesLammah() {
-        return adminMayAct('lammah', lammahId, request.resource.data)
-          && !changed().hasAny(['title', 'description', 'hostId', 'joinCode', 'approach', 'linkedQattahId']);
-      }
+      allow update: if signedIn() && ((uid() in resource.data.participantIds && (!acceptsLammahInvite() || (notLimited() && !paused('lammah'))))
+                                      || isAdmin() || joinsLammahWithCode());
+      allow delete: if signedIn() && ((resource.data.hostId == uid() && notHeld(lammahId)) || isAdmin());
       // Accepting: I was invited and stay in it, but I'm no longer in invitedIds. A restricted
       // account can't (declining removes me from participantIds too, so it still works).
       function acceptsLammahInvite() {
@@ -734,7 +728,7 @@ service cloud.firestore {
         && changed().hasOnly(['participantIds']) && after is list
         && !(uid() in before) && uid() in after
         && after.size() == before.size() + 1 && after.size() <= 50 && after.hasAll(before)
-        && notUnderReview(qattahId);
+        && !exists(/databases/$(database)/documents/groupReviews/$(qattahId));
     }
 
     // Amounts are whole fils. Payments are simulated, but the records must stay honest:
@@ -767,6 +761,10 @@ service cloud.firestore {
         && q.get('closeApprovals', []).size() == 0
         && q.get('leftIds', []).size() == 0 && q.get('hiddenAmountIds', []).size() == 0
         && invitationsAreNew(q) && codeFieldOK(q)
+        // Payments, reminders and close requests come after creation.
+        && (q.get('payments', null) == null || q.payments == {})
+        && q.get('paymentEdited', null) == null
+        && q.get('closeRequestedAt', null) == null && q.get('lastRemindedAt', null) == null
         && !('lastPaymentId' in q);
     }
 
@@ -798,22 +796,31 @@ service cloud.firestore {
     // Until anyone else has paid, the host can add and remove people. An equal or custom
     // split gets new shares; people added to a collection are invited, and only they
     // themselves can accept. (That the shares add up to the total stays an app check.)
-    function hostEditsPeople(qattahId) {
+    function hostEditsPeople() {
       let before = resource.data;
       let after = request.resource.data;
       return uid() == before.hostId && before.status == 'open'
         && changed().hasAny(['participantIds', 'leftIds'])
-        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds'])
+        && changed().hasOnly(['participantIds', 'invitedIds', 'shares', 'paid', 'leftIds', 'picks'])
         && before.get('linkedLammahId', null) == null
         && before.get('paid', {}).keys().hasOnly([uid()])
         && after.participantIds is list && uid() in after.participantIds
         && after.participantIds.size() >= 2 && after.participantIds.size() <= 50
         && after.participantIds.toSet().size() == after.participantIds.size()
-        && (before.kind in ['equal', 'custom'] ? newSharesOK() : (unchanged('shares') && unchanged('paid')))
-        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')))
-        // Under review: people can be taken out, but nobody added (or added again after leaving).
-        && ((addsNobody('participantIds') && after.get('leftIds', []).toSet().hasAll(before.get('leftIds', []).toSet()))
-            || notUnderReview(qattahId));
+        && (before.kind in ['equal', 'custom'] ? newSharesOK() : unchanged('paid'))
+        && (before.kind == 'itemised' ? ((unchanged('picks') && unchanged('shares')) // older app versions
+                                         || (isPicking() && freesItemsOfRemoved('picks') && freesItemsOfRemoved('shares')))
+            : (unchanged('picks') && (before.kind in ['equal', 'custom'] || unchanged('shares'))))
+        && (before.kind in ['target', 'flexible'] ? newInvitesOK() : (unchanged('invitedIds') && unchanged('leftIds')));
+    }
+    // A receipt: what someone removed had chosen (and not paid) is free again, or nobody
+    // could pay for it. Nobody else's items or share change.
+    function freesItemsOfRemoved(field) {
+      let people = request.resource.data.participantIds;
+      let after = request.resource.data.get(field, {});
+      let change = after.diff(resource.data.get(field, {}));
+      return after.keys().hasOnly(people)
+        && change.affectedKeys() == change.removedKeys() && !change.removedKeys().hasAny(people);
     }
     function newSharesOK() {
       let after = request.resource.data;
@@ -837,10 +844,9 @@ service cloud.firestore {
     // Invited to a collection. Accept: only my own id leaves `invitedIds`. A restricted
     // account can't (it would be joining a new group); declining still works.
     function acceptsQattahInvite(qattahId) {
-      return resource.data.status == 'open' && notLimited() && !paused('qattah')
-        && changed().hasOnly(['invitedIds'])
-        && onlyILeave('invitedIds')
-        && notUnderReview(qattahId);
+      return resource.data.status == 'open' && changed().hasOnly(['invitedIds'])
+        && onlyILeave('invitedIds') && notLimited() && !paused('qattah')
+        && !exists(/databases/$(database)/documents/groupReviews/$(qattahId));
     }
     // Decline: I leave both lists.
     function declinesQattahInvite() {
@@ -892,10 +898,36 @@ service cloud.firestore {
         && (!isPicking() || !changed().hasAny(['shares', 'picks', 'paid']) || choosesOwnItems())
         && request.resource.data.get('paid', {}).keys().hasOnly(resource.data.participantIds)
         && (resource.data.status == 'open' || (unchanged('status') && unchanged('paid')))
+        && (unchanged('paid') || isPicking() || hostMarksCash())
+        && (unchanged('lastPaymentId') || savesNewCashReceipt())
         && unchanged('closeApprovals') // people agree for themselves
         && !changed().hasAny(['payments', 'paymentEdited']) // hosts answer payments, never edit them
         && (unchanged('status') || closeAllowed())
         && reminderStampOK();
+    }
+
+    // Marking cash (and undoing it) is only for splits, one person at a time: in a collection
+    // `paid` always comes with a receipt. The newest receipt still counts: a payment that was
+    // confirmed can't be wiped as if it was an undo.
+    // (The rules can't look up who changed, so "not above their share" stays an app check.)
+    function hostMarksCash() {
+      let who = request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys();
+      return !(resource.data.kind in ['target', 'flexible'])
+        && who.size() == 1 && who.hasOnly(resource.data.get('shares', {}).keys())
+        && (resource.data.get('lastPaymentId', null) == null || keepsLastReceipt(resource.data.lastPaymentId));
+    }
+    function keepsLastReceipt(receiptId) {
+      let path = /databases/$(database)/documents/payments/$(receiptId);
+      return !exists(path) || get(path).data.payerId == resource.data.hostId
+        || paidAfter(get(path).data.payerId) >= get(path).data.amount
+        || paidBefore(get(path).data.payerId) < get(path).data.amount; // not a receipt of what's here
+    }
+    // `paid` and the member's cash receipt saved together (isCashReceipt checks the amount).
+    function savesNewCashReceipt() {
+      let id = request.resource.data.get('lastPaymentId', null);
+      return !unchanged('paid') && id is string && id.size() > 0
+        && !exists(/databases/$(database)/documents/payments/$(id))
+        && existsAfter(/databases/$(database)/documents/payments/$(id));
     }
 
     // Once someone has paid, the host can only close it if everyone who paid agreed, or
@@ -954,6 +986,7 @@ service cloud.firestore {
         && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && onlyMine('paid')
         && paidAfter(uid()) > paidBefore(uid())
+        && !(uid() in resource.data.get('leftIds', []))
         && (isPicking()
             ? changed().hasOnly(['paid', 'lastPaymentId', 'picks', 'shares']) && choosesOwnItems()
               && request.resource.data.get('picks', {}).get(uid(), {}).size() > 0
@@ -964,7 +997,7 @@ service cloud.firestore {
     }
     function receiptMatches(receiptId, qattahId) {
       let path = /databases/$(database)/documents/payments/$(receiptId);
-      return existsAfter(path)
+      return !exists(path) && existsAfter(path)
         && getAfter(path).data.payerId == uid()
         && getAfter(path).data.get('module', '') == 'qattah'
         && getAfter(path).data.groupId == qattahId
@@ -1013,6 +1046,7 @@ service cloud.firestore {
         && uid() != resource.data.hostId
         && !(uid() in resource.data.get('invitedIds', [])) // accept the invitation first
         && (isPicking() ? recordsPickedPayment() : changed().hasOnly(['payments', 'paymentEdited']))
+        && !(uid() in resource.data.get('leftIds', []))
         && id is string && id.size() > 0 && !(id in before)
         && request.resource.data.payments.diff(before).affectedKeys() == [id].toSet()
         && validQattahPayment(request.resource.data.payments[id], id, qattahId);
@@ -1075,81 +1109,29 @@ service cloud.firestore {
         && getAfter(receipt).data.amount == was.amount;
     }
 
-    // An admin closes it, or removes someone, without touching any payment. (That the person
-    // removed had paid nothing is checked in the app.)
-    function adminManagesQattah() {
-      let gone = resource.data.participantIds.toSet().difference(request.resource.data.participantIds.toSet());
-      return !changed().hasAny(['payments', 'paymentEdited', 'lastPaymentId']) && paidEntriesChanged().hasOnly(gone);
-    }
-    function paidEntriesChanged() {
-      return request.resource.data.get('paid', {}).diff(resource.data.get('paid', {})).affectedKeys();
-    }
-    // Payments: only from a report about that payment, and only the admin who took it (31 Dec,
-    // Sarah). Never the host or the payer. An admin's own answer stays.
-    function adminDecidesQattah(qattahId) {
-      let id = request.resource.data.get('paymentEdited', '');
-      let was = resource.data.get('payments', {}).get(id, null);
-      return uid() != resource.data.hostId && id is string && id.size() > 0
-        && (was == null ? takesBackMark(id, qattahId) : adminAnswersQattah(was, id, qattahId));
-    }
-    // One with no answer, or that the host said didn't arrive: received (with its receipt) or not.
-    // One the host confirmed: not received, when the host reported it themselves. (That nothing
-    // newer was recorded is checked in the app: Qattah.canMark.)
-    function adminAnswersQattah(was, id, qattahId) {
-      let p = request.resource.data.get('payments', {}).get(id, null);
-      let host = resource.data.hostId;
-      return p != null && was.payerId != uid()
-        && request.resource.data.payments.diff(resource.data.payments).affectedKeys() == [id].toSet()
-        && p.diff(was).affectedKeys().hasOnly(['status', 'answeredAt', 'answeredBy'])
-        && p.answeredBy == uid()
-        && (was.status == 'sent' || was.get('answeredBy', '') == host)
-        && (was.status == 'confirmed'
-            ? p.status == 'rejected' && lowersPaid(was.payerId, was.amount, id) && tookReportBy(host, qattahId, id)
-            : (p.status == 'confirmed'
-                 ? changed().hasOnly(['payments', 'paymentEdited', 'paid', 'lastPaymentId']) && confirmRaisesPaid(was, id, qattahId)
-                 : was.status == 'sent' && p.status == 'rejected' && changed().hasOnly(['payments', 'paymentEdited']))
-              && (tookReportBy(was.payerId, qattahId, id) || tookReportBy(host, qattahId, id)));
-    }
-    // "Mark as paid" by mistake, reported by the host: there is only the cash receipt.
-    function takesBackMark(id, qattahId) {
-      let receipt = get(/databases/$(database)/documents/payments/$(id)).data;
-      return unchanged('payments') && receipt.module == 'qattah' && receipt.groupId == qattahId
-        && receipt.get('recordedBy', '') == resource.data.hostId && receipt.payerId != uid()
-        && lowersPaid(receipt.payerId, receipt.amount, id) && tookReportBy(resource.data.hostId, qattahId, id);
-    }
-    // `paid` goes down by exactly that payment, and its receipt becomes failed in the same write.
-    // If it had closed it can open again, and answers about closing are asked again.
-    function lowersPaid(payer, amount, id) {
-      let receipt = /databases/$(database)/documents/payments/$(id);
-      return changed().hasOnly(['payments', 'paymentEdited', 'paid', 'status', 'closeRequestedAt', 'closeApprovals', 'hiddenFor'])
-        && paidEntriesChanged() == [payer].toSet()
-        && paidBefore(payer) >= amount && paidAfter(payer) == paidBefore(payer) - amount
-        && (unchanged('status') || (resource.data.status == 'closed' && request.resource.data.status == 'open'))
-        && request.resource.data.get('closeApprovals', []).size() == 0
-        && request.resource.data.get('closeRequestedAt', null) == null
-        && resource.data.get('hiddenFor', []).hasAll(request.resource.data.get('hiddenFor', []))
-        && get(receipt).data.status == 'succeeded' && getAfter(receipt).data.status == 'failed'
-        && get(receipt).data.amount == amount;
-    }
-
     match /qattahs/{qattahId} {
       allow get, list: if signedIn() && (uid() in resource.data.participantIds || isAdmin());
       // One by its id, to preview before joining. The id is only found through joinCodes/{code}.
       allow get: if signedIn() && openToCode(resource.data);
       allow create: if signedIn() && notLimited() && !paused('qattah') && qattahIsNew();
-      allow update: if signedIn() && ((uid() in resource.data.participantIds
-                                        && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
-                                            || reservesItems()
-                                            || memberLeaves() || memberHidesAmount()
-                                            || sendsQattahPayment(qattahId) || answersQattahPayment(qattahId)
-                                            || hostEditsPeople(qattahId) || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
-                                      || joinsQattahWithCode(qattahId)
-                                      || (isAdmin() && ((adminManagesQattah() && adminMayAct('qattah', qattahId, request.resource.data)) || adminDecidesQattah(qattahId))));
-      // Only while nobody but the host has paid: the payment history must stay.
+      // Payments are checked on their own (nothing else may change them): Firestore stops a
+      // check after 1,000 steps, and trying every other kind of edit first would use them up.
+      allow update: if signedIn() && (changed().hasAny(['payments', 'paymentEdited'])
+        ? ((uid() in resource.data.participantIds
+              && (sendsQattahPayment(qattahId) || answersQattahPayment(qattahId))) || isAdmin())
+        : ((uid() in resource.data.participantIds
+              && (hostManages() || memberPays(qattahId) || memberHides() || memberAnswersClose()
+                  || reservesItems()
+                  || memberLeaves() || memberHidesAmount()
+                  || hostEditsPeople() || acceptsQattahInvite(qattahId) || declinesQattahInvite()))
+            || joinsQattahWithCode(qattahId) || isAdmin()));
+      // Only while nobody but the host has paid or recorded a payment (the history and its
+      // proofs must stay), and not while there's an open report about it.
       // (An admin may delete a fake or test Qattah, X3; the receipts in payments stay.)
       allow delete: if signedIn() && ((resource.data.hostId == uid()
-        && resource.data.get('paid', {}).keys().hasOnly([uid()]))
-        || adminMayAct('qattah', qattahId, resource.data));
+        && resource.data.get('paid', {}).keys().hasOnly([uid()])
+        && (resource.data.get('payments', null) == null || resource.data.payments.size() == 0)
+        && notHeld(qattahId)) || isAdmin());
 
       // Reminders to pay a split: one stamp per person, server time only, at most one an hour.
       // Only the host sends and sees them. Collections are voluntary, so they have none.
@@ -1181,6 +1163,9 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId == uid()
           || (isAdmin() && (tookReportBy(resource.data.payerId, qattahId, paymentId)
               || tookReportBy(get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId, qattahId, paymentId))));
+        // Added (31 Dec, Sarah): also from a second report.
+        allow get: if isAdmin() && (tookSecondReportBy(resource.data.payerId, qattahId, paymentId)
+          || tookSecondReportBy(get(/databases/$(database)/documents/qattahs/$(qattahId)).data.hostId, qattahId, paymentId));
         allow list, update, delete: if false;
         allow create: if signedIn() && savedWithItsPayment();
         function savedWithItsPayment() {
@@ -1217,13 +1202,46 @@ service cloud.firestore {
         && request.resource.data.amount is int && request.resource.data.amount > 0
         && request.resource.data.amount <= 10000000 // BHD 10,000 at most (Qattah.maximum)
         && ((request.resource.data.payerId == uid()
+             // Nobody else's name on it: it would show in their "Received".
+             && request.resource.data.get('recordedBy', null) in [null, uid()]
              && (request.resource.data.get('module', '') != 'qattah' || isQattahReceipt(paymentId)))
-            || isCashReceipt() || isConfirmedReceipt(paymentId) || isAdminDecidedReceipt(paymentId));
-      // Never changed, except by the admin who takes back a Qattah payment marked by mistake.
-      allow update: if signedIn() && isAdmin() && isTakenBack(paymentId);
-      allow delete: if false;
+            || isCashReceipt(paymentId) || isConfirmedReceipt(paymentId) || isAdminDecidedReceipt(paymentId));
+      allow update, delete: if false;
+      // Added (31 Dec, Sarah): the admin who took the report saves the receipt in the host's name,
+      // who got the money, or takes back a payment the host marked by mistake.
+      allow create: if isAdmin() && isReceiptForHost(paymentId);
+      allow update: if isAdmin() && isTakenBack(paymentId);
     }
-    // Only its status, together with the Qattah's `paid` going down by this amount (lowersPaid).
+    // The admin who took a report about a Qattah payment decided it was received (31 Dec,
+    // Sarah): its receipt, saved with that answer. Never the admin's own or their Qattah.
+    function isAdminDecidedReceipt(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return isAdmin() && p.get('module', '') == 'qattah' && p.get('recordedBy', '') == uid() && p.payerId != uid()
+        && exists(q) && get(q).data.hostId != uid()
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].answeredBy == uid()
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount
+        && (tookReportBy(p.payerId, p.groupId, paymentId) || tookReportBy(get(q).data.hostId, p.groupId, paymentId));
+    }
+    // Added (31 Dec, Sarah): the same receipt, naming the host so they see it under Received.
+    function isReceiptForHost(paymentId) {
+      let p = request.resource.data;
+      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
+      return p.amount is int && p.amount > 0 && p.amount <= 10000000
+        && p.get('module', '') == 'qattah' && p.payerId != uid()
+        && get(q).data.hostId != uid() && p.get('recordedBy', '') == get(q).data.hostId
+        && getAfter(q).data.get('lastPaymentId', '') == paymentId
+        && getAfter(q).data.payments[paymentId].status == 'confirmed'
+        && getAfter(q).data.payments[paymentId].answeredBy == uid()
+        && getAfter(q).data.payments[paymentId].payerId == p.payerId
+        && getAfter(q).data.payments[paymentId].amount == p.amount
+        && (tookAnyReportBy(p.payerId, p.groupId, paymentId) || tookAnyReportBy(get(q).data.hostId, p.groupId, paymentId));
+    }
+    // Added (31 Dec, Sarah): a receipt becomes failed, only its status, together with the
+    // Qattah's `paid` going down by this amount. From a report the host sent.
     function isTakenBack(paymentId) {
       let p = resource.data;
       let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
@@ -1231,22 +1249,7 @@ service cloud.firestore {
         && p.get('module', '') == 'qattah' && p.payerId != uid() && get(q).data.hostId != uid()
         && getAfter(q).data.get('paymentEdited', '') == paymentId
         && getAfter(q).data.get('paid', {}).get(p.payerId, 0) == get(q).data.get('paid', {}).get(p.payerId, 0) - p.amount
-        && tookReportBy(get(q).data.hostId, p.groupId, paymentId);
-    }
-    // The admin who took a report about a Qattah payment decided it was received (31 Dec,
-    // Sarah): its receipt, saved with that answer. Never the admin's own or their Qattah.
-    // It names the host, who got the money, so they see it under Received.
-    function isAdminDecidedReceipt(paymentId) {
-      let p = request.resource.data;
-      let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
-      return isAdmin() && p.get('module', '') == 'qattah' && p.payerId != uid()
-        && exists(q) && get(q).data.hostId != uid() && p.get('recordedBy', '') == get(q).data.hostId
-        && getAfter(q).data.get('lastPaymentId', '') == paymentId
-        && getAfter(q).data.payments[paymentId].status == 'confirmed'
-        && getAfter(q).data.payments[paymentId].answeredBy == uid()
-        && getAfter(q).data.payments[paymentId].payerId == p.payerId
-        && getAfter(q).data.payments[paymentId].amount == p.amount
-        && (tookReportBy(p.payerId, p.groupId, paymentId) || tookReportBy(get(q).data.hostId, p.groupId, paymentId));
+        && tookAnyReportBy(get(q).data.hostId, p.groupId, paymentId);
     }
     // The host saves the receipt of a payment they just confirmed (see answersQattahPayment).
     function isConfirmedReceipt(paymentId) {
@@ -1260,14 +1263,19 @@ service cloud.firestore {
         && getAfter(q).data.payments[paymentId].payerId == p.payerId
         && getAfter(q).data.payments[paymentId].amount == p.amount;
     }
-    function isCashReceipt() {
+    function isCashReceipt(paymentId) {
       let p = request.resource.data;
       let q = /databases/$(database)/documents/qattahs/$(p.get('groupId', ''));
       return p.get('method', '') == 'cash' && p.get('module', '') == 'qattah'
         && p.get('recordedBy', '') == uid() && p.payerId != uid()
         && exists(q) && get(q).data.hostId == uid()
         && p.payerId in get(q).data.participantIds
-        && get(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount;
+        // Saved together with `paid` going up by exactly this amount. (Older app versions
+        // save the receipt a few seconds later, when `paid` is already up.)
+        && (getAfter(q).data.get('lastPaymentId', '') == paymentId
+            ? getAfter(q).data.get('paid', {}).get(p.payerId, 0)
+                == get(q).data.get('paid', {}).get(p.payerId, 0) + p.amount
+            : get(q).data.get('paid', {}).get(p.payerId, 0) >= p.amount);
     }
     function isQattahReceipt(paymentId) {
       let q = /databases/$(database)/documents/qattahs/$(request.resource.data.groupId);
@@ -1281,33 +1289,17 @@ service cloud.firestore {
 
     // ---------- Reports ----------
     match /reports/{reportId} {
-      // {paymentId}_{reporterId} (and _2) is kept for that person's own reports about that payment.
+      // {paymentId}_{reporterId} is kept for that person's own report about that payment.
       allow create: if signedIn() && request.resource.data.reporterId == uid()
         && (!reportId.matches('.*_.*')
-            || reportId == request.resource.data.get('paymentId', '') + '_' + uid()
-            || reportId == request.resource.data.get('paymentId', '') + '_' + uid() + '_2');
+            || reportId == request.resource.data.get('paymentId', '') + '_' + uid());
+      // Added (31 Dec, Sarah): and {paymentId}_{reporterId}_2 for that person's second report.
+      allow create: if signedIn() && request.resource.data.reporterId == uid()
+        && reportId == request.resource.data.get('paymentId', '') + '_' + uid() + '_2';
       allow read: if signedIn() && (resource.data.reporterId == uid() || isAdmin());
       // Who reported what stays as it was: it decides which payment the admin can see.
-      allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId'])
-        && resource.data.status == 'open' && (handlesReport() || closesByItself());
+      allow update: if isAdmin() && !changed().hasAny(['reporterId', 'groupId', 'paymentId']);
       allow delete: if false;
-
-      // Only the admin who took it works on it (31 Dec, Sarah). Another admin can take it once
-      // it's given back (no handler), and nobody can hand it to someone else.
-      function handlesReport() {
-        let handler = resource.data.get('handlerId', null);
-        let next = request.resource.data.get('handlerId', null);
-        return handler == null ? next == uid() : handler == uid() && (next == uid() || next == null);
-      }
-      // Closed by the app because there's nothing left to decide: the group was deleted, or
-      // the restriction an appeal is about was lifted. Any admin's app does it.
-      function closesByItself() {
-        return request.resource.data.status == 'resolved'
-          && request.resource.data.get('outcome', '') == 'noAction'
-          && request.resource.data.get('adminNote', '') in ['The group was deleted', 'Restriction lifted']
-          && request.resource.data.get('resolvedById', '') == uid()
-          && changed().hasOnly(['status', 'outcome', 'adminNote', 'resolvedAt', 'resolvedById', 'resolvedByName']);
-      }
     }
 
     // An open report about someone (29 Dec, Sarah): its reporter saves it right after the

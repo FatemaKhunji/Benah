@@ -30,6 +30,10 @@ struct AdminGroupDetailView: View {
     @State private var done: String?
     /// Under review: nobody new can join while an admin looks at it.
     @State private var review: GroupReview?
+    /// Until we know whether it's under review, there's no "Put under review" button.
+    @State private var reviewChecked = false
+    /// Members' names are still being read (only when the page was opened without them).
+    @State private var isLoadingNames = true
 
     private var current: AdminGroup { model?.group ?? group }
 
@@ -47,7 +51,8 @@ struct AdminGroupDetailView: View {
             }
             members
             // What goes on in the group (read only), so a review means something.
-            AdminGroupActivitySection(group: current, reviewStarted: review?.createdAt) { self.name($0) }
+            AdminGroupActivitySection(group: current, reviewStarted: review?.createdAt,
+                                      isLoadingNames: (current.memberIds + [current.hostId]).contains { isLoadingName($0) }) { self.name($0) }
             if showsControls { actions }
         }
         .listStyle(.insetGrouped)
@@ -61,18 +66,20 @@ struct AdminGroupDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model?.reload() }
         .task {
-            guard model == nil else { return }
-            names = people
-            let model = AdminGroupDetailViewModel(store: session.store, group: group)
-            self.model = model
+            if model == nil {
+                names = people
+                model = AdminGroupDetailViewModel(store: session.store, group: group)
+            }
             await loadMissingNames()
+            if !Task.isCancelled { isLoadingNames = false }
         }
         .task(id: group.id) {
             do {
                 for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
                     review = item
+                    reviewChecked = true
                 }
-            } catch {}
+            } catch { reviewChecked = true }
         }
         .sheet(isPresented: $showRemove) {
             AdminRemoveMemberSheet(group: current, names: names) { userId, note in
@@ -132,7 +139,8 @@ struct AdminGroupDetailView: View {
                       spacing: Space.s12) {
                 ForEach(detailTiles, id: \.label) { tile in
                     AdminInfoTile(icon: tile.icon, label: tile.label, value: tile.value,
-                                  color: tile.color ?? current.module.homeText, tint: tile.tint ?? current.module.homeTint)
+                                  color: tile.color ?? current.module.homeText, tint: tile.tint ?? current.module.homeTint,
+                                  isLoading: tile.isLoading)
                 }
             }
             .adminCardRow()
@@ -145,11 +153,13 @@ struct AdminGroupDetailView: View {
         let value: String
         var color: Color? = nil
         var tint: Color? = nil
+        var isLoading = false
     }
 
     private var detailTiles: [DetailTile] {
         var tiles = [DetailTile(icon: .user, label: "Host", value: name(current.hostId),
-                                color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint)]
+                                color: Color.benah.brandNavy, tint: Color.benah.brandNavyTint,
+                                isLoading: isLoadingName(current.hostId))]
         switch current.source {
         case .jamiya(let j):
             tiles.append(DetailTile(icon: .banknote, label: "Monthly amount", value: j.monthlyContribution.formatted()))
@@ -183,22 +193,26 @@ struct AdminGroupDetailView: View {
     private var members: some View {
         Section("Members · \(current.memberIds.count)") {
             ForEach(current.memberIds, id: \.self) { userId in
-                HStack(spacing: Space.s12) {
-                    AvatarView(initials: name(userId).initials)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name(userId))
-                            .benahFont(.bodyMStrong)
-                            .foregroundStyle(Color.benah.textPrimary)
-                        Text(AdminGroupDetailViewModel.memberDetail(userId, in: current))
-                            .benahFont(.caption)
-                            .foregroundStyle(Color.benah.textSecondary)
+                if isLoadingName(userId) {
+                    AdminSkeletonRows(count: 1, style: .person)
+                } else {
+                    HStack(spacing: Space.s12) {
+                        AvatarView(initials: name(userId).initials)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name(userId))
+                                .benahFont(.bodyMStrong)
+                                .foregroundStyle(Color.benah.textPrimary)
+                            Text(AdminGroupDetailViewModel.memberDetail(userId, in: current))
+                                .benahFont(.caption)
+                                .foregroundStyle(Color.benah.textSecondary)
+                        }
+                        Spacer(minLength: Space.s8)
+                        if let badge = AdminGroupDetailViewModel.memberBadge(userId, in: current) {
+                            StatusBadge(badge.text, tone: badge.tone)
+                        }
                     }
-                    Spacer(minLength: Space.s8)
-                    if let badge = AdminGroupDetailViewModel.memberBadge(userId, in: current) {
-                        StatusBadge(badge.text, tone: badge.tone)
-                    }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -220,7 +234,9 @@ struct AdminGroupDetailView: View {
                 .background(Color.benah.infoTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .adminCardRow()
                 // Only while someone new could get in (or to end a review that's still on).
-                if review != nil || current.takesNewPeople {
+                if !reviewChecked, current.takesNewPeople {
+                    AdminCardSkeleton().adminCardRow()
+                } else if review != nil || current.takesNewPeople {
                     Button { Task { await toggleReview() } } label: {
                         AdminControlCard(title: review == nil ? "Put under review" : "End the review",
                                          detail: review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated))).\(current.takesNewPeople ? " People can join again after." : "")" }
@@ -271,7 +287,12 @@ struct AdminGroupDetailView: View {
     }
 
     private func name(_ userId: String) -> String {
-        names[userId]?.fullName ?? "Someone who left Benah"
+        (names[userId] ?? people[userId])?.fullName ?? "Someone who left Benah"
+    }
+
+    /// Not read yet: a grey row, not "Someone who left Benah".
+    private func isLoadingName(_ userId: String) -> Bool {
+        isLoadingNames && names[userId] == nil && people[userId] == nil
     }
 
     /// Opened from a person's page, only that person is known: read the others one by one.

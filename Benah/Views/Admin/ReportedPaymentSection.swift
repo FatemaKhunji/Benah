@@ -114,7 +114,7 @@ struct ReportedPaymentSection: View {
             quiet("Couldn't load the screenshot.")
             Button("Try again") { Task { await loadProof(payment, in: jamiya.id) } }
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            SkeletonBlock(height: 200, cornerRadius: Radius.md).adminSkeletonLabel()
         }
 
         // Recorded again after "not received" (29 Dec, Sarah): the report shows it, and once

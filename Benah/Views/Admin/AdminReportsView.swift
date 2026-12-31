@@ -92,7 +92,7 @@ struct AdminReportsView: View {
                 // Whose and how far: New · Mine · Done.
                 Picker("Show", selection: $tab) {
                     ForEach(ReportTab.shownTabs) { t in
-                        Text(t == .done ? t.title
+                        Text(t == .done || isLoading ? t.title
                              : "\(t.title) · \(AdminReportsView.shown(reports, tab: t, topic: .any, me: myId, kind: kind).count)").tag(t)
                     }
                 }
@@ -121,7 +121,9 @@ struct AdminReportsView: View {
 
             Section {
                 if isLoading {
-                    AdminSkeletonRows()
+                    AdminSkeletonRows(count: 6)
+                } else if reports.isEmpty, error != nil {
+                    EmptyView()   // the error above says it
                 } else if shown.isEmpty {
                     Text(search.trimmingCharacters(in: .whitespaces).isEmpty
                          ? AdminReportsView.emptyText(tab: tab, topic: topic, kind: kind)

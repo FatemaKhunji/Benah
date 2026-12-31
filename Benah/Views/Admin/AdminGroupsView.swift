@@ -15,6 +15,11 @@ struct AdminGroupsView: View {
     @State private var search = ""
     @State private var searchY: CGFloat = .greatestFiniteMagnitude
 
+    /// Nothing could be loaded: the error says so, not "No groups here" or "· 0".
+    private var loadFailed: Bool { model?.error != nil && model?.groups.isEmpty == true }
+    /// The model once it has its groups, for the counts.
+    private var loaded: AdminGroupsViewModel? { model?.isLoading == false && !loadFailed ? model : nil }
+
     var body: some View {
         List {
             Section {
@@ -27,7 +32,7 @@ struct AdminGroupsView: View {
             Section {
                 Picker("Feature", selection: $module) {
                     ForEach(Module.allCases, id: \.self) { m in
-                        Text(model.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
+                        Text(loaded.map { "\(m.displayName) · \($0.count(m))" } ?? m.displayName).tag(m)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -47,7 +52,9 @@ struct AdminGroupsView: View {
             let groups = model?.shown(module, phase: phase, search: search) ?? []
             Section {
                 if model?.isLoading ?? true {
-                    AdminSkeletonRows()
+                    AdminSkeletonRows(count: 6, style: .group)
+                } else if loadFailed {
+                    EmptyView()   // the error above says it
                 } else if groups.isEmpty {
                     Text(search.isEmpty ? "No \(module.displayName) groups here." : "Nothing matches \"\(search)\".")
                         .benahFont(.bodyM)
@@ -89,9 +96,9 @@ struct AdminGroupsView: View {
     private var phaseChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s8) {
-                chip("All", count: model?.count(module), isOn: phase == nil) { phase = nil }
+                chip("All", count: loaded?.count(module), isOn: phase == nil) { phase = nil }
                 ForEach(GroupPhase.phases(for: module)) { p in
-                    chip(p.title(for: module), count: model?.count(module, phase: p), isOn: phase == p) { phase = p }
+                    chip(p.title(for: module), count: loaded?.count(module, phase: p), isOn: phase == p) { phase = p }
                 }
             }
         }

@@ -109,15 +109,26 @@ enum AdminGroupActivity {
 struct AdminGroupActivitySection: View {
     let group: AdminGroup
     let reviewStarted: Date?
+    var isLoadingNames = false
     let name: (String) -> String
 
     @Environment(AppSession.self) private var session
     @State private var receipts: [PaymentRecord] = []
+    /// Only a Qattah has receipts to read; the others already have everything.
+    @State private var receiptsLoad = AdminLoad.loading
+    private var isLoading: Bool { isLoadingNames || (group.module == .qattah && receiptsLoad == .loading) }
+    private var failed: Bool { group.module == .qattah && receiptsLoad == .failed }
 
     var body: some View {
         let events = AdminGroupActivity.events(for: group, receipts: receipts, name: name)
         Section {
-            if events.isEmpty {
+            if isLoading {
+                AdminTimelineSkeleton().adminCardRow()
+            } else if failed {
+                Text("Couldn't load what's happening. Go back and open this page again.")
+                    .benahFont(.bodyM)
+                    .foregroundStyle(Color.benah.textSecondary)
+            } else if events.isEmpty {
                 // Nothing to show yet: say when it started, so the page isn't just empty.
                 Label {
                     Text("Nothing has happened yet. \(group.name) was created on \(group.createdAt.formatted(.dateTime.day().month(.abbreviated).year())).")
@@ -132,7 +143,7 @@ struct AdminGroupActivitySection: View {
                 .adminCardRow()
             }
             // One card with a timeline: newest at the top.
-            if !events.isEmpty {
+            if !isLoading, !failed, !events.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
                         row(event, isLast: index == events.count - 1)
@@ -152,9 +163,15 @@ struct AdminGroupActivitySection: View {
         }
         .task(id: group.id) {
             guard group.module == .qattah else { return }
-            let all = (try? await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
-                                                     whereField: "groupId", equals: group.id)) ?? []
-            receipts = all.filter { $0.module == .qattah }
+            do {
+                let all = try await session.store.list(PaymentRecord.self, in: FirestorePath.payments,
+                                                       whereField: "groupId", equals: group.id)
+                receipts = all.filter { $0.module == .qattah }
+                receiptsLoad = .loaded
+            } catch {
+                // Keep what's already on screen if only a later read fails.
+                if !Task.isCancelled, receiptsLoad == .loading { receiptsLoad = .failed }
+            }
         }
     }
 
@@ -195,6 +212,8 @@ struct AdminGroupReviewView: View {
 
     @Environment(AppSession.self) private var session
     @State private var review: GroupReview?
+    /// Until we know whether it's under review, there's no "Put under review" button.
+    @State private var reviewChecked = false
     @State private var isWorking = false
     @State private var error: String?
     @State private var done: String?
@@ -202,7 +221,7 @@ struct AdminGroupReviewView: View {
     var body: some View {
         List {
             Section {
-                AdminHeader(overline: review != nil ? "Under review" : group.takesNewPeople ? "Not under review" : "Group activity", title: group.name)
+                AdminHeader(overline: review != nil ? "Under review" : reviewChecked && group.takesNewPeople ? "Not under review" : "Group activity", title: group.name)
                     .adminListHeaderRow()
             }
             if let error {
@@ -211,7 +230,14 @@ struct AdminGroupReviewView: View {
             if let done {
                 Label(done, systemImage: "checkmark.circle").foregroundStyle(Color.benah.success)
             }
-            if review != nil || group.takesNewPeople {
+            if !reviewChecked, group.takesNewPeople {
+                Section {
+                    AdminCardSkeleton().adminCardRow()
+                    SkeletonBlock(height: 52, cornerRadius: 16)
+                        .adminCardRow()
+                        .adminSkeletonLabel()
+                }
+            } else if review != nil || group.takesNewPeople {
                 Section {
                     Label {
                         Text(review.map { "Under review since \($0.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())). \(group.reviewEffect)" }
@@ -248,8 +274,9 @@ struct AdminGroupReviewView: View {
             do {
                 for try await item in session.store.listen(GroupReview.self, at: FirestorePath.groupReview(group.id)) {
                     review = item
+                    reviewChecked = true
                 }
-            } catch {}
+            } catch { reviewChecked = true }
         }
     }
 

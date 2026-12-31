@@ -44,7 +44,7 @@ struct ReportedQattahPaymentSection: View {
                     markedPaid(receipt, in: qattah)
                 } else {
                     switch receiptState {
-                    case .loading: ProgressView().frame(maxWidth: .infinity).task { await loadReceipt(id) }
+                    case .loading: AdminPaymentSkeleton().task { await loadReceipt(id) }
                     case .loaded: quiet("This payment isn't there any more.")
                     case .failed:
                         quiet("Couldn't load the payment.")
@@ -88,7 +88,7 @@ struct ReportedQattahPaymentSection: View {
             quiet("Couldn't load the screenshot.")
             Button("Try again") { Task { await loadProof(payment, in: qattah.id) } }
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            SkeletonBlock(height: 200, cornerRadius: Radius.md).adminSkeletonLabel()
         }
         let host = names.name(qattah.hostId), payer = names.name(payment.payerId)
         let canReceive = Self.canMark(report, received: true, in: group, admin: myId)

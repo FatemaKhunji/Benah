@@ -186,7 +186,7 @@ private struct AdminSpikeGroupPage: View {
     var body: some View {
         Group {
             if isLoading {
-                ProgressView()
+                AdminGroupPageSkeleton()
             } else if let group {
                 AdminGroupReviewView(group: group, names: names)
             } else {

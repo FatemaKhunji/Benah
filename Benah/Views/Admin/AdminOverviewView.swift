@@ -61,7 +61,9 @@ struct AdminOverviewView: View {
         }
         .refreshable { await model?.loadCounts() }
         .task {
-            let model = AdminOverviewViewModel(store: session.store)
+            // Runs again when the admin comes back from another page: the last numbers and
+            // reports stay on screen while they update, instead of the grey shapes again.
+            let model = self.model ?? AdminOverviewViewModel(store: session.store)
             self.model = model
             async let numbers: Void = model.loadCounts()
             async let reports: Void = model.listenToReports()
@@ -85,8 +87,10 @@ struct AdminOverviewView: View {
         let notices = model?.notices(me: me, superAdmin: isSuperAdmin) ?? []
         let unseen = { _ = seenTick; return AdminNeedsYou.unseenCount(notices, seenAt: AdminNoticesSeen.get(me)) }()
         return NavigationLink {
-            AdminNotificationsView(notices: notices, reports: model?.reports ?? [])
-                .onDisappear { seenTick += 1 }
+            if let model {
+                AdminNotificationsView(model: model)
+                    .onDisappear { seenTick += 1 }
+            }
         } label: {
             BenahIconView(.bell, size: 20)
                 .foregroundStyle(Color.benah.textPrimary)
@@ -105,6 +109,7 @@ struct AdminOverviewView: View {
                 }
         }
         .buttonStyle(.plain)
+        .disabled(model == nil)
         .accessibilityLabel(unseen > 0 ? "Notifications, \(unseen) new" : "Notifications")
     }
 
@@ -123,7 +128,7 @@ struct AdminOverviewView: View {
             }
             VStack(spacing: 0) {
                 if loading {
-                    AdminSkeletonRows(count: 2)
+                    AdminSkeletonRows(count: 2, padding: Space.s8)
                 } else if todos.isEmpty {
                     HStack(spacing: Space.s12) {
                         todoIcon(.check, tint: Color.benah.successTint, color: Color.benah.success)
@@ -213,24 +218,25 @@ struct AdminOverviewView: View {
             }
 
             let c = model?.counts
+            let failed = model?.countsError != nil
             LazyVGrid(columns: columns, spacing: Space.s12) {
                 Button { showAccounts(.all) } label: {
-                    StatTile(icon: .users, label: "People", value: c?.people)
+                    StatTile(icon: .users, label: "People", value: c?.people, failed: failed)
                 }
                 Button { showAccounts(.restricted) } label: {
-                    StatTile(icon: .ban, label: "Restricted", value: c?.restricted, tone: .danger)
+                    StatTile(icon: .ban, label: "Restricted", value: c?.restricted, failed: failed, tone: .danger)
                 }
                 NavigationLink { AdminGroupsView(module: .jamiya, phase: .active) } label: {
-                    StatTile(icon: .jamiya, label: "Jam'iyas running", value: c?.jamiyasActive, module: .jamiya)
+                    StatTile(icon: .jamiya, label: "Jam'iyas running", value: c?.jamiyasActive, failed: failed, module: .jamiya)
                 }
                 NavigationLink { AdminGroupsView(module: .jamiya, phase: .waiting) } label: {
-                    StatTile(icon: .jamiya, label: "Jam'iyas waiting", value: c?.jamiyasWaiting, module: .jamiya)
+                    StatTile(icon: .jamiya, label: "Jam'iyas waiting", value: c?.jamiyasWaiting, failed: failed, module: .jamiya)
                 }
                 NavigationLink { AdminGroupsView(module: .lammah) } label: {
-                    StatTile(icon: .lammah, label: "Lammahs coming up", value: c?.lammahs, module: .lammah)
+                    StatTile(icon: .lammah, label: "Lammahs coming up", value: c?.lammahs, failed: failed, module: .lammah)
                 }
                 NavigationLink { AdminGroupsView(module: .qattah, phase: .active) } label: {
-                    StatTile(icon: .qattah, label: "Qattahs collecting", value: c?.qattahsOpen, module: .qattah)
+                    StatTile(icon: .qattah, label: "Qattahs collecting", value: c?.qattahsOpen, failed: failed, module: .qattah)
                 }
             }
             .buttonStyle(.plain)
@@ -244,6 +250,8 @@ struct AdminOverviewView: View {
                     AverageTile(value: average)
                 }
                 .buttonStyle(.plain)
+            } else if model?.isLoadingReports ?? true {
+                AverageTile(value: nil)
             }
 
             NavigationLink { AdminGroupsView() } label: {
@@ -270,6 +278,7 @@ struct AdminOverviewView: View {
 
     private var trends: some View {
         let weeks = model?.weeks ?? []
+        let loading = (model?.isLoadingReports ?? true) || (model?.isLoadingNewMembers ?? true)
         return VStack(alignment: .leading, spacing: Space.s12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Last 5 weeks")
@@ -280,30 +289,34 @@ struct AdminOverviewView: View {
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
-            Chart {
-                ForEach(weeks) { week in
-                    BarMark(x: .value("Week", week.start, unit: .weekOfYear),
-                            y: .value("Count", week.reports))
-                        .foregroundStyle(by: .value("Series", "Reports"))
-                        .position(by: .value("Series", "Reports"))
-                    if let members = week.newMembers {
+            if loading {
+                AdminChartSkeleton().benahCard()
+            } else {
+                Chart {
+                    ForEach(weeks) { week in
                         BarMark(x: .value("Week", week.start, unit: .weekOfYear),
-                                y: .value("Count", members))
-                            .foregroundStyle(by: .value("Series", "New members"))
-                            .position(by: .value("Series", "New members"))
+                                y: .value("Count", week.reports))
+                            .foregroundStyle(by: .value("Series", "Reports"))
+                            .position(by: .value("Series", "Reports"))
+                        if let members = week.newMembers {
+                            BarMark(x: .value("Week", week.start, unit: .weekOfYear),
+                                    y: .value("Count", members))
+                                .foregroundStyle(by: .value("Series", "New members"))
+                                .position(by: .value("Series", "New members"))
+                        }
                     }
                 }
-            }
-            .chartForegroundStyleScale(["Reports": Color.benah.danger, "New members": Color.benah.brandNavy])
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .weekOfYear)) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated), centered: true)
+                .chartForegroundStyleScale(["Reports": Color.benah.danger, "New members": Color.benah.brandNavy])
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .weekOfYear)) { _ in
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated), centered: true)
+                    }
                 }
+                .chartLegend(position: .top, alignment: .leading)
+                .frame(height: 180)
+                .accessibilityLabel("Reports and new members per week, last 5 weeks")
+                .benahCard()
             }
-            .chartLegend(position: .top, alignment: .leading)
-            .frame(height: 180)
-            .accessibilityLabel("Reports and new members per week, last 5 weeks")
-            .benahCard()
         }
     }
 
@@ -342,7 +355,7 @@ struct AdminOverviewView: View {
                 }
                 .benahCard(padding: Space.s12)
             } else if model?.isLoadingReports ?? true {
-                VStack(spacing: 0) { AdminSkeletonRows(count: 3) }
+                VStack(spacing: 0) { AdminSkeletonRows(count: 3, padding: Space.s8) }
                     .benahCard(padding: Space.s12)
             } else {
                 Text("No new reports. When someone uses \"Report a problem\" in a group, it shows here.")
@@ -366,7 +379,9 @@ private struct SpikeTarget: Hashable {
 private struct StatTile: View {
     let icon: BenahIcon
     let label: String
+    /// nil: not loaded yet (a grey block), or "–" when it couldn't be loaded.
     let value: Int?
+    var failed = false
     var module: Module? = nil
     var tone: BadgeTone? = nil
 
@@ -379,10 +394,14 @@ private struct StatTile: View {
                 .fill(bg)
                 .frame(width: 36, height: 36)
                 .overlay { BenahIconView(icon, size: 18).foregroundStyle(fg) }
-            Text(value.map(String.init) ?? "00")
+            // The text stays (hidden) under the block, so the tile keeps its height.
+            Text(value.map(String.init) ?? "–")
                 .benahFont(.amountM)
                 .foregroundStyle(Color.benah.textPrimary)
-                .redacted(reason: value == nil ? .placeholder : [])
+                .opacity(value == nil && !failed ? 0 : 1)
+                .overlay(alignment: .leading) {
+                    if value == nil, !failed { SkeletonBlock(width: 44, height: 20) }
+                }
             Text(label)
                 .benahFont(.caption)
                 .foregroundStyle(Color.benah.textSecondary)
@@ -392,7 +411,7 @@ private struct StatTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .benahCard()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value.map(String.init) ?? "loading")")
+        .accessibilityLabel("\(label): \(value.map(String.init) ?? (failed ? "not loaded" : "loading"))")
     }
 }
 
@@ -542,7 +561,8 @@ struct WaitLook {
 }
 
 private struct AverageTile: View {
-    let value: String
+    /// nil while the reports load.
+    let value: String?
 
     var body: some View {
         HStack(spacing: Space.s12) {
@@ -551,21 +571,27 @@ private struct AverageTile: View {
                 .frame(width: 36, height: 36)
                 .overlay { BenahIconView(.clock, size: 18).foregroundStyle(Color.benah.brandNavy) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(value)
+                Text(value ?? "–")
                     .benahFont(.amountM)
                     .foregroundStyle(Color.benah.textPrimary)
+                    .opacity(value == nil ? 0 : 1)
+                    .overlay(alignment: .leading) {
+                        if value == nil { SkeletonBlock(width: 80, height: 20) }
+                    }
                 Text("Average time to resolve a report")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
             }
             Spacer(minLength: 0)
-            BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
+            if value != nil {
+                BenahIconView(.chevron, size: 14).foregroundStyle(Color.benah.textTertiary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .benahCard()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Average time to resolve a report: \(value)")
-        .accessibilityHint("Shows how it's worked out")
+        .accessibilityLabel("Average time to resolve a report: \(value ?? "loading")")
+        .accessibilityHint(value == nil ? "" : "Shows how it's worked out")
     }
 }
 

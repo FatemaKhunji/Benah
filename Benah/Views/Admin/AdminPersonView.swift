@@ -27,6 +27,8 @@ struct AdminPersonView: View {
     @State private var model: AdminPersonViewModel?
     /// For an administrator's page: their lines in the action log, newest first.
     @State private var staffLog: [AdminAction]?
+    /// The log couldn't be read (so it isn't loading any more).
+    @State private var staffLogFailed = false
     /// The private reason, read from restrictions/{uid} (not the public profile).
     @State private var restrictionNote: String?
     @State private var showRestrict = false
@@ -42,6 +44,9 @@ struct AdminPersonView: View {
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     /// admins/{uid} of this admin, read by the super admin (on or turned off).
     @State private var staff: StaffRecord?
+    /// The first read of `staff` is done, whether it worked or not.
+    @State private var staffChecked = false
+    private var isLoadingStaff: Bool { isAdmin && canSeeStaffLog && !staffChecked }
     @State private var confirmAccess = false
     private var isMe: Bool { user.id == session.currentUser?.id }
     /// Only the super admin sees other admins' actions; everyone sees their own.
@@ -89,6 +94,7 @@ struct AdminPersonView: View {
                let saved = await AdminService.staffRecord(for: user.id, store: session.store) {
                 staff = saved
             }
+            if !Task.isCancelled, isSuperAdmin || isMe { staffChecked = true }
             if user.status == .limited {
                 restrictionNote = await AdminService.restrictionNote(for: user.id, store: session.store)
             }
@@ -129,7 +135,9 @@ struct AdminPersonView: View {
                 HStack(spacing: Space.s8) {
                     let status = AdminAccountsViewModel.statusText(for: user)
                     // A super admin shows one badge, not "Admin" and "Super admin".
-                    if staff?.isSuperAdmin == true {
+                    if isLoadingStaff {
+                        SkeletonBlock(width: 70, height: 22, cornerRadius: 11).adminSkeletonLabel()
+                    } else if staff?.isSuperAdmin == true {
                         StatusBadge("Super admin", tone: .brand)
                     } else {
                         StatusBadge(status, tone: status == "Restricted" ? .danger : status == "Admin" ? .brand : .success)
@@ -162,13 +170,23 @@ struct AdminPersonView: View {
     /// An administrator: "Staff account", how many actions, and the latest five.
     private var staffActivity: some View {
         Section {
-            LabeledContent("Role", value: staff?.isSuperAdmin == true ? "Super admin" : "Administrator")
+            if isLoadingStaff {
+                LabeledContent("Role") { SkeletonBlock(width: 90, height: 14).adminSkeletonLabel() }
+            } else {
+                LabeledContent("Role", value: staff?.isSuperAdmin == true ? "Super admin" : "Administrator")
+            }
             if !canSeeStaffLog {
                 Text("Only the super admin can see other admins' actions.")
                     .benahFont(.caption)
                     .foregroundStyle(Color.benah.textSecondary)
+            } else if staffLogFailed {
+                Text("Couldn't load their actions. Go back and open this page again.")
+                    .foregroundStyle(Color.benah.textSecondary)
+            } else if let staffLog {
+                LabeledContent("Actions in the log", value: "\(staffLog.count)")
             } else {
-                LabeledContent("Actions in the log", value: staffLog.map { "\($0.count)" } ?? "…")
+                LabeledContent("Actions in the log") { SkeletonBlock(width: 28, height: 14).adminSkeletonLabel() }
+                AdminSkeletonRows(count: 3, style: .text)
             }
             if canSeeStaffLog, let staffLog, !staffLog.isEmpty {
                 ForEach(staffLog.prefix(5)) { entry in
@@ -201,9 +219,14 @@ struct AdminPersonView: View {
         .benahFont(.bodyM)
         .task(id: isSuperAdmin) {
             guard canSeeStaffLog, staffLog == nil else { return }
-            let entries = (try? await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
-                                                         whereField: "adminId", equals: user.id)) ?? []
-            staffLog = entries.sorted { $0.createdAt > $1.createdAt }
+            do {
+                let entries = try await session.store.list(AdminAction.self, in: FirestorePath.adminLog,
+                                                           whereField: "adminId", equals: user.id)
+                staffLog = entries.sorted { $0.createdAt > $1.createdAt }
+                staffLogFailed = false
+            } catch {
+                if !Task.isCancelled { staffLogFailed = true }
+            }
         }
     }
 
@@ -215,21 +238,21 @@ struct AdminPersonView: View {
             let about = model?.reportsAbout.count ?? 0
             HStack(spacing: Space.s12) {
                 tileButton(.groups) {
-                    AdminInfoTile(icon: .users, label: "\(model?.hostingCount ?? 0) hosting",
+                    AdminInfoTile(icon: .users, label: loading ? "hosting" : "\(model?.hostingCount ?? 0) hosting",
                                   value: loading ? "…" : "\(model?.groups.count ?? 0) groups",
-                                  isSelected: tab == .groups)
+                                  isSelected: tab == .groups, isLoading: loading)
                 }
                 tileButton(.about) {
                     AdminInfoTile(icon: .flag, label: "about them",
                                   value: loading ? "…" : "\(about) \(about == 1 ? "report" : "reports")",
-                                  color: about > 0 ? Color.benah.danger : Color.benah.success,
-                                  tint: about > 0 ? Color.benah.dangerTint : Color.benah.successTint,
-                                  isSelected: tab == .about)
+                                  color: loading ? Color.benah.brandNavy : about > 0 ? Color.benah.danger : Color.benah.success,
+                                  tint: loading ? Color.benah.brandNavyTint : about > 0 ? Color.benah.dangerTint : Color.benah.successTint,
+                                  isSelected: tab == .about, isLoading: loading)
                 }
                 tileButton(.sent) {
                     AdminInfoTile(icon: .send, label: "sent by them",
                                   value: loading ? "…" : "\(model?.reportsBy.count ?? 0) sent",
-                                  isSelected: tab == .sent)
+                                  isSelected: tab == .sent, isLoading: loading)
                 }
             }
             .adminCardRow()
@@ -246,6 +269,9 @@ struct AdminPersonView: View {
     }
 
     @ViewBuilder private var groups: some View {
+        if model?.isLoading ?? true {
+            Section("Groups") { AdminSkeletonRows(count: 3, style: .group) }
+        }
         if model?.isLoading == false, model?.groups.isEmpty == true {
             Section("Groups") {
                 Text("\(user.fullName) isn't in any group.")
@@ -307,7 +333,7 @@ struct AdminPersonView: View {
     @ViewBuilder
     private func reportList(_ all: [Report], title: String, empty: String, byLine: Bool) -> some View {
         if model?.isLoading ?? true {
-            Section { AdminSkeletonRows(count: 2) }
+            Section(title) { AdminSkeletonRows(count: 3, style: .text) }
         } else if all.isEmpty {
             Section(title) {
                 Text(empty)
@@ -381,6 +407,11 @@ struct AdminPersonView: View {
     @ViewBuilder private var actions: some View {
         if isAdmin {
             Section {
+                if isSuperAdmin, !isMe, isLoadingStaff {
+                    SkeletonBlock(height: 52, cornerRadius: 16)
+                        .adminCardRow()
+                        .adminSkeletonLabel()
+                }
                 if isSuperAdmin, !isMe, let staff, !staff.isSuperAdmin {
                     if staff.isActive {
                         Button(role: .destructive) { confirmAccess = true } label: {

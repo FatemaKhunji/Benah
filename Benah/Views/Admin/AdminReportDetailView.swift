@@ -18,6 +18,8 @@ struct AdminReportDetailView: View {
     @State private var group: AdminGroup?
     /// The report names a group that doesn't exist any more (the host or an admin deleted it).
     @State private var groupGone = false
+    /// True until the group and its members are read: grey shapes instead of the choices.
+    @State private var isLoadingGroup = true
     /// The group's review, for "Put the group under review" on a report about the group.
     @State private var review: GroupReview?
     @State private var members: [AppUser] = []
@@ -171,6 +173,8 @@ struct AdminReportDetailView: View {
                         }
                     }
                 }
+            } else if isLoadingGroup, report.groupId != nil {
+                AdminSkeletonRows(count: 1, style: .log)
             } else if let name = report.groupName {
                 Label("\(name) was deleted", systemImage: "trash")
                     .benahFont(.caption)
@@ -285,7 +289,9 @@ struct AdminReportDetailView: View {
                     .foregroundStyle(Color.benah.textSecondary)
             }
         }
-        if report.handlerId != nil, report.handlerId == myId {
+        if report.handlerId != nil, report.handlerId == myId, isLoadingGroup {
+            AdminReportSkeleton(hasPayment: report.paymentId != nil, isAppeal: report.isAppeal)
+        } else if report.handlerId != nil, report.handlerId == myId {
             ReportedPaymentSection(report: report, group: $group, members: members, onDecided: decidedPayment)
             ReportedQattahPaymentSection(report: report, group: $group, members: members, onDecided: decidedPayment)
             ReportedLammahSection(report: report, group: $group, groupGone: $groupGone, members: members)
@@ -390,7 +396,7 @@ struct AdminReportDetailView: View {
                 .adminActionButton()
                 .disabled(isWorking)
             } else {
-                Text("Loading the member…").foregroundStyle(Color.benah.textSecondary)
+                Text("Couldn't load this member. Go back and open the appeal again.").foregroundStyle(Color.benah.textSecondary)
             }
         } footer: {
             Text("Asks for Face ID. \(report.reporterName) is told what you decided, with your message if you wrote one, and it's saved in the action log. They can make one appeal for each restriction.")
@@ -450,7 +456,7 @@ struct AdminReportDetailView: View {
                 if members.isEmpty {
                     Text(report.groupId == nil ? "This report isn't about a group."
                          : groupGone ? "The group was deleted and the report names nobody, so there's nobody to choose. Pick No action needed."
-                         : "Loading the members…")
+                         : "Couldn't load the members. Go back and open the report again.")
                         .foregroundStyle(Color.benah.textSecondary)
                 } else {
                     ForEach(choices) { member in
@@ -744,8 +750,10 @@ struct AdminReportDetailView: View {
     }
 
     private func loadGroup() async {
-        guard let service = session.adminService, group == nil else { return }
-        group = await service.group(for: report)
+        guard let service = session.adminService, group == nil || isLoadingGroup else { return }
+        if group == nil { group = await service.group(for: report) }
+        // Stopped because another page opened: it carries on when this one is back.
+        if Task.isCancelled { return }
         groupGone = report.groupId != nil && group == nil
         if groupGone, note.isEmpty { note = AdminService.groupDeletedNote }
         let ids = Set((group?.memberIds ?? []) + [report.aboutUserId].compactMap { $0 })
@@ -759,9 +767,13 @@ struct AdminReportDetailView: View {
                 }
             } catch {}
         }
+        // A payment also needs its people's names, so they don't show as "Member" first.
+        if report.paymentId != nil { await MemberNames.shared.load(Array(ids), from: session.store) }
+        if Task.isCancelled { return }
         members = found.sorted { $0.fullName < $1.fullName }
         if aboutId == nil { aboutId = report.aboutUserId }
         chooseNoActionIfDecided()
+        isLoadingGroup = false
     }
     
     private func sendReply() async {

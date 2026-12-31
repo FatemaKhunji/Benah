@@ -19,6 +19,10 @@ struct AdminManageView: View {
     @Environment(\.isSuperAdmin) private var isSuperAdmin
     @State private var status = FeatureStatus()
     @State private var announcements: [Announcement] = []
+    /// Grey shapes until each is here, so the page never says "Working normally" or "No
+    /// announcement is showing" before it knows.
+    @State private var statusLoad = AdminLoad.loading
+    @State private var announcementsLoad = AdminLoad.loading
     @State private var pauseTarget: Module?
     @State private var resumeTarget: Module?
     @State private var showCompose = false
@@ -68,8 +72,10 @@ struct AdminManageView: View {
             do {
                 for try await saved in session.store.listen(FeatureStatus.self, at: FirestorePath.featureStatus) {
                     status = saved ?? FeatureStatus()
+                    statusLoad = .loaded
                 }
             } catch {
+                statusLoad = .failed
                 self.error = "Couldn't load the feature status."
             }
         }
@@ -77,8 +83,10 @@ struct AdminManageView: View {
             do {
                 for try await items in session.store.listen(Announcement.self, in: FirestorePath.announcements) {
                     announcements = items
+                    announcementsLoad = .loaded
                 }
             } catch {
+                announcementsLoad = .failed
                 self.error = "Couldn't load announcements."
             }
         }
@@ -140,9 +148,13 @@ struct AdminManageView: View {
                         Text(module.displayName)
                             .benahFont(.bodyMStrong)
                             .foregroundStyle(Color.benah.textPrimary)
-                        Text(statusText(module))
-                            .benahFont(.caption)
-                            .foregroundStyle(paused ? Color.benah.danger : Color.benah.textSecondary)
+                        if statusLoad == .loading {
+                            SkeletonBlock(width: 110, height: 11).padding(.vertical, 2)
+                        } else {
+                            Text(statusLoad == .failed ? "Couldn't check" : statusText(module))
+                                .benahFont(.caption)
+                                .foregroundStyle(paused ? Color.benah.danger : Color.benah.textSecondary)
+                        }
                         // Super admin: another admin's pause (1 hour at most) can be made longer.
                         if isSuperAdmin, let p = status.pause(module), p.isActive(),
                            p.byId != session.currentUser?.id {
@@ -151,14 +163,18 @@ struct AdminManageView: View {
                         }
                     }
                     Spacer()
-                    Button(paused ? "Turn on" : "Pause") {
-                        error = nil
-                        if paused { resumeTarget = module } else { pauseTarget = module }
+                    if statusLoad == .loading {
+                        SkeletonBlock(width: 68, height: 32, cornerRadius: 16)
+                    } else {
+                        Button(paused ? "Turn on" : "Pause") {
+                            error = nil
+                            if paused { resumeTarget = module } else { pauseTarget = module }
+                        }
+                        .benahFont(.labelM)
+                        .buttonStyle(.bordered)
+                        .tint(paused ? Color.benah.success : Color.benah.danger)
+                        .disabled(isWorking)
                     }
-                    .benahFont(.labelM)
-                    .buttonStyle(.bordered)
-                    .tint(paused ? Color.benah.success : Color.benah.danger)
-                    .disabled(isWorking)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -193,8 +209,10 @@ struct AdminManageView: View {
 
     @ViewBuilder private var announcementsSection: some View {
         Section {
-            if active.isEmpty {
-                Text("No announcement is showing.")
+            if announcementsLoad == .loading {
+                AdminSkeletonRows(count: 1, style: .text)
+            } else if active.isEmpty {
+                Text(announcementsLoad == .failed ? "Couldn't load announcements." : "No announcement is showing.")
                     .foregroundStyle(Color.benah.textSecondary)
             } else {
                 ForEach(active) { item in
@@ -718,7 +736,9 @@ struct AdminActionLogView: View {
                     Spacer(minLength: 0)
                 }
                 .adminCardRow()
-                if !isLoading, !isSearching, !shown.isEmpty {
+                if isLoading {
+                    AdminDaysSkeleton().adminCardRow()
+                } else if !isSearching, !shown.isEmpty {
                     AdminDayPicker(days: days,
                                    count: { d in shown.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: d) }.count },
                                    selection: Binding(get: { selectedDay }, set: { day = $0 }))
@@ -730,7 +750,9 @@ struct AdminActionLogView: View {
                     .foregroundStyle(Color.benah.danger)
             }
             if isLoading {
-                Section { AdminSkeletonRows() }
+                Section { AdminSkeletonRows(count: 6, style: .log) }
+            } else if entries.isEmpty, error != nil {
+                EmptyView()   // the error above says it
             } else if shown.isEmpty {
                 Section {
                     Text(entries.isEmpty ? "Nothing yet. Each restrict, removal, report and announcement is listed here."

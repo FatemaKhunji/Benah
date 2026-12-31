@@ -31,6 +31,10 @@ struct AdminAccountsView: View {
     @State private var onlyDeleted = false
     private var showsDeletedFilter: Bool { filter == .all && !deleted.isEmpty }
 
+    /// Nothing could be loaded: the error says so, not "Nobody here yet" or "Users · 0".
+    private var loadFailed: Bool { model?.error != nil && model?.users.isEmpty == true }
+    private var showsCounts: Bool { model?.isLoading == false && !loadFailed }
+
     private var deactivatedCount: Int { model?.deactivated.count ?? 0 }
     /// The filter button: super admin, Admins tab, and someone is deactivated.
     private var showsDeactivatedFilter: Bool { isSuperAdmin && filter == .admins && deactivatedCount > 0 }
@@ -48,7 +52,7 @@ struct AdminAccountsView: View {
             Section {
                 Picker("Show", selection: $filter) {
                     ForEach(AccountFilter.tabs) { option in
-                        Text(model.map { "\(option.title) · \($0.count(option))" } ?? option.title).tag(option)
+                        Text(showsCounts ? "\(option.title) · \(model?.count(option) ?? 0)" : option.title).tag(option)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -142,7 +146,9 @@ struct AdminAccountsView: View {
             } else {
             Section {
                 if model?.isLoading ?? true {
-                    AdminSkeletonRows()
+                    AdminSkeletonRows(count: 6, style: .person)
+                } else if loadFailed {
+                    EmptyView()   // the error above says it
                 } else if people.isEmpty {
                     Text(search.isEmpty ? "Nobody here yet." : "No one matches \"\(search)\".")
                         .benahFont(.bodyM)
